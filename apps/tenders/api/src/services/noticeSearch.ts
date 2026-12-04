@@ -1,5 +1,6 @@
 import { and, asc, count, eq, exists, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { noticeCoverageCondition, type TenderCoverage } from '../config/coverage';
 import type { TendersDb } from '../collector/database';
 import { tenderFavorites, tenderNotices, tenderTrackings } from '../db/schema';
 import {
@@ -284,11 +285,12 @@ export async function searchNotices(
   db: TendersDb,
   requester: SearchRequester,
   filters: NoticeSearchFilters,
+  coverage?: TenderCoverage,
 ): Promise<Paginated<NoticeListItem>> {
   const tracking = accountTracking;
   const trackingOfAccount = and(eq(tracking.noticeId, searchedNotice.id), eq(tracking.accountId, requester.accountId));
   const favorite = favoriteOf(db, requester);
-  const where = and(...filterConditions(filters, favorite));
+  const where = and(noticeCoverageCondition(coverage, searchedNotice.governmentSphere), ...filterConditions(filters, favorite));
   const consulta = termsQuery(filters.criteria.terms, filters.criteria.termsMode);
   const excerpt =
     filters.criteria.terms.length > 0

@@ -1,4 +1,5 @@
 import { and, count, desc, eq, gte, lte, max, min, ne, sql } from 'drizzle-orm';
+import type { TenderCoverage } from '../config/coverage';
 import { tenderCollectionRuns, tenderContractBackfillDays, type CollectionRunDetails } from '../db/schema';
 import type { TendersDb } from './database';
 import { PNCP_CONTRACT_ENDPOINTS, type PncpContractEndpoint } from './pncpClient';
@@ -41,7 +42,12 @@ export type DailyRunType = 'CONTRATOS_DIARIA' | 'VENCEDORES_DIARIA';
  * publicar o armazém grava as consultas como não concluídas (contractRuns.ts e
  * resultRuns.ts).
  */
-export async function readLastCompletedDay(db: TendersDb, type: DailyRunType, endpoint: string): Promise<string | null> {
+export async function readLastCompletedDay(
+  db: TendersDb,
+  type: DailyRunType,
+  endpoint: string,
+  coverage: TenderCoverage = 'national',
+): Promise<string | null> {
   const completedQuery = JSON.stringify({ queries: [{ endpoint, completed: true }] });
   const [run] = await db
     .select({ details: tenderCollectionRuns.details })
@@ -50,6 +56,10 @@ export async function readLastCompletedDay(db: TendersDb, type: DailyRunType, en
       and(
         eq(tenderCollectionRuns.type, type),
         ne(tenderCollectionRuns.status, 'EXECUTANDO'),
+        type === 'CONTRATOS_DIARIA' ? sql`${tenderCollectionRuns.details}->>'operation' IS DISTINCT FROM 'repair'` : undefined,
+        type === 'CONTRATOS_DIARIA' && coverage === 'national'
+          ? sql`${tenderCollectionRuns.details}->>'coverage' IS DISTINCT FROM 'municipal'`
+          : undefined,
         // Contenção do JSONB (@>): o Drizzle não tem esse operador, e o valor vai como parâmetro.
         sql`${tenderCollectionRuns.details} @> ${completedQuery}::jsonb`,
       ),
@@ -60,10 +70,13 @@ export async function readLastCompletedDay(db: TendersDb, type: DailyRunType, en
 }
 
 /** Último dia lido sem falha do PNCP em cada consulta da coleta diária de contratos. */
-export async function readLastCompletedDailyDays(db: TendersDb): Promise<Partial<Record<PncpContractEndpoint, string>>> {
+export async function readLastCompletedDailyDays(
+  db: TendersDb,
+  coverage?: TenderCoverage,
+): Promise<Partial<Record<PncpContractEndpoint, string>>> {
   const days: Partial<Record<PncpContractEndpoint, string>> = {};
   for (const endpoint of PNCP_CONTRACT_ENDPOINTS) {
-    const day = await readLastCompletedDay(db, 'CONTRATOS_DIARIA', endpoint);
+    const day = await readLastCompletedDay(db, 'CONTRATOS_DIARIA', endpoint, coverage);
     if (day) {
       days[endpoint] = day;
     }

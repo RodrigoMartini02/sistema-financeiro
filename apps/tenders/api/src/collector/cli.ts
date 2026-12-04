@@ -4,8 +4,8 @@ import { BRAZILIAN_STATES, TENDER_MODALITY_IDS, type BrazilianState } from '../d
 import { PORTAL_API_KEY_VARIABLE, PORTAL_REQUEST_INTERVAL_VARIABLE, readSanctionRequestInterval } from '../services/sanctionSource';
 import { ComprasGovClient } from './comprasGovClient';
 import { CollectorConfigError, databaseHost, loadComprasGovSettings } from './config';
-import { runContractReminders, runContractsBackfill, runContractsDaily } from './contractRuns';
-import { brasiliaDate } from './dates';
+import { contractDailyWindowCompleted, DAILY_MAX_WINDOW_DAYS, runContractReminders, runContractsBackfill, runContractsDaily } from './contractRuns';
+import { addCalendarDays, brasiliaDate } from './dates';
 import { renderFederalProbeReport, runFederalProbe } from './federalProbe';
 import { runFederalCycle, runFederalLoad } from './federalRuns';
 import { errorMessage } from './logger';
@@ -55,6 +55,7 @@ export const CLI_COMMANDS = [
   'collect',
   'cleanup',
   'contracts-daily',
+  'contracts-repair',
   'contracts-backfill',
   'contract-reminders',
   'notices-payload-export',
@@ -83,6 +84,7 @@ export type CliCommand =
         | 'winners-daily';
     }
   | { name: 'reprocess-notifications'; since: string }
+  | { name: 'contracts-repair'; from: string; to: string }
   | { name: 'collect'; modality: number; state: BrazilianState | null; maxPages: number | null }
   | { name: 'contracts-backfill' | 'winners-backfill'; from: string | null; to: string | null; maxMinutes: number | null }
   | {
@@ -135,6 +137,7 @@ const USAGE = [
   '  reprocess-notifications --since AAAA-MM-DD',
   '  collect --modality N [--state UF] [--max-pages N]',
   '  contracts-daily | contract-reminders',
+  '  contracts-repair --from AAAA-MM-DD --to AAAA-MM-DD',
   '  contracts-backfill [--from AAAA-MM-DD] [--to AAAA-MM-DD] [--max-minutes N]',
   '  notices-payload-export',
   '  winners-probe [--day AAAA-MM-DD] [--max-pages N]',
@@ -175,6 +178,7 @@ const OPTIONS_BY_COMMAND: Record<CliCommandName, readonly CliOptionName[]> = {
   'reprocess-notifications': ['since'],
   collect: ['modality', 'state', 'max-pages'],
   'contracts-daily': [],
+  'contracts-repair': ['from', 'to'],
   'contract-reminders': [],
   'contracts-backfill': ['from', 'to', 'max-minutes'],
   'notices-payload-export': [],
@@ -268,6 +272,15 @@ export function parseCliArgs(argv: string[]): CliCommand {
 
   if (name === 'contracts-backfill' || name === 'winners-backfill') {
     return parseBackfillOptions(name, values);
+  }
+
+  if (name === 'contracts-repair') {
+    const from = readOptionalDate(values.from, 'from');
+    const to = readOptionalDate(values.to, 'to');
+    if (!from || !to || from > to || to > addCalendarDays(from, DAILY_MAX_WINDOW_DAYS)) {
+      throw new CliUsageError('Informe --from e --to em ordem, com até 8 dias corridos incluindo as duas datas.');
+    }
+    return { name, from, to };
   }
 
   if (name === 'winners-probe') {
@@ -513,6 +526,8 @@ async function runCommand(context: CollectorContext, command: Exclude<CliCommand
       return runManualCollect(context, command);
     case 'contracts-daily':
       return runContractsDaily(context);
+    case 'contracts-repair':
+      return runContractsDaily(context, { repairWindow: { from: command.from, to: command.to } });
     case 'notices-payload-export':
       return runNoticesPayloadExport(context);
     case 'contract-reminders':
@@ -570,7 +585,10 @@ async function main(): Promise<void> {
 
   try {
     const outcome = await runCommand(context, command);
-    if (outcome && !outcome.skipped && outcome.status === 'FALHA') {
+    if (outcome && (
+      (!outcome.skipped && outcome.status === 'FALHA') ||
+      ((command.name === 'contracts-daily' || command.name === 'contracts-repair') && !contractDailyWindowCompleted(outcome))
+    )) {
       process.exitCode = 1;
     }
     // A exportação pedida à mão que não pôde rodar (sem R2 ou depois da 0088) não é sucesso.

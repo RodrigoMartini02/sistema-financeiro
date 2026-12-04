@@ -1,4 +1,5 @@
 import { and, asc, count, eq, sql } from 'drizzle-orm';
+import type { TenderCoverage } from '../config/coverage';
 import { RequestInputError } from '../utils/requestInput';
 import type { TendersDb } from '../collector/database';
 import { tenderSavedSearches } from '../db/schema';
@@ -50,6 +51,7 @@ type SavedSearchRow = typeof tenderSavedSearches.$inferSelect;
 
 interface Requester {
   accountId: number;
+  coverage?: TenderCoverage;
   userId: number;
 }
 
@@ -141,7 +143,7 @@ function ownedBy(requester: Requester, searchId: number) {
 }
 
 async function withOpenCount(db: TendersDb, requester: Requester, row: SavedSearchRow): Promise<SavedSearchView> {
-  const counts = await countOpenMatchesBySearch(db, requester.accountId, requester.userId, [row.id]);
+  const counts = await countOpenMatchesBySearch(db, requester.accountId, requester.userId, [row.id], requester.coverage);
   return toView(row, counts.get(row.id) ?? 0);
 }
 
@@ -173,7 +175,7 @@ export async function listSavedSearches(db: TendersDb, requester: Requester): Pr
   if (rows.length === 0) {
     return [];
   }
-  const counts = await countOpenMatchesBySearch(db, requester.accountId, requester.userId);
+  const counts = await countOpenMatchesBySearch(db, requester.accountId, requester.userId, undefined, requester.coverage);
   return rows.map((row) => toView(row, counts.get(row.id) ?? 0));
 }
 
@@ -258,6 +260,6 @@ export async function previewSavedSearch(
   criteria: NoticeCriteria,
 ): Promise<{ count: number; items: NoticeListItem[] }> {
   assertValidCriteria(criteria);
-  const result = await searchNotices(db, requester, criteriaOnlyFilters(criteria, PREVIEW_SIZE));
+  const result = await searchNotices(db, requester, criteriaOnlyFilters(criteria, PREVIEW_SIZE), requester.coverage);
   return { count: result.total, items: result.items };
 }

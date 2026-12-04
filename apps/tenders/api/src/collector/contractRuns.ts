@@ -1,4 +1,5 @@
 import { ContractStoreReader } from '../contractStore/reader';
+import { isCoveredPncpRecord } from '../config/coverage';
 import type { CheckedContractTerms, ContractStoreState, PendingTermsContract } from '../contractStore/writer';
 import { ARCHIVE_DATASETS, type RunArchive } from './archive';
 import { assertArchiveHealthy, backfillBlockMinutes, collectionStopReason, DEADLINE_MARGIN_MINUTES, type CollectionLimitReason } from './blockTime';
@@ -254,9 +255,15 @@ async function collectContractQuery(
       const page = next.value;
       tally.recordsRead += page.records.length;
       counts.recordsRead += page.records.length;
-      await archive.append(ARCHIVE_DATASETS.contracts, page.records);
+      const coveredRecords = context.config.coverage === 'municipal'
+        ? page.records.filter((record) => isCoveredPncpRecord(context.config.coverage, record))
+        : page.records;
+      tally.addDetailCount('outsideCoverage', page.records.length - coveredRecords.length);
+      await archive.append(ARCHIVE_DATASETS.contracts, coveredRecords);
       assertArchiveHealthy(archive);
-      await collectContractPage(context, tally, archive, store, page.records, counts, stopAt);
+      if (coveredRecords.length > 0) {
+        await collectContractPage(context, tally, archive, store, coveredRecords, counts, stopAt);
+      }
       context.logger.debug('Página de contratos gravada', {
         endpoint,
         params,
@@ -274,6 +281,7 @@ async function collectContractQuery(
       context.logger.info('Consulta de contratos pausada pelo orçamento de disco', { endpoint });
     } else if (error instanceof PncpRequestError) {
       counts.completed = false;
+      tally.details['pncpInterrupted'] = true;
       tally.addError({ kind: 'request', params, ...error.details, message: error.message });
       context.logger.warn('Consulta de contratos ao PNCP interrompida', { endpoint, params, error });
     } else {
@@ -347,7 +355,7 @@ async function retryPendingTerms(
   stopAt?: number,
 ): Promise<CollectionLimitReason | null> {
   const summary: TermsRetryDetail = {
-    pendingAtStart: await store.writer.countPendingTerms(),
+    pendingAtStart: await store.writer.countPendingTerms(context.config.coverage),
     checked: 0,
     resolved: 0,
     expiryChanged: 0,
@@ -360,7 +368,7 @@ async function retryPendingTerms(
     return null;
   }
 
-  const pending = await store.writer.readPendingTerms(limit, failedInThisRun);
+  const pending = await store.writer.readPendingTerms(limit, failedInThisRun, context.config.coverage);
   const checked: CheckedContractTerms[] = [];
   const expiryChanges: ChangedContractExpiry[] = [];
   let consecutiveFailures = 0;
@@ -417,6 +425,18 @@ export interface DailyOptions {
   termsRetryLimit?: number;
   /** Prazo global da rotina; a coleta deixa a margem de publicação antes dele. */
   deadlineAt?: number;
+  repairWindow?: DailyWindow;
+}
+
+export function contractDailyWindowCompleted(outcome: RunOutcome): boolean {
+  if (outcome.skipped || outcome.status === 'FALHA') {
+    return false;
+  }
+  const queries: unknown = outcome.details['queries'];
+  return Array.isArray(queries) && PNCP_CONTRACT_ENDPOINTS.every((endpoint) =>
+    queries.some((query: unknown) => typeof query === 'object' && query !== null &&
+      'endpoint' in query && query.endpoint === endpoint && 'completed' in query && query.completed === true),
+  );
 }
 
 /**
@@ -435,10 +455,10 @@ export function runContractsDaily(context: CollectorContext, options: DailyOptio
     COLLECTOR_LOCK_KEYS.contracts,
     async (tally, archive, runId) => {
       const today = brasiliaDate(context.now());
-      const lastCompleted = await readLastCompletedDailyDays(context.db);
+      const lastCompleted = options.repairWindow ? {} : await readLastCompletedDailyDays(context.db, context.config.coverage);
       const windows = PNCP_CONTRACT_ENDPOINTS.map((endpoint) => ({
         endpoint,
-        ...dailyContractWindow(today, lastCompleted[endpoint] ?? null),
+        ...(options.repairWindow ?? dailyContractWindow(today, lastCompleted[endpoint] ?? null)),
       }));
       const froms = windows.map((window) => window.from).sort();
       const tos = windows.map((window) => window.to).sort();
@@ -446,6 +466,9 @@ export function runContractsDaily(context: CollectorContext, options: DailyOptio
       tally.details['today'] = today;
       tally.details['period'] = { dataInicial: toPncpDate(froms[0] ?? today), dataFinal: toPncpDate(tos.at(-1) ?? today) };
       tally.details['queries'] = queries;
+      if (options.repairWindow) {
+        tally.details['operation'] = 'repair';
+      }
 
       const store = await RunContractStore.open(context, tally, runId, today);
       const stopAt = options.deadlineAt === undefined ? undefined : options.deadlineAt - DEADLINE_MARGIN_MINUTES * 60_000;
@@ -467,7 +490,7 @@ export function runContractsDaily(context: CollectorContext, options: DailyOptio
             break;
           }
         }
-        if (stoppedBy === null) {
+        if (stoppedBy === null && !options.repairWindow) {
           stoppedBy = await retryPendingTerms(context, tally, archive, store, options.termsRetryLimit ?? TERMS_RETRY_LIMIT, failedTerms, stopAt);
         }
         tally.details['stoppedBy'] = stoppedBy;
@@ -543,6 +566,9 @@ interface CompletedDay {
  * pendente ou sem tempo na rotina, não roda.
  */
 export async function runContractsBackfill(context: CollectorContext, options: BackfillOptions = {}): Promise<RunOutcome> {
+  if (context.config.coverage === 'municipal') {
+    return { skipped: true, reason: 'carga histórica nacional pausada durante a cobertura municipal' };
+  }
   if (!context.storage) {
     context.logger.warn('Carga de contratos não iniciada', { reason: BACKFILL_NOT_STARTED });
     return { skipped: true, reason: BACKFILL_NOT_STARTED };
@@ -667,7 +693,7 @@ export function runContractReminders(context: CollectorContext): Promise<RunOutc
       if (!reader.status().ready) {
         throw new Error('O armazém de contratos não respondeu: os avisos ficam para a próxima execução');
       }
-      const notificationContext = { db: context.db, contractStore: reader, now: context.now, logger: context.logger };
+      const notificationContext = { db: context.db, contractStore: reader, now: context.now, logger: context.logger, coverage: context.config.coverage };
       tally.notificationCount += await notifyContractExpirations(notificationContext, today);
       const competitors = await notifyCompetitorContracts(notificationContext, today);
       tally.notificationCount += competitors.created;

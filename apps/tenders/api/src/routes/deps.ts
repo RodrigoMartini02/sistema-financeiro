@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import type { TenderCoverage } from '../config/coverage';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { TendersDb } from '../collector/database';
 import type { ContractStoreAccess } from '../contractStore/reader';
@@ -17,6 +18,7 @@ import type { SanctionSource } from '../services/sanctionSource';
  */
 export interface TendersApiDeps {
   db: TendersDb;
+  coverage?: TenderCoverage;
   pncpDetails: PncpDetailSource;
   /** A consulta cadastral do CNPJ do perfil da empresa. */
   companyLookup: CompanyLookupSource;

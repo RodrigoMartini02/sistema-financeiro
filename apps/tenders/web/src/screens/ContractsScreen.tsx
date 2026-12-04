@@ -56,7 +56,12 @@ const CONTRACT_DRAWER_STATE: ContractDrawerNavigation = { contractDrawer: true }
 function lastContractsUpdate(status: CollectionStatus | undefined): { at: string | null; failed: boolean } | null {
   const run = status?.latestRuns.find((item) => item.type === 'CONTRATOS_DIARIA');
   if (!run) return null;
-  return { at: run.finishedAt, failed: run.status === 'FALHA' };
+  const queries: unknown = run.details.queries;
+  const incomplete = Array.isArray(queries) && ['contratos', 'contratos-atualizacao'].some((endpoint) =>
+    !queries.some((query: unknown) => typeof query === 'object' && query !== null &&
+      'endpoint' in query && query.endpoint === endpoint && 'completed' in query && query.completed === true),
+  );
+  return { at: run.finishedAt, failed: run.status === 'FALHA' || incomplete };
 }
 
 export function ContractsScreen() {
@@ -290,6 +295,9 @@ export function ContractsScreen() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
               {totalLabel ?? 'Contratos'}
+              {domains.data?.spheres.length === 1 && domains.data.spheres[0]?.id === 'M' && (
+                <span className="text-xs font-normal text-slate-500 dark:text-slate-400">· Cobertura municipal</span>
+              )}
               {results.isFetching && !results.isPending && <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />}
             </p>
             <div className="flex flex-wrap items-center gap-2">
@@ -331,7 +339,7 @@ export function ContractsScreen() {
             className={`text-xs ${lastUpdate?.failed ? 'font-semibold text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'}`}
           >
             Última atualização dos contratos: {lastUpdate?.at ? formatIsoDateTime(lastUpdate.at) : 'ainda não houve coleta'}
-            {lastUpdate?.failed && ' · a última coleta falhou, e os dados podem estar desatualizados.'}
+            {lastUpdate?.failed && ' · a última coleta ficou incompleta, e os dados podem estar desatualizados.'}
           </p>
         </div>
       </div>

@@ -1,4 +1,5 @@
 import { sql, type SQL } from 'drizzle-orm';
+import { noticeCoverageCondition, type TenderCoverage } from '../config/coverage';
 import type { TenderNotificationType, TrackingStatus } from '../domains';
 import type { TendersDb } from './database';
 
@@ -59,8 +60,9 @@ export async function notifyNewNotices(db: TendersDb, noticeIds: number[]): Prom
 }
 
 /** Reprocessamento manual: NOVO_EDITAL dos editais coletados desde a data (AAAA-MM-DD). */
-export async function notifyNewNoticesCollectedSince(db: TendersDb, sinceDate: string): Promise<number> {
-  return insertNewNoticeNotifications(db, sql`e.primeira_coleta_em >= ${sinceDate}::date`);
+export async function notifyNewNoticesCollectedSince(db: TendersDb, sinceDate: string, coverage?: TenderCoverage): Promise<number> {
+  const scope = noticeCoverageCondition(coverage, sql`e.esfera`) ?? sql`true`;
+  return insertNewNoticeNotifications(db, sql`e.primeira_coleta_em >= ${sinceDate}::date AND ${scope}`);
 }
 
 /** EDITAL_ALTERADO para editais atualizados que alguma conta habilitada acompanha. Referência: a data de atualização no PNCP. */
@@ -88,8 +90,9 @@ export async function notifyChangedNotices(db: TendersDb, noticeIds: number[]): 
  * nas próximas 72 h e 24 h. Referência: a data de encerramento, para que um
  * prazo alterado por retificação gere novo lembrete.
  */
-export async function notifyUpcomingDeadlines(db: TendersDb): Promise<number> {
+export async function notifyUpcomingDeadlines(db: TendersDb, coverage?: TenderCoverage): Promise<number> {
   let created = 0;
+  const scope = noticeCoverageCondition(coverage, sql`e.esfera`) ?? sql`true`;
   for (const window of DEADLINE_WINDOWS) {
     const result = await db.execute(sql`
       INSERT INTO licitacoes.notificacao (conta_id, usuario_id, tipo, titulo, mensagem, link, edital_id, referencia)
@@ -101,6 +104,7 @@ export async function notifyUpcomingDeadlines(db: TendersDb): Promise<number> {
         JOIN licitacoes.conta_habilitada h ON h.conta_id = a.conta_id AND licitacoes.fn_conta_com_acesso(h)
         CROSS JOIN LATERAL (${trackedNoticeRecipients}) r
        WHERE a.status = ${PARTICIPATE}
+         AND ${scope}
          AND e.data_encerramento_proposta > now()
          AND e.data_encerramento_proposta <= now() + make_interval(hours => ${window.hours})
       ON CONFLICT DO NOTHING`);

@@ -30,7 +30,7 @@ export function savedSearchRoutes(deps: TendersApiDeps): Router {
   });
   const requesterOf = (req: Parameters<typeof tenderAccessOf>[0]) => {
     const access = tenderAccessOf(req);
-    return { accountId: access.account.id, userId: access.userId };
+    return { accountId: access.account.id, userId: access.userId, coverage: deps.coverage };
   };
 
   router.get(

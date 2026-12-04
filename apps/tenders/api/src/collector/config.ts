@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
 import { BRAZILIAN_STATES, DEFAULT_COLLECTED_MODALITIES, TENDER_MODALITY_IDS, type BrazilianState } from '../domains';
 import { LOG_LEVELS, type LogLevel } from './logger';
+import { readTenderCoverage, type TenderCoverage } from '../config/coverage';
 
 // Configuração do coletor, só por variáveis de ambiente (seção 6.2 do escopo).
 // A URL do banco é obrigatória; as do PNCP têm padrão.
@@ -89,6 +90,7 @@ export interface StorageSettings {
 
 export interface CollectorConfig {
   databaseUrl: string;
+  coverage: TenderCoverage;
   pncp: PncpSettings;
   contracts: ContractsSettings;
   comprasGov: ComprasGovSettings;
@@ -285,8 +287,10 @@ export function loadStorageSettings(env: NodeJS.ProcessEnv, databaseUrl: string)
 /** Lê e valida as variáveis do coletor. Variável vazia vale como não informada. */
 export function loadCollectorConfig(env: NodeJS.ProcessEnv): CollectorConfig {
   const values = parseOrThrow(collectorEnvSchema, readEnv(env, Object.keys(collectorEnvSchema.shape)));
+  const storage = loadStorageSettings(env, values.TENDERS_COLLECTOR_DATABASE_URL);
   return {
     databaseUrl: values.TENDERS_COLLECTOR_DATABASE_URL,
+    coverage: readTenderCoverage(env, storage?.prefix === PRODUCTION_STORAGE_PREFIX ? 'municipal' : 'national'),
     pncp: {
       baseUrl: values.PNCP_BASE_URL.replace(/\/+$/, ''),
       modalities: values.PNCP_MODALITIES,
@@ -318,7 +322,7 @@ export function loadCollectorConfig(env: NodeJS.ProcessEnv): CollectorConfig {
       duckDbMemoryMb: values.TENDERS_DUCKDB_MEMORY_MB ?? null,
       diskLimitBytes: values.TENDERS_DISK_LIMIT_MB === undefined ? null : values.TENDERS_DISK_LIMIT_MB * BYTES_PER_MEGABYTE,
     },
-    storage: loadStorageSettings(env, values.TENDERS_COLLECTOR_DATABASE_URL),
+    storage,
     logLevel: values.TENDERS_COLLECTOR_LOG_LEVEL,
   };
 }

@@ -1,7 +1,8 @@
 import type { DuckDBConnection } from '@duckdb/node-api';
 import { requireCnpjFormat } from '../cnpj';
 import { SqlParameters, activeContractCondition } from './criteria';
-import { integerOf, sqlLiteral, textOrNull } from './duckdb';
+import type { TenderCoverage } from '../config/coverage';
+import { contractCoverageCondition, integerOf, sqlLiteral, textOrNull } from './duckdb';
 import { isContractKey } from './layout';
 
 // Consultas do armazém para os concorrentes monitorados (plano .plans/licitacoes-4-concorrentes-monitorados.md): o
@@ -88,6 +89,7 @@ export async function queryContractsPublishedSince(
   connection: DuckDBConnection,
   cnpjs: readonly string[],
   sinceDay: string,
+  coverage?: TenderCoverage,
 ): Promise<PublishedContract[]> {
   if (cnpjs.length === 0) {
     return [];
@@ -97,8 +99,9 @@ export async function queryContractsPublishedSince(
   const result = await connection.runAndReadAll(
     `SELECT numero_controle_pncp AS chave, objeto, fornecedor_documento AS cnpj, fornecedor_nome AS nome,
             substr(data_publicacao_pncp, 1, 10) AS dia
-       FROM fornecedor
+       FROM ${coverage === 'municipal' ? 'contratos' : 'fornecedor'}
       WHERE fornecedor_documento IN (${cnpjLiterals(cnpjs)}) AND data_publicacao_pncp >= ${since}
+        AND ${contractCoverageCondition(coverage)}
       ORDER BY fornecedor_documento, data_publicacao_pncp, numero_controle_pncp`,
     params.values,
   );

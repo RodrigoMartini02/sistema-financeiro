@@ -45,7 +45,7 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
       if (filters.sort === 'relevance' && criteria.terms.length === 0) {
         throw new RequestInputError('Ordenar por relevância exige termos de busca.');
       }
-      const result = await searchNotices(deps.db, { accountId: access.account.id, userId: access.userId }, { ...filters, criteria });
+      const result = await searchNotices(deps.db, { accountId: access.account.id, userId: access.userId }, { ...filters, criteria }, deps.coverage);
       res.json({
         success: true,
         data: {

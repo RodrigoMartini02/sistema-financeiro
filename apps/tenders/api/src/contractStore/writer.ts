@@ -7,7 +7,8 @@ import type { CollectorLogger } from '../collector/logger';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import type { CollectorResourceBudget } from '../collector/resourceBudget';
 import type { ObjectStorage } from '../objectStorage';
-import { openDuckDb, parquetList, sqlLiteral, toDuckDbPath } from './duckdb';
+import type { TenderCoverage } from '../config/coverage';
+import { contractCoverageCondition, openDuckDb, parquetList, sqlLiteral, toDuckDbPath } from './duckdb';
 import {
   CONTRACT_DATASETS,
   FILES_FOLDER,
@@ -179,7 +180,7 @@ const parquetOptions = `FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE ${ROW_G
 // PNCP falhou nos termos, na coleta diária ou na carga. As datas do PNCP são
 // texto (AAAA-MM-DDTHH:mm:ss...), e só os 19 primeiros caracteres contam.
 const PENDING_TERMS_COLUMNS =
-  'numero_controle_pncp, orgao_cnpj, ano_contrato, sequencial_contrato, objeto, vigencia_fim_original, vencimento, data_atualizacao_global, data_publicacao_pncp, aditivos_referencia';
+  'numero_controle_pncp, orgao_cnpj, ano_contrato, sequencial_contrato, objeto, vigencia_fim_original, vencimento, data_atualizacao_global, data_publicacao_pncp, aditivos_referencia, esfera';
 const PENDING_TERMS_CONDITION = `data_atualizacao_global IS NOT NULL
   AND date_diff('second', try_cast(left(data_publicacao_pncp, 19) AS TIMESTAMP), try_cast(left(data_atualizacao_global, 19) AS TIMESTAMP)) > 86400
   AND aditivos_referencia IS DISTINCT FROM left(data_atualizacao_global, 19)`;
@@ -377,10 +378,10 @@ export class ContractStoreWriter {
   }
 
   /** Total de contratos com termos pendentes (para os detalhes da reconsulta). */
-  async countPendingTerms(): Promise<number> {
+  async countPendingTerms(coverage?: TenderCoverage): Promise<number> {
     this.assertWorkReady();
     const result = await this.connection.runAndReadAll(
-      `SELECT count(*)::INTEGER FROM ${this.currentRows(PENDING_TERMS_COLUMNS)} WHERE ${PENDING_TERMS_CONDITION}`,
+      `SELECT count(*)::INTEGER FROM ${this.currentRows(PENDING_TERMS_COLUMNS)} WHERE ${PENDING_TERMS_CONDITION} AND ${contractCoverageCondition(coverage)}`,
     );
     return Number(result.getRows()[0]?.[0] ?? 0);
   }
@@ -390,14 +391,14 @@ export class ContractStoreWriter {
    * mais nova, menos os indicados (os que falharam na própria execução: esses
    * voltam no dia seguinte).
    */
-  async readPendingTerms(limit: number, excludedControlNumbers: readonly string[]): Promise<PendingTermsContract[]> {
+  async readPendingTerms(limit: number, excludedControlNumbers: readonly string[], coverage?: TenderCoverage): Promise<PendingTermsContract[]> {
     this.assertWorkReady();
     const notExcluded =
       excludedControlNumbers.length > 0 ? `AND numero_controle_pncp NOT IN (${excludedControlNumbers.map(sqlLiteral).join(', ')})` : '';
     const result = await this.connection.runAndReadAll(`
       SELECT numero_controle_pncp, orgao_cnpj, ano_contrato, sequencial_contrato, objeto, vigencia_fim_original, vencimento
         FROM ${this.currentRows(PENDING_TERMS_COLUMNS)}
-       WHERE ${PENDING_TERMS_CONDITION} ${notExcluded}
+       WHERE ${PENDING_TERMS_CONDITION} AND ${contractCoverageCondition(coverage)} ${notExcluded}
        ORDER BY left(data_atualizacao_global, 19), numero_controle_pncp
        LIMIT ${Math.trunc(limit)}`);
     return result.getRowObjectsJson().map((row) => ({

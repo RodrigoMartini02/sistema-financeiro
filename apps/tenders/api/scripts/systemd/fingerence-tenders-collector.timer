@@ -1,0 +1,9 @@
+[Unit]
+Description=Agendamento diário da coleta de Licitações às 19h de Brasília
+
+[Timer]
+OnCalendar=*-*-* 19:00:00 America/Sao_Paulo
+Persistent=true
+
+[Install]
+WantedBy=timers.target

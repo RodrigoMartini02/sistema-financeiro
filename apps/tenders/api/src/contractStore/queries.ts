@@ -9,7 +9,8 @@ import {
   type ContractListDataset,
   type PhrasedContractCriteria,
 } from './criteria';
-import { integerOf, sqlLiteral } from './duckdb';
+import type { TenderCoverage } from '../config/coverage';
+import { contractCoverageCondition, integerOf, sqlLiteral } from './duckdb';
 import { columnList, fromStoreRecord, isContractKey, type StoredContract } from './layout';
 
 // As consultas que a API e os avisos fazem no armazém de contratos (plano
@@ -220,9 +221,14 @@ export async function contractExists(connection: DuckDBConnection, key: string):
 }
 
 /** Quantos vigentes batem com os critérios (o total "vigentes agora" das buscas salvas). */
-export async function countActiveContracts(connection: DuckDBConnection, phrased: PhrasedContractCriteria, today: string): Promise<number> {
+export async function countActiveContracts(
+  connection: DuckDBConnection,
+  phrased: PhrasedContractCriteria,
+  today: string,
+  coverage?: TenderCoverage,
+): Promise<number> {
   const params = new SqlParameters();
-  const where = [contractCriteriaCondition(phrased, params), activeContractCondition(today, params)].join(' AND ');
+  const where = [contractCriteriaCondition(phrased, params), activeContractCondition(today, params), contractCoverageCondition(coverage)].join(' AND ');
   const result = await connection.runAndReadAll(`SELECT count(*)::INTEGER FROM vigentes WHERE ${where}`, params.values);
   return integerOf(result.getRows()[0]?.[0]);
 }
@@ -246,12 +252,14 @@ async function readExpiring(
   today: string,
   window: DayWindow,
   condition: (params: SqlParameters) => string,
+  coverage?: TenderCoverage,
 ): Promise<ExpiringContract[]> {
   const params = new SqlParameters();
   const day = params.add(today);
   const where = [
     `vencimento BETWEEN ${day}::DATE + ${Math.trunc(window.from)} AND ${day}::DATE + ${Math.trunc(window.to)}`,
     condition(params),
+    contractCoverageCondition(coverage),
   ].join(' AND ');
   const result = await connection.runAndReadAll(
     `SELECT numero_controle_pncp, vencimento, objeto FROM vigentes WHERE ${where} ORDER BY vencimento, numero_controle_pncp`,
@@ -291,6 +299,7 @@ export async function summarizeExpiring(
   connection: DuckDBConnection,
   today: string,
   sources: { criteria: readonly PhrasedContractCriteria[]; keys: readonly string[] },
+  coverage?: TenderCoverage,
 ): Promise<ExpiringSummary> {
   const params = new SqlParameters();
   const sourceConditions = sources.criteria.map((phrased) => `(${contractCriteriaCondition(phrased, params)})`);
@@ -309,7 +318,8 @@ export async function summarizeExpiring(
             count(*) FILTER (WHERE vencimento <= ${day}::DATE + 60)::INTEGER AS ate_60,
             count(*)::INTEGER AS ate_90
        FROM vigentes
-      WHERE vencimento BETWEEN ${day}::DATE AND ${day}::DATE + ${EXPIRING_SUMMARY_DAYS} AND (${sourceConditions.join(' OR ')})
+      WHERE vencimento BETWEEN ${day}::DATE AND ${day}::DATE + ${EXPIRING_SUMMARY_DAYS}
+        AND (${sourceConditions.join(' OR ')}) AND ${contractCoverageCondition(coverage)}
       GROUP BY categoria_id, categoria_nome
       ORDER BY ate_90 DESC, categoria_nome`,
     params.values,
@@ -333,8 +343,9 @@ export function readExpiringByCriteria(
   today: string,
   window: DayWindow,
   phrased: PhrasedContractCriteria,
+  coverage?: TenderCoverage,
 ): Promise<ExpiringContract[]> {
-  return readExpiring(connection, today, window, (params) => contractCriteriaCondition(phrased, params));
+  return readExpiring(connection, today, window, (params) => contractCriteriaCondition(phrased, params), coverage);
 }
 
 /** Vigentes que vencem na janela entre os contratos indicados (os favoritos). */
@@ -343,10 +354,11 @@ export function readExpiringByKeys(
   today: string,
   window: DayWindow,
   keys: readonly string[],
+  coverage?: TenderCoverage,
 ): Promise<ExpiringContract[]> {
   const literals = keyLiterals(keys);
   if (literals === '') {
     return Promise.resolve([]);
   }
-  return readExpiring(connection, today, window, () => `numero_controle_pncp IN (${literals})`);
+  return readExpiring(connection, today, window, () => `numero_controle_pncp IN (${literals})`, coverage);
 }

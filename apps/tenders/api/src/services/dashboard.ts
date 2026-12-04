@@ -1,4 +1,5 @@
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { noticeCoverageCondition, type TenderCoverage } from '../config/coverage';
 import type { TendersDb } from '../collector/database';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import { tenderTrackingHistory, tenderTrackings } from '../db/schema';
@@ -72,7 +73,7 @@ interface TrackingByModality {
   closingIn7Days: number;
 }
 
-async function readTrackings(db: TendersDb, accountId: number): Promise<TrackingByModality[]> {
+async function readTrackings(db: TendersDb, accountId: number, coverage?: TenderCoverage): Promise<TrackingByModality[]> {
   const isActive = inArray(tenderTrackings.status, [...ACTIVE_TRACKING]);
   return db
     .select({
@@ -88,11 +89,11 @@ async function readTrackings(db: TendersDb, accountId: number): Promise<Tracking
     })
     .from(tenderTrackings)
     .innerJoin(searchedNotice, eq(searchedNotice.id, tenderTrackings.noticeId))
-    .where(eq(tenderTrackings.accountId, accountId))
+    .where(and(eq(tenderTrackings.accountId, accountId), noticeCoverageCondition(coverage, searchedNotice.governmentSphere)))
     .groupBy(searchedNotice.modalityId);
 }
 
-async function readFunnel(db: TendersDb, accountId: number): Promise<DashboardView['funnel']> {
+async function readFunnel(db: TendersDb, accountId: number, coverage?: TenderCoverage): Promise<DashboardView['funnel']> {
   const [row] = await db
     .select({
       tracked: sql<number>`count(DISTINCT ${tenderTrackingHistory.noticeId})`.mapWith(Number),
@@ -110,6 +111,7 @@ async function readFunnel(db: TendersDb, accountId: number): Promise<DashboardVi
     .where(
       and(
         eq(tenderTrackingHistory.accountId, accountId),
+        noticeCoverageCondition(coverage, searchedNotice.governmentSphere),
         inArray(tenderTrackingHistory.newStatus, [...ACTIVE_TRACKING]),
         sql`${tenderTrackingHistory.createdAt} >= now() - ${`${FUNNEL_DAYS} days`}::interval`,
       ),
@@ -117,7 +119,7 @@ async function readFunnel(db: TendersDb, accountId: number): Promise<DashboardVi
   return { tracked: row?.tracked ?? 0, participating: row?.participating ?? 0, participated: row?.participated ?? 0 };
 }
 
-async function readDeadlineLoad(db: TendersDb, accountId: number, today: string): Promise<DashboardView['deadlineLoad']> {
+async function readDeadlineLoad(db: TendersDb, accountId: number, today: string, coverage?: TenderCoverage): Promise<DashboardView['deadlineLoad']> {
   const weekOfDeadline = sql<number>`(((${searchedNotice.proposalClosesAt} AT TIME ZONE 'America/Sao_Paulo')::date - ${today}::date) / ${WEEK_DAYS})::int`;
   const rows = await db
     .select({ week: weekOfDeadline, total: sql<number>`count(*)`.mapWith(Number) })
@@ -126,6 +128,7 @@ async function readDeadlineLoad(db: TendersDb, accountId: number, today: string)
     .where(
       and(
         eq(tenderTrackings.accountId, accountId),
+        noticeCoverageCondition(coverage, searchedNotice.governmentSphere),
         inArray(tenderTrackings.status, [...ACTIVE_TRACKING]),
         openCondition,
         lt(searchedNotice.proposalClosesAt, startOfBrasiliaDay(addCalendarDays(today, DEADLINE_WEEKS * WEEK_DAYS))),
@@ -183,14 +186,14 @@ export function buildModalityCards(market: MarketView, trackings: readonly Track
     });
 }
 
-export async function readDashboard(db: TendersDb, requester: Requester, now: Date): Promise<DashboardView> {
+export async function readDashboard(db: TendersDb, requester: Requester, now: Date, coverage?: TenderCoverage): Promise<DashboardView> {
   const today = brasiliaDate(now);
   const [market, trackings, funnel, deadlineLoad, matches, lastUpdate] = await Promise.all([
-    readMarket(db, now),
-    readTrackings(db, requester.accountId),
-    readFunnel(db, requester.accountId),
-    readDeadlineLoad(db, requester.accountId, today),
-    summarizeOpenMatches(db, requester.accountId, requester.userId),
+    readMarket(db, now, coverage),
+    readTrackings(db, requester.accountId, coverage),
+    readFunnel(db, requester.accountId, coverage),
+    readDeadlineLoad(db, requester.accountId, today, coverage),
+    summarizeOpenMatches(db, requester.accountId, requester.userId, coverage),
     readLastDataUpdate(db),
   ]);
 

@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { MUNICIPAL_SPHERE, type TenderCoverage } from '../config/coverage';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
 import { contractListDataset, phraseContractCriteria } from '../contractStore/criteria';
@@ -27,6 +28,7 @@ import { termsQuery, type Paginated, type SearchRequester } from './noticeSearch
 /** O que as buscas de contratos usam: o Postgres, o armazém e o relógio. */
 export interface ContractContext {
   db: TendersDb;
+  coverage?: TenderCoverage;
   contractStore: ContractStoreAccess;
   now: () => Date;
 }
@@ -191,6 +193,10 @@ export async function searchContracts(
   requester: SearchRequester,
   filters: ContractSearchFilters,
 ): Promise<Paginated<ContractListItem>> {
+  if (context.coverage === 'municipal' && filters.spheres.length > 0 && !filters.spheres.includes(MUNICIPAL_SPHERE)) {
+    return { items: [], page: filters.page, perPage: filters.perPage, total: 0, totalPages: 0 };
+  }
+  const spheres = context.coverage === 'municipal' ? [MUNICIPAL_SPHERE] : filters.spheres;
   const today = brasiliaDate(context.now());
   const phrased = await phraseContractCriteria(postgresSearchPhrases(context.db), filters.criteria);
   const keys = filters.favoritesOnly ? await listFavoriteKeys(context.db, requester) : null;
@@ -199,12 +205,12 @@ export async function searchContracts(
 
   const { rows, total } = await context.contractStore.query((connection) =>
     queryContractPage(connection, {
-      dataset: contractListDataset(phrased, { allContracts, numberGroups: filters.numberGroups, spheres: filters.spheres }),
+      dataset: contractListDataset(phrased, { allContracts, numberGroups: filters.numberGroups, spheres }),
       phrased,
       activeOn: allContracts ? null : today,
       keys,
       contractTypes: filters.contractTypes,
-      spheres: filters.spheres,
+      spheres,
       numberGroups: filters.numberGroups,
       contractYear: filters.contractYear,
       publishedFrom: filters.publishedFrom,

@@ -15,13 +15,13 @@ import { paginationQuery } from './validators';
 
 export function overviewRoutes(deps: TendersApiDeps): Router {
   const router = Router();
-  const readDomainLists = createDomainListsReader(deps.db);
+  const readDomainLists = createDomainListsReader(deps.db, Date.now, deps.coverage);
 
   router.get(
     '/dashboard',
     tenderRoute('Tender dashboard failed:', 'Não foi possível carregar o painel agora.', async (req, res) => {
       const access = tenderAccessOf(req);
-      res.json({ success: true, data: await readDashboard(deps.db, { accountId: access.account.id, userId: access.userId }, deps.now()) });
+      res.json({ success: true, data: await readDashboard(deps.db, { accountId: access.account.id, userId: access.userId }, deps.now(), deps.coverage) });
     }),
   );
 
@@ -44,7 +44,7 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
   router.get(
     '/collection/status',
     tenderRoute('Tender collection status failed:', 'Não foi possível carregar o status da coleta agora.', async (_req, res) => {
-      res.json({ success: true, data: await readCollectionOverview(deps.db, deps.contractStore, deps.now()) });
+      res.json({ success: true, data: await readCollectionOverview(deps.db, deps.contractStore, deps.now(), deps.coverage) });
     }),
   );
 

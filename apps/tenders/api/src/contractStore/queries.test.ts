@@ -202,6 +202,17 @@ test('janelas de vencimento: as duas pontas entram; critérios ou chaves; na ord
   assert.deepEqual(await byKeys(['lixo'], { from: 0, to: 30 }), []);
 });
 
+test('a cobertura municipal restringe contagens, painel e lembretes dos contratos arquivados', async () => {
+  const criteria = await phrased();
+  await store.reader.query(async (connection) => {
+    assert.equal(await countActiveContracts(connection, criteria, TODAY, 'municipal'), 1);
+    const expiring = await readExpiringByKeys(connection, TODAY, { from: 0, to: 90 }, [key(1), key(2), key(3)], 'municipal');
+    assert.deepEqual(expiring.map((row) => row.controlNumber), [key(1)]);
+    const summary = await summarizeExpiring(connection, TODAY, { criteria: [criteria], keys: [key(2), key(3)] }, 'municipal');
+    assert.equal(summary.within90Days, 1);
+  });
+});
+
 test('resumo dos que vencem: janelas acumuladas de 30, 60 e 90 dias, por categoria, com fontes em OU sem repetir', async () => {
   const summaryStore = await openTestContractStore([
     sampleContract(1, { contractObject: 'Limpeza predial', expiresOn: day(10) }),

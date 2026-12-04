@@ -45,7 +45,7 @@ export async function readExpiringContracts(context: ContractContext, requester:
   const phrased = await Promise.all(searches.map((search) => phraseContractCriteria(phrases, contractSavedSearchCriteria(search))));
   const today = brasiliaDate(context.now());
   const summary = await context.contractStore.query((connection) =>
-    summarizeExpiring(connection, today, { criteria: phrased, keys: favoriteKeys }),
+    summarizeExpiring(connection, today, { criteria: phrased, keys: favoriteKeys }, context.coverage),
   );
   return { ...summary, sources };
 }

@@ -1,4 +1,5 @@
 import { sql, type SQL } from 'drizzle-orm';
+import { noticeCoverageCondition, type TenderCoverage } from '../config/coverage';
 import type { TendersDb } from '../collector/database';
 
 // Editais abertos que batem com as buscas salvas do usuário na conta: o total
@@ -30,11 +31,14 @@ function searchesWithQueries(scope: SearchesScope): SQL {
      WHERE b.conta_id = ${scope.accountId} AND b.usuario_id = ${scope.userId} ${onlyActive} ${onlyIds}`;
 }
 
-const MATCHES_SEARCH = sql`
+function matchesSearch(coverage?: TenderCoverage): SQL {
+  return sql`
   licitacoes.fn_edital_atende_criterios(
     e, bs.consulta, bs.exclusao, bs.ufs, bs.municipios, bs.orgaos, bs.modalidades,
     bs.valor_min, bs.valor_max, bs.incluir_sem_valor, bs.apenas_srp)
-  AND licitacoes.fn_edital_aberto(e)`;
+  AND licitacoes.fn_edital_aberto(e)
+  AND ${noticeCoverageCondition(coverage, sql`e.esfera`) ?? sql`true`}`;
+}
 
 /** Editais abertos que batem com cada busca, por id da busca (inclui as inativas, quando pedidas). */
 export async function countOpenMatchesBySearch(
@@ -42,14 +46,15 @@ export async function countOpenMatchesBySearch(
   accountId: number,
   userId: number,
   searchIds?: number[],
+  coverage?: TenderCoverage,
 ): Promise<Map<number, number>> {
   const result = await db.execute<{ id: string; open_count: string }>(sql`
     WITH buscas AS MATERIALIZED (${searchesWithQueries({ accountId, userId, onlyActive: false, searchIds })})
     SELECT bs.id,
            (SELECT count(*) FROM licitacoes.edital e
-             WHERE bs.consulta IS NOT NULL AND e.busca_tsv @@ bs.consulta AND ${MATCHES_SEARCH})
+             WHERE bs.consulta IS NOT NULL AND e.busca_tsv @@ bs.consulta AND ${matchesSearch(coverage)})
          + (SELECT count(*) FROM licitacoes.edital e
-             WHERE bs.consulta IS NULL AND ${MATCHES_SEARCH}) AS open_count
+             WHERE bs.consulta IS NULL AND ${matchesSearch(coverage)}) AS open_count
       FROM buscas bs`);
   return new Map(result.rows.map((row) => [Number(row.id), Number(row.open_count)]));
 }
@@ -62,7 +67,7 @@ export interface OpenMatchesSummary {
 }
 
 /** Resumo do painel pelas buscas salvas ativas do usuário na conta. */
-export async function summarizeOpenMatches(db: TendersDb, accountId: number, userId: number): Promise<OpenMatchesSummary> {
+export async function summarizeOpenMatches(db: TendersDb, accountId: number, userId: number, coverage?: TenderCoverage): Promise<OpenMatchesSummary> {
   const result = await db.execute<{ new_today: string; open_by_state: Array<{ state: string; count: number }> }>(sql`
     WITH buscas AS MATERIALIZED (${searchesWithQueries({ accountId, userId, onlyActive: true })}),
     casados AS (
@@ -70,10 +75,10 @@ export async function summarizeOpenMatches(db: TendersDb, accountId: number, use
         FROM buscas bs
         CROSS JOIN LATERAL (
           SELECT e.id, e.uf, e.primeira_coleta_em FROM licitacoes.edital e
-           WHERE bs.consulta IS NOT NULL AND e.busca_tsv @@ bs.consulta AND ${MATCHES_SEARCH}
+           WHERE bs.consulta IS NOT NULL AND e.busca_tsv @@ bs.consulta AND ${matchesSearch(coverage)}
           UNION ALL
           SELECT e.id, e.uf, e.primeira_coleta_em FROM licitacoes.edital e
-           WHERE bs.consulta IS NULL AND ${MATCHES_SEARCH}
+           WHERE bs.consulta IS NULL AND ${matchesSearch(coverage)}
         ) m
     )
     SELECT

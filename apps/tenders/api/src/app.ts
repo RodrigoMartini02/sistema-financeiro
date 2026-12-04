@@ -45,7 +45,7 @@ export function createTendersApp({ api, auth, checkDatabase, env }: TendersAppDe
   app.get('/health', async (_req, res) => {
     try {
       await checkDatabase();
-      res.json({ status: 'ok', service: 'tenders-api', database: 'connected' });
+      res.json({ status: 'ok', service: 'tenders-api', database: 'connected', coverage: api.coverage });
     } catch {
       res.status(503).json({ status: 'error', service: 'tenders-api', database: 'disconnected' });
     }

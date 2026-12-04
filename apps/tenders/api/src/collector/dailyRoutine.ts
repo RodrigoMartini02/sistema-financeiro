@@ -1,5 +1,6 @@
+import { setTimeout as wait } from 'node:timers/promises';
 import { databaseHost } from './config';
-import { runContractReminders, runContractsBackfill, runContractsDaily } from './contractRuns';
+import { contractDailyWindowCompleted, runContractReminders, runContractsBackfill, runContractsDaily } from './contractRuns';
 import { FEDERAL_STEPS, WINNERS_STEPS, dailyJobSteps, type DailyJobStep } from './dailyRoutineSteps';
 import { runFederalCycle, runFederalLoad } from './federalRuns';
 import { createCollectorLogger } from './logger';
@@ -40,6 +41,7 @@ const TENDERS_RUNS: Record<DailyJobStep, (context: CollectorContext, limits: Ste
  * sobrar (menos a folga de cada bloco), e uma etapa sem tempo é pulada, sem falhar.
  */
 const ROUTINE_DEADLINE_MINUTES = 690;
+const CONTRACT_RETRY_DELAY_MS = 15 * 60_000;
 const BYTES_PER_MB = 1024 * 1024;
 
 export type StepResult = 'success' | 'skipped';
@@ -80,6 +82,10 @@ function storageDifference(after: ObjectStorageMetrics | null, before: ObjectSto
  * motivo no log (os comandos da CLI funcionam sempre).
  */
 export async function runTendersStep(step: DailyJobStep, context: CollectorContext, limits: StepLimits): Promise<StepResult> {
+  if (context.config.coverage === 'municipal' && (FEDERAL_STEPS.has(step) || WINNERS_STEPS.has(step))) {
+    context.logger.info('Etapa fora da cobertura municipal', { step });
+    return 'skipped';
+  }
   if (WINNERS_STEPS.has(step) && !context.config.winners.enabled) {
     context.logger.info('Vencedores desligados: etapa pulada', { step });
     return 'skipped';
@@ -88,7 +94,20 @@ export async function runTendersStep(step: DailyJobStep, context: CollectorConte
     context.logger.info('Contratos federais desligados: etapa pulada', { step });
     return 'skipped';
   }
-  const outcome = await TENDERS_RUNS[step](context, limits);
+  const run = TENDERS_RUNS[step];
+  let outcome = await run(context, limits);
+  if (step === 'tenders-contracts-daily' && !contractDailyWindowCompleted(outcome)) {
+    if (!outcome.skipped && outcome.details['pncpInterrupted'] === true &&
+        context.now().getTime() + CONTRACT_RETRY_DELAY_MS + 30 * 60_000 < limits.deadlineAt) {
+      context.logger.warn('Consultas de contratos incompletas no PNCP. Nova tentativa em 15 minutos', { runId: outcome.runId });
+      await wait(CONTRACT_RETRY_DELAY_MS);
+      outcome = await run(context, limits);
+    }
+    if (!contractDailyWindowCompleted(outcome)) {
+      const detail = outcome.skipped ? outcome.reason : `execução ${outcome.runId}`;
+      throw new Error(`A coleta de contratos ficou com consultas incompletas (${detail})`);
+    }
+  }
   if (outcome.skipped) {
     context.logger.warn('Etapa pulada', { step, reason: outcome.reason });
     return 'skipped';

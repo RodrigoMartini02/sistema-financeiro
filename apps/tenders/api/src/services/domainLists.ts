@@ -1,4 +1,5 @@
 import { asc, isNotNull, and } from 'drizzle-orm';
+import { isCoveredSphere, noticeCoverageCondition, type TenderCoverage } from '../config/coverage';
 import type { TendersDb } from '../collector/database';
 import {
   BRAZILIAN_STATES,
@@ -33,7 +34,7 @@ export interface DomainLists {
   modalities: typeof TENDER_MODALITIES;
   situations: typeof TENDER_SITUATIONS;
   /** Esfera do órgão (filtro de Editais e de Contratos). */
-  spheres: typeof GOVERNMENT_SPHERES;
+  spheres: ReadonlyArray<(typeof GOVERNMENT_SPHERES)[number]>;
   states: typeof BRAZILIAN_STATES;
   trackingStatuses: typeof TRACKING_STATUSES;
   contractCategories: typeof CONTRACT_CATEGORIES;
@@ -50,7 +51,7 @@ export interface DomainLists {
   municipalities: Municipality[];
 }
 
-async function readOpenMunicipalities(db: TendersDb): Promise<Municipality[]> {
+async function readOpenMunicipalities(db: TendersDb, coverage?: TenderCoverage): Promise<Municipality[]> {
   const rows = await db
     .selectDistinctOn([searchedNotice.cityIbgeCode], {
       code: searchedNotice.cityIbgeCode,
@@ -58,7 +59,7 @@ async function readOpenMunicipalities(db: TendersDb): Promise<Municipality[]> {
       state: searchedNotice.state,
     })
     .from(searchedNotice)
-    .where(and(isNotNull(searchedNotice.cityIbgeCode), openCondition))
+    .where(and(isNotNull(searchedNotice.cityIbgeCode), openCondition, noticeCoverageCondition(coverage, searchedNotice.governmentSphere)))
     .orderBy(asc(searchedNotice.cityIbgeCode), asc(searchedNotice.cityName));
   return rows
     .flatMap((row) => (row.code ? [{ code: row.code, name: row.name ?? '', state: row.state?.trim() ?? '' }] : []))
@@ -66,16 +67,16 @@ async function readOpenMunicipalities(db: TendersDb): Promise<Municipality[]> {
 }
 
 /** Leitor com cache próprio dos municípios; cada roteador (e cada teste) cria o seu. */
-export function createDomainListsReader(db: TendersDb, now: () => number = Date.now): () => Promise<DomainLists> {
+export function createDomainListsReader(db: TendersDb, now: () => number = Date.now, coverage?: TenderCoverage): () => Promise<DomainLists> {
   let cached: { expiresAt: number; municipalities: Municipality[] } | null = null;
   return async () => {
     if (!cached || cached.expiresAt <= now()) {
-      cached = { expiresAt: now() + MUNICIPALITIES_CACHE_MS, municipalities: await readOpenMunicipalities(db) };
+      cached = { expiresAt: now() + MUNICIPALITIES_CACHE_MS, municipalities: await readOpenMunicipalities(db, coverage) };
     }
     return {
       modalities: TENDER_MODALITIES,
       situations: TENDER_SITUATIONS,
-      spheres: GOVERNMENT_SPHERES,
+      spheres: GOVERNMENT_SPHERES.filter(({ id }) => isCoveredSphere(coverage, id)),
       states: BRAZILIAN_STATES,
       trackingStatuses: TRACKING_STATUSES,
       contractCategories: CONTRACT_CATEGORIES,

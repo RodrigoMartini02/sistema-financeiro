@@ -29,6 +29,15 @@ test('contracts-cleanup saiu: os contratos encerrados ficam na base', () => {
   assertUsageError(['contracts-cleanup'], /Comando desconhecido/);
 });
 
+test('reparo dos contratos exige um intervalo válido e limitado', () => {
+  assert.deepEqual(parseCliArgs(['contracts-repair', '--from', '2026-11-06', '--to', '2026-11-13']), {
+    name: 'contracts-repair', from: '2026-11-06', to: '2026-11-13',
+  });
+  assertUsageError(['contracts-repair', '--from', '2026-11-06'], /Informe --from e --to/);
+  assertUsageError(['contracts-repair', '--from', '2026-11-13', '--to', '2026-11-06'], /em ordem/);
+  assertUsageError(['contracts-repair', '--from', '2026-11-06', '--to', '2026-11-14'], /até 8 dias/);
+});
+
 test('contracts-backfill: faixa e tempo opcionais', () => {
   assert.deepEqual(parseCliArgs(['contracts-backfill']), { name: 'contracts-backfill', from: null, to: null, maxMinutes: null });
   assert.deepEqual(

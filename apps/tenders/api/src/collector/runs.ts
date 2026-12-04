@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { isCoveredSphere } from '../config/coverage';
 import type { CollectionRunDetails } from '../db/schema';
 import type { CollectionRunStatus, CollectionRunType } from '../domains';
 import { readManifest } from '../contractStore/manifest';
@@ -142,6 +143,7 @@ export async function withCollectionRun(
   try {
     const runId = await startCollectionRun(context.db, type);
     const tally = new RunTally(requestCount());
+    tally.details['coverage'] = context.config.coverage;
     const archive = new RunArchive({
       storage: context.storage,
       runId,
@@ -251,6 +253,10 @@ async function collectQuery(
           tally.addError({ kind: 'record', controlNumber: mapped.controlNumber, reason: mapped.reason });
           continue;
         }
+        if (!isCoveredSphere(context.config.coverage, mapped.row.governmentSphere)) {
+          tally.addDetailCount('outsideCoverage', 1);
+          continue;
+        }
         const skipReason = noticeSkipReason(mapped.row, nowInBrasilia, options.skipClosed);
         if (skipReason) {
           skipped[skipReason] += 1;
@@ -350,7 +356,7 @@ export function runManualCollect(
  */
 export function runDeadlineReminders(context: CollectorContext): Promise<RunOutcome> {
   return withCollectionRun(context, 'LEMBRETES', COLLECTOR_LOCK_KEYS.maintenance, async (tally) => {
-    tally.notificationCount += await notifyUpcomingDeadlines(context.db);
+    tally.notificationCount += await notifyUpcomingDeadlines(context.db, context.config.coverage);
     const documents = await notifyExpiringDocuments(context.db, brasiliaDate(context.now()));
     tally.notificationCount += documents.created;
     tally.details['documents'] = { ...documents };
@@ -373,7 +379,7 @@ export function runReprocessNotifications(context: CollectorContext, sinceDate: 
   return withCollectionRun(context, 'MANUAL', COLLECTOR_LOCK_KEYS.maintenance, async (tally) => {
     tally.details['command'] = 'reprocess-notifications';
     tally.details['since'] = sinceDate;
-    tally.notificationCount += await notifyNewNoticesCollectedSince(context.db, sinceDate);
+    tally.notificationCount += await notifyNewNoticesCollectedSince(context.db, sinceDate, context.config.coverage);
   });
 }
 

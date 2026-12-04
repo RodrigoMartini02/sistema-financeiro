@@ -1,0 +1,30 @@
+[Unit]
+Description=Coleta diária de Licitações do FinGerence
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=tenders-collector
+Group=tenders-collector
+WorkingDirectory=/opt/fingerence/current/apps/tenders/api
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=TENDERS_COVERAGE=municipal
+Environment=TENDERS_FEDERAL_ENABLED=0
+Environment=TENDERS_WINNERS_ENABLED=0
+Environment=R2_STORAGE_PREFIX=producao
+Environment=TENDERS_DUCKDB_MEMORY_MB=1536
+Environment=TENDERS_DISK_LIMIT_MB=6000
+Environment=TMPDIR=/var/lib/fingerence-tenders-collector
+Environment=NPM_CONFIG_CACHE=/var/lib/fingerence-tenders-collector/npm-cache
+EnvironmentFile=/etc/fingerence/tenders-collector.conf
+UnsetEnvironment=DOTENV_CONFIG_PATH
+StateDirectory=fingerence-tenders-collector
+StateDirectoryMode=0700
+ExecStart=/usr/bin/env npm run daily-jobs
+TimeoutStartSec=12h
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict

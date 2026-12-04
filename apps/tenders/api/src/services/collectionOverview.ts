@@ -1,4 +1,5 @@
 import { count, desc, inArray } from 'drizzle-orm';
+import type { TenderCoverage } from '../config/coverage';
 import type { BackfillStopReason } from '../collector/contractRuns';
 import { addCalendarDays, brasiliaDate, brasiliaDateTime } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
@@ -53,13 +54,16 @@ export const COLLECTION_SCHEDULE: Record<ScheduledRunType, DailySlot[]> = {
 };
 
 const SCHEDULED_RUN_TYPES = Object.keys(COLLECTION_SCHEDULE) as ScheduledRunType[];
+const PAUSED_MUNICIPAL_RUN_TYPES = new Set<ScheduledRunType>([
+  'CONTRATOS_CARGA', 'VENCEDORES_DIARIA', 'VENCEDORES_CARGA', 'FEDERAIS_CARGA', 'FEDERAIS_CICLO',
+]);
 
 const DAYS_TO_LOOK_AHEAD = 8;
 const pad = (value: number) => String(value).padStart(2, '0');
 
 /** Próxima execução prevista do tipo, em ISO com o fuso de Brasília; sem agenda, null. */
-export function nextScheduledRun(type: ScheduledRunType, now: Date): string | null {
-  if (COLLECTION_SCHEDULE[type].length === 0) {
+export function nextScheduledRun(type: ScheduledRunType, now: Date, coverage?: TenderCoverage): string | null {
+  if (COLLECTION_SCHEDULE[type].length === 0 || (coverage === 'municipal' && PAUSED_MUNICIPAL_RUN_TYPES.has(type))) {
     return null;
   }
   const nowInBrasilia = brasiliaDateTime(now);
@@ -72,7 +76,8 @@ export function nextScheduledRun(type: ScheduledRunType, now: Date): string | nu
       if (slot.weekday !== undefined && slot.weekday !== weekday) {
         continue;
       }
-      const candidate = `${date}T${pad(slot.hour)}:${pad(slot.minute)}:00`;
+      const hour = coverage === 'municipal' ? 19 : slot.hour;
+      const candidate = `${date}T${pad(hour)}:${pad(slot.minute)}:00`;
       if (candidate > nowInBrasilia) {
         return `${candidate}-03:00`;
       }
@@ -264,7 +269,12 @@ export function backfillRunView(details: CollectionRunDetails | undefined): Back
   return { from, to, totalDays, pendingDays: pendingAfter, stoppedBy: stopReason, finished: finished === true };
 }
 
-export async function readCollectionOverview(db: TendersDb, contractStore: ContractStoreAccess, now: Date): Promise<CollectionStatusView> {
+export async function readCollectionOverview(
+  db: TendersDb,
+  contractStore: ContractStoreAccess,
+  now: Date,
+  coverage?: TenderCoverage,
+): Promise<CollectionStatusView> {
   const status = await readCollectionStatus(db);
   const lastBackfill = status.latestRuns.find((run) => run.type === 'CONTRATOS_CARGA');
   const lastWinnersBackfill = status.latestRuns.find((run) => run.type === 'VENCEDORES_CARGA');
@@ -278,7 +288,7 @@ export async function readCollectionOverview(db: TendersDb, contractStore: Contr
   const stored = contractStore.status();
   return {
     latestRuns: status.latestRuns.map(toRunView),
-    nextRuns: Object.fromEntries(SCHEDULED_RUN_TYPES.map((type) => [type, nextScheduledRun(type, now)])) as Record<
+    nextRuns: Object.fromEntries(SCHEDULED_RUN_TYPES.map((type) => [type, nextScheduledRun(type, now, coverage)])) as Record<
       ScheduledRunType,
       string | null
     >,

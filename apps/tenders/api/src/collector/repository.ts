@@ -168,6 +168,7 @@ export async function readCollectionStatus(db: TendersDb) {
   const latestRuns = await db
     .selectDistinctOn([tenderCollectionRuns.type])
     .from(tenderCollectionRuns)
+    .where(sql`${tenderCollectionRuns.details}->>'operation' IS DISTINCT FROM 'repair'`)
     .orderBy(tenderCollectionRuns.type, desc(tenderCollectionRuns.startedAt));
 
   const [totals] = await db

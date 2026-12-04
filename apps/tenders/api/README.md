@@ -269,6 +269,22 @@ Uma etapa que falha não impede as seguintes, e a execução sai com código 1 s
 - **Operação atual:** o PC de 24 h mantém a coleta. Não reativar o Cron pago nem criar agendamento concorrente como parte desta separação.
 - **Teste local:** `npm --prefix apps/tenders/api run daily-jobs` com `DOTENV_CONFIG_PATH=../../../.env.dev` e `TENDERS_COLLECTOR_DATABASE_URL` do banco local. A varredura completa leva o mesmo tempo da produção.
 
+## Coleta municipal em VPS Linux
+
+Em produção, a API e o coletor com prefixo R2 `producao` usam cobertura municipal. `TENDERS_COVERAGE=national` restaura o modo nacional no processo que a recebe. A API restringe as buscas e o painel. O coletor filtra pela esfera do órgão antes de consultar termos, gravar os registros ou arquivar os contratos brutos. As páginas das consultas nacionais continuam sendo lidas. O acervo publicado permanece disponível por links e vínculos existentes, sujeito à retenção usual dos editais.
+
+No modo municipal, as rotinas automáticas do Compras.gov.br, dos vencedores e da carga histórica nacional ficam pausadas. Os marcos diários municipais aproveitam os períodos completos nacionais. Ao voltar para o modo nacional, a rotina retoma o último marco nacional confirmado por consulta. O comando manual `contracts-backfill` exige `TENDERS_COVERAGE=national` em produção. O modo explícito `backfill` do script Windows configura essa cobertura para o processo.
+
+### Instalação e troca
+
+1. Em uma VPS Linux com 4 GB de memória, prepare o Node.js e o npm nas versões do projeto e um usuário de serviço `tenders-collector`. Coloque a revisão publicada em `/opt/fingerence/current`, legível pelo usuário de serviço. Execute `npm ci --include=dev` e `npm run build` em `apps/tenders/api`. Autorize o IP da VPS no acesso externo do Postgres de Licitações, mantendo os demais IPs autorizados.
+2. Crie `/etc/fingerence/tenders-collector.conf` com acesso apenas de root (`0600`). Use a URL externa do usuário do coletor em `TENDERS_COLLECTOR_DATABASE_URL` e as quatro credenciais `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`. Mantenha essas chaves fora do repositório.
+3. Instale as duas unidades de `scripts/systemd/` em `/etc/systemd/system/`, rode `systemd-analyze verify` nas unidades e recarregue com `systemctl daemon-reload`. O diretório de trabalho temporário é dedicado ao coletor, com orçamento inicial de 6 GB. O Postgres e o R2 conservam o progresso e o acervo.
+4. Antes de iniciar a rotina na VPS, pause o agendamento local e aguarde uma eventual coleta em curso terminar. Inicie `systemctl start --no-block fingerence-tenders-collector.service` e acompanhe `journalctl -fu fingerence-tenders-collector.service`. Confirme as duas consultas de contratos concluídas, a data no Postgres, a publicação no R2 e o pico de disco. Em caso de falha na troca, interrompa o agendamento na VPS e retome o agendamento local.
+5. Habilite `systemctl enable --now fingerence-tenders-collector.timer` e confira o segundo ciclo. A unidade fica com estado de falha se qualquer uma das duas consultas de contratos continuar incompleta. Em caso de interrupção do PNCP, a rotina tenta de novo em 15 minutos se ainda houver tempo. O estado do serviço e os logs podem ser usados pelo monitoramento.
+
+Para recuperar uma lacuna específica, execute `npm run tenders -- contracts-repair --from 2026-11-06 --to 2026-11-13` no mesmo ambiente da unidade, em uma janela sem outra coleta. O comando consulta publicações e atualizações, publica o que foi aceito pelo recorte e reporta janela incompleta com código diferente de zero. O reparo aparece no histórico e não movimenta nenhum marco automático.
+
 ## Rodar numa máquina própria
 
 A coleta de editais e contratos roda fora do Render, numa máquina ligada 24 h (plano `.plans/coleta-licitacoes-no-pc.md`). Ela grava no banco próprio de Licitações e no R2 `producao/`, enquanto o Cron permanece suspenso. O caminho do script no código atual é `apps/tenders/api/scripts/run-collector-on-pc.ps1`, para Windows PowerShell 5.1 ou PowerShell 7 (`pwsh`); o checkout/agendamento em execução no outro PC ainda não foi atualizado. As instruções abaixo são referência para uma janela futura autorizada ou instalação nova, sem interromper a carga existente.

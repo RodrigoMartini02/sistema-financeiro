@@ -146,7 +146,7 @@ function ownedBy(requester: Requester, searchId: number) {
 export async function countActiveMatches(context: ContractContext, criteria: ContractCriteria): Promise<number> {
   const phrased = await phraseContractCriteria(postgresSearchPhrases(context.db), criteria);
   const today = brasiliaDate(context.now());
-  return context.contractStore.query((connection) => countActiveContracts(connection, phrased, today));
+  return context.contractStore.query((connection) => countActiveContracts(connection, phrased, today, context.coverage));
 }
 
 /** Grava o total de vigentes da busca e a hora da contagem. */

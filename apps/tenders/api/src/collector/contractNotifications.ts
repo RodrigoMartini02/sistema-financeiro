@@ -212,7 +212,7 @@ async function notifyFavorites(context: NotificationContext, today: string): Pro
   for (const window of EXPIRY_WINDOWS) {
     const expiring = new Map<string, ExpiringContract>();
     for (const chunk of chunksOf(keys, KEYS_PER_QUERY)) {
-      const found = await context.contractStore.query((connection) => readExpiringByKeys(connection, today, window.favorite, chunk));
+      const found = await context.contractStore.query((connection) => readExpiringByKeys(connection, today, window.favorite, chunk, context.coverage));
       for (const contract of found) {
         expiring.set(contract.controlNumber, contract);
       }
@@ -255,7 +255,7 @@ async function notifySavedSearches(context: NotificationContext, today: string):
   for (const search of searches) {
     const phrased = await phraseContractCriteria(phrases, contractSavedSearchCriteria(search.row));
     for (const window of EXPIRY_WINDOWS) {
-      const found = await context.contractStore.query((connection) => readExpiringByCriteria(connection, today, window.savedSearch, phrased));
+      const found = await context.contractStore.query((connection) => readExpiringByCriteria(connection, today, window.savedSearch, phrased, context.coverage));
       const title = `${window.savedSearchTitle}${search.name}`;
       const recipient = { accountId: search.accountId, userId: search.userId };
       created += await insertNotifications(
@@ -353,7 +353,7 @@ export async function notifyCompetitorContracts(context: NotificationContext, to
     recipientsByCnpj.set(recipient.cnpj, [...(recipientsByCnpj.get(recipient.cnpj) ?? []), recipient]);
   }
   for (const chunk of chunksOf(cnpjs, COMPETITOR_CNPJS_PER_QUERY)) {
-    const contracts = await context.contractStore.query((connection) => queryContractsPublishedSince(connection, chunk, since));
+    const contracts = await context.contractStore.query((connection) => queryContractsPublishedSince(connection, chunk, since, context.coverage));
     summary.contractsFound += contracts.length;
     const notifications = contracts.flatMap((contract) =>
       (recipientsByCnpj.get(contract.supplierCnpj) ?? []).flatMap((recipient) =>

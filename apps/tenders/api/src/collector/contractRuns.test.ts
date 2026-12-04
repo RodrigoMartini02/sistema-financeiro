@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { addCalendarDays } from './dates';
-import { dailyContractWindow, daysFromNewestToOldest, type DailyWindow } from './contractRuns';
+import { contractDailyWindowCompleted, dailyContractWindow, daysFromNewestToOldest, type DailyWindow } from './contractRuns';
+import type { RunOutcome } from './runs';
+
+test('a confirmação diária exige as duas consultas publicadas, mesmo quando o processo registra sucesso', () => {
+  const run = (status: 'PARCIAL' | 'SUCESSO', queries: unknown[]): RunOutcome => ({
+    skipped: false, runId: 1, status, details: { queries },
+    requestCount: 2, recordsRead: 10, newCount: 1, updatedCount: 0, notificationCount: 0, errorCount: 1,
+  });
+  const publication = { endpoint: 'contratos', completed: true };
+  assert.equal(contractDailyWindowCompleted(run('SUCESSO', [publication])), false);
+  assert.equal(contractDailyWindowCompleted(run('PARCIAL', [publication, { endpoint: 'contratos-atualizacao', completed: false }])), false);
+  assert.equal(contractDailyWindowCompleted(run('PARCIAL', [publication, { endpoint: 'contratos-atualizacao', completed: true }])), true);
+});
 
 test('carga: dias do mais recente para o mais antigo, com os dois extremos', () => {
   assert.deepEqual(daysFromNewestToOldest('2026-02-27', '2026-03-02'), ['2026-03-02', '2026-03-01', '2026-02-28', '2026-02-27']);

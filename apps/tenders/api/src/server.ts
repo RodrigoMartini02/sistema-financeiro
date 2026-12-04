@@ -4,6 +4,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { createTendersApp } from './app';
 import { createCollectorLogger } from './collector/logger';
 import { loadEnvironment } from './config/environment';
+import { readTenderCoverage } from './config/coverage';
 import { startContractStoreFromEnv, type ContractStoreService } from './contractStore/service';
 import { createTendersPool } from './db/pool';
 import * as schema from './db/schema';
@@ -13,6 +14,8 @@ import { createPortalSanctionSourceFromEnv } from './services/sanctionSource';
 
 export async function startTendersServer(env: NodeJS.ProcessEnv = process.env): Promise<{ server: Server; close: () => Promise<void> }> {
   if (env['NODE_ENV'] !== 'production') loadEnvironment(env);
+  const production = env['NODE_ENV'] === 'production' || env['RENDER'] === 'true';
+  const coverage = readTenderCoverage(env, production ? 'municipal' : 'national');
   const port = Number(env['PORT'] ?? 3011);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535');
   const pool = createTendersPool(env);
@@ -28,7 +31,7 @@ export async function startTendersServer(env: NodeJS.ProcessEnv = process.env): 
     userFiles = createUserFilesStorageFromEnv(env, logger);
     // Sem PORTAL_TRANSPARENCIA_API_KEY a fonte é nula: a consulta de sanções fica "indisponível" e o resto do módulo segue.
     const api = tendersApiDepsFromPool(pool, contractStore, userFiles, createPortalSanctionSourceFromEnv(env));
-    const app = createTendersApp({ api, auth, checkDatabase, env });
+    const app = createTendersApp({ api: { ...api, coverage }, auth, checkDatabase, env });
     const server = await new Promise<Server>((resolve, reject) => {
       const listener = app.listen(port, () => resolve(listener));
       listener.once('error', reject);

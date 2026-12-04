@@ -1,4 +1,5 @@
 import { and, count, desc, eq, gte, isNotNull, lt, min, sql } from 'drizzle-orm';
+import { noticeCoverageCondition, type TenderCoverage } from '../config/coverage';
 import type { TendersDb } from '../collector/database';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import { openCondition, searchedNotice, startOfBrasiliaDay } from './noticeSearch';
@@ -109,7 +110,7 @@ export function seriesStartDay(today: string): string {
   return `${shiftMonth(today.slice(0, 7), -(MONTHLY_MONTHS - 1))}-01`;
 }
 
-async function readPublicationRows(db: TendersDb, today: string): Promise<PublicationRow[]> {
+async function readPublicationRows(db: TendersDb, today: string, coverage?: TenderCoverage): Promise<PublicationRow[]> {
   const publishedDay = sql<string>`to_char(${searchedNotice.publishedAt} AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD')`;
   const rows = await db
     .select({ day: publishedDay, modalityId: searchedNotice.modalityId, total: count() })
@@ -117,6 +118,7 @@ async function readPublicationRows(db: TendersDb, today: string): Promise<Public
     .where(
       and(
         eq(searchedNotice.situationId, DISCLOSED_SITUATION_ID),
+        noticeCoverageCondition(coverage, searchedNotice.governmentSphere),
         isNotNull(searchedNotice.modalityId),
         gte(searchedNotice.publishedAt, startOfBrasiliaDay(seriesStartDay(today))),
         lt(searchedNotice.publishedAt, startOfBrasiliaDay(today)),
@@ -126,11 +128,11 @@ async function readPublicationRows(db: TendersDb, today: string): Promise<Public
   return rows.flatMap((row) => (row.modalityId === null ? [] : [{ day: row.day, modalityId: row.modalityId, total: row.total }]));
 }
 
-async function readOpen(db: TendersDb): Promise<MarketView['open']> {
+async function readOpen(db: TendersDb, coverage?: TenderCoverage): Promise<MarketView['open']> {
   const rows = await db
     .select({ modalityId: searchedNotice.modalityId, sphere: searchedNotice.governmentSphere, total: count() })
     .from(searchedNotice)
-    .where(openCondition)
+    .where(and(openCondition, noticeCoverageCondition(coverage, searchedNotice.governmentSphere)))
     .groupBy(searchedNotice.modalityId, searchedNotice.governmentSphere);
   const byModality: CountsByModality = {};
   const bySphere = new Map<string | null, number>();
@@ -150,7 +152,7 @@ async function readOpen(db: TendersDb): Promise<MarketView['open']> {
   };
 }
 
-async function readTopAgencies(db: TendersDb, today: string): Promise<TopAgency[]> {
+async function readTopAgencies(db: TendersDb, today: string, coverage?: TenderCoverage): Promise<TopAgency[]> {
   const total = count();
   const rows = await db
     .select({ cnpj: searchedNotice.agencyCnpj, name: sql<string | null>`max(${searchedNotice.agencyName})`, total })
@@ -158,6 +160,7 @@ async function readTopAgencies(db: TendersDb, today: string): Promise<TopAgency[
     .where(
       and(
         eq(searchedNotice.situationId, DISCLOSED_SITUATION_ID),
+        noticeCoverageCondition(coverage, searchedNotice.governmentSphere),
         isNotNull(searchedNotice.agencyCnpj),
         gte(searchedNotice.publishedAt, startOfBrasiliaDay(addCalendarDays(today, -DAILY_DAYS))),
         lt(searchedNotice.publishedAt, startOfBrasiliaDay(today)),
@@ -169,20 +172,21 @@ async function readTopAgencies(db: TendersDb, today: string): Promise<TopAgency[
   return rows.flatMap((row) => (row.cnpj === null ? [] : [{ cnpj: row.cnpj, name: row.name, count: row.total }]));
 }
 
-async function readCoverageSince(db: TendersDb): Promise<string | null> {
+async function readCoverageSince(db: TendersDb, coverage?: TenderCoverage): Promise<string | null> {
   const [row] = await db
     .select({ since: sql<string | null>`to_char(${min(searchedNotice.firstCollectedAt)} AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD')` })
-    .from(searchedNotice);
+    .from(searchedNotice)
+    .where(noticeCoverageCondition(coverage, searchedNotice.governmentSphere));
   return row?.since ?? null;
 }
 
-export async function readMarket(db: TendersDb, now: Date): Promise<MarketView> {
+export async function readMarket(db: TendersDb, now: Date, coverage?: TenderCoverage): Promise<MarketView> {
   const today = brasiliaDate(now);
   const [rows, open, topAgencies, coverageSince] = await Promise.all([
-    readPublicationRows(db, today),
-    readOpen(db),
-    readTopAgencies(db, today),
-    readCoverageSince(db),
+    readPublicationRows(db, today, coverage),
+    readOpen(db, coverage),
+    readTopAgencies(db, today, coverage),
+    readCoverageSince(db, coverage),
   ]);
   return {
     publications: { daily: buildDailySeries(rows, today), monthly: buildMonthlySeries(rows, today), coverageSince },

@@ -355,6 +355,9 @@ foreach ($key in $RequiredKeys) {
     Set-Item -Path "Env:$key" -Value $values[$key]
 }
 $env:R2_STORAGE_PREFIX = 'producao'
+if ($Mode -eq 'backfill') {
+    $env:TENDERS_COVERAGE = 'national'
+}
 $env:TENDERS_FEDERAL_ENABLED = '1'
 $env:TENDERS_FEDERAL_MINUTES = '30'
 $env:TENDERS_DUCKDB_MEMORY_MB = "$DuckDbMemoryMb"

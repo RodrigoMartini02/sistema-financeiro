@@ -284,6 +284,9 @@ export function SearchScreen() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
               {totalLabel ?? 'Editais'}
+              {domains.data?.spheres.length === 1 && domains.data.spheres[0]?.id === 'M' && (
+                <span className="text-xs font-normal text-slate-500 dark:text-slate-400">· Cobertura municipal</span>
+              )}
               {results.isFetching && !results.isPending && (
                 <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />
               )}
