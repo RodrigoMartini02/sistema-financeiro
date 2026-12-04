@@ -9,3 +9,11 @@ CREATE TABLE licitacoes.edital_fonte (
 );
 
 CREATE INDEX ix_edital_fonte_edital ON licitacoes.edital_fonte (edital_id);
+
+DO $grant$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'licitacoes_coletor') THEN
+        GRANT SELECT, INSERT, UPDATE ON licitacoes.edital_fonte TO licitacoes_coletor;
+    END IF;
+END
+$grant$;
