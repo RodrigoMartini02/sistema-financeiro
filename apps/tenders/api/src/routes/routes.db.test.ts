@@ -912,7 +912,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
 
         assert.equal((await search('number=PE')).status, 400);
         assert.equal((await search(`number=${'1'.repeat(61)}`)).status, 400);
-        assert.equal((await search('purchaseYear=1999')).status, 400);
+        assert.equal((await search('purchaseYear=1899')).status, 400);
         assert.equal((await search('purchaseYear=dois')).status, 400);
       });
     });
@@ -1497,7 +1497,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
             assert.equal((await call('DELETE', `/api/tenders/contract-searches/${searchId}`, { as })).status, 200);
             assert.equal((await call('DELETE', `/api/tenders/contract-searches/${searchId}`, { as })).status, 404);
 
-            const invalid = await call('GET', '/api/tenders/contracts?category=99&supplierCnpj=123&expiryFrom=31-12-2026&contractYear=1999&sort=prazo', { as });
+            const invalid = await call('GET', '/api/tenders/contracts?category=99&supplierCnpj=123&expiryFrom=31-12-2026&contractYear=1899&sort=prazo', { as });
             assert.equal(invalid.status, 400);
             assert.deepEqual(invalid.body.errors?.map((error) => error.field).sort(), ['category', 'contractYear', 'expiryFrom', 'sort', 'supplierCnpj']);
             assert.equal((await call('GET', '/api/tenders/contracts?sort=relevance', { as })).status, 400, 'relevância sem termos');

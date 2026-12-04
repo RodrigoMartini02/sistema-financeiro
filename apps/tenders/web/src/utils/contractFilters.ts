@@ -299,9 +299,10 @@ export function activeExpiryShortcut(state: ContractSearchState, todayIso: strin
  * Anos da lista "Ano do contrato": do próximo até 6 anos atrás, do mais novo ao
  * mais antigo. Um ano escolhido fora da faixa (veio pela URL) entra na lista.
  */
-export function contractYearOptions(todayIso: string, selected: number | null = null): number[] {
+export function contractYearOptions(todayIso: string, selected: number | null = null, history = false): number[] {
   const currentYear = Number(todayIso.slice(0, 4));
-  const years = Array.from({ length: CONTRACT_YEARS_BACK + 2 }, (_, index) => currentYear + 1 - index);
+  const yearsBack = history ? Math.max(CONTRACT_YEARS_BACK, currentYear - MIN_PURCHASE_YEAR) : CONTRACT_YEARS_BACK;
+  const years = Array.from({ length: yearsBack + 2 }, (_, index) => currentYear + 1 - index);
   return selected !== null && !years.includes(selected) ? [...years, selected].sort((a, b) => b - a) : years;
 }
 

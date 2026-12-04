@@ -151,7 +151,7 @@ export function SearchFiltersPanel({ state, onChange, domains, lookups, todayIso
           onChange={(event) => update({ purchaseYear: event.target.value ? Number(event.target.value) : null })}
         >
           <option value="">Qualquer ano</option>
-          {purchaseYearOptions(todayIso, state.purchaseYear).map((year) => (
+          {purchaseYearOptions(todayIso, state.purchaseYear, !state.openOnly).map((year) => (
             <option key={year} value={year}>
               {year}
             </option>

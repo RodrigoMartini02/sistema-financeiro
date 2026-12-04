@@ -2,7 +2,9 @@ import { and, count, desc, eq, gte, lte, max, min, ne, sql } from 'drizzle-orm';
 import type { TenderCoverage } from '../config/coverage';
 import { tenderCollectionRuns, tenderContractBackfillDays, type CollectionRunDetails } from '../db/schema';
 import type { TendersDb } from './database';
+import { addCalendarDays } from './dates';
 import { PNCP_CONTRACT_ENDPOINTS, type PncpContractEndpoint } from './pncpClient';
+import { firstMissingDay, recordedQueryWindows, type QueryWindow } from './queryWindows';
 
 // O andamento da coleta de contratos, que fica no Postgres (plano
 // .plans/licitacoes-contratos-no-r2.md): o último dia que cada consulta da
@@ -82,6 +84,42 @@ export async function readLastCompletedDailyDays(
     }
   }
   return days;
+}
+
+/** Recent gaps between the initial load and confirmed daily windows, including manual repairs. */
+export async function readRecentContractGap(
+  db: TendersDb,
+  today: string,
+  coverage: TenderCoverage,
+  maxWindowDays: number,
+): Promise<QueryWindow | null> {
+  const lastBackfillDay = await readNewestBackfillDay(db);
+  if (!lastBackfillDay) return null;
+
+  const from = addCalendarDays(lastBackfillDay, 1);
+  if (from >= today) return null;
+  const rows = await db.select({ details: tenderCollectionRuns.details })
+    .from(tenderCollectionRuns)
+    .where(and(eq(tenderCollectionRuns.type, 'CONTRATOS_DIARIA'), ne(tenderCollectionRuns.status, 'EXECUTANDO'),
+      gte(tenderCollectionRuns.startedAt, `${from}T00:00:00-03:00`),
+      coverage === 'national' ? sql`${tenderCollectionRuns.details}->>'coverage' IS DISTINCT FROM 'municipal'` : undefined));
+  const windows = rows.flatMap(({ details }) => {
+    const queries = details?.['queries'];
+    return Array.isArray(queries)
+      ? recordedQueryWindows({ queries: queries.map((query: unknown) =>
+        typeof query === 'object' && query !== null && 'endpoint' in query ? { ...query, key: query.endpoint } : query) })
+      : [];
+  });
+  const gaps = PNCP_CONTRACT_ENDPOINTS.flatMap((endpoint) => {
+    const confirmed = windows.filter((window) => window.key === endpoint && window.completed);
+    const newest = confirmed.reduce<string | null>((end, range) => end === null || range.to > end ? range.to : end, null);
+    const firstGap = firstMissingDay(from, confirmed);
+    return newest !== null && firstGap < newest ? [{ from: firstGap, to: newest }] : [];
+  }).sort((a, b) => a.from.localeCompare(b.from));
+  const gap = gaps[0];
+  if (!gap) return null;
+  const cap = addCalendarDays(gap.from, maxWindowDays - 1);
+  return { from: gap.from, to: cap < gap.to ? cap : gap.to };
 }
 
 /** Dias da carga já concluídos entre `from` e `to` (AAAA-MM-DD, inclusive). */

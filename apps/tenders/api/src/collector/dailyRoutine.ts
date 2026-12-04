@@ -1,11 +1,12 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { databaseHost } from './config';
-import { contractDailyWindowCompleted, runContractReminders, runContractsBackfill, runContractsDaily } from './contractRuns';
+import { contractDailyWindowCompleted, runContractReminders, runContractsBackfill, runContractsDaily, runRecentContractsRepair } from './contractRuns';
 import { FEDERAL_STEPS, WINNERS_STEPS, dailyJobSteps, type DailyJobStep } from './dailyRoutineSteps';
 import { runFederalCycle, runFederalLoad } from './federalRuns';
 import { createCollectorLogger } from './logger';
+import { runQueuedMunicipalHistory } from './municipalRuns';
 import { runResultsBackfill, runResultsDaily } from './resultRuns';
-import { runCleanup, runDeadlineReminders, runSweep, type CollectorContext, type RunOutcome } from './runs';
+import { noticeDailyWindowCompleted, runDeadlineReminders, runIncremental, runNoticesBackfill, runSweep, type CollectorContext, type RunOutcome } from './runs';
 import { createCollectorRuntime, type CollectorRuntime } from './runtime';
 import type { ObjectStorageMetrics } from '../objectStorage';
 
@@ -19,13 +20,16 @@ export interface StepLimits {
 }
 
 const TENDERS_RUNS: Record<DailyJobStep, (context: CollectorContext, limits: StepLimits) => Promise<RunOutcome>> = {
-  'tenders-sweep': runSweep,
+  'tenders-incremental': (context, { deadlineAt }) => runIncremental(context, { deadlineAt: Math.min(deadlineAt, context.now().getTime() + 45 * 60_000) }),
+  'tenders-notices-backfill': (context, { deadlineAt }) => runNoticesBackfill(context, Math.min(deadlineAt, context.now().getTime() + 30 * 60_000)),
+  'tenders-municipal-history': (context, { deadlineAt }) => runQueuedMunicipalHistory(context, Math.min(deadlineAt, context.now().getTime() + 30 * 60_000)),
+  'tenders-sweep': (context, { deadlineAt }) => runSweep(context, Math.min(deadlineAt, context.now().getTime() + 60 * 60_000)),
   'tenders-deadline-reminders': runDeadlineReminders,
   'tenders-contracts-daily': (context, { deadlineAt }) => runContractsDaily(context, { deadlineAt }),
   'tenders-contract-reminders': runContractReminders,
+  'tenders-contracts-repair': (context, { deadlineAt }) => runRecentContractsRepair(context, deadlineAt),
   // Só com TENDERS_WINNERS_ENABLED=1 (ver runTendersStep).
   'tenders-winners-daily': runResultsDaily,
-  'tenders-cleanup': runCleanup,
   // Sem o R2 configurado, sem dia pendente ou sem tempo na rotina, a etapa é pulada com o motivo no log.
   'tenders-contracts-backfill': (context, { deadlineAt }) => runContractsBackfill(context, { deadlineAt }),
   // Só com TENDERS_FEDERAL_ENABLED=1 (ver runTendersStep). Usam só o tempo que sobrar da rotina.
@@ -111,6 +115,15 @@ export async function runTendersStep(step: DailyJobStep, context: CollectorConte
   if (outcome.skipped) {
     context.logger.warn('Etapa pulada', { step, reason: outcome.reason });
     return 'skipped';
+  }
+  if (step === 'tenders-incremental' && !noticeDailyWindowCompleted(outcome)) {
+    throw new Error(`A coleta de editais ficou com janelas pendentes (execução ${outcome.runId})`);
+  }
+  if (step === 'tenders-contracts-repair' && !contractDailyWindowCompleted(outcome)) {
+    throw new Error(`O reparo de contratos ficou incompleto (execução ${outcome.runId})`);
+  }
+  if (step === 'tenders-municipal-history' && outcome.details['completed'] !== true) {
+    throw new Error(`A fonte municipal ficou com a janela pendente (execução ${outcome.runId})`);
   }
   if (outcome.status === 'FALHA') {
     throw new Error(`A execução ${outcome.runId} do coletor terminou com FALHA`);

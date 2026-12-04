@@ -170,7 +170,7 @@ export function ContractFiltersPanel({ state, onChange, domains, lookups, todayI
           onChange={(event) => update({ contractYear: event.target.value ? Number(event.target.value) : null })}
         >
           <option value="">Qualquer ano</option>
-          {contractYearOptions(todayIso, state.contractYear).map((year) => (
+          {contractYearOptions(todayIso, state.contractYear, state.includeClosed).map((year) => (
             <option key={year} value={year}>
               {year}
             </option>

@@ -12,7 +12,7 @@ import {
   type TenderContractRow,
 } from './contractMapping';
 import { notifyCompetitorContracts, notifyContractExpirations, updateSavedSearchTotals, type ChangedContractExpiry } from './contractNotifications';
-import { markBackfillDayCompleted, readCompletedBackfillDays, readLastCompletedDailyDays, readNewestBackfillDay, type BackfillDayCounts } from './contractProgress';
+import { markBackfillDayCompleted, readCompletedBackfillDays, readLastCompletedDailyDays, readNewestBackfillDay, readRecentContractGap, type BackfillDayCounts } from './contractProgress';
 import type { TendersDb } from './database';
 import { PNCP_CONTRACT_ENDPOINTS, PncpRequestError, type PncpContractEndpoint, type PncpQueryParams } from './pncpClient';
 import { COLLECTOR_LOCK_KEYS } from './repository';
@@ -98,6 +98,7 @@ async function checkContractTerms(
   archive: RunArchive,
   contract: ContractTermsKey,
 ): Promise<TermsCheck> {
+  if (!contract.agencyCnpj) return { ok: false };
   try {
     const terms = await context.termsPncp.fetchContractTerms({
       agencyCnpj: contract.agencyCnpj,
@@ -240,7 +241,7 @@ async function collectContractQuery(
   stopAt?: number,
 ): Promise<QueryCounts> {
   const counts: QueryCounts = { completed: true, recordsRead: 0, storedCount: 0, termsChecked: 0, failedTerms: [], stoppedBy: null };
-  const pages = context.contractsPncp.pages(endpoint, params);
+  const pages = context.contractsPncp.pages(endpoint, params, { verifyComplete: true });
   try {
     while (true) {
       counts.stoppedBy = await collectionStopReason(context, stopAt, store.canContinue);
@@ -507,6 +508,14 @@ export function runContractsDaily(context: CollectorContext, options: DailyOptio
   );
 }
 
+export async function runRecentContractsRepair(context: CollectorContext, deadlineAt: number): Promise<RunOutcome> {
+  const gap = await readRecentContractGap(context.db, brasiliaDate(context.now()), context.config.coverage, DAILY_MAX_WINDOW_DAYS);
+  if (!gap) {
+    return { skipped: true, reason: 'Nenhuma lacuna recente entre as janelas confirmadas' };
+  }
+  return runContractsDaily(context, { deadlineAt, repairWindow: gap });
+}
+
 /** Dias de `to` até `from` (AAAA-MM-DD), do mais recente para o mais antigo. */
 export function daysFromNewestToOldest(from: string, to: string): string[] {
   const days: string[] = [];
@@ -687,6 +696,8 @@ export function runContractReminders(context: CollectorContext): Promise<RunOutc
       storage: requireStorage(context),
       directory: context.contractWorkDirectory,
       logger: context.logger,
+      resourceBudget: context.resourceBudget,
+      ...(context.config.coverage === 'municipal' ? { datasets: ['vigentes', 'contratos'], maxConcurrentQueries: 1 } : {}),
     });
     try {
       await reader.refresh();
@@ -694,11 +705,18 @@ export function runContractReminders(context: CollectorContext): Promise<RunOutc
         throw new Error('O armazém de contratos não respondeu: os avisos ficam para a próxima execução');
       }
       const notificationContext = { db: context.db, contractStore: reader, now: context.now, logger: context.logger, coverage: context.config.coverage };
-      tally.notificationCount += await notifyContractExpirations(notificationContext, today);
-      const competitors = await notifyCompetitorContracts(notificationContext, today);
-      tally.notificationCount += competitors.created;
-      tally.details['competitors'] = { ...competitors };
-      tally.details['savedSearchTotals'] = { ...(await updateSavedSearchTotals(notificationContext)) };
+      const notify = async () => {
+        tally.notificationCount += await notifyContractExpirations(notificationContext, today);
+        const competitors = await notifyCompetitorContracts(notificationContext, today);
+        tally.notificationCount += competitors.created;
+        tally.details['competitors'] = { ...competitors };
+        tally.details['savedSearchTotals'] = { ...(await updateSavedSearchTotals(notificationContext)) };
+      };
+      if (context.resourceBudget) {
+        await context.resourceBudget.measure('contract-reminders', notify);
+      } else {
+        await notify();
+      }
     } finally {
       await reader.close();
     }

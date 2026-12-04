@@ -3,7 +3,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { users } from '../db/identity';
 import { RequestInputError } from '../utils/requestInput';
 import type { TendersDb } from '../collector/database';
-import { tenderFavorites, tenderNotices, tenderSavedSearches, tenderTrackingHistory, tenderTrackings } from '../db/schema';
+import { tenderFavorites, tenderNotices, tenderNoticeSourceRefs, tenderSavedSearches, tenderTrackingHistory, tenderTrackings } from '../db/schema';
 import { TRACKING_REMOVED, type TrackingHistoryStatus, type TrackingStatus } from '../domains';
 import { toBrasiliaIso } from './dates';
 import { noticeSituationLabel, type NoticeTracking } from './noticeSearch';
@@ -24,7 +24,7 @@ interface Requester {
 
 export interface NoticeDetail {
   id: number;
-  pncpControlNumber: string;
+  pncpControlNumber: string | null;
   procurementObject: string;
   additionalInformation: string | null;
   agencyCnpj: string | null;
@@ -53,6 +53,7 @@ export interface NoticeDetail {
   pncpUpdatedAt: string | null;
   pncpLink: string | null;
   sourceSystemLink: string | null;
+  sourceDate?: string;
   firstCollectedAt: string | null;
   lastCollectedAt: string | null;
   tracking: (NoticeTracking & { note: string | null }) | null;
@@ -125,6 +126,9 @@ export async function getNoticeDetail(db: TendersDb, requester: Requester, notic
     .orderBy(asc(search.name));
 
   const { notice: data } = row;
+  const [source] = data.pncpControlNumber === null ? await db.select({ date: tenderNoticeSourceRefs.sourceDate })
+    .from(tenderNoticeSourceRefs).where(eq(tenderNoticeSourceRefs.noticeId, data.id))
+    .orderBy(asc(tenderNoticeSourceRefs.source)).limit(1) : [];
   return {
     id: data.id,
     pncpControlNumber: data.pncpControlNumber,
@@ -156,6 +160,7 @@ export async function getNoticeDetail(db: TendersDb, requester: Requester, notic
     pncpUpdatedAt: toBrasiliaIso(data.pncpUpdatedAt),
     pncpLink: data.pncpLink,
     sourceSystemLink: data.sourceSystemLink,
+    ...(source?.date ? { sourceDate: source.date } : {}),
     firstCollectedAt: toBrasiliaIso(data.firstCollectedAt),
     lastCollectedAt: toBrasiliaIso(data.lastCollectedAt),
     tracking: row.trackingStatus

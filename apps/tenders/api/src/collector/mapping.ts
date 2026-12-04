@@ -7,7 +7,9 @@ import type { NewTenderNotice } from '../db/schema';
 // execução, sem derrubar a página. Os limites seguem as colunas da 0073, para
 // que nenhum valor quebre o upsert da página inteira.
 
-export type TenderNoticeRow = Omit<NewTenderNotice, 'id' | 'firstCollectedAt' | 'lastCollectedAt'>;
+export type TenderNoticeRow = Omit<NewTenderNotice, 'id' | 'firstCollectedAt' | 'lastCollectedAt' | 'pncpControlNumber'> & {
+  pncpControlNumber: string;
+};
 
 export type MappedRecord =
   | { ok: true; row: TenderNoticeRow }

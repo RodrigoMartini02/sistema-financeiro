@@ -36,7 +36,7 @@ export interface ContractDetail {
   contractSequence: number;
   contractNumber: string | null;
   processNumber: string | null;
-  agencyCnpj: string;
+  agencyCnpj: string | null;
   agencyName: string | null;
   governmentSphere: string | null;
   unitCode: string | null;
@@ -58,7 +58,7 @@ export interface ContractDetail {
   initialValue: number | null;
   globalValue: number | null;
   signedAt: string | null;
-  termStart: string;
+  termStart: string | null;
   /** null: sem data de fim, ou com uma fora do normal. */
   originalTermEnd: string | null;
   /** null: sem vencimento. */
@@ -71,6 +71,8 @@ export interface ContractDetail {
   lastCollectedAt: string | null;
   /** Página do contrato no PNCP; null nos contratos federais do Compras.gov.br, que não têm (a tela não mostra o botão). */
   pncpLink: string | null;
+  sourceLink?: string;
+  sourceDate?: string;
   /** De onde vem o contrato: nos de COMPRASGOV, o vencimento é o da fonte e pode estar sem o último aditivo. */
   origin: ContractOrigin;
   /** Edital de origem na base (mesmo número de controle da compra), para abrir no app. */
@@ -181,6 +183,8 @@ export async function getContractDetail(context: ContractContext, requester: Sea
     pncpUpdatedAt: toBrasiliaIso(data.pncpUpdatedAt),
     lastCollectedAt: toBrasiliaIso(data.lastCollectedAt),
     pncpLink: contractPncpLink(data.pncpControlNumber, data.agencyCnpj, data.contractYear, data.contractSequence),
+    ...(data.sourceLink ? { sourceLink: data.sourceLink } : {}),
+    ...(data.sourceDate ? { sourceDate: data.sourceDate } : {}),
     origin: contractOriginOf(data.pncpControlNumber),
     originNoticeId,
     originPncpLink: originNoticeId === null ? purchasePncpLink(data.purchaseControlNumber) : null,

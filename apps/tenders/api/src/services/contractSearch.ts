@@ -91,7 +91,7 @@ export interface ContractListItem {
   /** Número de controle do PNCP: o identificador do contrato nas rotas, nos favoritos e nos avisos. */
   pncpControlNumber: string;
   contractObject: string;
-  agencyCnpj: string;
+  agencyCnpj: string | null;
   agencyName: string | null;
   state: string | null;
   cityName: string | null;
@@ -105,7 +105,7 @@ export interface ContractListItem {
   /** CNPJ (14 dígitos) ou, na pessoa física, o CPF mascarado. */
   supplierDocument: string | null;
   globalValue: number | null;
-  termStart: string;
+  termStart: string | null;
   /** null: sem data de fim, ou com uma fora do normal. */
   originalTermEnd: string | null;
   /** Vencimento atual: o fim original ou o do aditivo mais recente que muda a vigência; null = sem vencimento. */
@@ -127,8 +127,8 @@ const HEADLINE_OPTIONS = 'StartSel=<<, StopSel=>>, MinWords=15, MaxWords=35, Max
  * Página do contrato no site do PNCP (conferida no piloto: rota `contratos/:cnpj/:ano/:sequencial`). O contrato federal do
  * Compras.gov.br não tem página pública do documento: sem link.
  */
-export function contractPncpLink(key: string, agencyCnpj: string, year: number, sequence: number): string | null {
-  return contractOriginOf(key) === 'NATIONAL' ? `https://pncp.gov.br/app/contratos/${agencyCnpj}/${year}/${sequence}` : null;
+export function contractPncpLink(key: string, agencyCnpj: string | null, year: number, sequence: number): string | null {
+  return agencyCnpj && contractOriginOf(key) === 'NATIONAL' ? `https://pncp.gov.br/app/contratos/${agencyCnpj}/${year}/${sequence}` : null;
 }
 
 const CONTRACT_TYPE_NAMES = new Map<number, string>(CONTRACT_TYPES.map((type) => [type.id, type.name]));

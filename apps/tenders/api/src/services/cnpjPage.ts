@@ -1,4 +1,5 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
+import { noticeCoverageCondition, type TenderCoverage } from '../config/coverage';
 import { brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
 import {
@@ -28,6 +29,7 @@ export interface CnpjPageDeps {
   db: TendersDb;
   contractStore: ContractStoreAccess;
   now: () => Date;
+  coverage?: TenderCoverage;
 }
 
 export interface CnpjContracts {
@@ -104,17 +106,17 @@ function winnersBlock(summary: WinnerSummary): CnpjWinners {
 const partnerItems = (partners: ContractPartner[]): CnpjPartner[] => partners.map((partner) => ({ ...partner, totalValue: toNumber(partner.totalValue) }));
 
 /** A cobertura só muda quando o armazém publica; fica guardada por armazém e por publicação (a conta varre uma coluna). */
-const coverageCache = new WeakMap<ContractStoreAccess, { revision: string; coverage: StoreCoverage }>();
+const coverageCache = new WeakMap<ContractStoreAccess, { revision: string; scope?: TenderCoverage; coverage: StoreCoverage }>();
 
 /** Editais abertos do órgão e o nome dele no edital mais recente, no Postgres. */
-async function readNotices(db: TendersDb, cnpj: string): Promise<{ openNotices: number; name: string | null }> {
+async function readNotices(db: TendersDb, cnpj: string, coverage?: TenderCoverage): Promise<{ openNotices: number; name: string | null }> {
   const [row] = await db
     .select({
       openNotices: sql<number>`count(*) FILTER (WHERE ${openCondition})`.mapWith(Number),
       name: sql<string | null>`(array_agg(${searchedNotice.agencyName} ORDER BY ${searchedNotice.publishedAt} DESC NULLS LAST) FILTER (WHERE ${searchedNotice.agencyName} IS NOT NULL))[1]`,
     })
     .from(searchedNotice)
-    .where(eq(searchedNotice.agencyCnpj, cnpj));
+    .where(and(eq(searchedNotice.agencyCnpj, cnpj), noticeCoverageCondition(coverage, searchedNotice.governmentSphere)));
   return { openNotices: row?.openNotices ?? 0, name: row?.name ?? null };
 }
 
@@ -127,20 +129,21 @@ export async function getCnpjSummary(deps: CnpjPageDeps, cnpj: string): Promise<
   const [store, notices] = await Promise.all([
     deps.contractStore.query(async (connection) => {
       // Em sequência, numa vaga só da fila do leitor (o limite de tempo vale para o conjunto).
-      const supplierContracts = await queryContractsAsSupplier(connection, cnpj, today);
+      const supplierContracts = await queryContractsAsSupplier(connection, cnpj, today, deps.coverage);
       const winners = await queryWinnerSummary(connection, cnpj);
-      const topAgencies = supplierContracts.total > 0 ? await queryTopAgenciesByContracts(connection, cnpj) : [];
-      const agencyContracts = await queryContractsAsAgency(connection, cnpj, today);
-      const topSuppliers = agencyContracts.total > 0 ? await queryTopSuppliersOfAgency(connection, cnpj) : [];
+      const topAgencies = supplierContracts.total > 0 ? await queryTopAgenciesByContracts(connection, cnpj, undefined, deps.coverage) : [];
+      const agencyContracts = await queryContractsAsAgency(connection, cnpj, today, deps.coverage);
+      const topSuppliers = agencyContracts.total > 0 ? await queryTopSuppliersOfAgency(connection, cnpj, undefined, deps.coverage) : [];
       const revision = deps.contractStore.status().revision;
       const cached = coverageCache.get(deps.contractStore);
-      const coverage = cached && revision !== null && cached.revision === revision ? cached.coverage : await queryStoreCoverage(connection);
+      const coverage = cached && revision !== null && cached.revision === revision && cached.scope === deps.coverage
+        ? cached.coverage : await queryStoreCoverage(connection, deps.coverage);
       if (revision !== null) {
-        coverageCache.set(deps.contractStore, { revision, coverage });
+        coverageCache.set(deps.contractStore, { revision, scope: deps.coverage, coverage });
       }
       return { supplierContracts, winners, topAgencies, agencyContracts, topSuppliers, coverage };
     }),
-    readNotices(deps.db, cnpj),
+    readNotices(deps.db, cnpj, deps.coverage),
   ]);
 
   const { supplierContracts, winners, agencyContracts } = store;

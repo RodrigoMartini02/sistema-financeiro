@@ -37,7 +37,7 @@ export const MAX_SUPPLIERS = 50;
 /** "Número, processo ou controle PNCP" da busca. */
 export const MAX_NUMBER_LENGTH = 60;
 /** Ano da compra (editais) e do contrato (contratos). */
-export const MIN_PURCHASE_YEAR = 2000;
+export const MIN_PURCHASE_YEAR = 1900;
 export const MAX_PURCHASE_YEAR = 2100;
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;

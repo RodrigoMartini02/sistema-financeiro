@@ -43,6 +43,7 @@ export async function queryCompetitorSummaries(
   cnpjs: readonly string[],
   today: string,
   recentSince: string,
+  coverage?: TenderCoverage,
 ): Promise<CompetitorContractSummary[]> {
   if (cnpjs.length === 0) {
     return [];
@@ -56,7 +57,8 @@ export async function queryCompetitorSummaries(
             count(*) FILTER (WHERE ${recent})::INTEGER AS recentes,
             max(data_publicacao_pncp) AS ultima,
             arg_max(fornecedor_nome, data_publicacao_pncp) AS nome
-       FROM fornecedor WHERE fornecedor_documento IN (${cnpjLiterals(cnpjs)})
+       FROM ${coverage === 'municipal' ? 'contratos' : 'fornecedor'}
+      WHERE fornecedor_documento IN (${cnpjLiterals(cnpjs)}) AND ${contractCoverageCondition(coverage)}
       GROUP BY fornecedor_documento`,
     params.values,
   );

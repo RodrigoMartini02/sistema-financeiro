@@ -1,6 +1,7 @@
 import { and, asc, count, eq, sql } from 'drizzle-orm';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
+import type { TenderCoverage } from '../config/coverage';
 import { queryCompetitorSummaries } from '../contractStore/competitorQueries';
 import type { ContractStoreAccess } from '../contractStore/reader';
 import { tenderCompetitors } from '../db/schema';
@@ -55,6 +56,7 @@ export interface CompetitorSummaryDeps {
   db: TendersDb;
   contractStore: ContractStoreAccess;
   now: () => Date;
+  coverage?: TenderCoverage;
 }
 
 type CompetitorRow = typeof tenderCompetitors.$inferSelect;
@@ -182,7 +184,7 @@ export async function readCompetitorSummaries(
   }
   const today = brasiliaDate(deps.now());
   const recentSince = addCalendarDays(today, -COMPETITOR_RECENT_DAYS);
-  const found = await deps.contractStore.query((connection) => queryCompetitorSummaries(connection, cnpjs, today, recentSince));
+  const found = await deps.contractStore.query((connection) => queryCompetitorSummaries(connection, cnpjs, today, recentSince, deps.coverage));
   const byCnpj = new Map(found.map((summary) => [summary.cnpj, summary]));
   return {
     items: cnpjs.map((cnpj) => {

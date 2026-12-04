@@ -95,6 +95,17 @@ test('maxPages limita a coleta manual', async () => {
   assert.equal(pages.length, 2);
 });
 
+test('coleta com progresso recusa uma página que sumiu após a primeira', async () => {
+  const { client } = createFakeClient([pageResponse(1, 1), new Response(null, { status: 204 })]);
+  await assert.rejects(collectPages(client.pages('contratos', {}, { verifyComplete: true })), PncpRequestError);
+});
+
+test('coleta com progresso recusa dois registros iguais em páginas diferentes', async () => {
+  const row = { numeroControlePNCP: 'mesmo-registro' };
+  const { client } = createFakeClient([pageResponse(1, 1, [row]), pageResponse(2, 0, [row])]);
+  await assert.rejects(collectPages(client.pages('publicacao', {}, { verifyComplete: true })), /Registro repetido/);
+});
+
 test('repete em HTTP 500 com backoff exponencial e conta as requisições', async () => {
   const retries: number[] = [];
   const { client, sleeps } = createFakeClient(

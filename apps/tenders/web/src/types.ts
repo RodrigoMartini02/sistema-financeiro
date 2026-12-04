@@ -52,7 +52,7 @@ export interface NoticeTracking {
 
 export interface NoticeListItem {
   id: number;
-  pncpControlNumber: string;
+  pncpControlNumber: string | null;
   procurementObject: string;
   agencyCnpj: string | null;
   agencyName: string | null;
@@ -94,7 +94,7 @@ export interface TrackingView extends NoticeTracking {
 
 export interface NoticeDetail {
   id: number;
-  pncpControlNumber: string;
+  pncpControlNumber: string | null;
   procurementObject: string;
   additionalInformation: string | null;
   agencyCnpj: string | null;
@@ -123,6 +123,7 @@ export interface NoticeDetail {
   pncpUpdatedAt: string | null;
   pncpLink: string | null;
   sourceSystemLink: string | null;
+  sourceDate?: string;
   firstCollectedAt: string | null;
   lastCollectedAt: string | null;
   tracking: TrackingView | null;
@@ -177,6 +178,7 @@ export interface NoticeDetailList<T> {
   records: T[];
   /** false: o PNCP ainda não tem esta compra. */
   foundOnPncp: boolean;
+  foundInSource?: boolean;
   /** Há mais registros no PNCP do que a API trouxe. */
   hasMore: boolean;
   /** Cópia guardada, servida porque o PNCP falhou agora. */
@@ -239,7 +241,7 @@ export interface ContractListItem {
   /** Número de controle do PNCP: a chave do contrato nas rotas, nos favoritos e nas notificações. */
   pncpControlNumber: string;
   contractObject: string;
-  agencyCnpj: string;
+  agencyCnpj: string | null;
   agencyName: string | null;
   state: string | null;
   cityName: string | null;
@@ -253,7 +255,7 @@ export interface ContractListItem {
   /** CNPJ (14 dígitos) ou, na pessoa física, o CPF mascarado. */
   supplierDocument: string | null;
   globalValue: number | null;
-  termStart: string;
+  termStart: string | null;
   /** null: sem data de fim, ou com uma fora do normal. */
   originalTermEnd: string | null;
   /** Vencimento atual: o fim original ou o do aditivo mais recente que muda a vigência; null = sem vencimento. */
@@ -284,7 +286,7 @@ export interface ContractAmendment {
 }
 
 /** De onde vem o contrato: da base nacional de contratações ou, nos federais, do sistema de contratos do governo federal. */
-export type ContractOrigin = 'NATIONAL' | 'FEDERAL';
+export type ContractOrigin = 'NATIONAL' | 'FEDERAL' | 'MUNICIPAL';
 
 export interface ContractDetail {
   /** Número de controle do PNCP: a chave do contrato. */
@@ -294,7 +296,7 @@ export interface ContractDetail {
   contractSequence: number;
   contractNumber: string | null;
   processNumber: string | null;
-  agencyCnpj: string;
+  agencyCnpj: string | null;
   agencyName: string | null;
   governmentSphere: string | null;
   unitCode: string | null;
@@ -314,7 +316,7 @@ export interface ContractDetail {
   initialValue: number | null;
   globalValue: number | null;
   signedAt: string | null;
-  termStart: string;
+  termStart: string | null;
   /** null: sem data de fim, ou com uma fora do normal. */
   originalTermEnd: string | null;
   /** null: sem vencimento. */
@@ -327,6 +329,8 @@ export interface ContractDetail {
   lastCollectedAt: string | null;
   /** Página do documento original; null nos contratos federais do sistema do governo, que não têm. */
   pncpLink: string | null;
+  sourceLink?: string;
+  sourceDate?: string;
   origin: ContractOrigin;
   /** Edital de origem na base, para abrir no app. */
   originNoticeId: number | null;

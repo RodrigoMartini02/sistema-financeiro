@@ -8,7 +8,7 @@ import { fetchNotice } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import type { TendersApiError } from '../services/tendersApiError';
 import type { NoticeDetail } from '../types';
-import { formatIsoDateTime } from '../utils/dates';
+import { formatIsoDate, formatIsoDateTime } from '../utils/dates';
 import { formatCnpj } from '../utils/labels';
 import { formatMoneyValue } from '../utils/money';
 import { SEARCH_URL_PARAMS } from '../utils/searchFilters';
@@ -138,7 +138,8 @@ export function NoticeDetailContent({ notice, inDrawer }: NoticeDetailContentPro
           <InfoItem label="Município/UF">{city || 'Não informado'}</InfoItem>
           <InfoItem label="Número da compra">{purchase ?? 'Não informado'}</InfoItem>
           <InfoItem label="Processo">{notice.processNumber ?? 'Não informado'}</InfoItem>
-          <InfoItem label="Número de controle">{notice.pncpControlNumber}</InfoItem>
+          {notice.pncpControlNumber && <InfoItem label="Número de controle">{notice.pncpControlNumber}</InfoItem>}
+          {notice.sourceDate && !notice.publishedAt && <InfoItem label="Data na fonte oficial">{formatIsoDate(notice.sourceDate)}</InfoItem>}
         </dl>
         <div className="flex flex-wrap items-start gap-2">
           <FavoriteButton notice={notice} variant="labeled" />

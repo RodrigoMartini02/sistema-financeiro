@@ -50,7 +50,7 @@ const LIST_COLUMNS = [
 export interface ContractListRow {
   numero_controle_pncp: string;
   objeto: string;
-  orgao_cnpj: string;
+  orgao_cnpj: string | null;
   orgao_razao_social: string | null;
   uf: string | null;
   municipio_nome: string | null;
@@ -62,10 +62,10 @@ export interface ContractListRow {
   fornecedor_nome: string | null;
   fornecedor_documento: string | null;
   valor_global: string | null;
-  vigencia_inicio: string;
+  vigencia_inicio: string | null;
   vigencia_fim_original: string | null;
   vencimento: string | null;
-  data_publicacao_pncp: string;
+  data_publicacao_pncp: string | null;
   ano_contrato: number;
   sequencial_contrato: number;
 }

@@ -5,20 +5,23 @@ import { brasiliaDate } from './dates';
 // dailyRoutine.ts. A rotina de planos de Finanças não faz parte dela.
 
 export const DAILY_JOB_STEPS = [
+  'tenders-incremental',
   'tenders-sweep',
   'tenders-deadline-reminders',
   'tenders-contracts-daily',
   'tenders-federal-cycle',
   'tenders-contract-reminders',
+  'tenders-contracts-repair',
   'tenders-winners-daily',
-  'tenders-cleanup',
   'tenders-contracts-backfill',
+  'tenders-notices-backfill',
+  'tenders-municipal-history',
   'tenders-federal-backfill',
   'tenders-winners-backfill',
 ] as const;
 export type DailyJobStep = (typeof DAILY_JOB_STEPS)[number];
 
-/** Domingo no calendário de Brasília: a limpeza do coletor é semanal. */
+/** Domingo no calendário de Brasília: revisão semanal das oportunidades abertas. */
 function isSundayInBrasilia(instant: Date): boolean {
   const [year, month, day] = brasiliaDate(instant).split('-').map(Number);
   return new Date(Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1)).getUTCDay() === 0;
@@ -31,19 +34,11 @@ export const WINNERS_STEPS: ReadonlySet<DailyJobStep> = new Set(['tenders-winner
 export const FEDERAL_STEPS: ReadonlySet<DailyJobStep> = new Set(['tenders-federal-cycle', 'tenders-federal-backfill']);
 
 /**
- * Etapas do dia, na ordem: a varredura de Licitações, os lembretes de prazo, as
- * atualizações PNCP e federal dos contratos, os avisos de vencimento e a coleta diária dos vencedores (curta e
- * diária: vai antes das cargas, que passam de 9 h), aos domingos a limpeza dos
- * editais, a carga inicial de contratos (a mais longa: só roda com dias
- * pendentes e com o R2 configurado) e, por último, as cargas dos
- * contratos federais e dos vencedores, que se adaptam ao tempo que
- * sobrar na rotina (planos dos vencedores e dos federais). Os contratos não
- * têm limpeza: os encerrados ficam na base (plano
- * .plans/licitacoes-base-nacional.md).
+ * Atualizações e avisos têm prioridade sobre revisão semanal e cargas históricas.
  */
 export function dailyJobSteps(now: Date): DailyJobStep[] {
   const steps: DailyJobStep[] = [
-    'tenders-sweep',
+    'tenders-incremental',
     'tenders-deadline-reminders',
     'tenders-contracts-daily',
     'tenders-federal-cycle',
@@ -51,8 +46,8 @@ export function dailyJobSteps(now: Date): DailyJobStep[] {
     'tenders-winners-daily',
   ];
   if (isSundayInBrasilia(now)) {
-    steps.push('tenders-cleanup');
+    steps.push('tenders-sweep');
   }
-  steps.push('tenders-contracts-backfill', 'tenders-federal-backfill', 'tenders-winners-backfill');
+  steps.push('tenders-contracts-repair', 'tenders-municipal-history', 'tenders-notices-backfill', 'tenders-contracts-backfill', 'tenders-federal-backfill', 'tenders-winners-backfill');
   return steps;
 }

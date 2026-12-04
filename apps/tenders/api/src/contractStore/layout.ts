@@ -98,6 +98,8 @@ const FIELD_COLUMNS: readonly FieldColumn[] = [
   { field: 'amendments', column: 'aditivos', type: 'VARCHAR' },
   { field: 'amendmentsReference', column: 'aditivos_referencia', type: 'VARCHAR' },
   { field: 'payloadHash', column: 'hash_payload', type: 'VARCHAR' },
+  { field: 'sourceLink', column: 'link_fonte', type: 'VARCHAR' },
+  { field: 'sourceDate', column: 'data_fonte', type: 'DATE' },
 ];
 
 /** Colunas só do armazém: datas da coleta e os campos de busca calculados pelo Postgres (textSearch.ts). */
@@ -250,7 +252,8 @@ export function activeBandExpression(today: string): string {
  * Nada fora disso vira consulta, favorito ou aviso (a chave entra como literal
  * no SQL do armazém: sem aspas nem espaços).
  */
-export const CONTRACT_KEY_PATTERN = /^(?:\d{14}-\d-\d{6,10}\/\d{4}|comprasgov-\d{1,8}-\d{1,3}-[0-9A-Za-z/_.-]{1,40})$/;
+export const MUNICIPAL_CONTRACT_KEY_PREFIX = 'municipal-';
+export const CONTRACT_KEY_PATTERN = /^(?:\d{14}-\d-\d{6,10}\/\d{4}|comprasgov-\d{1,8}-\d{1,3}-[0-9A-Za-z/_.-]{1,40}|municipal-[0-9a-f]{40})$/;
 
 export function isContractKey(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 60 && CONTRACT_KEY_PATTERN.test(value);
@@ -260,9 +263,10 @@ export function isContractKey(value: unknown): value is string {
 export const FEDERAL_CONTRACT_KEY_PREFIX = 'comprasgov-';
 
 /** De onde vem o contrato: o PNCP (com termos e link do documento) ou o Compras.gov.br (só federais, sem os dois). */
-export type ContractOrigin = 'NATIONAL' | 'FEDERAL';
+export type ContractOrigin = 'NATIONAL' | 'FEDERAL' | 'MUNICIPAL';
 
 export function contractOriginOf(key: string): ContractOrigin {
+  if (key.startsWith(MUNICIPAL_CONTRACT_KEY_PREFIX)) return 'MUNICIPAL';
   return key.startsWith(FEDERAL_CONTRACT_KEY_PREFIX) ? 'FEDERAL' : 'NATIONAL';
 }
 
@@ -316,6 +320,7 @@ export function fromStoreRecord(record: Record<string, unknown>): StoredContract
   const contract: Record<string, unknown> = {};
   for (const { field, column } of FIELD_COLUMNS) {
     const value = record[column] ?? null;
+    if (value === null && (field === 'sourceLink' || field === 'sourceDate')) continue;
     contract[field] = field === 'amendments' && typeof value === 'string' ? (JSON.parse(value) as ContractTermSummary[]) : value;
   }
   contract['firstCollectedAt'] = record['primeira_coleta_em'];

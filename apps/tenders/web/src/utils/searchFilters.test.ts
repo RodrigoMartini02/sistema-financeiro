@@ -347,7 +347,7 @@ test('número e ano: valores inválidos na URL ficam de fora', () => {
   assert.equal(parseSearchParams(params('numero=PE')).number, '', 'sem dígito');
   assert.equal(parseSearchParams(params(`numero=${'1'.repeat(61)}`)).number, '', 'longo demais');
   assert.equal(parseSearchParams(params('ano=2026')).purchaseYear, 2026);
-  for (const year of ['1999', '2101', '26', '20266', 'dois']) {
+  for (const year of ['1899', '2101', '26', '20266', 'dois']) {
     assert.equal(parseSearchParams(params(`ano=${year}`)).purchaseYear, null, year);
   }
   assert.deepEqual(
@@ -362,4 +362,5 @@ test('ano da compra: do próximo até 4 anos atrás; ano da URL fora da faixa en
   assert.deepEqual(purchaseYearOptions('2026-10-06'), [2027, 2026, 2025, 2024, 2023, 2022]);
   assert.deepEqual(purchaseYearOptions('2026-10-06', 2025), [2027, 2026, 2025, 2024, 2023, 2022]);
   assert.deepEqual(purchaseYearOptions('2026-10-06', 2019), [2027, 2026, 2025, 2024, 2023, 2022, 2019]);
+  assert.ok(purchaseYearOptions('2026-10-06', null, true).includes(1999));
 });

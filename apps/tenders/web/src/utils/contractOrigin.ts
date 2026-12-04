@@ -19,12 +19,13 @@ export interface ContractOriginView {
   amendmentsNotice: string | null;
 }
 
-export function contractOriginView(contract: Pick<ContractDetail, 'origin' | 'pncpLink'>): ContractOriginView {
+export function contractOriginView(contract: Pick<ContractDetail, 'origin' | 'pncpLink' | 'sourceLink'>): ContractOriginView {
   const federal = contract.origin === 'FEDERAL';
+  const municipal = contract.origin === 'MUNICIPAL';
   return {
-    documentLink: contract.pncpLink,
-    showControlNumber: !federal,
+    documentLink: municipal ? contract.sourceLink ?? null : contract.pncpLink,
+    showControlNumber: contract.origin === 'NATIONAL',
     expiryNotice: federal ? FEDERAL_EXPIRY_NOTICE : null,
-    amendmentsNotice: federal ? FEDERAL_AMENDMENTS_NOTICE : null,
+    amendmentsNotice: federal ? FEDERAL_AMENDMENTS_NOTICE : municipal ? 'Consulte os documentos na fonte oficial.' : null,
   };
 }

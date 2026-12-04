@@ -61,12 +61,12 @@ export interface CollectionRunDetails {
   [key: string]: unknown;
 }
 
-/** Global: dado público do PNCP, compartilhado por todas as contas. */
+/** Global: dado público de contratações, compartilhado por todas as contas. */
 export const tenderNotices = tendersSchema.table(
   'edital',
   {
     id: bigserial('id', { mode: 'number' }).primaryKey(),
-    pncpControlNumber: varchar('numero_controle_pncp', { length: 60 }).notNull().unique(),
+    pncpControlNumber: varchar('numero_controle_pncp', { length: 60 }).unique(),
     agencyCnpj: varchar('orgao_cnpj', { length: 14 }),
     agencyName: text('orgao_razao_social'),
     governmentSphere: varchar('esfera', { length: 2 }),
@@ -126,6 +126,17 @@ export const tenderNotices = tendersSchema.table(
     controlNumberGroupsIdx: index('ix_edital_controle_grupos').using('gin', sql`licitacoes.fn_grupos_digitos(${table.pncpControlNumber})`),
   }),
 );
+
+/** Identidade nativa de uma fonte oficial, sem alterar o ID usado nos vínculos do edital. */
+export const tenderNoticeSourceRefs = tendersSchema.table('edital_fonte', {
+  source: text('fonte').notNull(),
+  nativeId: text('id_origem').notNull(),
+  sourceDate: date('data_fonte', { mode: 'string' }),
+  noticeId: bigint('edital_id', { mode: 'number' }).notNull().references(() => tenderNotices.id, { onDelete: 'cascade' }),
+}, (table) => ({
+  sourceKey: primaryKey({ columns: [table.source, table.nativeId] }),
+  noticeIdx: index('ix_edital_fonte_edital').on(table.noticeId),
+}));
 
 /** Global: dias de publicação que a carga inicial de contratos já concluiu (migration 0085). */
 export const tenderContractBackfillDays = tendersSchema.table('contrato_carga_dia', {

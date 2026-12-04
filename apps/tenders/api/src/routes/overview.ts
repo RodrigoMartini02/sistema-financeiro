@@ -4,7 +4,7 @@ import { requireTenderTitularOrAdmin, tenderAccessOf } from '../middleware/tende
 import { listCollectionRuns, readCollectionOverview } from '../services/collectionOverview';
 import { readDashboard } from '../services/dashboard';
 import { readExpiringContracts } from '../services/dashboardContracts';
-import { createDomainListsReader } from '../services/domainLists';
+import { readDomainLists } from '../services/domainLists';
 import { readSubscription } from '../services/subscription';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
@@ -15,7 +15,6 @@ import { paginationQuery } from './validators';
 
 export function overviewRoutes(deps: TendersApiDeps): Router {
   const router = Router();
-  const readDomainLists = createDomainListsReader(deps.db, Date.now, deps.coverage);
 
   router.get(
     '/dashboard',
@@ -37,7 +36,7 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
   router.get(
     '/domains',
     tenderRoute('Tender domains failed:', 'Não foi possível carregar as listas agora.', async (_req, res) => {
-      res.json({ success: true, data: await readDomainLists() });
+      res.json({ success: true, data: readDomainLists(deps.coverage) });
     }),
   );
 

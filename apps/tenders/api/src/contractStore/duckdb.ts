@@ -69,3 +69,9 @@ export const textOrNull = (value: unknown): string | null => (value === null || 
 export function parquetList(paths: readonly string[]): string {
   return `[${paths.map((path) => sqlLiteral(toDuckDbPath(path))).join(', ')}]`;
 }
+
+/** A typed empty relation supplies columns missing from older published Parquet files. */
+export function parquetSource(paths: readonly string[], emptyRelation: string): string {
+  if (paths.length === 0) return emptyRelation;
+  return `(SELECT * FROM ${emptyRelation} UNION ALL BY NAME SELECT * FROM read_parquet(${parquetList(paths)}, union_by_name = true))`;
+}

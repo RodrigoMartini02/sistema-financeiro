@@ -6,6 +6,7 @@ import { PncpClient, PncpRequestError, type PncpDetailList } from '../collector/
 import { tenderDetailCache, tenderNotices } from '../db/schema';
 import type { DetailCacheType } from '../domains';
 import { toBrasiliaIso } from './dates';
+import { isPetropolisSourceDetail, readMunicipalDocumentLinks } from './municipalDocuments';
 
 // Itens e arquivos de um edital, buscados na API principal do PNCP quando a
 // tela de detalhe pede, com cache de 24 h em licitacoes.cache_detalhe (global:
@@ -102,6 +103,7 @@ export interface NoticeDetailList<T> {
   records: T[];
   /** O PNCP ainda não tem a compra (ex.: publicada há poucos minutos). */
   foundOnPncp: boolean;
+  foundInSource?: boolean;
   /** Há mais registros do que a tela traz; o resto fica no link do PNCP. */
   hasMore: boolean;
   /** Cópia guardada usada porque o PNCP não respondeu. */
@@ -185,6 +187,8 @@ async function readNoticeDetailList(
       year: tenderNotices.purchaseYear,
       sequence: tenderNotices.purchaseSequence,
       pncpLink: tenderNotices.pncpLink,
+      pncpControlNumber: tenderNotices.pncpControlNumber,
+      sourceLink: tenderNotices.sourceSystemLink,
     })
     .from(tenderNotices)
     .where(eq(tenderNotices.id, noticeId))
@@ -194,6 +198,15 @@ async function readNoticeDetailList(
   }
 
   const empty = { records: [], foundOnPncp: false, hasMore: false, stale: false, fetchedAt: null, pncpLink: notice.pncpLink };
+  if (notice.pncpControlNumber === null) {
+    if (type !== 'ARQUIVOS' || !isPetropolisSourceDetail(notice.sourceLink)) return empty;
+    const links = await readMunicipalDocumentLinks(notice.sourceLink);
+    return {
+      ...empty,
+      foundInSource: true,
+      records: links.map((url, index) => ({ sequencialDocumento: index + 1, titulo: `Documento oficial ${index + 1}`, url })),
+    };
+  }
   if (!notice.agencyCnpj || notice.year === null || notice.sequence === null) {
     return empty;
   }

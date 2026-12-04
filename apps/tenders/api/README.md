@@ -56,7 +56,7 @@ apps/tenders/api/src/
 │   ├── mapping.ts                   registro do PNCP → linha de licitacoes.edital
 │   ├── repository.ts                upsert por página, lock, execuções, limpeza
 │   ├── notifications.ts             NOVO_EDITAL, EDITAL_ALTERADO, PRAZO_3D, PRAZO_1D
-│   ├── runs.ts                      varredura, incremental, lembretes, limpeza
+│   ├── runs.ts                      revisão de abertos, incremental, carga histórica e lembretes
 │   ├── contractMapping.ts           contrato do PNCP → contrato do armazém; vencimento pelos termos
 │   ├── contractProgress.ts          andamento no Postgres: último dia lido da coleta diária e dias da carga
 │   ├── contractRuns.ts              contratos: coleta diária, carga inicial e avisos, publicando o armazém
@@ -208,7 +208,7 @@ O CLI **só** lê arquivo de ambiente quando `DOTENV_CONFIG_PATH` está definido
 
 ```bash
 npm --prefix apps/tenders/api run tenders -- sweep                     # varredura completa (endpoint proposta)
-npm --prefix apps/tenders/api run tenders -- incremental               # publicadas e atualizadas de ontem a hoje
+npm --prefix apps/tenders/api run tenders -- incremental               # publicações e atualizações, com retomada por janela
 npm --prefix apps/tenders/api run tenders -- deadline-reminders        # lembretes de prazo (PRAZO_3D e PRAZO_1D) e de vencimento dos documentos do cofre
 npm --prefix apps/tenders/api run tenders -- cleanup                   # encerrados há 12 meses e editais sem prazo
 npm --prefix apps/tenders/api run tenders -- status                    # última execução de cada tipo e totais
@@ -248,34 +248,35 @@ O Cron existente permanece **suspenso**. A rotina de Licitações tem comando pr
 
 **Configuração registrada do Cron existente** (`rotinas-diarias-planos-licitações`): Root Directory `apps/tenders/api`, Build `npm ci --include=dev && npm run build`, comando `npm run daily-jobs`. O serviço continua suspenso e com autodeploy desligado. A tabela acima documenta seu horário cadastrado, sem autorizar uma ativação.
 
-**Etapas, em sequência:**
-1. varredura (`sweep`);
-2. lembretes de prazo (`deadline-reminders`), que também geram o aviso de vencimento dos documentos do cofre (`details.documents`);
-3. coleta diária de contratos (`contracts-daily`);
-4. avisos de vencimento dos contratos (`contract-reminders`);
-5. coleta diária dos vencedores (`winners-daily`), só com `TENDERS_WINNERS_ENABLED=1`: é curta e diária, por isso vem antes das cargas;
-6. limpeza dos editais (`cleanup`), só aos domingos pelo calendário de Brasília;
-7. carga inicial de contratos (`contracts-backfill`): só roda com o R2 configurado, com dia pendente e com tempo (ver [Contratos a vencer](#contratos-a-vencer-dados)); desde os contratos federais ela também respeita o prazo da rotina (690 min, menos 15 de folga) e, sem tempo, sai pulada;
-8. ciclo dos contratos federais (`federal-cycle`), só com `TENDERS_FEDERAL_ENABLED=1` (ver [Contratos federais](#contratos-federais));
-9. carga dos contratos federais (`federal-load`), só com `TENDERS_FEDERAL_ENABLED=1`: usa só o tempo que sobra do prazo da rotina e, sem tempo, sai pulada, não falha;
-10. carga dos vencedores (`winners-backfill`), por último e só com `TENDERS_WINNERS_ENABLED=1`: usa só o tempo que sobra do prazo da rotina (690 min, menos 15 de folga) e, sem tempo, sai pulada, não falha.
+1. Coleta incremental de editais publicados ou atualizados, seguida dos lembretes de prazo e dos documentos do cofre.
+2. Coleta diária de contratos, ciclo federal quando habilitado, avisos de contratos e coleta diária de vencedores quando habilitada. No recorte municipal ficam pausadas as etapas federais e de vencedores.
+3. Revisão de oportunidades abertas aos domingos pelo calendário de Brasília, seguida do reparo de lacunas confirmadas na coleta de contratos.
+4. Um lote das fontes municipais configuradas, carga histórica de editais do PNCP quando configurada e cargas de contratos da cobertura que estiver habilitada, dentro do prazo disponível.
 
-Os contratos não têm mais limpeza: os encerrados ficam na base. O tipo `CONTRATOS_LIMPEZA` fica só no histórico.
+Editais e contratos encerrados permanecem no acervo. O comando legado `cleanup` retorna uma execução pulada e os tipos antigos de limpeza ficam no histórico.
 
 Uma etapa que falha não impede as seguintes, e a execução sai com código 1 se alguma falhou (o Render avisa a falha). Coleta pulada por trava ocupada só gera aviso no log. Cada etapa registra no log uma linha JSON de início e de fim, com a duração e a memória residente do processo (`rssMb`): as etapas rodam no mesmo processo, e é assim que se vê em produção se a memória volta ao nível de antes entre elas.
 
 - **Variáveis:** `TENDERS_COLLECTOR_DATABASE_URL`, as do R2 e, se fugirem do padrão, as `PNCP_*`.
-- **Sem coleta incremental:** os editais novos entram na varredura do dia seguinte. Os lembretes pegam tudo o que encerra nas próximas 72 h e 24 h, sem repetir aviso, então uma execução por dia basta.
-- **Operação atual:** o PC de 24 h mantém a coleta. Não reativar o Cron pago nem criar agendamento concorrente como parte desta separação.
-- **Teste local:** `npm --prefix apps/tenders/api run daily-jobs` com `DOTENV_CONFIG_PATH=../../../.env.dev` e `TENDERS_COLLECTOR_DATABASE_URL` do banco local. A varredura completa leva o mesmo tempo da produção.
+- **Retomada:** cada janela de editais registra a fonte, modalidade e UF consultadas e a confirmação após gravar dados e brutos. Contratos confirmam o progresso após publicar o manifesto. A rotina revisita os dias mais recentes para absorver alterações tardias.
+- **Teste isolado:** execute `daily-jobs` com PostgreSQL, prefixo R2 e diretório de trabalho de teste. Confira as janelas confirmadas, a última revisão publicada e o pico de disco no log. O armazenamento em Parquet e os documentos públicos são reaproveitados pelos fluxos de busca e detalhe.
+- **Troca para o Render:** na ativação autorizada, pause o outro agendamento enquanto o Render estiver coletando. Acompanhe dois ciclos, incluindo uma retomada de dias pendentes e uma execução com cache vazio. O temporário deve ficar dentro de 1,6 GB. Registre duração, memória, bytes enviados e baixados e operações do R2 antes de estimar a fatura mensal em reais e desligar definitivamente o agendamento no PC.
 
-## Coleta municipal em VPS Linux
+## Histórico municipal
 
-Em produção, a API e o coletor com prefixo R2 `producao` usam cobertura municipal. `TENDERS_COVERAGE=national` restaura o modo nacional no processo que a recebe. A API restringe as buscas e o painel. O coletor filtra pela esfera do órgão antes de consultar termos, gravar os registros ou arquivar os contratos brutos. As páginas das consultas nacionais continuam sendo lidas. O acervo publicado permanece disponível por links e vínculos existentes, sujeito à retenção usual dos editais.
+Em produção, a API e o coletor com prefixo R2 `producao` usam cobertura municipal. `TENDERS_COVERAGE=national` restaura o modo nacional no processo que a recebe. O coletor filtra pela esfera do órgão antes de consultar termos e gravar os contratos. As páginas das consultas nacionais continuam sendo lidas. O acervo publicado permanece disponível por links e vínculos existentes. A busca histórica usa o catálogo [Localidades do IBGE](https://servicodados.ibge.gov.br/api/docs/localidades), com uma cópia versionada em `src/data/ibge-municipalities.json`.
 
 No modo municipal, as rotinas automáticas do Compras.gov.br, dos vencedores e da carga histórica nacional ficam pausadas. Os marcos diários municipais aproveitam os períodos completos nacionais. Ao voltar para o modo nacional, a rotina retoma o último marco nacional confirmado por consulta. O comando manual `contracts-backfill` exige `TENDERS_COVERAGE=national` em produção. O modo explícito `backfill` do script Windows configura essa cobertura para o processo.
 
-### Instalação e troca
+### Carga e cobertura por fonte
+
+- `TENDERS_NOTICES_BACKFILL_FROM=AAAA-MM-DD` agenda blocos de histórico do PNCP de até sete dias por consulta e até 30 minutos por ciclo. No modo municipal, a incremental e a carga histórica consultam todas as modalidades cadastradas no módulo. `PNCP_MODALITIES` continua aplicável à varredura e à coleta nacional.
+- `TENDERS_MUNICIPAL_HISTORY` recebe uma lista de janelas `fonte:IBGE:ano`. Exemplo de piloto de dois municípios `petropolis:3303906:2022,tce-rj:3303302:2022`. Cada ciclo seleciona um tipo de documento de uma janela pendente. Uma falha permanece pendente e as outras janelas podem progredir. O portal de Petrópolis atende seu próprio município. O [TCE-RJ](https://dados.tcerj.tc.br/api/v1/docs) atende os municípios jurisdicionados do Rio de Janeiro. A capital exige fonte própria.
+- Antes de importar editais de fontes municipais externas, a migração `0008_municipal_notice_sources.sql` precisa ser aplicada com a autorização prevista no projeto. Ela preserva os IDs de editais existentes e registra os identificadores nativos em uma relação separada. Contratos de fontes municipais recebem chave própria no Parquet. O leitor aceita os arquivos anteriores e os novos.
+- `npm run tenders -- notices-repair --from 2022-10-25 --to 2022-10-31` revisita uma janela do PNCP sem alertas históricos. `npm run tenders -- municipal-history --window petropolis:3303906:2022 --dataset notices` consulta o portal municipal nesse ano. `--dataset contracts` usa o fluxo de contratos. Esses comandos gravam no destino configurado. Verifique o ambiente e aguarde a coleta em curso terminar antes de executá-los.
+- A confirmação do lote fica no histórico da coleta. Resposta vazia válida, falha de paginação e aceitação com rejeições têm registros distintos. PDFs disponíveis no portal permanecem vinculados à página oficial.
+
+### Referência da alternativa anterior em VPS Linux
 
 1. Em uma VPS Linux com 4 GB de memória, prepare o Node.js e o npm nas versões do projeto e um usuário de serviço `tenders-collector`. Coloque a revisão publicada em `/opt/fingerence/current`, legível pelo usuário de serviço. Execute `npm ci --include=dev` e `npm run build` em `apps/tenders/api`. Autorize o IP da VPS no acesso externo do Postgres de Licitações, mantendo os demais IPs autorizados.
 2. Crie `/etc/fingerence/tenders-collector.conf` com acesso apenas de root (`0600`). Use a URL externa do usuário do coletor em `TENDERS_COLLECTOR_DATABASE_URL` e as quatro credenciais `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`. Mantenha essas chaves fora do repositório.
@@ -445,7 +446,7 @@ SELECT count(*) AS editais,
 - **Valor estimado:** `0` vira nulo, porque é orçamento sigiloso ou não informado. Valor negativo também vira nulo: é erro de cadastro na origem, e o PNCP já mandou um caso real. Assim o edital não se perde. Com filtro de valor, esses editais ficam de fora da busca.
 - **Textos:** os vazios (`""`) viram nulos e são aparados. Códigos vêm como número ou texto e são aceitos dos dois jeitos.
 - **Registro inválido:** CNPJ sem 14 dígitos, UF fora do padrão, data fora do formato etc. conta como erro na execução, com o número de controle, e não derruba a página.
-- **Edital sem prazo de proposta** (sem `dataEncerramentoProposta`, como a dispensa sem disputa): não recebe proposta e fica fora da coleta, na varredura e na incremental. A execução conta os ignorados em `detalhes.skippedWithoutDeadline`. A limpeza apaga os que já estavam gravados, salvo os acompanhados, os favoritados ou com notificação não lida. Por isso, modalidades sem prazo (ex.: credenciamento) não entram no módulo.
+- **Edital sem prazo de proposta** (como dispensa sem disputa): entra na coleta incremental e aparece no Histórico. A varredura de oportunidades abertas usa os prazos informados pela fonte.
 - **`hash_payload`:** SHA-256 do JSON com as chaves ordenadas. A mesma resposta em outra ordem dá o mesmo hash.
 - **`link_pncp`:** `https://pncp.gov.br/app/editais/{cnpj}/{ano}/{sequencial}`.
 - **`link` das notificações:** `/editais/<id>` ou `/contratos/<chave codificada>`, a partir do início do app do módulo. A tela completa com `/licitacoes/app` (decisão 24).
@@ -457,7 +458,7 @@ O arquivo bruto (`collector/archive.ts`): o que as coletas leem do PNCP fica gua
 - **O que vai:**
   - contratos (coleta diária e carga): todos os registros lidos, inclusive os que não entram na base;
   - termos dos contratos: a resposta de cada consulta, com o número de controle (`null` quando o PNCP não conhece o contrato);
-  - editais (varredura, incremental e `collect`): só os novos ou alterados, pelo hash ou pela data de atualização.
+  - editais: a varredura e o comando `collect` arquivam alterações. A incremental arquiva os registros municipais aceitos da janela, inclusive em retomadas, para que falhas de envio não deixem lacunas no bruto.
   - Itens e arquivos abertos na tela não vão.
 - **Chave:** `<pasta do ambiente>/<fonte>/<conjunto>/<AAAA>/<MM>/<DD>/<execução>-<parte>.jsonl.gz`, com o dia da coleta em Brasília. Exemplo: `producao/pncp/contratos/2026/10/18/412-0001.jsonl.gz`. Conjuntos: `contratos`, `contratos-termos` e `editais` (fonte `pncp`) e `resultados` (fonte `comprasgov`, dos vencedores, com o CPF mascarado). A pasta do ambiente (`R2_STORAGE_PREFIX`) é posta pelo cliente (`objectStorage.ts`); o resto do código usa as chaves sem ela.
 - **Formato:** JSON Lines compactado com gzip. Cada linha é `{ "collectedAt": "<ISO>", "record": <o registro como veio> }`; nos termos, também `controlNumber`.
@@ -1031,7 +1032,7 @@ As telas usam a largura toda da janela. UF, Modalidade e Acompanhamento têm "To
   - **Perfil** (só o titular, pela permissão `manageCompany` de `GET /access`; sem ela, por exemplo numa API antiga, a seção não aparece) (`components/settings/CompanyProfileSection.tsx`, regras em `utils/companyProfile.ts`): os dados cadastrais da empresa da conta. O botão "Buscar dados do CNPJ" consulta o CNPJ da conta e **grava na hora**; se a empresa já tem dados (ou há alteração não salva), uma confirmação avisa que o que a consulta informa substitui o digitado e que o que ela não informa fica como está. Abaixo, os fatos da Receita em só leitura (situação cadastral com selo e "desde", natureza jurídica, CNAE principal e as atividades secundárias recolhidas) e o formulário: razão social (obrigatória), nome fantasia (é o nome da conta no app), porte e tipo jurídico em campos separados, abertura, endereço (CEP, logradouro, número, complemento, bairro, cidade e UF), telefone e e-mail. "Salvar" manda só o que mudou e fica desabilitado sem mudança; salvar ou consultar recomeça o formulário dos dados gravados e busca o acesso de novo, para o nome da conta no app acompanhar. A tela não cita o provedor da consulta (a fonte consta nos Termos). Sem a consulta feita, um aviso convida a buscar os dados; consulta que falha (CNPJ não achado, serviço fora do ar ou limite de 5 em 10 minutos) mostra a mensagem da API e não grava nada;
   - **Usuários** (só o titular): "você, titular" com "Meus dados" (nome, sobrenome, telefone e foto), e cada colaborador ativo com foto, cargo e setor, o interruptor de acesso e "Editar"; "Adicionar usuário" (login próprio, já com acesso ao módulo). O formulário (`MemberFormDialog`) tem foto (só ao editar), nome, sobrenome, e-mail, CPF, telefone, admissão, cargo, setor e senha (nova senha na edição, em branco mantém). O preço por usuário aparece no alto. O recorte da foto é o `AvatarUploadDialog` de `packages/ui`;
   - **Assinatura** (só o titular): situação, valor do mês, pagar (Pix, cartão ou recorrente) e cancelar o recorrente;
-  - **Coleta** (titular ou admin): última varredura e últimos lembretes de prazo, com a próxima execução prevista pela rotina diária das 06:00, e o histórico em cards com rolagem infinita, com os erros de cada execução. A agenda fica em `COLLECTION_SCHEDULE` (`services/collectionOverview.ts`); a incremental não está agendada.
+  - **Coleta** (titular ou admin): últimas execuções da incremental, revisão de abertos e lembretes, com previsão em `COLLECTION_SCHEDULE` (`services/collectionOverview.ts`) e histórico dos erros por execução.
 
 **Parâmetros da URL de Editais** (em português; os padrões ficam fora):
 

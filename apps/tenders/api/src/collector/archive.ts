@@ -18,12 +18,17 @@ export const ARCHIVE_DATASETS = {
   contracts: { source: 'pncp', name: 'contratos' },
   contractTerms: { source: 'pncp', name: 'contratos-termos' },
   notices: { source: 'pncp', name: 'editais' },
+  rejectedNotices: { source: 'pncp', name: 'editais-rejeitados' },
   /** O JSON dos editais que estava no banco, exportado antes da migration 0088. */
   legacyNotices: { source: 'pncp', name: 'editais-legado' },
   /** Os resultados dos itens das licitações (Compras.gov.br), com o CPF mascarado antes de entrar (plano dos vencedores). */
   results: { source: 'comprasgov', name: 'resultados' },
   /** Os contratos federais (Compras.gov.br) que entraram ou mudaram, com o CPF mascarado (plano dos contratos federais). */
   federalContracts: { source: 'comprasgov', name: 'contratos' },
+  petropolisNotices: { source: 'petropolis', name: 'editais' },
+  petropolisContracts: { source: 'petropolis', name: 'contratos' },
+  tceRjNotices: { source: 'tce-rj', name: 'editais' },
+  tceRjContracts: { source: 'tce-rj', name: 'contratos' },
 } as const;
 export type ArchiveDataset = (typeof ARCHIVE_DATASETS)[keyof typeof ARCHIVE_DATASETS];
 

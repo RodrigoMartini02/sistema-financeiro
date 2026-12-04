@@ -138,7 +138,7 @@ export function NoticeFilesTab({ noticeId }: { noticeId: number }) {
     return <LoadError title="Não foi possível carregar os arquivos" message={files.error.message} onRetry={() => void files.refetch()} retrying={files.isFetching} />;
   }
   const list = files.data;
-  if (!list.foundOnPncp) return <NotOnPncp pncpLink={list.pncpLink} />;
+  if (!list.foundOnPncp && !list.foundInSource) return <NotOnPncp pncpLink={list.pncpLink} />;
 
   return (
     <div className="grid grid-cols-1 gap-3">

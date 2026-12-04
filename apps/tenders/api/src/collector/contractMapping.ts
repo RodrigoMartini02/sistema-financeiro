@@ -41,7 +41,7 @@ export interface TenderContractRow {
   contractSequence: number;
   contractNumber: string | null;
   processNumber: string | null;
-  agencyCnpj: string;
+  agencyCnpj: string | null;
   agencyName: string | null;
   governmentSphere: string | null;
   unitCode: string | null;
@@ -60,20 +60,22 @@ export interface TenderContractRow {
   initialValue: string | null;
   globalValue: string | null;
   signedAt: string | null;
-  termStart: string;
+  termStart: string | null;
   /** null: sem data de fim, ou com uma fora do normal. */
   originalTermEnd: string | null;
   /** Vencimento atual; null = sem vencimento. */
   expiresOn: string | null;
   contractTypeId: number | null;
   contractTypeName: string | null;
-  publishedAt: string;
+  publishedAt: string | null;
   pncpUpdatedAt: string | null;
   pncpGlobalUpdatedAt: string | null;
   /** null = termos não conferidos; [] = conferidos, sem termo. */
   amendments: ContractTermSummary[] | null;
   /** Atualização global da última conferência dos termos. */
   amendmentsReference: string | null;
+  sourceLink?: string | null;
+  sourceDate?: string | null;
   payloadHash: string;
 }
 

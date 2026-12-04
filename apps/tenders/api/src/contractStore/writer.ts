@@ -8,9 +8,8 @@ import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import type { CollectorResourceBudget } from '../collector/resourceBudget';
 import type { ObjectStorage } from '../objectStorage';
 import type { TenderCoverage } from '../config/coverage';
-import { contractCoverageCondition, openDuckDb, parquetList, sqlLiteral, toDuckDbPath } from './duckdb';
+import { contractCoverageCondition, openDuckDb, parquetSource, sqlLiteral, toDuckDbPath } from './duckdb';
 import {
-  CONTRACT_DATASETS,
   FILES_FOLDER,
   MANIFEST_KEY,
   MAX_ROWS_PER_FILE,
@@ -142,9 +141,7 @@ interface SliceRange {
   file: ManifestFile | null;
 }
 
-interface WrittenFile extends ManifestFile {
-  localPath: string;
-}
+type WrittenFile = ManifestFile;
 
 /** Contratos federais conferidos contra o PNCP por consulta (cada um vira uma linha de VALUES). */
 const TWIN_BATCH_SIZE = 2_000;
@@ -252,6 +249,7 @@ export class ContractStoreWriter {
     try {
       await opened.connection.run(`CREATE TABLE mudancas (${columnDefinitions('contratos')}, PRIMARY KEY (numero_controle_pncp))`);
       await opened.connection.run(`CREATE TABLE vazio (${columnDefinitions('contratos')})`);
+      await opened.connection.run(`CREATE TABLE vazio_fornecedor (${columnDefinitions('fornecedor')})`);
       return opened;
     } catch (error) {
       opened.connection.closeSync();
@@ -266,12 +264,15 @@ export class ContractStoreWriter {
     await ContractStoreWriter.clearWorkFiles(options.directory);
     // Sem conexões locais abertas e sob a trava do coletor: sobras de uma
     // execução interrompida não podem bloquear a admissão da cópia válida.
-    await removeUnusedLocalFiles(options.directory, [manifest]);
-    // Só os conjuntos de contratos: os vencedores são de outro gravador e não passam por aqui.
-    const downloaded = await downloadManifestFiles(options.storage, manifest, options.directory, CONTRACT_DATASETS, options.resourceBudget);
+    const writeCache = manifest ? {
+      ...manifest,
+      datasets: { contratos: manifest.datasets.contratos, vigentes: [], fornecedor: [], vencedores: [] },
+    } : null;
+    await removeUnusedLocalFiles(options.directory, [writeCache]);
+    const downloaded = await downloadManifestFiles(options.storage, manifest, options.directory, ['contratos'], options.resourceBudget);
     options.logger.info('Cópia de trabalho do armazém de contratos pronta', {
       revision: manifest?.revision ?? null,
-      files: manifestFiles(manifest, CONTRACT_DATASETS).length,
+      files: datasetFiles(manifest, 'contratos').length,
       downloaded,
       memoryLimitMb: memoryLimitMbOf(options),
     });
@@ -340,19 +341,20 @@ export class ContractStoreWriter {
   async findPncpTwins(rows: readonly TenderContractRow[]): Promise<Set<string>> {
     this.assertWorkReady();
     const twins = new Set<string>();
-    const candidates = rows
-      .map((row) => ({ row, number: twinNumber(row.contractNumber) }))
-      .filter((candidate) => candidate.number !== '');
+    const candidates = rows.flatMap((row) => {
+      const number = twinNumber(row.contractNumber);
+      return number && row.agencyCnpj ? [{ row, agencyCnpj: row.agencyCnpj, number }] : [];
+    });
     for (let start = 0; start < candidates.length; start += TWIN_BATCH_SIZE) {
       const batch = candidates.slice(start, start + TWIN_BATCH_SIZE);
       const values = batch
         .map(
-          ({ row, number }) =>
-            `(${sqlLiteral(row.pncpControlNumber)}, ${sqlLiteral(row.agencyCnpj)}, ${Math.trunc(row.contractYear)}, ${row.supplierDocument === null ? 'NULL' : sqlLiteral(row.supplierDocument)}, ${sqlLiteral(number)})`,
+          ({ row, agencyCnpj, number }) =>
+            `(${sqlLiteral(row.pncpControlNumber)}, ${sqlLiteral(agencyCnpj)}, ${Math.trunc(row.contractYear)}, ${row.supplierDocument === null ? 'NULL' : sqlLiteral(row.supplierDocument)}, ${sqlLiteral(number)})`,
         )
         .join(', ');
       const years = [...new Set(batch.map(({ row }) => Math.trunc(row.contractYear)))].join(', ');
-      const cnpjs = [...new Set(batch.map(({ row }) => row.agencyCnpj))].map(sqlLiteral).join(', ');
+      const cnpjs = [...new Set(batch.map(({ agencyCnpj }) => agencyCnpj))].map(sqlLiteral).join(', ');
       const result = await this.connection.runAndReadAll(`
         WITH f(chave, cnpj, ano, doc, numero) AS (VALUES ${values}),
              p AS (
@@ -549,10 +551,6 @@ export class ContractStoreWriter {
     const fornecedor = await this.rewriteSlicedDataset('fornecedor', revision, written);
     const { vigentes, totals } = await this.rewriteActiveDataset(revision, written, day);
 
-    for (const file of written) {
-      await this.options.resourceBudget?.check('contract-upload');
-      await this.options.storage.putObject(file.path, await readFile(file.localPath), PARQUET_CONTENT_TYPE);
-    }
     const next: StoreManifest = {
       format: 1,
       revision,
@@ -574,6 +572,8 @@ export class ContractStoreWriter {
       this.connection.closeSync();
       this.instance.closeSync();
       await ContractStoreWriter.clearWorkFiles(this.options.directory);
+      await this.removeUnusedLocalCopies(next);
+      await downloadManifestFiles(this.options.storage, next, this.options.directory, ['contratos'], this.options.resourceBudget);
       const opened = await ContractStoreWriter.openWorkDatabase(this.options);
       this.instance = opened.instance;
       this.connection = opened.connection;
@@ -593,8 +593,6 @@ export class ContractStoreWriter {
     } catch (error) {
       this.options.logger.warn('Armazém publicado; limpeza remota adiada', { revision, error });
     }
-    await this.removeUnusedLocalCopies(next);
-
     const summary: PublishSummary = {
       revision,
       changedContracts,
@@ -622,7 +620,7 @@ export class ContractStoreWriter {
 
   private async refreshCurrentView(): Promise<void> {
     const files = datasetFiles(this.manifest, 'contratos').map((file) => localPath(this.options.directory, file.path));
-    const source = files.length > 0 ? `read_parquet(${parquetList(files)}, union_by_name = true)` : 'vazio';
+    const source = parquetSource(files, 'vazio');
     await this.connection.run(`CREATE OR REPLACE VIEW atual_contratos AS SELECT ${columnList('contratos')} FROM ${source}`);
   }
 
@@ -658,18 +656,23 @@ export class ContractStoreWriter {
     await mkdir(dirname(path), { recursive: true });
     const largestFile = Math.max(0, ...manifestFiles(this.manifest, [dataset]).map((file) => file.bytes));
     await this.prepareWork('contract-parquet', Math.max(8_000_000, largestFile * 2));
-    await this.connection.run(`COPY (${selectSql} ORDER BY ${ROW_ORDER[dataset]}) TO ${sqlLiteral(toDuckDbPath(path))} (${parquetOptions})`);
-    const counted = await this.connection.runAndReadAll(`SELECT count(*)::INTEGER FROM read_parquet(${sqlLiteral(toDuckDbPath(path))})`);
-    const file: WrittenFile = {
-      path: key,
-      rows: Number(counted.getRows()[0]?.[0] ?? 0),
-      bytes: (await stat(path)).size,
-      partition,
-      from,
-      localPath: path,
-    };
-    written.push(file);
-    return file;
+    try {
+      await this.connection.run(`COPY (${selectSql} ORDER BY ${ROW_ORDER[dataset]}) TO ${sqlLiteral(toDuckDbPath(path))} (${parquetOptions})`);
+      await this.options.resourceBudget?.check('contract-upload');
+      const counted = await this.connection.runAndReadAll(`SELECT count(*)::INTEGER FROM read_parquet(${sqlLiteral(toDuckDbPath(path))})`);
+      const file: WrittenFile = {
+        path: key,
+        rows: Number(counted.getRows()[0]?.[0] ?? 0),
+        bytes: (await stat(path)).size,
+        partition,
+        from,
+      };
+      await this.options.storage.putObject(key, await readFile(path), PARQUET_CONTENT_TYPE);
+      written.push(file);
+      return file;
+    } finally {
+      await rm(path, { force: true });
+    }
   }
 
   /** As faixas atuais do conjunto, por ano, em ordem. */
@@ -732,15 +735,28 @@ export class ContractStoreWriter {
     const columns = columnList(dataset);
     for (const range of affected) {
       const bounds = [`${key} >= ${sqlLiteral(range.from)}`, ...(range.to === null ? [] : [`${key} < ${sqlLiteral(range.to)}`])].join(' AND ');
+      const supplierFile = dataset === 'fornecedor' ? range.file : null;
+      const supplierPath = supplierFile ? localPath(this.options.directory, supplierFile.path) : null;
       const sources = [
         ...(range.file
-          ? [`SELECT ${columns} FROM read_parquet(${sqlLiteral(toDuckDbPath(localPath(this.options.directory, range.file.path)))}, union_by_name = true)
+          ? [`SELECT ${columns} FROM ${parquetSource([localPath(this.options.directory, range.file.path)], dataset === 'fornecedor' ? 'vazio_fornecedor' : 'vazio')}
                WHERE numero_controle_pncp NOT IN (SELECT numero_controle_pncp FROM mudancas)`]
           : []),
         `SELECT ${columns} FROM mudancas WHERE ${SLICE_PARTITION} = ${sqlLiteral(range.partition)} AND ${bounds}`,
       ];
-      await this.connection.run(`CREATE OR REPLACE TEMP VIEW combinado AS ${sources.join(' UNION ALL BY NAME ')}`);
-      rewritten.push(...(await this.writeParts(dataset, range.partition, revision, 'combinado', range.from, written)));
+      try {
+        if (supplierFile && supplierPath) {
+          await this.prepareWork('contract-supplier-input', supplierFile.bytes);
+          await this.options.storage.downloadToFile(supplierFile.path, supplierPath);
+        }
+        await this.connection.run(`CREATE OR REPLACE TEMP VIEW combinado AS ${sources.join(' UNION ALL BY NAME ')}`);
+        rewritten.push(...(await this.writeParts(dataset, range.partition, revision, 'combinado', range.from, written)));
+      } finally {
+        await this.connection.run('DROP VIEW IF EXISTS combinado');
+        if (supplierPath) {
+          await rm(supplierPath, { force: true });
+        }
+      }
     }
 
     return this.normalizedSlices([...kept.filter((file): file is ManifestFile => file !== null), ...rewritten]);

@@ -1,5 +1,5 @@
-// Rotina diária de Licitações, no Cron Job do Render ou na máquina própria: varredura
-// de editais, lembretes de prazo, contratos e, aos domingos, limpeza.
+// Rotina diária de Licitações: coleta incremental, lembretes, reparo e cargas
+// históricas. Aos domingos, revisa as oportunidades abertas.
 // Um comando só, porque o Render não aceita um Command longo.
 //   npm --prefix apps/tenders/api run daily-jobs
 // Variáveis: TENDERS_COLLECTOR_DATABASE_URL e as do R2. Só lê arquivo de ambiente

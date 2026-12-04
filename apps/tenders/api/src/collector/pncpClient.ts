@@ -154,9 +154,34 @@ export class PncpClient {
   }
 
   /** Percorre as páginas de uma consulta até `paginasRestantes = 0` (ou até `maxPages`). */
-  async *pages(endpoint: PncpQueryEndpoint, params: PncpQueryParams, options: { maxPages?: number } = {}): AsyncGenerator<PncpPage> {
+  async *pages(endpoint: PncpQueryEndpoint, params: PncpQueryParams, options: { maxPages?: number; verifyComplete?: boolean } = {}): AsyncGenerator<PncpPage> {
+    let recordsRead = 0;
+    let expectedRecords: number | undefined;
+    let expectedPages: number | undefined;
+    const identifiers = new Set<string>();
     for (let pageNumber = 1; ; pageNumber += 1) {
       const page = await this.fetchPage(endpoint, params, pageNumber);
+      recordsRead += page.records.length;
+      if (options.verifyComplete) {
+        expectedRecords ??= page.totalRecords;
+        expectedPages ??= page.totalPages;
+        const inconsistent = page.totalRecords !== expectedRecords || page.totalPages !== expectedPages ||
+          page.remainingPages !== Math.max(0, page.totalPages - pageNumber) ||
+          (page.remainingPages > 0 && page.records.length === 0) ||
+          recordsRead > expectedRecords || (page.remainingPages === 0 && recordsRead !== expectedRecords);
+        if (inconsistent) {
+          throw new PncpRequestError('Paginação incompleta ou total alterado no PNCP', { endpoint, page: pageNumber, attempts: 1 });
+        }
+        for (const item of page.records) {
+          if (typeof item !== 'object' || item === null || !('numeroControlePNCP' in item) || typeof item.numeroControlePNCP !== 'string') {
+            continue;
+          }
+          if (identifiers.has(item.numeroControlePNCP)) {
+            throw new PncpRequestError('Registro repetido na paginação do PNCP', { endpoint, page: pageNumber, attempts: 1 });
+          }
+          identifiers.add(item.numeroControlePNCP);
+        }
+      }
       yield page;
 
       const reachedPageLimit = options.maxPages !== undefined && pageNumber >= options.maxPages;

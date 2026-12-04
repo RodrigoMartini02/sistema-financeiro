@@ -29,5 +29,6 @@ export async function findNotices(db: TendersDb, controlNumbers: readonly string
     .select({ id: tenderNotices.id, controlNumber: tenderNotices.pncpControlNumber, agencyName: tenderNotices.agencyName })
     .from(tenderNotices)
     .where(inArray(tenderNotices.pncpControlNumber, [...controlNumbers]));
-  return new Map(rows.map((row) => [row.controlNumber, { id: row.id, agencyName: row.agencyName }]));
+  return new Map(rows.flatMap((row) => row.controlNumber === null
+    ? [] : [[row.controlNumber, { id: row.id, agencyName: row.agencyName }]]));
 }

@@ -88,7 +88,7 @@ export interface NoticeTracking {
 
 export interface NoticeListItem {
   id: number;
-  pncpControlNumber: string;
+  pncpControlNumber: string | null;
   procurementObject: string;
   agencyCnpj: string | null;
   agencyName: string | null;

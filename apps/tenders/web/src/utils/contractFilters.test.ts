@@ -84,7 +84,7 @@ test('contratos: ligar e desligar "Incluir encerrados" troca a ordem padrão; a 
 
 test('contratos: valores inválidos da URL ficam de fora', () => {
   const state = parseContractSearchParams(
-    params('uf=ABC&uf=sp&municipio=123&orgao=1&categoria=abc&categoria=8&fornecedor=12.345.678/0001-95&valorMin=10&valorMax=5&vencimentoDe=2026-12-31&vencimentoAte=2026-01-01&ano=1999&ordem=xyz&numero=abc'),
+    params('uf=ABC&uf=sp&municipio=123&orgao=1&categoria=abc&categoria=8&fornecedor=12.345.678/0001-95&valorMin=10&valorMax=5&vencimentoDe=2026-12-31&vencimentoAte=2026-01-01&ano=1899&ordem=xyz&numero=abc'),
   );
   assert.deepEqual(state.states, ['SP']);
   assert.deepEqual(state.municipalityCodes, []);

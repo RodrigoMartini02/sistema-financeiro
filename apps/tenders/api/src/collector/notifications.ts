@@ -52,11 +52,12 @@ async function insertNewNoticeNotifications(db: TendersDb, noticeFilter: SQL): P
 }
 
 /** NOVO_EDITAL para os editais que entraram nesta coleta. Nada retroativo: só os IDs informados. */
-export async function notifyNewNotices(db: TendersDb, noticeIds: number[]): Promise<number> {
+export async function notifyNewNotices(db: TendersDb, noticeIds: number[], publishedSince?: string): Promise<number> {
   if (noticeIds.length === 0) {
     return 0;
   }
-  return insertNewNoticeNotifications(db, sql`e.id = ANY (${sql.param(noticeIds)}::bigint[])`);
+  const recent = publishedSince ? sql`AND e.data_publicacao_pncp >= ${publishedSince}::date AND e.data_encerramento_proposta > now()` : sql``;
+  return insertNewNoticeNotifications(db, sql`e.id = ANY (${sql.param(noticeIds)}::bigint[]) ${recent}`);
 }
 
 /** Reprocessamento manual: NOVO_EDITAL dos editais coletados desde a data (AAAA-MM-DD). */
@@ -66,11 +67,12 @@ export async function notifyNewNoticesCollectedSince(db: TendersDb, sinceDate: s
 }
 
 /** EDITAL_ALTERADO para editais atualizados que alguma conta habilitada acompanha. Referência: a data de atualização no PNCP. */
-export async function notifyChangedNotices(db: TendersDb, noticeIds: number[]): Promise<number> {
+export async function notifyChangedNotices(db: TendersDb, noticeIds: number[], updatedSince?: string): Promise<number> {
   if (noticeIds.length === 0) {
     return 0;
   }
   const type: TenderNotificationType = 'EDITAL_ALTERADO';
+  const recent = updatedSince ? sql`AND e.data_atualizacao_pncp >= ${updatedSince}::date` : sql``;
   const result = await db.execute(sql`
     INSERT INTO licitacoes.notificacao (conta_id, usuario_id, tipo, titulo, mensagem, link, edital_id, referencia)
     SELECT a.conta_id, r.usuario_id, ${type}, 'Edital acompanhado foi alterado', left(e.objeto, ${MESSAGE_LENGTH}),
@@ -80,7 +82,7 @@ export async function notifyChangedNotices(db: TendersDb, noticeIds: number[]): 
       JOIN licitacoes.acompanhamento a ON a.edital_id = e.id
       JOIN licitacoes.conta_habilitada h ON h.conta_id = a.conta_id AND licitacoes.fn_conta_com_acesso(h)
       CROSS JOIN LATERAL (${trackedNoticeRecipients}) r
-     WHERE e.id = ANY (${sql.param(noticeIds)}::bigint[])
+     WHERE e.id = ANY (${sql.param(noticeIds)}::bigint[]) ${recent}
     ON CONFLICT DO NOTHING`);
   return result.rowCount ?? 0;
 }

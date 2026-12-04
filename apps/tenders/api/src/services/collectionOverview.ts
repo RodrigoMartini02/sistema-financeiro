@@ -1,4 +1,4 @@
-import { count, desc, inArray } from 'drizzle-orm';
+import { and, count, desc, inArray, sql } from 'drizzle-orm';
 import type { TenderCoverage } from '../config/coverage';
 import type { BackfillStopReason } from '../collector/contractRuns';
 import { addCalendarDays, brasiliaDate, brasiliaDateTime } from '../collector/dates';
@@ -29,20 +29,14 @@ interface DailySlot {
 const DAILY_JOBS_SLOT: DailySlot = { hour: 6, minute: 0 };
 
 /**
- * Agenda em Brasília: a rotina diária das 06:00 faz a varredura, os lembretes
- * de prazo, a coleta e os avisos dos contratos, a coleta dos vencedores, a
- * carga de contratos e a de vencedores (enquanto houver dias pendentes) e, aos
- * domingos, a limpeza dos editais. A incremental não está agendada, e a
- * limpeza dos contratos saiu (os encerrados ficam na base): o tipo fica só no
- * histórico. Os vencedores só rodam com TENDERS_WINNERS_ENABLED no Cron Job, e
- * os contratos federais, com TENDERS_FEDERAL_ENABLED (o painel não sabe se
- * estão ligadas: sem execução, ele não mostra a próxima).
+ * A incremental roda diariamente. Aos domingos, há revisão de oportunidades abertas.
+ * Os tipos antigos de limpeza permanecem disponíveis no histórico.
  */
 export const COLLECTION_SCHEDULE: Record<ScheduledRunType, DailySlot[]> = {
-  VARREDURA: [DAILY_JOBS_SLOT],
-  INCREMENTAL: [],
+  VARREDURA: [{ ...DAILY_JOBS_SLOT, weekday: 0 }],
+  INCREMENTAL: [DAILY_JOBS_SLOT],
   LEMBRETES: [DAILY_JOBS_SLOT],
-  LIMPEZA: [{ ...DAILY_JOBS_SLOT, weekday: 0 }],
+  LIMPEZA: [],
   CONTRATOS_DIARIA: [DAILY_JOBS_SLOT],
   CONTRATOS_CARGA: [DAILY_JOBS_SLOT],
   CONTRATOS_LIMPEZA: [],
@@ -346,7 +340,7 @@ export async function readLastDataUpdate(db: TendersDb): Promise<{ lastUpdateAt:
   const runs = await db
     .select({ status: tenderCollectionRuns.status, finishedAt: tenderCollectionRuns.finishedAt })
     .from(tenderCollectionRuns)
-    .where(inArray(tenderCollectionRuns.type, DATA_RUN_TYPES))
+    .where(and(inArray(tenderCollectionRuns.type, DATA_RUN_TYPES), sql`${tenderCollectionRuns.details}->>'operation' IS DISTINCT FROM 'history'`))
     .orderBy(desc(tenderCollectionRuns.startedAt))
     .limit(50);
   const lastSuccessful = runs.find((run) => (run.status === 'SUCESSO' || run.status === 'PARCIAL') && run.finishedAt);

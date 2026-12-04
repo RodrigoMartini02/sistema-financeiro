@@ -1,8 +1,9 @@
 import { join } from 'node:path';
 import type { DuckDBConnection, DuckDBInstance } from '@duckdb/node-api';
 import type { CollectorLogger } from '../collector/logger';
+import type { CollectorResourceBudget } from '../collector/resourceBudget';
 import type { ObjectStorage } from '../objectStorage';
-import { openDuckDb, parquetList } from './duckdb';
+import { openDuckDb, parquetSource } from './duckdb';
 import { CONTRACT_DATASETS, STORE_DATASETS, columnDefinitions, columnList, type StoreDataset } from './layout';
 import { downloadManifestFiles, localPath, removeUnusedLocalFiles } from './localCopy';
 import { datasetFiles, readManifest, type StoreManifest } from './manifest';
@@ -34,6 +35,7 @@ export interface ContractStoreReaderOptions {
   /** Pasta da cópia local (no Render, o disco temporário). */
   directory: string;
   logger: CollectorLogger;
+  resourceBudget?: CollectorResourceBudget;
   pollIntervalMs?: number;
   /** Intervalo das novas tentativas enquanto não há cópia pronta. */
   retryIntervalMs?: number;
@@ -229,7 +231,11 @@ export class ContractStoreReader {
         }
         let downloaded: number;
         try {
-          downloaded = await downloadManifestFiles(this.options.storage, next, this.options.directory, this.datasets);
+          downloaded = await downloadManifestFiles(this.options.storage, next, this.options.directory, this.datasets, this.options.resourceBudget);
+          if (this.options.resourceBudget) {
+            const available = await this.options.resourceBudget.availableTempBytes();
+            await this.admin.run(`SET max_temp_directory_size = '${Math.max(1, available)}B'`);
+          }
         } catch (error) {
           // Duas publicações podem tornar os arquivos deste manifesto obsoletos
           // durante o download. Tenta a versão atual uma vez, mantendo a cópia válida.
@@ -266,7 +272,7 @@ export class ContractStoreReader {
         const files = this.datasets.includes(dataset)
           ? datasetFiles(manifest, dataset).map((file) => localPath(this.options.directory, file.path))
           : [];
-        const source = files.length > 0 ? `read_parquet(${parquetList(files)}, union_by_name = true)` : `vazio_${dataset}`;
+        const source = parquetSource(files, `vazio_${dataset}`);
         await this.admin.run(`CREATE OR REPLACE VIEW ${dataset} AS SELECT ${columnList(dataset)} FROM ${source}`);
       }
       await this.admin.run('COMMIT');

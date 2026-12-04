@@ -29,7 +29,7 @@ const contracts: TenderContractRow[] = [
   sampleContract(6, { supplierDocument: OUTRO, supplierName: 'Outro Ltda', publishedAt: '2026-10-19T08:00:00' }),
   sampleContract(7, { supplierDocument: PERSON, supplierName: 'Pessoa Física', publishedAt: '2026-10-19T08:00:00' }),
   // Contrato federal do Compras.gov.br: a chave não é o número de controle do PNCP, mas é uma chave válida.
-  sampleContract(8, { pncpControlNumber: FEDERAL_KEY, supplierDocument: ALFA, supplierName: 'Alfa Ltda', publishedAt: '2026-10-19T12:00:00', contractObject: 'Contrato federal' }),
+  sampleContract(8, { pncpControlNumber: FEDERAL_KEY, supplierDocument: ALFA, supplierName: 'Alfa Ltda', governmentSphere: 'F', publishedAt: '2026-10-19T12:00:00', contractObject: 'Contrato federal' }),
 ];
 const key = (sequence: number) => sampleContract(sequence).pncpControlNumber;
 
@@ -61,6 +61,12 @@ test('resumo: CNPJ sem contrato não volta (quem chama completa com zeros); só 
     [[OUTRO, 1]],
   );
   assert.deepEqual(await summaries([]), []);
+});
+
+test('resumo municipal aplica ao fornecedor o mesmo recorte usado nos avisos', async () => {
+  const [summary] = await store.reader.query((connection) => queryCompetitorSummaries(connection, [ALFA], TODAY, day(-30), 'municipal'));
+  assert.equal(summary?.total, 3);
+  assert.equal(summary?.lastPublishedAt, '2026-10-18T09:00:00');
 });
 
 test('resumo: a janela dos recentes é de `recentSince` em diante, o dia inteiro', async () => {

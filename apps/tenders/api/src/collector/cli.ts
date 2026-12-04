@@ -9,6 +9,8 @@ import { addCalendarDays, brasiliaDate } from './dates';
 import { renderFederalProbeReport, runFederalProbe } from './federalProbe';
 import { runFederalCycle, runFederalLoad } from './federalRuns';
 import { errorMessage } from './logger';
+import { runMunicipalHistory } from './municipalRuns';
+import { parseMunicipalWindow, type MunicipalDataset, type MunicipalWindow } from './municipalSources';
 import { runNoticesPayloadExport } from './noticePayloadExport';
 import { renderProbeReport, runResultProbe } from './resultProbe';
 import { runResultsBackfill, runResultsDaily } from './resultRuns';
@@ -17,6 +19,7 @@ import { renderSupplierCheck, runSupplierCheck } from './supplierCheck';
 import { runWinnersLookup, DEFAULT_LOOKUP_LIMIT, MAX_LOOKUP_LIMIT } from './winnersLookup';
 import {
   readStatus,
+  noticeDailyWindowCompleted,
   runCleanup,
   runDeadlineReminders,
   runIncremental,
@@ -49,6 +52,8 @@ import { createCollectorRuntime } from './runtime';
 export const CLI_COMMANDS = [
   'sweep',
   'incremental',
+  'notices-repair',
+  'municipal-history',
   'deadline-reminders',
   'reprocess-notifications',
   'status',
@@ -84,7 +89,8 @@ export type CliCommand =
         | 'winners-daily';
     }
   | { name: 'reprocess-notifications'; since: string }
-  | { name: 'contracts-repair'; from: string; to: string }
+  | { name: 'contracts-repair' | 'notices-repair'; from: string; to: string }
+  | { name: 'municipal-history'; window: MunicipalWindow; dataset: MunicipalDataset }
   | { name: 'collect'; modality: number; state: BrazilianState | null; maxPages: number | null }
   | { name: 'contracts-backfill' | 'winners-backfill'; from: string | null; to: string | null; maxMinutes: number | null }
   | {
@@ -134,6 +140,8 @@ export class CliUsageError extends Error {
 const USAGE = [
   'Uso: npm --prefix backend run tenders -- <comando>',
   '  sweep | incremental | deadline-reminders | cleanup | status',
+  '  notices-repair --from AAAA-MM-DD --to AAAA-MM-DD',
+  '  municipal-history --window fonte:IBGE:ano --dataset notices|contracts',
   '  reprocess-notifications --since AAAA-MM-DD',
   '  collect --modality N [--state UF] [--max-pages N]',
   '  contracts-daily | contract-reminders',
@@ -166,12 +174,16 @@ const CLI_OPTIONS = {
   orgao: { type: 'string' },
   amostra: { type: 'string' },
   'cpf-env': { type: 'string' },
+  window: { type: 'string' },
+  dataset: { type: 'string' },
 } as const;
 type CliOptionName = keyof typeof CLI_OPTIONS;
 
 const OPTIONS_BY_COMMAND: Record<CliCommandName, readonly CliOptionName[]> = {
   sweep: [],
   incremental: [],
+  'notices-repair': ['from', 'to'],
+  'municipal-history': ['window', 'dataset'],
   'deadline-reminders': [],
   status: [],
   cleanup: [],
@@ -274,13 +286,25 @@ export function parseCliArgs(argv: string[]): CliCommand {
     return parseBackfillOptions(name, values);
   }
 
-  if (name === 'contracts-repair') {
+  if (name === 'contracts-repair' || name === 'notices-repair') {
     const from = readOptionalDate(values.from, 'from');
     const to = readOptionalDate(values.to, 'to');
     if (!from || !to || from > to || to > addCalendarDays(from, DAILY_MAX_WINDOW_DAYS)) {
       throw new CliUsageError('Informe --from e --to em ordem, com até 8 dias corridos incluindo as duas datas.');
     }
     return { name, from, to };
+  }
+
+  if (name === 'municipal-history') {
+    const dataset = values.dataset;
+    if (dataset !== 'notices' && dataset !== 'contracts') {
+      throw new CliUsageError('--dataset deve ser notices ou contracts.');
+    }
+    try {
+      return { name, window: parseMunicipalWindow(values.window ?? ''), dataset };
+    } catch (error) {
+      throw new CliUsageError(errorMessage(error));
+    }
   }
 
   if (name === 'winners-probe') {
@@ -516,10 +540,14 @@ async function runCommand(context: CollectorContext, command: Exclude<CliCommand
       return runSweep(context);
     case 'incremental':
       return runIncremental(context);
+    case 'notices-repair':
+      return runIncremental(context, { historicalWindow: { from: command.from, to: command.to } });
+    case 'municipal-history':
+      return runMunicipalHistory(context, command.window, command.dataset);
     case 'deadline-reminders':
       return runDeadlineReminders(context);
     case 'cleanup':
-      return runCleanup(context);
+      return runCleanup();
     case 'reprocess-notifications':
       return runReprocessNotifications(context, command.since);
     case 'collect':
@@ -587,6 +615,8 @@ async function main(): Promise<void> {
     const outcome = await runCommand(context, command);
     if (outcome && (
       (!outcome.skipped && outcome.status === 'FALHA') ||
+      ((command.name === 'incremental' || command.name === 'notices-repair') && !noticeDailyWindowCompleted(outcome)) ||
+      (command.name === 'municipal-history' && (outcome.skipped || outcome.details['completed'] !== true)) ||
       ((command.name === 'contracts-daily' || command.name === 'contracts-repair') && !contractDailyWindowCompleted(outcome))
     )) {
       process.exitCode = 1;

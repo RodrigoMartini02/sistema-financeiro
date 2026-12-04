@@ -175,7 +175,9 @@ export function SearchScreen() {
       <EmptyState
         icon={SearchX}
         title="Nenhum edital encontrado."
-        description={chips.length > 0 ? 'Tente outros termos ou tire alguns filtros.' : 'Ainda não há editais abertos na base.'}
+        description={state.openOnly && chips.length === 0
+          ? 'Você também pode consultar o histórico.'
+          : 'Confira os filtros e o período da busca. A cobertura varia por fonte e município.'}
         action={
           chips.length > 0 ? (
             <Button type="button" variant="secondary" size="sm" onClick={() => applyState(clearAllFilters(state))}>
@@ -206,6 +208,16 @@ export function SearchScreen() {
 
   return (
     <section className="flex flex-col">
+      <div role="group" aria-label="Período dos editais" className="mb-3 flex flex-wrap gap-2">
+        <Button type="button" size="sm" variant={state.openOnly ? 'primary' : 'secondary'} aria-pressed={state.openOnly}
+          onClick={() => { if (!state.openOnly) applyState(withFilters(state, { openOnly: true, sort: 'closingAsc' })); }}>
+          Oportunidades abertas
+        </Button>
+        <Button type="button" size="sm" variant={state.openOnly ? 'secondary' : 'primary'} aria-pressed={!state.openOnly}
+          onClick={() => { if (state.openOnly) applyState(withFilters(state, { openOnly: false, sort: 'publishedDesc' })); }}>
+          Histórico
+        </Button>
+      </div>
       <form role="search" onSubmit={submitSearch} className="flex gap-2">
         <label className="relative flex-1">
           <span className="sr-only">Buscar editais por palavras-chave ou abrir um CNPJ</span>

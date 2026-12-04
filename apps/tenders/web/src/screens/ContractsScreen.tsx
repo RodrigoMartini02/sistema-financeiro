@@ -220,6 +220,16 @@ export function ContractsScreen() {
 
   return (
     <section className="flex flex-col">
+      <div className="mb-3">
+        <ToggleGroup
+          value={state.includeClosed ? 'history' : 'active'}
+          onChange={(value) => applyState(withContractFilters(state, { includeClosed: value === 'history' }))}
+          options={[
+            { value: 'active', label: 'Contratos vigentes' },
+            { value: 'history', label: 'Histórico' },
+          ]}
+        />
+      </div>
       <form role="search" onSubmit={submitSearch} className="flex gap-2">
         <label className="relative flex-1">
           <span className="sr-only">Buscar contratos por palavras-chave ou abrir um CNPJ</span>

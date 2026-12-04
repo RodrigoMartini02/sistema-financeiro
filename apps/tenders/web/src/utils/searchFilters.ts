@@ -38,7 +38,7 @@ export const MIN_DAYS_TO_CLOSE = 3;
 
 /** "Número, processo ou controle PNCP": a API compara só os dígitos (migration 0079). */
 export const MAX_NUMBER_LENGTH = 60;
-export const MIN_PURCHASE_YEAR = 2000;
+export const MIN_PURCHASE_YEAR = 1900;
 export const MAX_PURCHASE_YEAR = 2100;
 /** Anos da lista: do próximo até tantos anos atrás. */
 const PURCHASE_YEARS_BACK = 4;
@@ -401,9 +401,10 @@ export function closingSoonCountQuery(state: SearchState, todayIso: string): str
  * Anos da lista "Ano da compra": do próximo até 4 anos atrás, do mais novo ao
  * mais antigo. Um ano escolhido fora da faixa (veio pela URL) entra na lista.
  */
-export function purchaseYearOptions(todayIso: string, selected: number | null = null): number[] {
+export function purchaseYearOptions(todayIso: string, selected: number | null = null, history = false): number[] {
   const currentYear = Number(todayIso.slice(0, 4));
-  const years = Array.from({ length: PURCHASE_YEARS_BACK + 2 }, (_, index) => currentYear + 1 - index);
+  const yearsBack = history ? Math.max(PURCHASE_YEARS_BACK, currentYear - MIN_PURCHASE_YEAR) : PURCHASE_YEARS_BACK;
+  const years = Array.from({ length: yearsBack + 2 }, (_, index) => currentYear + 1 - index);
   return selected !== null && !years.includes(selected) ? [...years, selected].sort((a, b) => b - a) : years;
 }
 

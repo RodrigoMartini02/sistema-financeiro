@@ -1,7 +1,8 @@
 import type { Pool } from 'pg';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { isCoveredSphere } from '../config/coverage';
-import type { CollectionRunDetails } from '../db/schema';
-import type { CollectionRunStatus, CollectionRunType } from '../domains';
+import { tenderCollectionRuns, type CollectionRunDetails } from '../db/schema';
+import { TENDER_MODALITY_IDS, type CollectionRunStatus, type CollectionRunType } from '../domains';
 import { readManifest } from '../contractStore/manifest';
 import type { ObjectStorage } from '../objectStorage';
 import { ARCHIVE_DATASETS, RunArchive } from './archive';
@@ -15,10 +16,10 @@ import { errorMessage, type CollectorLogger } from './logger';
 import { mapPncpRecord, type TenderNoticeRow } from './mapping';
 import { notifyChangedNotices, notifyNewNotices, notifyNewNoticesCollectedSince, notifyUpcomingDeadlines } from './notifications';
 import { PncpRequestError, type PncpClient, type PncpEndpoint, type PncpQueryParams } from './pncpClient';
+import { firstMissingDay, nextDailyQueryWindow, recordedQueryWindows, type QueryWindow, type RecordedQueryWindow } from './queryWindows';
 import type { CollectorResourceBudget } from './resourceBudget';
 import {
   COLLECTOR_LOCK_KEYS,
-  deleteExpiredNotices,
   finishCollectionRun,
   readCollectionStatus,
   startCollectionRun,
@@ -59,7 +60,8 @@ export type RunOutcome =
   | ({ skipped: false; runId: number } & CollectionRunSummary);
 
 const MAX_ERROR_DETAILS = 50;
-const NOTICE_RETENTION_MONTHS = 12;
+const DAILY_NOTICE_WINDOW_DAYS = 7;
+const NOTICE_CHANGE_ENDPOINTS = ['publicacao', 'atualizacao'] as const;
 
 /** Contadores de uma execução. Erros vão para os detalhes até um limite, e o excedente só é contado. */
 export class RunTally {
@@ -193,9 +195,10 @@ function queriesByModalityAndState(
   config: CollectorConfig,
   endpoint: PncpEndpoint,
   baseParams: PncpQueryParams,
+  modalities: readonly number[] = config.pncp.modalities,
 ): CollectionQuery[] {
   const states: Array<string | null> = config.pncp.states.length > 0 ? config.pncp.states : [null];
-  return config.pncp.modalities.flatMap((modality) =>
+  return modalities.flatMap((modality) =>
     states.map((state) => ({
       endpoint,
       params: { ...baseParams, codigoModalidadeContratacao: modality, ...(state ? { uf: state } : {}) },
@@ -237,13 +240,16 @@ async function collectQuery(
   tally: RunTally,
   archive: RunArchive,
   query: CollectionQuery,
-  options: { skipClosed: boolean; maxPages?: number },
-): Promise<void> {
+  options: { keepHistory?: boolean; notifySince?: string; suppressNotifications?: boolean; deadlineAt?: number; maxPages?: number },
+): Promise<boolean> {
   const nowInBrasilia = brasiliaDateTime(context.now());
   const skipped: Record<NoticeSkipReason, number> = { withoutDeadline: 0, closed: 0 };
 
   try {
-    for await (const page of context.pncp.pages(query.endpoint, query.params, { maxPages: options.maxPages })) {
+    for await (const page of context.pncp.pages(query.endpoint, query.params, { maxPages: options.maxPages, verifyComplete: options.keepHistory })) {
+      if (options.deadlineAt !== undefined && context.now().getTime() >= options.deadlineAt) {
+        return false;
+      }
       tally.recordsRead += page.records.length;
       const rows: TenderNoticeRow[] = [];
       const rawByControlNumber = new Map<string, unknown>();
@@ -251,13 +257,16 @@ async function collectQuery(
         const mapped = mapPncpRecord(record);
         if (!mapped.ok) {
           tally.addError({ kind: 'record', controlNumber: mapped.controlNumber, reason: mapped.reason });
+          if (options.keepHistory) {
+            await archive.append(ARCHIVE_DATASETS.rejectedNotices, [record], { reason: mapped.reason });
+          }
           continue;
         }
         if (!isCoveredSphere(context.config.coverage, mapped.row.governmentSphere)) {
           tally.addDetailCount('outsideCoverage', 1);
           continue;
         }
-        const skipReason = noticeSkipReason(mapped.row, nowInBrasilia, options.skipClosed);
+        const skipReason = options.keepHistory ? null : noticeSkipReason(mapped.row, nowInBrasilia, false);
         if (skipReason) {
           skipped[skipReason] += 1;
           continue;
@@ -269,12 +278,14 @@ async function collectQuery(
       const result = await upsertNoticePage(context.db, rows);
       await archive.append(
         ARCHIVE_DATASETS.notices,
-        result.changedControlNumbers.map((controlNumber) => rawByControlNumber.get(controlNumber)),
+        options.keepHistory ? [...rawByControlNumber.values()] : result.changedControlNumbers.map((controlNumber) => rawByControlNumber.get(controlNumber)),
       );
       tally.newCount += result.insertedIds.length;
       tally.updatedCount += result.updatedIds.length;
-      tally.notificationCount += await notifyNewNotices(context.db, result.insertedIds);
-      tally.notificationCount += await notifyChangedNotices(context.db, result.updatedIds);
+      if (!options.suppressNotifications) {
+        tally.notificationCount += await notifyNewNotices(context.db, result.insertedIds, options.notifySince);
+        tally.notificationCount += await notifyChangedNotices(context.db, result.updatedIds, options.notifySince);
+      }
       context.logger.debug('Página gravada', {
         endpoint: query.endpoint,
         params: query.params,
@@ -290,11 +301,13 @@ async function collectQuery(
     }
     tally.addError({ kind: 'request', params: query.params, ...error.details, message: error.message });
     context.logger.warn('Consulta ao PNCP interrompida', { endpoint: query.endpoint, params: query.params, error });
+    return false;
   }
 
   for (const reason of Object.keys(skipped) as NoticeSkipReason[]) {
     tally.addDetailCount(SKIP_DETAIL_KEYS[reason], skipped[reason]);
   }
+  return true;
 }
 
 /** Data final da varredura: hoje (Brasília) + PNCP_HORIZON_DAYS, no formato do PNCP. */
@@ -303,30 +316,99 @@ export function sweepFinalDate(now: Date, horizonDays: number): string {
 }
 
 /** Varredura: todas as contratações com proposta em aberto e com prazo, por modalidade (e UF). */
-export function runSweep(context: CollectorContext): Promise<RunOutcome> {
+export function runSweep(context: CollectorContext, deadlineAt?: number): Promise<RunOutcome> {
   return withCollectionRun(context, 'VARREDURA', COLLECTOR_LOCK_KEYS.collection, async (tally, archive) => {
     const dataFinal = sweepFinalDate(context.now(), context.config.pncp.horizonDays);
     tally.details['dataFinal'] = dataFinal;
     for (const query of queriesByModalityAndState(context.config, 'proposta', { dataFinal })) {
-      await collectQuery(context, tally, archive, query, { skipClosed: false });
+      if (deadlineAt !== undefined && context.now().getTime() >= deadlineAt) break;
+      await collectQuery(context, tally, archive, query, { deadlineAt });
     }
   });
 }
 
-/** Incremental: publicadas e atualizadas de ontem a hoje (Brasília), ignorando as encerradas e as sem prazo. */
-export function runIncremental(context: CollectorContext): Promise<RunOutcome> {
+export interface NoticeIncrementalOptions {
+  deadlineAt?: number;
+  historicalWindow?: QueryWindow;
+  historyFrom?: string;
+}
+
+export function runIncremental(context: CollectorContext, options: NoticeIncrementalOptions = {}): Promise<RunOutcome> {
   return withCollectionRun(context, 'INCREMENTAL', COLLECTOR_LOCK_KEYS.collection, async (tally, archive) => {
     const today = brasiliaDate(context.now());
-    const period = { dataInicial: toPncpDate(addCalendarDays(today, -1)), dataFinal: toPncpDate(today) };
-    tally.details['period'] = period;
-    const queries = [
-      ...queriesByModalityAndState(context.config, 'publicacao', period),
-      ...queriesByModalityAndState(context.config, 'atualizacao', period),
-    ];
-    for (const query of queries) {
-      await collectQuery(context, tally, archive, query, { skipClosed: true });
+    const operation = options.historicalWindow || options.historyFrom ? 'history' : 'daily';
+    const coverage = context.config.coverage;
+    tally.details['operation'] = operation;
+    tally.details['source'] = 'pncp';
+    const history = await context.db.select({ details: tenderCollectionRuns.details })
+      .from(tenderCollectionRuns)
+      .where(and(eq(tenderCollectionRuns.type, 'INCREMENTAL'), ne(tenderCollectionRuns.status, 'EXECUTANDO'),
+        sql`${tenderCollectionRuns.details} @> ${JSON.stringify({ operation, source: 'pncp', coverage })}::jsonb`));
+    const byKey = new Map<string, RecordedQueryWindow[]>();
+    for (const row of history) {
+      for (const window of recordedQueryWindows(row.details)) {
+        const windows = byKey.get(window.key) ?? [];
+        windows.push(window);
+        byKey.set(window.key, windows);
+      }
+    }
+    const modalities = coverage === 'municipal' ? TENDER_MODALITY_IDS : context.config.pncp.modalities;
+    const queries = NOTICE_CHANGE_ENDPOINTS.flatMap((endpoint) => queriesByModalityAndState(context.config, endpoint, {}, modalities));
+    const yesterday = addCalendarDays(today, -1);
+    const planned = queries.flatMap((query) => {
+      const key = ['pncp', query.endpoint, query.params['codigoModalidadeContratacao'], query.params['uf'] ?? '*'].join('/');
+      const previous = byKey.get(key) ?? [];
+      const confirmed = previous.filter(({ completed }) => completed);
+      let window: QueryWindow;
+      if (options.historicalWindow) {
+        window = options.historicalWindow;
+        if (firstMissingDay(window.from, confirmed) > window.to) return [];
+      } else if (options.historyFrom) {
+        const from = firstMissingDay(options.historyFrom, confirmed);
+        if (from > yesterday) return [];
+        const end = addCalendarDays(from, DAILY_NOTICE_WINDOW_DAYS - 1);
+        window = { from, to: end < yesterday ? end : yesterday };
+      } else {
+        window = nextDailyQueryWindow(today, previous, DAILY_NOTICE_WINDOW_DAYS);
+      }
+      const detail: RecordedQueryWindow = { key, ...window, completed: false };
+      return [{ query, detail }];
+    }).sort((left, right) => left.detail.from.localeCompare(right.detail.from));
+    tally.details['queries'] = planned.map(({ detail }) => detail);
+    const eligible: RecordedQueryWindow[] = [];
+    for (const { query, detail } of planned) {
+      if (options.deadlineAt !== undefined && context.now().getTime() >= options.deadlineAt) {
+        break;
+      }
+      const params = { ...query.params, dataInicial: toPncpDate(detail.from), dataFinal: toPncpDate(detail.to) };
+      if (await collectQuery(context, tally, archive, { ...query, params }, {
+        keepHistory: true,
+        notifySince: addCalendarDays(today, -1),
+        suppressNotifications: operation === 'history',
+        deadlineAt: options.deadlineAt,
+      })) {
+        eligible.push(detail);
+      }
+    }
+    await archive.flush();
+    if ((archive.summary()?.failures ?? 0) === 0) {
+      for (const detail of eligible) detail.completed = true;
     }
   });
+}
+
+export function noticeDailyWindowCompleted(outcome: RunOutcome): boolean {
+  if (outcome.skipped || outcome.status === 'FALHA') return false;
+  const windows = recordedQueryWindows(outcome.details);
+  return (windows.length > 0 || outcome.details['operation'] === 'history') && windows.every(({ completed }) => completed);
+}
+
+export async function runNoticesBackfill(context: CollectorContext, deadlineAt: number): Promise<RunOutcome> {
+  const historyFrom = context.config.pncp.historyFrom;
+  if (!historyFrom || context.now().getTime() >= deadlineAt) {
+    return { skipped: true, reason: 'Carga histórica de editais sem período configurado ou sem tempo nesta execução' };
+  }
+  return runIncremental(context, { historyFrom, deadlineAt });
 }
 
 /** Coleta manual para depuração: uma modalidade (e UF), com limite de páginas. */
@@ -344,7 +426,6 @@ export function runManualCollect(
     tally.details['command'] = 'collect';
     tally.details['params'] = params;
     await collectQuery(context, tally, archive, { endpoint: 'proposta', params }, {
-      skipClosed: false,
       ...(options.maxPages !== null ? { maxPages: options.maxPages } : {}),
     });
   });
@@ -363,15 +444,9 @@ export function runDeadlineReminders(context: CollectorContext): Promise<RunOutc
   });
 }
 
-/**
- * Retenção semanal: editais encerrados há mais de 12 meses e editais sem prazo
- * de proposta, desde que sem acompanhamento nem notificação não lida.
- */
-export function runCleanup(context: CollectorContext): Promise<RunOutcome> {
-  return withCollectionRun(context, 'LIMPEZA', COLLECTOR_LOCK_KEYS.maintenance, async (tally) => {
-    tally.details['retentionMonths'] = NOTICE_RETENTION_MONTHS;
-    tally.details['removedNotices'] = await deleteExpiredNotices(context.db, NOTICE_RETENTION_MONTHS);
-  });
+/** Compatibilidade com agendamentos que ainda chamam o comando antigo. */
+export async function runCleanup(): Promise<RunOutcome> {
+  return { skipped: true, reason: 'O acervo histórico de editais é preservado' };
 }
 
 /** Reavalia NOVO_EDITAL dos editais coletados desde a data; o índice único impede duplicar. */

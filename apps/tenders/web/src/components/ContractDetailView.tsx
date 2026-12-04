@@ -141,7 +141,7 @@ export function ContractDetailContent({ contract, inDrawer }: ContractDetailCont
           {origin.documentLink && (
             <a href={origin.documentLink} target="_blank" rel="noopener noreferrer" className={linkClass}>
               <ExternalLink size={14} aria-hidden="true" />
-              Ver documento original
+              {contract.origin === 'MUNICIPAL' ? 'Abrir fonte oficial e documentos' : 'Ver documento original'}
             </a>
           )}
           {contract.originNoticeId !== null ? (
@@ -186,8 +186,7 @@ export function ContractDetailContent({ contract, inDrawer }: ContractDetailCont
           <InfoItem label="Órgão">
             {contract.agencyName ? <CnpjLink cnpj={contract.agencyCnpj}>{contract.agencyName}</CnpjLink> : 'Não informado'}
             <span className="block text-xs text-slate-500 dark:text-slate-400">
-              CNPJ {formatCnpj(contract.agencyCnpj)}
-              {sphere ? ` · ${sphere}` : ''}
+              {[contract.agencyCnpj ? `CNPJ ${formatCnpj(contract.agencyCnpj)}` : null, sphere].filter(Boolean).join(' · ')}
             </span>
           </InfoItem>
           {contract.unitName && contract.unitName !== contract.agencyName && <InfoItem label="Unidade">{contract.unitName}</InfoItem>}
@@ -198,6 +197,8 @@ export function ContractDetailContent({ contract, inDrawer }: ContractDetailCont
           <InfoItem label="Processo">{contract.processNumber ?? 'Não informado'}</InfoItem>
           <InfoItem label="Ano">{contract.contractYear}</InfoItem>
           <InfoItem label="Assinatura">{formatIsoDate(contract.signedAt)}</InfoItem>
+          {contract.publishedAt && <InfoItem label="Publicação">{formatIsoDate(contract.publishedAt.slice(0, 10))}</InfoItem>}
+          {contract.sourceDate && !contract.signedAt && <InfoItem label="Data na fonte oficial">{formatIsoDate(contract.sourceDate)}</InfoItem>}
           {origin.showControlNumber && <InfoItem label="Número de controle">{contract.pncpControlNumber}</InfoItem>}
           {contract.purchaseControlNumber && <InfoItem label="Compra de origem">{contract.purchaseControlNumber}</InfoItem>}
         </dl>

@@ -399,7 +399,7 @@ export function mapFederalContract(raw: unknown, context: FederalMappingContext)
  */
 export function isLaterRegistration(candidate: TenderContractRow, current: TenderContractRow): boolean {
   if (candidate.publishedAt !== current.publishedAt) {
-    return candidate.publishedAt > current.publishedAt;
+    return (candidate.publishedAt ?? '') > (current.publishedAt ?? '');
   }
   return (candidate.expiresOn ?? '') > (current.expiresOn ?? '');
 }

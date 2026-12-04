@@ -37,7 +37,7 @@ const STATUS_TONES: Record<CollectionRunStatus, PillTone> = {
   FALHA: 'danger',
 };
 
-const SUMMARY_TYPES = ['VARREDURA', 'LEMBRETES'] as const;
+const SUMMARY_TYPES = ['INCREMENTAL', 'VARREDURA', 'LEMBRETES'] as const;
 
 const formatCount = (value: number | null) => (value === null ? '—' : value.toLocaleString('pt-BR'));
 

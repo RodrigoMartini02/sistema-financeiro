@@ -456,7 +456,7 @@ async function readAgencyWindow(
     // contrato alternaria a cada leitura, e o armazém seria publicado de novo toda semana por causa dele.
     const current = batch.filter(({ row }) => {
       const previous = states.get(row.pncpControlNumber);
-      const superseded = previous?.publishedAt != null && previous.publishedAt > row.publishedAt;
+      const superseded = previous?.publishedAt != null && previous.publishedAt > (row.publishedAt ?? '');
       if (superseded) {
         metrics.supersededRows += 1;
       }

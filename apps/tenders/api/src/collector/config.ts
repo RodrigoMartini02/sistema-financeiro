@@ -2,6 +2,7 @@ import { z } from 'zod/v4';
 import { BRAZILIAN_STATES, DEFAULT_COLLECTED_MODALITIES, TENDER_MODALITY_IDS, type BrazilianState } from '../domains';
 import { LOG_LEVELS, type LogLevel } from './logger';
 import { readTenderCoverage, type TenderCoverage } from '../config/coverage';
+import { parseMunicipalWindow, type MunicipalWindow } from './municipalSources';
 
 // Configuração do coletor, só por variáveis de ambiente (seção 6.2 do escopo).
 // A URL do banco é obrigatória; as do PNCP têm padrão.
@@ -15,6 +16,7 @@ export interface PncpSettings {
   requestIntervalMs: number;
   timeoutMs: number;
   maxAttempts: number;
+  historyFrom?: string;
 }
 
 /** Coleta de contratos (planos .plans/licitacoes-contratos-a-vencer.md e .plans/licitacoes-contratos-no-r2.md). */
@@ -97,6 +99,7 @@ export interface CollectorConfig {
   winners: WinnersSettings;
   federal: FederalSettings;
   resources: ResourceSettings;
+  municipalHistory?: MunicipalWindow[];
   /** Sem as variáveis do R2, o arquivo bruto e o armazém de contratos ficam desligados. */
   storage: StorageSettings | null;
   logLevel: LogLevel;
@@ -147,6 +150,8 @@ const collectorEnvSchema = z.object({
     .pipe(z.array(z.enum(BRAZILIAN_STATES))),
   PNCP_HORIZON_DAYS: z.coerce.number().int().min(1).max(365).default(60),
   PNCP_PAGE_SIZE: z.coerce.number().int().min(10).max(50).default(50),
+  TENDERS_NOTICES_BACKFILL_FROM: z.iso.date('deve ser uma data AAAA-MM-DD').optional(),
+  TENDERS_MUNICIPAL_HISTORY: z.string().optional(),
   // Medido na Fase 1: a 400 ms e a 1 s o PNCP responde 429 depois de poucas
   // requisições; a 4 s, nenhum 429 numa varredura inteira.
   PNCP_REQUEST_INTERVAL_MS: z.coerce.number().int().min(0).max(60_000).default(4000),
@@ -291,12 +296,14 @@ export function loadCollectorConfig(env: NodeJS.ProcessEnv): CollectorConfig {
   return {
     databaseUrl: values.TENDERS_COLLECTOR_DATABASE_URL,
     coverage: readTenderCoverage(env, storage?.prefix === PRODUCTION_STORAGE_PREFIX ? 'municipal' : 'national'),
+    ...(values.TENDERS_MUNICIPAL_HISTORY ? { municipalHistory: splitList(values.TENDERS_MUNICIPAL_HISTORY).map(parseMunicipalWindow) } : {}),
     pncp: {
       baseUrl: values.PNCP_BASE_URL.replace(/\/+$/, ''),
       modalities: values.PNCP_MODALITIES,
       states: values.PNCP_STATES,
       horizonDays: values.PNCP_HORIZON_DAYS,
       pageSize: values.PNCP_PAGE_SIZE,
+      ...(values.TENDERS_NOTICES_BACKFILL_FROM ? { historyFrom: values.TENDERS_NOTICES_BACKFILL_FROM } : {}),
       requestIntervalMs: values.PNCP_REQUEST_INTERVAL_MS,
       timeoutMs: values.PNCP_TIMEOUT_S * 1000,
       maxAttempts: values.PNCP_MAX_ATTEMPTS,
