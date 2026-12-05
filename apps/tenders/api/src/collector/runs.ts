@@ -16,7 +16,10 @@ import { errorMessage, type CollectorLogger } from './logger';
 import { mapPncpRecord, type TenderNoticeRow } from './mapping';
 import { notifyChangedNotices, notifyNewNotices, notifyNewNoticesCollectedSince, notifyUpcomingDeadlines } from './notifications';
 import { PNCP_UNAVAILABLE, PncpRequestError, pncpQueryIssue, type PncpClient, type PncpEndpoint, type PncpQueryIssue, type PncpQueryParams } from './pncpClient';
-import { firstMissingDay, nextDailyQueryWindow, pendingQueryWindows, recordedQueryWindows, splitQueryWindow, type QueryWindow, type RecordedQueryWindow } from './queryWindows';
+import {
+  firstMissingDay, interleaveQueryWindows, nextDailyQueryWindow, pendingQueryWindows, recordedQueryWindows,
+  remainingQueryTime, splitQueryWindow, splitSlowQueryWindows, type QueryWindow, type RecordedQueryWindow,
+} from './queryWindows';
 import type { CollectorResourceBudget } from './resourceBudget';
 import {
   COLLECTOR_LOCK_KEYS,
@@ -63,6 +66,8 @@ const MAX_ERROR_DETAILS = 50;
 const DAILY_NOTICE_WINDOW_DAYS = 7;
 const NOTICE_CHANGE_ENDPOINTS = ['publicacao', 'atualizacao'] as const;
 const PNCP_RECOVERY_DELAY_MS = 15 * 60_000;
+const NOTICE_RANGE_LIMIT_MS = 5 * 60_000;
+const NOTICE_SINGLE_DAY_LIMIT_MS = 15 * 60_000;
 
 export function deferPncpQueries(tally: RunTally, now: Date): void {
   tally.details['pncpRetryAfter'] = new Date(now.getTime() + PNCP_RECOVERY_DELAY_MS).toISOString();
@@ -255,10 +260,14 @@ async function collectQuery(
   archive: RunArchive,
   query: CollectionQuery,
   options: { keepHistory?: boolean; notifySince?: string; suppressNotifications?: boolean; deadlineAt?: number; maxPages?: number },
-): Promise<PncpQueryIssue | 'time' | null> {
+): Promise<PncpQueryIssue | null> {
   const nowInBrasilia = brasiliaDateTime(context.now());
   const skipped: Record<NoticeSkipReason, number> = { withoutDeadline: 0, closed: 0 };
-  const pages = context.pncp.pages(query.endpoint, query.params, { maxPages: options.maxPages, verifyComplete: options.keepHistory });
+  const pages = context.pncp.pages(query.endpoint, query.params, {
+    maxPages: options.maxPages,
+    verifyComplete: options.keepHistory,
+    remainingTime: remainingQueryTime(context.now, options.deadlineAt),
+  });
 
   try {
     while (true) {
@@ -319,6 +328,7 @@ async function collectQuery(
       throw error;
     }
     const issue = pncpQueryIssue(error);
+    if (issue === 'time') return issue;
     if (!options.keepHistory || issue !== 'pagination' || query.params['dataInicial'] === query.params['dataFinal']) {
       tally.addError({ kind: 'request', params: query.params, ...error.details, message: error.message });
     }
@@ -367,23 +377,29 @@ export function runIncremental(context: CollectorContext, options: NoticeIncreme
     const history = await context.db.select({
       queries: sql<unknown>`${tenderCollectionRuns.details}->'queries'`,
       operation: sql<string | null>`${tenderCollectionRuns.details}->>'operation'`,
+      startedAt: tenderCollectionRuns.startedAt,
     })
       .from(tenderCollectionRuns)
       .where(and(eq(tenderCollectionRuns.type, 'INCREMENTAL'), ne(tenderCollectionRuns.status, 'EXECUTANDO'),
         sql`${tenderCollectionRuns.details} @> ${JSON.stringify({ source: 'pncp', coverage })}::jsonb`));
     const byKey = new Map<string, Array<RecordedQueryWindow & { daily: boolean }>>();
+    const lastAttemptByKey = new Map<string, string>();
     for (const row of history) {
       for (const window of recordedQueryWindows(row)) {
         const windows = byKey.get(window.key) ?? [];
         windows.push({ ...window, daily: row.operation === 'daily' });
         byKey.set(window.key, windows);
+        const attempted = window.attempted ?? (window.completed || window.stoppedBy !== undefined);
+        if (attempted && row.startedAt > (lastAttemptByKey.get(window.key) ?? '')) {
+          lastAttemptByKey.set(window.key, row.startedAt);
+        }
       }
     }
     const modalities = coverage === 'municipal' ? TENDER_MODALITY_IDS : context.config.pncp.modalities;
     const queries = NOTICE_CHANGE_ENDPOINTS.flatMap((endpoint) => queriesByModalityAndState(context.config, endpoint, {}, modalities));
     const yesterday = addCalendarDays(today, -1);
     const queriesByKey = new Map<string, CollectionQuery>();
-    const planned = queries.flatMap((query): Array<RecordedQueryWindow & { stoppedBy?: PncpQueryIssue | 'time' }> => {
+    const grouped = queries.map((query): RecordedQueryWindow[] => {
       const key = ['pncp', query.endpoint, query.params['codigoModalidadeContratacao'], query.params['uf'] ?? '*'].join('/');
       queriesByKey.set(key, query);
       const previous = byKey.get(key) ?? [];
@@ -403,8 +419,14 @@ export function runIncremental(context: CollectorContext, options: NoticeIncreme
       const covered = operation === 'daily'
         ? confirmed.filter(({ from }) => from < yesterday).map((range) => ({ ...range, to: range.to < yesterday ? range.to : addCalendarDays(yesterday, -1) }))
         : confirmed;
-      return pendingQueryWindows(window, covered).map((range) => ({ key, ...range, completed: false }));
-    }).sort((left, right) => left.from.localeCompare(right.from));
+      const pending = pendingQueryWindows(window, covered);
+      const ranges = coverage === 'municipal' ? splitSlowQueryWindows(pending, previous) : pending;
+      return ranges.map((range) => ({ key, ...range, completed: false }));
+    }).filter((group) => group.length > 0);
+    const planned = coverage === 'municipal'
+      ? interleaveQueryWindows(grouped.sort(([left], [right]) =>
+        (lastAttemptByKey.get(left!.key) ?? '').localeCompare(lastAttemptByKey.get(right!.key) ?? '') || left!.from.localeCompare(right!.from)))
+      : grouped.flat().sort((left, right) => left.from.localeCompare(right.from));
     tally.details['queries'] = planned;
     if (planned.length > 0 && await pncpQueriesDeferred(context, 'INCREMENTAL')) {
       tally.details['stoppedBy'] = PNCP_UNAVAILABLE;
@@ -420,16 +442,28 @@ export function runIncremental(context: CollectorContext, options: NoticeIncreme
       const detail = planned[index]!;
       const query = queriesByKey.get(detail.key)!;
       const params = { ...query.params, dataInicial: toPncpDate(detail.from), dataFinal: toPncpDate(detail.to) };
+      const requestsBefore = context.pncp.requestCount;
+      const queryLimit = detail.from === detail.to ? NOTICE_SINGLE_DAY_LIMIT_MS : NOTICE_RANGE_LIMIT_MS;
+      const deadlineAt = coverage === 'municipal'
+        ? Math.min(options.deadlineAt ?? Number.POSITIVE_INFINITY, context.now().getTime() + queryLimit)
+        : options.deadlineAt;
       const issue = await collectQuery(context, tally, archive, { ...query, params }, {
         keepHistory: true,
         notifySince: addCalendarDays(today, -1),
         suppressNotifications: operation === 'history',
-        deadlineAt: options.deadlineAt,
+        deadlineAt,
       });
+      detail.attempted = context.pncp.requestCount > requestsBefore;
       const halves = issue === 'pagination' ? splitQueryWindow(detail) : null;
       if (halves) {
         tally.addDetailCount('paginationSplits', 1);
-        planned.splice(index, 1, ...halves.map((range) => ({ key: detail.key, ...range, completed: false })));
+        const smaller = halves.map((range) => ({ key: detail.key, ...range, completed: false }));
+        if (coverage === 'municipal') {
+          planned.splice(index, 1);
+          planned.push(...smaller);
+        } else {
+          planned.splice(index, 1, ...smaller);
+        }
         continue;
       }
       if (issue === null) {
@@ -437,7 +471,8 @@ export function runIncremental(context: CollectorContext, options: NoticeIncreme
       } else {
         detail.stoppedBy = issue;
         if (issue === PNCP_UNAVAILABLE) deferPncpQueries(tally, context.now());
-        if (issue === PNCP_UNAVAILABLE || issue === 'time') {
+        if (issue === 'time') tally.addDetailCount('queryTimeLimits', 1);
+        if (issue === PNCP_UNAVAILABLE || (issue === 'time' && deadlineAt === options.deadlineAt)) {
           tally.details['stoppedBy'] = issue;
           break;
         }

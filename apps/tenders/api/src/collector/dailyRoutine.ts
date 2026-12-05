@@ -102,7 +102,8 @@ export async function runTendersStep(step: DailyJobStep, context: CollectorConte
   const run = TENDERS_RUNS[step];
   let outcome = await run(context, limits);
   if (step === 'tenders-contracts-daily' && !contractDailyWindowCompleted(outcome)) {
-    if (!outcome.skipped && outcome.details['pncpInterrupted'] === true && outcome.details['stoppedBy'] !== PNCP_UNAVAILABLE &&
+    if (context.config.coverage !== 'municipal' && !outcome.skipped &&
+        outcome.details['pncpInterrupted'] === true && outcome.details['stoppedBy'] !== PNCP_UNAVAILABLE &&
         context.now().getTime() + CONTRACT_RETRY_DELAY_MS + 30 * 60_000 < limits.deadlineAt) {
       context.logger.warn('Consultas de contratos incompletas no PNCP. Nova tentativa em 15 minutos', { runId: outcome.runId });
       await wait(CONTRACT_RETRY_DELAY_MS);

@@ -8,6 +8,8 @@ export interface QueryWindow {
 export interface RecordedQueryWindow extends QueryWindow {
   key: string;
   completed: boolean;
+  attempted?: boolean;
+  stoppedBy?: string;
 }
 
 export function recordedQueryWindows(details: unknown): RecordedQueryWindow[] {
@@ -20,7 +22,14 @@ export function recordedQueryWindows(details: unknown): RecordedQueryWindow[] {
       !('to' in query) || typeof query.to !== 'string' || !isValidCalendarDate(query.to) || query.from > query.to) {
       return [];
     }
-    return [{ key: query.key, from: query.from, to: query.to, completed: 'completed' in query && query.completed === true }];
+    return [{
+      key: query.key,
+      from: query.from,
+      to: query.to,
+      completed: 'completed' in query && query.completed === true,
+      ...('attempted' in query && typeof query.attempted === 'boolean' ? { attempted: query.attempted } : {}),
+      ...('stoppedBy' in query && typeof query.stoppedBy === 'string' ? { stoppedBy: query.stoppedBy } : {}),
+    }];
   });
 }
 
@@ -43,6 +52,29 @@ export function splitQueryWindow({ from, to }: QueryWindow): [QueryWindow, Query
   const span = (Date.parse(to) - Date.parse(from)) / 86_400_000;
   const middle = addCalendarDays(from, Math.floor(span / 2));
   return [{ from, to: middle }, { from: addCalendarDays(middle, 1), to }];
+}
+
+/** Uma janela que já consumiu seu tempo volta em dias verificáveis separadamente. */
+export function splitSlowQueryWindows(windows: readonly QueryWindow[], previous: readonly RecordedQueryWindow[]): QueryWindow[] {
+  const slow = previous.filter(({ completed, attempted, stoppedBy }) =>
+    !completed && attempted !== false && (stoppedBy === 'time' || stoppedBy === 'timeout'));
+  return windows.flatMap((window) => {
+    if (!slow.some((attempt) => attempt.from <= window.to && window.from <= attempt.to)) return [window];
+    const days: QueryWindow[] = [];
+    for (let day = window.from; day <= window.to; day = addCalendarDays(day, 1)) days.push({ from: day, to: day });
+    return days;
+  });
+}
+
+/** Dá uma primeira oportunidade a cada consulta antes de fazer a segunda janela da mesma chave. */
+export function interleaveQueryWindows<T>(groups: ReadonlyArray<readonly T[]>): T[] {
+  return groups.flatMap((group) => group.map((window, index) => ({ window, index })))
+    .sort((left, right) => left.index - right.index)
+    .map(({ window }) => window);
+}
+
+export function remainingQueryTime(now: () => Date, deadlineAt?: number): (() => number) | undefined {
+  return deadlineAt === undefined ? undefined : () => deadlineAt - now().getTime();
 }
 
 /** Ranges may overlap. Only confirmed ranges can bridge a missing day. */

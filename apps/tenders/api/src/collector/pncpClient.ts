@@ -83,7 +83,7 @@ export interface PncpClientOptions {
 export class PncpRequestError extends Error {
   constructor(
     message: string,
-    readonly details: { endpoint: PncpRequestTarget; page: number; attempts: number; status?: number; pagination?: true },
+    readonly details: { endpoint: PncpRequestTarget; page: number; attempts: number; status?: number; pagination?: true; timeout?: true; deadline?: true },
   ) {
     super(message);
     this.name = 'PncpRequestError';
@@ -91,10 +91,12 @@ export class PncpRequestError extends Error {
 }
 
 export const PNCP_UNAVAILABLE = 'unavailable';
-export type PncpQueryIssue = typeof PNCP_UNAVAILABLE | 'pagination' | 'request';
+export type PncpQueryIssue = typeof PNCP_UNAVAILABLE | 'pagination' | 'request' | 'time' | 'timeout';
 
 export function pncpQueryIssue(error: PncpRequestError): PncpQueryIssue {
-  if (error.details.status === 503) return PNCP_UNAVAILABLE;
+  if (error.details.status === 503 || error.details.status === HTTP_TOO_MANY_REQUESTS) return PNCP_UNAVAILABLE;
+  if (error.details.deadline) return 'time';
+  if (error.details.timeout) return 'timeout';
   return error.details.pagination ? 'pagination' : 'request';
 }
 
@@ -116,7 +118,7 @@ const BACKOFF_JITTER_RATIO = 0.25;
 // Medido na Fase 1: depois de um 429, o PNCP continuou recusando por mais de
 // 18 s, sem Retry-After. Esperas curtas (1, 2, 4, 8 s) gastavam as tentativas.
 const DEFAULT_RATE_LIMIT_BACKOFF_MS = 30_000;
-// Uma espera muito longa travaria o Cron Job: no máximo 2 minutos.
+// Teto do backoff automático e da espera em chamadas avulsas sem orçamento de coleta.
 const DEFAULT_MAX_RETRY_DELAY_MS = 120_000;
 const ERROR_BODY_PREVIEW_LENGTH = 200;
 const HTTP_TOO_MANY_REQUESTS = 429;
@@ -133,6 +135,7 @@ class RetryableFailure extends Error {
     message: string,
     readonly status?: number,
     readonly retryAfterMs?: number,
+    readonly timeout = false,
   ) {
     super(message);
   }
@@ -162,13 +165,17 @@ export class PncpClient {
   }
 
   /** Percorre as páginas de uma consulta até `paginasRestantes = 0` (ou até `maxPages`). */
-  async *pages(endpoint: PncpQueryEndpoint, params: PncpQueryParams, options: { maxPages?: number; verifyComplete?: boolean } = {}): AsyncGenerator<PncpPage> {
+  async *pages(endpoint: PncpQueryEndpoint, params: PncpQueryParams, options: {
+    maxPages?: number;
+    verifyComplete?: boolean;
+    remainingTime?: () => number;
+  } = {}): AsyncGenerator<PncpPage> {
     let recordsRead = 0;
     let expectedRecords: number | undefined;
     let expectedPages: number | undefined;
     const identifiers = new Set<string>();
     for (let pageNumber = 1; ; pageNumber += 1) {
-      const page = await this.fetchPage(endpoint, params, pageNumber);
+      const page = await this.fetchPage(endpoint, params, pageNumber, options.remainingTime);
       recordsRead += page.records.length;
       if (options.verifyComplete) {
         expectedRecords ??= page.totalRecords;
@@ -199,9 +206,9 @@ export class PncpClient {
     }
   }
 
-  async fetchPage(endpoint: PncpQueryEndpoint, params: PncpQueryParams, pageNumber: number): Promise<PncpPage> {
+  async fetchPage(endpoint: PncpQueryEndpoint, params: PncpQueryParams, pageNumber: number, remainingTime?: () => number): Promise<PncpPage> {
     const url = this.buildUrl(endpoint, params, pageNumber);
-    return this.withRetries(endpoint, pageNumber, (attempt) => this.requestPage(url, endpoint, pageNumber, attempt));
+    return this.withRetries(endpoint, pageNumber, (attempt, timeoutMs) => this.requestPage(url, endpoint, pageNumber, attempt, timeoutMs), remainingTime);
   }
 
   /**
@@ -222,14 +229,14 @@ export class PncpClient {
    * contrato que o PNCP não conhece (404) volta `null`, sem repetir. Página
    * cheia segue para a próxima.
    */
-  async fetchContractTerms(contract: PncpContractKey): Promise<unknown[] | null> {
+  async fetchContractTerms(contract: PncpContractKey, remainingTime?: () => number): Promise<unknown[] | null> {
     const contractPath = `${encodeURIComponent(contract.agencyCnpj)}/contratos/${contract.year}/${contract.sequence}`;
     const terms: unknown[] = [];
     for (let pageNumber = 1; pageNumber <= MAX_TERM_PAGES; pageNumber += 1) {
       const query = new URLSearchParams({ pagina: String(pageNumber), tamanhoPagina: String(this.options.pageSize) });
       const url = `${this.options.baseUrl}/v1/orgaos/${contractPath}/${PNCP_CONTRACT_TERMS}?${query.toString()}`;
-      const page = await this.withRetries(PNCP_CONTRACT_TERMS, pageNumber, (attempt) =>
-        this.requestList(url, PNCP_CONTRACT_TERMS, pageNumber, attempt),
+      const page = await this.withRetries(PNCP_CONTRACT_TERMS, pageNumber, (attempt, timeoutMs) =>
+        this.requestList(url, PNCP_CONTRACT_TERMS, pageNumber, attempt, timeoutMs), remainingTime,
       );
       if (page === null) {
         return pageNumber === 1 ? null : terms;
@@ -243,18 +250,35 @@ export class PncpClient {
   }
 
   /** Pausa entre requisições, repetição das falhas passageiras e erro tipado ao desistir. */
-  private async withRetries<T>(target: PncpRequestTarget, pageNumber: number, run: (attempt: number) => Promise<T>): Promise<T> {
+  private async withRetries<T>(
+    target: PncpRequestTarget,
+    pageNumber: number,
+    run: (attempt: number, timeoutMs: number) => Promise<T>,
+    remainingTime?: () => number,
+  ): Promise<T> {
+    const availableTime = (attempts: number, waitMs = 0, status?: number): number => {
+      const remaining = remainingTime?.() ?? Number.POSITIVE_INFINITY;
+      if (remaining < waitMs + 1) {
+        throw new PncpRequestError('Tempo da consulta ao PNCP esgotado', {
+          endpoint: target, page: pageNumber, attempts, deadline: true,
+          ...(status === HTTP_TOO_MANY_REQUESTS || (status === 503 && attempts > 1) ? { status } : {}),
+        });
+      }
+      return Math.min(this.options.timeoutMs, Math.floor(remaining));
+    };
     for (let attempt = 1; ; attempt += 1) {
       if (attempt === 1 && this.requests > 0 && this.options.requestIntervalMs > 0) {
+        availableTime(0, this.options.requestIntervalMs);
         await this.sleep(this.options.requestIntervalMs);
       }
 
       try {
-        return await run(attempt);
+        return await run(attempt, availableTime(attempt - 1));
       } catch (error) {
         if (!(error instanceof RetryableFailure)) {
           throw error;
         }
+        availableTime(attempt, 0, error.status);
         if (attempt >= this.options.maxAttempts) {
           // As mensagens vão para os detalhes da execução, que Configurações › Coleta mostra: sem o nome da fonte.
           throw new PncpRequestError(`A consulta falhou após ${attempt} tentativa(s): ${error.message}`, {
@@ -262,17 +286,19 @@ export class PncpClient {
             page: pageNumber,
             attempts: attempt,
             ...(error.status !== undefined ? { status: error.status } : {}),
+            ...(error.timeout ? { timeout: true } : {}),
           });
         }
-        const delayMs = this.retryDelay(error, attempt);
+        const delayMs = remainingTime && error.retryAfterMs !== undefined ? error.retryAfterMs : this.retryDelay(error, attempt);
+        availableTime(attempt, delayMs, error.status);
         this.options.onRetry?.({ endpoint: target, page: pageNumber, attempt, delayMs, reason: error.message });
         await this.sleep(delayMs);
       }
     }
   }
 
-  private async requestPage(url: string, endpoint: PncpQueryEndpoint, pageNumber: number, attempt: number): Promise<PncpPage> {
-    const response = await this.send(url);
+  private async requestPage(url: string, endpoint: PncpQueryEndpoint, pageNumber: number, attempt: number, timeoutMs: number): Promise<PncpPage> {
+    const response = await this.send(url, timeoutMs);
 
     if (response.status === 204) {
       return { records: [], pageNumber, totalRecords: 0, totalPages: 0, remainingPages: 0 };
@@ -296,8 +322,8 @@ export class PncpClient {
   }
 
   /** Lista da API principal: 204 = vazia; 404 = não encontrado (`null`, sem repetir). */
-  private async requestList(url: string, target: PncpRequestTarget, pageNumber: number, attempt: number): Promise<unknown[] | null> {
-    const response = await this.send(url);
+  private async requestList(url: string, target: PncpRequestTarget, pageNumber: number, attempt: number, timeoutMs = this.options.timeoutMs): Promise<unknown[] | null> {
+    const response = await this.send(url, timeoutMs);
 
     if (response.status === 204) {
       return [];
@@ -316,16 +342,16 @@ export class PncpClient {
     return records.data;
   }
 
-  private async send(url: string): Promise<Response> {
+  private async send(url: string, timeoutMs: number): Promise<Response> {
     this.requests += 1;
     try {
       return await this.fetchImpl(url, {
         headers: { accept: 'application/json' },
-        signal: AbortSignal.timeout(this.options.timeoutMs),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
-      const reason = error instanceof Error && error.name === 'TimeoutError' ? 'tempo esgotado' : 'erro de conexão';
-      throw new RetryableFailure(reason);
+      const timeout = error instanceof Error && error.name === 'TimeoutError';
+      throw new RetryableFailure(timeout ? 'tempo esgotado' : 'erro de conexão', undefined, undefined, timeout);
     }
   }
 
@@ -367,7 +393,7 @@ export class PncpClient {
   /** Retry-After quando vier; senão, espera longa no 429 e backoff curto nas outras falhas. */
   private retryDelay(failure: RetryableFailure, attempt: number): number {
     if (failure.retryAfterMs !== undefined) {
-      return failure.retryAfterMs;
+      return Math.min(failure.retryAfterMs, this.maxRetryDelayMs);
     }
     if (failure.status === HTTP_TOO_MANY_REQUESTS) {
       return Math.min(this.withJitter(this.rateLimitBackoffMs * 2 ** (attempt - 1)), this.maxRetryDelayMs);
@@ -390,6 +416,6 @@ export class PncpClient {
     if (!Number.isFinite(milliseconds)) {
       return undefined;
     }
-    return Math.min(Math.max(milliseconds, 0), this.maxRetryDelayMs);
+    return Math.max(milliseconds, 0);
   }
 }

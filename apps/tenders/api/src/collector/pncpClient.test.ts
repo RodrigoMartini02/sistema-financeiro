@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { PncpClient, PncpRequestError, type PncpClientOptions, type PncpPage } from './pncpClient';
+import { PncpClient, PncpRequestError, pncpQueryIssue, type PncpClientOptions, type PncpPage } from './pncpClient';
 
 type FakeReply = Response | Error;
 
@@ -87,6 +87,41 @@ test('HTTP 204 é página vazia e encerra a paginação', async () => {
   assert.equal(pages.length, 1);
   assert.deepEqual(pages[0]?.records, []);
   assert.equal(requestedUrls.length, 1);
+});
+
+test('prazo da consulta impede que a espera pela nova tentativa consuma o restante do tempo', async () => {
+  const { client, sleeps, requestedUrls } = createFakeClient([new Response(null, { status: 500 })]);
+  await assert.rejects(
+    collectPages(client.pages('publicacao', {}, { remainingTime: () => 500 })),
+    (error: unknown) => error instanceof PncpRequestError && pncpQueryIssue(error) === 'time',
+  );
+  assert.equal(requestedUrls.length, 1);
+  assert.deepEqual(sleeps, []);
+});
+
+test('o timeout da requisição usa o tempo restante da consulta', async (t) => {
+  const timeout = t.mock.method(AbortSignal, 'timeout', () => new AbortController().signal);
+  const { client } = createFakeClient([new Response(null, { status: 204 })]);
+  await collectPages(client.pages('publicacao', {}, { remainingTime: () => 500 }));
+  assert.deepEqual(timeout.mock.calls.map((call) => call.arguments), [[500]]);
+});
+
+test('limite de requisições que não cabe no prazo adia a consulta sem repetir', async () => {
+  const { client, sleeps, requestedUrls } = createFakeClient([
+    new Response(null, { status: 429, headers: { 'Retry-After': '600' } }),
+  ]);
+  await assert.rejects(
+    client.fetchPage('contratos', {}, 1, () => 180_000),
+    (error: unknown) => error instanceof PncpRequestError && pncpQueryIssue(error) === 'unavailable',
+  );
+  assert.equal(requestedUrls.length, 1);
+  assert.deepEqual(sleeps, []);
+});
+
+test('esgotar as tentativas por timeout identifica uma janela lenta', async () => {
+  const { client } = createFakeClient([timeoutError()], { maxAttempts: 1 });
+  await assert.rejects(client.fetchPage('contratos', {}, 1),
+    (error: unknown) => error instanceof PncpRequestError && pncpQueryIssue(error) === 'timeout');
 });
 
 test('maxPages limita a coleta manual', async () => {

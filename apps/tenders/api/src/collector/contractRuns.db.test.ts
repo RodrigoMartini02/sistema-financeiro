@@ -489,6 +489,46 @@ describe('execuções de contratos (banco local e armazém de exemplo)', { skip:
     });
   });
 
+  test('reparo municipal: publicação lenta não prende a atualização e volta dividida em dias', async () => {
+    await withRollback(async (tx) => {
+      await withEnvironment(async (env) => {
+        await withoutLocalDailyRuns(tx);
+        let clock = NOW.getTime();
+        let slow = true;
+        const requests: string[][] = [];
+        const context = contextOf(tx, env, {
+          contractsFetch: recordingFetch(requests, (endpoint) => {
+            if (slow && endpoint === 'contratos') {
+              clock += 12 * 60_000;
+              const error = new Error('timeout');
+              error.name = 'TimeoutError';
+              throw error;
+            }
+            return pageOf([]);
+          }),
+          now: () => new Date(clock),
+        });
+        context.config.coverage = 'municipal';
+        const repairWindow = { from: '2026-10-11', to: '2026-10-12' };
+        const first = assertRan(await runContractsDaily(context, { repairWindow }));
+        assert.equal(first.status, 'PARCIAL');
+        assert.equal(first.details['queryTimeLimits'], 1);
+        assert.deepEqual(queriesOf(first), [
+          ['contratos', '2026-10-11', '2026-10-12', false],
+          ['contratos-atualizacao', '2026-10-11', '2026-10-12', true],
+        ]);
+        assert.equal(requests.length, 2);
+
+        slow = false;
+        requests.length = 0;
+        assert.equal(contractDailyWindowCompleted(await runContractsDaily(context, { repairWindow })), true);
+        assert.deepEqual(requests, [
+          ['contratos', '20261011', '20261011'], ['contratos', '20261012', '20261012'],
+        ]);
+      });
+    });
+  });
+
   test('janela: falha fora do PNCP antes de publicar; nenhuma consulta conta, e a próxima relê desde a última completa', async () => {
     await withRollback(async (tx) => {
       await withEnvironment(async (env) => {

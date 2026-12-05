@@ -55,6 +55,72 @@ describe('retomada de editais (banco local e PNCP simulado)', { skip: databaseTe
     });
   });
 
+  test('uma consulta municipal lenta cede lugar às outras e volta em dias no próximo reparo', async () => {
+    await withRollback(async (tx) => {
+      await tx.delete(tenderCollectionRuns).where(eq(tenderCollectionRuns.type, 'INCREMENTAL'));
+      let instant = now.getTime();
+      const requests: Array<[string | undefined, string | null, string | null, string | null]> = [];
+      const context = createTestCollectorContext(tx, {
+        contractsFetch: noRecords, now: () => new Date(instant),
+        noticesFetch: (url) => {
+          const endpoint = url.pathname.split('/').at(-1);
+          const modality = url.searchParams.get('codigoModalidadeContratacao');
+          const from = url.searchParams.get('dataInicial');
+          const to = url.searchParams.get('dataFinal');
+          requests.push([endpoint, modality, from, to]);
+          if (endpoint === 'publicacao' && modality === String(TENDER_MODALITY_IDS[0]) && from !== to) {
+            instant += 5 * 60_000;
+            const timeout = new Error('timeout');
+            timeout.name = 'TimeoutError';
+            throw timeout;
+          }
+          return noRecords();
+        },
+      });
+      context.config.coverage = 'municipal';
+      const options = { historicalWindow: { from: '2026-12-03', to: day } };
+      const first = await runIncremental(context, options);
+      assert.equal(first.skipped, false);
+      assert.equal(first.status, 'PARCIAL');
+      assert.equal(first.details['queryTimeLimits'], 1);
+      assert.equal(first.errorCount, 0);
+      assert.equal(requests.length, 26, 'a consulta lenta deixa as outras 25 passarem');
+
+      requests.length = 0;
+      assert.equal(noticeDailyWindowCompleted(await runIncremental(context, options)), true);
+      assert.deepEqual(requests, [
+        ['publicacao', String(TENDER_MODALITY_IDS[0]), '20261203', '20261203'],
+        ['publicacao', String(TENDER_MODALITY_IDS[0]), '20261204', '20261204'],
+      ]);
+    });
+  });
+
+  test('consultas que não chegaram a rodar têm prioridade no ciclo seguinte', async () => {
+    await withRollback(async (tx) => {
+      await tx.delete(tenderCollectionRuns).where(eq(tenderCollectionRuns.type, 'INCREMENTAL'));
+      let instant = now.getTime();
+      const modalities: Array<string | null> = [];
+      const context = createTestCollectorContext(tx, {
+        contractsFetch: noRecords, now: () => new Date(instant),
+        noticesFetch: (url) => {
+          modalities.push(url.searchParams.get('codigoModalidadeContratacao'));
+          instant += 4 * 60_000;
+          return noRecords();
+        },
+      });
+      context.config.coverage = 'municipal';
+      const first = await runIncremental(context, { deadlineAt: instant + 4 * 60_000 });
+      assert.equal(first.skipped, false);
+      assert.equal(first.status, 'PARCIAL');
+      assert.deepEqual(modalities, [String(TENDER_MODALITY_IDS[0])]);
+
+      const second = await runIncremental(context, { deadlineAt: instant + 4 * 60_000 });
+      assert.equal(second.skipped, false);
+      assert.equal(second.status, 'PARCIAL');
+      assert.deepEqual(modalities, TENDER_MODALITY_IDS.slice(0, 2).map(String));
+    });
+  });
+
   test('pagina inconsistente divide apenas a janela afetada e confirma as duas partes', async () => {
     await withRollback(async (tx) => {
       await tx.delete(tenderCollectionRuns).where(eq(tenderCollectionRuns.type, 'INCREMENTAL'));

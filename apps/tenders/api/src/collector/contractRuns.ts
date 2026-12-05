@@ -15,7 +15,7 @@ import { notifyCompetitorContracts, notifyContractExpirations, updateSavedSearch
 import { contractDailyBoundary, markBackfillDayCompleted, pendingContractWindows, readCompletedBackfillDays, readContractQueryWindows, readNewestBackfillDay, readRecentContractGap, recordedContractQueryWindows, type BackfillDayCounts } from './contractProgress';
 import type { TendersDb } from './database';
 import { PNCP_CONTRACT_ENDPOINTS, PNCP_UNAVAILABLE, PncpRequestError, pncpQueryIssue, type PncpContractEndpoint, type PncpQueryIssue, type PncpQueryParams } from './pncpClient';
-import { splitQueryWindow } from './queryWindows';
+import { interleaveQueryWindows, remainingQueryTime, splitQueryWindow, splitSlowQueryWindows } from './queryWindows';
 import { COLLECTOR_LOCK_KEYS } from './repository';
 import { CollectorResourceLimitError } from './resourceBudget';
 import { RunContractStore, requireStorage } from './runContractStore';
@@ -52,6 +52,9 @@ const MAX_CONSECUTIVE_FAILED_DAYS = 3;
 
 /** A janela da coleta diária vai no máximo até o início + 7 dias; o resto fica para a execução seguinte. */
 export const DAILY_MAX_WINDOW_DAYS = 7;
+const CONTRACT_RANGE_LIMIT_MS = 12 * 60_000;
+const CONTRACT_SINGLE_DAY_LIMIT_MS = 20 * 60_000;
+const MUNICIPAL_CONTRACT_STAGE_MINUTES = 75;
 /** Reconsulta dos termos que falharam: contratos por execução. */
 export const TERMS_RETRY_LIMIT = 200;
 /** Falhas seguidas do PNCP que encerram a reconsulta (o PNCP está fora do ar). */
@@ -99,6 +102,7 @@ async function checkContractTerms(
   tally: RunTally,
   archive: RunArchive,
   contract: ContractTermsKey,
+  stopAt?: number,
 ): Promise<TermsCheck> {
   if (!contract.agencyCnpj) return { ok: false };
   try {
@@ -106,7 +110,7 @@ async function checkContractTerms(
       agencyCnpj: contract.agencyCnpj,
       year: contract.contractYear,
       sequence: contract.contractSequence,
-    });
+    }, remainingQueryTime(context.now, stopAt));
     await archive.append(ARCHIVE_DATASETS.contractTerms, [terms], { controlNumber: contract.pncpControlNumber });
     assertArchiveHealthy(archive);
     // Sem data de fim (null), o vencimento só sai dos termos.
@@ -125,6 +129,7 @@ async function checkContractTerms(
     if (!(error instanceof PncpRequestError)) {
       throw error;
     }
+    if (pncpQueryIssue(error) === 'time') return { ok: false };
     tally.addError({ kind: 'terms', controlNumber: contract.pncpControlNumber, ...error.details, message: error.message });
     return { ok: false };
   }
@@ -146,6 +151,7 @@ async function resolveContractExpiry(
   hasChangeSignal: boolean,
   previous: ContractStoreState | undefined,
   counts: QueryCounts,
+  stopAt?: number,
 ): Promise<TenderContractRow> {
   if (!hasChangeSignal) {
     return { ...row, expiresOn: row.originalTermEnd, amendments: null, amendmentsReference: null };
@@ -156,7 +162,7 @@ async function resolveContractExpiry(
     return { ...row, expiresOn: previous.expiresOn, amendments: previous.amendments, amendmentsReference: reference };
   }
 
-  const check = await checkContractTerms(context, tally, archive, row);
+  const check = await checkContractTerms(context, tally, archive, row, stopAt);
   if (check.ok) {
     counts.termsChecked += 1;
     return { ...row, expiresOn: check.expiresOn, amendments: check.amendments, amendmentsReference: reference };
@@ -209,7 +215,7 @@ async function collectContractPage(
       break;
     }
     const previous = stored.get(row.pncpControlNumber);
-    const resolved = await resolveContractExpiry(context, tally, archive, row, hasChangeSignal, previous, counts);
+    const resolved = await resolveContractExpiry(context, tally, archive, row, hasChangeSignal, previous, counts, stopAt);
     rows.push(resolved);
   }
 
@@ -243,7 +249,7 @@ async function collectContractQuery(
   stopAt?: number,
 ): Promise<QueryCounts> {
   const counts: QueryCounts = { completed: true, recordsRead: 0, storedCount: 0, termsChecked: 0, failedTerms: [], stoppedBy: null };
-  const pages = context.contractsPncp.pages(endpoint, params, { verifyComplete: true });
+  const pages = context.contractsPncp.pages(endpoint, params, { verifyComplete: true, remainingTime: remainingQueryTime(context.now, stopAt) });
   try {
     while (true) {
       counts.stoppedBy = await collectionStopReason(context, stopAt, store.canContinue);
@@ -285,11 +291,15 @@ async function collectContractQuery(
     } else if (error instanceof PncpRequestError) {
       counts.completed = false;
       counts.requestIssue = pncpQueryIssue(error);
-      if (counts.requestIssue !== 'pagination' || params['dataInicial'] === params['dataFinal']) {
-        tally.details['pncpInterrupted'] = true;
-        tally.addError({ kind: 'request', params, ...error.details, message: error.message });
+      if (counts.requestIssue === 'time') {
+        counts.stoppedBy = 'time';
+      } else {
+        if (counts.requestIssue !== 'pagination' || params['dataInicial'] === params['dataFinal']) {
+          tally.details['pncpInterrupted'] = true;
+          tally.addError({ kind: 'request', params, ...error.details, message: error.message });
+        }
+        context.logger.warn('Consulta de contratos ao PNCP interrompida', { endpoint, params, error });
       }
-      context.logger.warn('Consulta de contratos ao PNCP interrompida', { endpoint, params, error });
     } else {
       throw error;
     }
@@ -325,6 +335,7 @@ export interface DailyQueryDetail extends DailyWindow {
   /** Sem interrupção do PNCP, e com o que foi lido publicado no armazém. Erro de registro ou de termos não conta. */
   completed: boolean;
   recordsRead: number;
+  attempted?: boolean;
   stoppedBy?: CollectionLimitReason | PncpQueryIssue;
 }
 
@@ -385,7 +396,7 @@ async function retryPendingTerms(
       break;
     }
     summary.checked += 1;
-    const check = await checkContractTerms(context, tally, archive, contract);
+    const check = await checkContractTerms(context, tally, archive, contract, stopAt);
     assertArchiveHealthy(archive);
     if (!check.ok) {
       summary.failed += 1;
@@ -463,18 +474,24 @@ export function runContractsDaily(context: CollectorContext, options: DailyOptio
     'CONTRATOS_DIARIA',
     COLLECTOR_LOCK_KEYS.contracts,
     async (tally, archive, runId) => {
-      const today = brasiliaDate(context.now());
+      const now = context.now();
+      const today = brasiliaDate(now);
+      const municipal = context.config.coverage === 'municipal';
       const { retry } = options;
       const history = retry ? [] : await readContractQueryWindows(context.db, context.config.coverage);
       const retryWindows = retry ? recordedContractQueryWindows(retry.details).filter(({ completed }) => !completed) : [];
       const repair = options.repairWindow;
       const backfill = repair ? await readCompletedBackfillDays(context.db, repair.from, repair.to) : new Set<string>();
-      const queries = PNCP_CONTRACT_ENDPOINTS.flatMap((endpoint): DailyQueryDetail[] => {
-        const windows = retry ? retryWindows.filter(({ key }) => key === endpoint) : repair
+      const grouped = PNCP_CONTRACT_ENDPOINTS.map((endpoint): DailyQueryDetail[] => {
+        const endpointHistory = history.filter(({ key }) => key === endpoint);
+        const previousRetry = retryWindows.filter(({ key }) => key === endpoint);
+        const windows = retry ? previousRetry : repair
           ? pendingContractWindows(endpoint, repair, history, backfill)
-          : [dailyContractWindow(today, contractDailyBoundary(history.filter(({ key }) => key === endpoint), today))];
-        return windows.map(({ from, to }) => ({ from, to, endpoint, completed: false, recordsRead: 0 }));
+          : [dailyContractWindow(today, contractDailyBoundary(endpointHistory, today))];
+        const ranges = municipal ? splitSlowQueryWindows(windows, retry ? previousRetry : endpointHistory) : windows;
+        return ranges.map(({ from, to }) => ({ from, to, endpoint, completed: false, recordsRead: 0 }));
       });
+      const queries = municipal ? interleaveQueryWindows(grouped) : grouped.flat();
       const froms = queries.map((window) => window.from).sort();
       const tos = queries.map((window) => window.to).sort();
       tally.details['today'] = today;
@@ -489,22 +506,44 @@ export function runContractsDaily(context: CollectorContext, options: DailyOptio
         return;
       }
 
+      const deadline = municipal && options.deadlineAt !== undefined
+        ? Math.min(options.deadlineAt, now.getTime() + MUNICIPAL_CONTRACT_STAGE_MINUTES * 60_000)
+        : options.deadlineAt;
+      const stopAt = deadline === undefined ? undefined : deadline - DEADLINE_MARGIN_MINUTES * 60_000;
+      if (stopAt !== undefined && context.now().getTime() >= stopAt) {
+        tally.details['stoppedBy'] = 'time';
+        tally.incomplete = true;
+        return;
+      }
       const store = await RunContractStore.open(context, tally, runId, today);
-      const stopAt = options.deadlineAt === undefined ? undefined : options.deadlineAt - DEADLINE_MARGIN_MINUTES * 60_000;
       const eligibleQueries: DailyQueryDetail[] = [];
       try {
         const failedTerms: string[] = [];
         let stoppedBy: CollectionLimitReason | typeof PNCP_UNAVAILABLE | null = null;
         for (let index = 0; index < queries.length;) {
+          if (stopAt !== undefined && context.now().getTime() >= stopAt) {
+            stoppedBy = 'time';
+            break;
+          }
           const query = queries[index]!;
           const { endpoint, from, to } = query;
           const params = { dataInicial: toPncpDate(from), dataFinal: toPncpDate(to) };
-          const counts = await collectContractQuery(context, tally, archive, store, endpoint, params, stopAt);
+          const requestsBefore = context.contractsPncp.requestCount;
+          const queryLimit = from === to ? CONTRACT_SINGLE_DAY_LIMIT_MS : CONTRACT_RANGE_LIMIT_MS;
+          const queryStopAt = municipal ? Math.min(stopAt ?? Number.POSITIVE_INFINITY, context.now().getTime() + queryLimit) : stopAt;
+          const counts = await collectContractQuery(context, tally, archive, store, endpoint, params, queryStopAt);
+          if (municipal) query.attempted = context.contractsPncp.requestCount > requestsBefore;
           failedTerms.push(...counts.failedTerms);
           const halves = counts.requestIssue === 'pagination' ? splitQueryWindow(query) : null;
           if (halves) {
             tally.addDetailCount('paginationSplits', 1);
-            queries.splice(index, 1, ...halves.map((window) => ({ ...window, endpoint, completed: false, recordsRead: 0 })));
+            const smaller = halves.map((window) => ({ ...window, endpoint, completed: false, recordsRead: 0 }));
+            if (municipal) {
+              queries.splice(index, 1);
+              queries.push(...smaller);
+            } else {
+              queries.splice(index, 1, ...smaller);
+            }
             continue;
           }
           query.recordsRead = counts.recordsRead;
@@ -514,6 +553,10 @@ export function runContractsDaily(context: CollectorContext, options: DailyOptio
           const issue = counts.stoppedBy ?? counts.requestIssue;
           if (issue) query.stoppedBy = issue;
           stoppedBy = counts.stoppedBy;
+          if (stoppedBy === 'time' && queryStopAt !== stopAt) {
+            tally.addDetailCount('queryTimeLimits', 1);
+            stoppedBy = null;
+          }
           if (issue === PNCP_UNAVAILABLE) {
             deferPncpQueries(tally, context.now());
             stoppedBy = PNCP_UNAVAILABLE;

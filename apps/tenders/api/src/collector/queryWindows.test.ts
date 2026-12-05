@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { nextDailyQueryWindow, pendingQueryWindows, recordedQueryWindows, splitQueryWindow } from './queryWindows';
+import { interleaveQueryWindows, nextDailyQueryWindow, pendingQueryWindows, recordedQueryWindows, splitQueryWindow, splitSlowQueryWindows } from './queryWindows';
 
 test('retoma a primeira lacuna mesmo se dias posteriores estiverem confirmados', () => {
   const key = 'pncp/publicacao/6/*';
@@ -36,4 +36,19 @@ test('reparo separa lacunas por dias confirmados e divide janelas sem sobreposiÃ
   ]);
   assert.equal(splitQueryWindow({ from: range.from, to: range.from }), null);
   assert.deepEqual(recordedQueryWindows({ queries: [{ key: 'test', from: '2026-11-31', to: range.to, completed: true }] }), []);
+});
+
+test('sÃ³ a janela lenta volta em dias, intercalada com outras consultas', () => {
+  const slow = { from: '2026-12-01', to: '2026-12-02' };
+  const regular = { from: '2026-12-04', to: '2026-12-06' };
+  const windows = splitSlowQueryWindows([slow, regular], [{ ...slow, key: 'publicacao', completed: false, stoppedBy: 'time' }]);
+  assert.deepEqual(windows, [
+    { from: '2026-12-01', to: '2026-12-01' }, { from: '2026-12-02', to: '2026-12-02' }, regular,
+  ]);
+  assert.deepEqual(interleaveQueryWindows([windows, [slow]]), [windows[0], slow, windows[1], regular]);
+  const withoutRequest = recordedQueryWindows({
+    queries: [{ ...slow, key: 'publicacao', completed: false, attempted: false, stoppedBy: 'time' }],
+  });
+  assert.equal(withoutRequest[0]?.attempted, false);
+  assert.deepEqual(splitSlowQueryWindows([slow], withoutRequest), [slow]);
 });
