@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, useSearchParams } from 'react-router-dom';
+import { Select } from '@ui/components/form';
 import { CONFIG_SCOPE_CLASS } from '@ui/components/configTokens';
 import { Z_MOBILE_NAV_OVERLAY } from '@ui/components/zIndex';
 import { SettingsModal } from '../components/settings/SettingsModal';
@@ -7,7 +8,9 @@ import { useLoggedUserName } from '../hooks/useLoggedUserName';
 import { useSettingsModal } from '../hooks/useSettingsModal';
 import type { TenderAccess } from '../hooks/useTenderAccess';
 import { useUnreadNotificationsCount } from '../hooks/useUnreadNotificationsCount';
-import { NOT_FOUND_TITLE, menuRoutes, routeForPath } from '../utils/navigation';
+import { readSessionCatalogSphere, writeSessionCatalogSphere } from '../services/session';
+import { CATALOG_SPHERES, catalogSphereFromUrl, parseCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
+import { NOT_FOUND_TITLE, menuRoutes, routeForPath, type TendersRouteKey } from '../utils/navigation';
 import { TendersSidebar } from './TendersSidebar';
 import { TendersTopBar } from './TendersTopBar';
 
@@ -15,6 +18,8 @@ import { TendersTopBar } from './TendersTopBar';
 // menu completo; de 768 a 1279 px, recolhido em ícones; abaixo de 768 px,
 // gaveta aberta pela barra superior. As Configurações abrem em modal sobre a
 // página atual (parâmetro `?config=`), pelo botão do menu lateral.
+
+const CATALOG_ROUTES: readonly TendersRouteKey[] = ['dashboard', 'buscar', 'contratos', 'concorrentes'];
 
 export function TendersShell({ access }: { access: TenderAccess }) {
   const location = useLocation();
@@ -24,7 +29,28 @@ export function TendersShell({ access }: { access: TenderAccess }) {
   const settings = useSettingsModal(access.permissions);
   const openSettings = settings.items.length > 0 ? () => settings.open() : undefined;
   const routes = menuRoutes(access.permissions);
-  const title = routeForPath(location.pathname)?.title ?? NOT_FOUND_TITLE;
+  const route = routeForPath(location.pathname);
+  const title = route?.title ?? NOT_FOUND_TITLE;
+  const showSphere = route !== null && CATALOG_ROUTES.includes(route.key);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [sessionSphere, setSessionSphere] = useState(readSessionCatalogSphere);
+  const explicitSphere = showSphere ? catalogSphereFromUrl(searchParams) : undefined;
+  const sphere = explicitSphere ?? sessionSphere;
+
+  useEffect(() => {
+    if (explicitSphere) {
+      setSessionSphere(explicitSphere);
+      writeSessionCatalogSphere(explicitSphere);
+    }
+  }, [explicitSphere]);
+
+  function selectSphere(next: CatalogSphere) {
+    setSessionSphere(next);
+    writeSessionCatalogSphere(next);
+    const params = new URLSearchParams(searchParams);
+    params.set('sphere', next);
+    setSearchParams(params, { replace: true, state: location.state });
+  }
 
   useEffect(() => {
     document.title = `${title} · Licitações`;
@@ -64,7 +90,21 @@ export function TendersShell({ access }: { access: TenderAccess }) {
         />
         {/* Tokens de tela (claro e escuro) do `.config-scope`, os mesmos que o EmptyState usa. */}
         <main className={`${CONFIG_SCOPE_CLASS} px-4 py-6 sm:px-6 lg:px-8`}>
-          <Outlet />
+          {showSphere && (
+            <label className="mb-4 flex w-fit items-center gap-3 text-sm font-medium text-slate-700 dark:text-slate-200">
+              Esfera
+              <Select
+                value={sphere}
+                onChange={(event) => {
+                  const next = parseCatalogSphere(event.target.value);
+                  if (next) selectSphere(next);
+                }}
+              >
+                {CATALOG_SPHERES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+              </Select>
+            </label>
+          )}
+          <Outlet context={sphere} />
         </main>
       </div>
 

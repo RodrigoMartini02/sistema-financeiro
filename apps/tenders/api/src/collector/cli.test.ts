@@ -29,6 +29,21 @@ test('contracts-cleanup saiu: os contratos encerrados ficam na base', () => {
   assertUsageError(['contracts-cleanup'], /Comando desconhecido/);
 });
 
+test('recuperação local exige datas e só grava no modo apply', () => {
+  const args = ['local-recovery', '--from', '2026-12-04', '--to', '2026-12-05'];
+  assert.deepEqual(parseCliArgs(args), {
+    name: 'local-recovery', from: '2026-12-04', to: '2026-12-05', apply: false, maxMinutes: 1440, sources: [], pilotSphere: undefined,
+  });
+  const command = parseCliArgs([...args, '--mode', 'apply', '--history-source', 'tce-rj,tce-pe']);
+  assert.equal(command.name, 'local-recovery');
+  if (command.name !== 'local-recovery') return;
+  assert.equal(command.apply, true);
+  assert.deepEqual(command.sources, ['tce-rj', 'tce-pe']);
+  assert.throws(() => parseCliArgs([...args, '--sphere', 'M']));
+  assert.throws(() => parseCliArgs([...args, '--sphere', 'F', '--history-source', 'tce-rj']));
+  assert.throws(() => parseCliArgs([...args, '--max-minutes', '15']));
+});
+
 test('reparo dos contratos exige um intervalo válido e limitado', () => {
   assert.deepEqual(parseCliArgs(['contracts-repair', '--from', '2026-11-06', '--to', '2026-11-13']), {
     name: 'contracts-repair', from: '2026-11-06', to: '2026-11-13',

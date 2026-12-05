@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict';
+import { after, describe, test } from 'node:test';
+import { crc32 } from 'node:zlib';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { readManifest } from '../contractStore/manifest';
+import { ContractStoreReader } from '../contractStore/reader';
+import { withTempDirectory } from '../contractStore/storeTestSupport';
+import { tenderNotices, tenderNoticeSourceRefs } from '../db/schema';
+import { createMemoryStorage } from '../objectStorageTestSupport';
+import { readSearchCoverage } from '../services/searchCoverage';
+import { getContractDetail } from '../services/contractDetail';
+import { closeLocalTestDatabase, createTestCollectorContext, databaseTestsSkipReason, withRollback } from './dbTestSupport';
+import { readMunicipalProgress, REFRESH_OPERATION } from './municipalProgress';
+import { runDueMunicipalRefresh } from './municipalRefresh';
+import { readMunicipalHistoryQueue, runMunicipalHistory } from './municipalRuns';
+import { parseMunicipalRefresh } from './municipalSchedule';
+import { mapMunicipalContract, municipalWindowKey } from './municipalSources';
+
+/** ZIP sem compressão com uma única tabela, sem depender de arquivos externos. */
+function zipCsv(filename: string, csv: string): Buffer {
+  const name = Buffer.from(filename);
+  const data = Buffer.from(csv);
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(20, 4);
+  local.writeUInt32LE(crc32(data), 14);
+  local.writeUInt32LE(data.length, 18);
+  local.writeUInt32LE(data.length, 22);
+  local.writeUInt16LE(name.length, 26);
+  const directory = Buffer.alloc(46);
+  directory.writeUInt32LE(0x02014b50, 0);
+  directory.writeUInt16LE(20, 4);
+  local.copy(directory, 6, 4, 30);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(1, 8);
+  end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(directory.length + name.length, 12);
+  end.writeUInt32LE(local.length + name.length + data.length, 16);
+  return Buffer.concat([local, name, data, directory, name, end]);
+}
+
+describe('atualização versionada da fonte municipal', { skip: databaseTestsSkipReason }, () => {
+  after(closeLocalTestDatabase);
+
+  test('retoma após carga inicial, confirma 304 e preserva o marco quando o R2 falha', async (t) => {
+    await withTempDirectory(async (directory) => withRollback(async (db) => {
+      let now = new Date();
+      const queue = parseMunicipalRefresh('tce-rs:4305702:2025:45601@60', now);
+      const window = queue[0]!.window;
+      let version = 'v1';
+      let archiveFailure = false;
+      let sourceFailure = false;
+      let zipDownloads = 0;
+      const { storage, objects } = createMemoryStorage((key) => archiveFailure && key.includes('tce-rs'));
+      t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => {
+        assert.equal(new URL(input).hostname, 'dados.tce.rs.gov.br');
+        if (input.endsWith('orgaos_auditados_rs.csv')) {
+          return new Response('CD_ORGAO,ESFERA,CD_MUNICIPIO_IBGE,CNPJ\n45601,MUNICIPAL,4305702,12345678000195\n');
+        }
+        const notice = input.includes('/licitacao/');
+        if (sourceFailure && notice) return new Response(null, { status: 503 });
+        const etag = `"${version}"`;
+        if (new Headers(init.headers).get('if-none-match') === etag) return new Response(null, { status: 304 });
+        zipDownloads += 1;
+        const csv = notice
+          ? `CD_ORGAO,ANO_LICITACAO,NR_LICITACAO,CD_TIPO_MODALIDADE,DS_OBJETO\n45601,2025,848484,1,Edital ${version}\n`
+          : `CD_ORGAO,ANO_CONTRATO,NR_CONTRATO,TP_INSTRUMENTO,DS_OBJETO,VL_CONTRATO,ANO_LICITACAO,NR_LICITACAO,CD_TIPO_MODALIDADE\n45601,2025,848484,C,Contrato ${version},100,2025,848484,1\n`;
+        return new Response(new Uint8Array(zipCsv(notice ? 'licitacao.csv' : 'contrato.csv', csv)), { headers: { etag } });
+      });
+      const context = createTestCollectorContext(db, {
+        contractsFetch: () => { throw new Error('PNCP fora do teste'); },
+        now: () => now, storage, contractWorkDirectory: directory,
+      });
+      context.config.municipalRefresh = queue;
+      const repeat = () => runDueMunicipalRefresh(context, now.getTime() + 15 * 60_000);
+      const progress = () => readMunicipalProgress(db, { windows: [municipalWindowKey(window)], operation: REFRESH_OPERATION });
+      const manifest = () => readManifest(storage);
+      const notices = () => db.select({ description: tenderNotices.procurementObject }).from(tenderNotices)
+        .innerJoin(tenderNoticeSourceRefs, eq(tenderNoticeSourceRefs.noticeId, tenderNotices.id))
+        .where(eq(tenderNoticeSourceRefs.source, 'tce-rs'));
+      const advance = () => { now = new Date(now.getTime() + 2 * 60 * 60_000); };
+
+      await runMunicipalHistory(context, window, 'notices');
+      await runMunicipalHistory(context, window, 'contracts');
+      assert.ok((await readMunicipalHistoryQueue(context, [window])).every((item) => item.confirmed));
+      assert.equal((await progress()).confirmed.length, 0);
+      const initialRevision = (await manifest())?.revision;
+      const initialObjects = objects.size;
+      assert.ok(initialRevision);
+      assert.deepEqual(await repeat(), { attempted: 2, failed: 0 });
+      assert.equal(zipDownloads, 2);
+      assert.equal(objects.size, initialObjects);
+      assert.deepEqual(await repeat(), { attempted: 0, failed: 0 });
+
+      advance();
+      assert.deepEqual(await repeat(), { attempted: 2, failed: 0 });
+      assert.equal(zipDownloads, 2);
+      assert.equal(objects.size, initialObjects);
+      assert.equal((await manifest())?.revision, initialRevision);
+      assert.ok((await progress()).confirmed.every(({ details }) => details['unchangedVersion'] === true && details['sourceRecords'] === 1));
+
+      advance();
+      version = 'v2';
+      archiveFailure = true;
+      assert.deepEqual(await repeat(), { attempted: 2, failed: 2 });
+      assert.deepEqual(await notices(), [{ description: 'Edital v1' }]);
+      assert.equal((await manifest())?.revision, initialRevision);
+      assert.ok((await progress()).confirmed.every(({ details }) => (details['sourceVersion'] as { etag: string }).etag === '"v1"'));
+
+      advance();
+      archiveFailure = false;
+      assert.deepEqual(await repeat(), { attempted: 2, failed: 0 });
+      assert.deepEqual(await notices(), [{ description: 'Edital v2' }]);
+      assert.notEqual((await manifest())?.revision, initialRevision);
+      const contract = mapMunicipalContract(window, {
+        ANO_CONTRATO: '2025', NR_CONTRATO: '848484', TP_INSTRUMENTO: 'C', DS_OBJETO: 'Contrato v2',
+      });
+      assert.ok(contract);
+      const reader = await ContractStoreReader.create({ storage, directory: join(directory, 'leitura'), logger: context.logger });
+      try {
+        await reader.refresh();
+        const detail = await getContractDetail({ db, contractStore: reader, now: () => now }, { userId: 0, accountId: 0 }, contract.pncpControlNumber);
+        assert.equal(detail.contractObject, 'Contrato v2');
+        assert.ok(detail.originNoticeId);
+        assert.equal(detail.purchaseControlNumber, null);
+        assert.equal(detail.originPncpLink, null);
+      } finally {
+        await reader.close();
+      }
+      assert.ok((await progress()).confirmed.every(({ details }) => (details['sourceVersion'] as { etag: string }).etag === '"v2"'));
+
+      advance();
+      sourceFailure = true;
+      assert.deepEqual(await repeat(), { attempted: 2, failed: 1 });
+      const scope = { sphere: 'M', municipality: window.municipality.code, year: window.year } as const;
+      const noticeCoverage = await readSearchCoverage(db, { ...scope, dataset: 'notices' }, now);
+      const contractCoverage = await readSearchCoverage(db, { ...scope, dataset: 'contracts' }, now);
+      assert.equal(noticeCoverage.sources.find(({ id }) => id === 'tce-rs')?.status, 'unavailable');
+      assert.equal(contractCoverage.sources.find(({ id }) => id === 'tce-rs')?.status, 'partial');
+      assert.ok(noticeCoverage.sources.find(({ id }) => id === 'tce-rs')?.confirmedAt);
+    }));
+  });
+});

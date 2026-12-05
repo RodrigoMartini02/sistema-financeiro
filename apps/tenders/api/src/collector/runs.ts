@@ -7,7 +7,7 @@ import { readManifest } from '../contractStore/manifest';
 import type { ObjectStorage } from '../objectStorage';
 import { ARCHIVE_DATASETS, RunArchive } from './archive';
 import type { ComprasGovClient } from './comprasGovClient';
-import type { CollectorConfig } from './config';
+import { collectionScope, type CollectorConfig } from './config';
 import type { TendersDb } from './database';
 import { addCalendarDays, brasiliaDate, brasiliaDateTime, toPncpDate } from './dates';
 import { readFederalProgress } from './federalProgress';
@@ -73,12 +73,13 @@ export function deferPncpQueries(tally: RunTally, now: Date): void {
   tally.details['pncpRetryAfter'] = new Date(now.getTime() + PNCP_RECOVERY_DELAY_MS).toISOString();
 }
 
-export async function pncpQueriesDeferred(context: CollectorContext, type: 'INCREMENTAL' | 'CONTRATOS_DIARIA'): Promise<boolean> {
-  const [run] = await context.db.select({ id: tenderCollectionRuns.id }).from(tenderCollectionRuns)
+export async function pncpQueriesDeferredUntil(context: CollectorContext, type: 'INCREMENTAL' | 'CONTRATOS_DIARIA'): Promise<string | undefined> {
+  const deferredUntil = sql<string>`${tenderCollectionRuns.details}->>'pncpRetryAfter'`;
+  const [run] = await context.db.select({ deferredUntil }).from(tenderCollectionRuns)
     .where(and(eq(tenderCollectionRuns.type, type), ne(tenderCollectionRuns.status, 'EXECUTANDO'),
-      sql`${tenderCollectionRuns.details} @> ${JSON.stringify({ coverage: context.config.coverage })}::jsonb`,
-      sql`${tenderCollectionRuns.details}->>'pncpRetryAfter' > ${context.now().toISOString()}`)).limit(1);
-  return run !== undefined;
+      sql`${tenderCollectionRuns.details} @> ${JSON.stringify({ coverage: collectionScope(context.config) })}::jsonb`,
+      sql`${deferredUntil} > ${context.now().toISOString()}`)).orderBy(sql`${deferredUntil} DESC`).limit(1);
+  return run?.deferredUntil;
 }
 
 /** Contadores de uma execução. Erros vão para os detalhes até um limite, e o excedente só é contado. */
@@ -164,7 +165,7 @@ export async function withCollectionRun(
   try {
     const runId = await startCollectionRun(context.db, type);
     const tally = new RunTally(requestCount());
-    tally.details['coverage'] = context.config.coverage;
+    tally.details['coverage'] = collectionScope(context.config);
     const archive = new RunArchive({
       storage: context.storage,
       runId,
@@ -289,7 +290,7 @@ async function collectQuery(
           }
           continue;
         }
-        if (!isCoveredSphere(context.config.coverage, mapped.row.governmentSphere)) {
+        if (!isCoveredSphere(collectionScope(context.config), mapped.row.governmentSphere)) {
           tally.addDetailCount('outsideCoverage', 1);
           continue;
         }
@@ -371,7 +372,8 @@ export function runIncremental(context: CollectorContext, options: NoticeIncreme
   return withCollectionRun(context, 'INCREMENTAL', COLLECTOR_LOCK_KEYS.collection, async (tally, archive) => {
     const today = brasiliaDate(context.now());
     const operation = options.historicalWindow || options.historyFrom ? 'history' : 'daily';
-    const coverage = context.config.coverage;
+    const coverage = collectionScope(context.config);
+    const bounded = coverage !== 'national';
     tally.details['operation'] = operation;
     tally.details['source'] = 'pncp';
     const history = await context.db.select({
@@ -395,7 +397,7 @@ export function runIncremental(context: CollectorContext, options: NoticeIncreme
         }
       }
     }
-    const modalities = coverage === 'municipal' ? TENDER_MODALITY_IDS : context.config.pncp.modalities;
+    const modalities = bounded ? TENDER_MODALITY_IDS : context.config.pncp.modalities;
     const queries = NOTICE_CHANGE_ENDPOINTS.flatMap((endpoint) => queriesByModalityAndState(context.config, endpoint, {}, modalities));
     const yesterday = addCalendarDays(today, -1);
     const queriesByKey = new Map<string, CollectionQuery>();
@@ -420,15 +422,17 @@ export function runIncremental(context: CollectorContext, options: NoticeIncreme
         ? confirmed.filter(({ from }) => from < yesterday).map((range) => ({ ...range, to: range.to < yesterday ? range.to : addCalendarDays(yesterday, -1) }))
         : confirmed;
       const pending = pendingQueryWindows(window, covered);
-      const ranges = coverage === 'municipal' ? splitSlowQueryWindows(pending, previous) : pending;
+      const ranges = bounded ? splitSlowQueryWindows(pending, previous) : pending;
       return ranges.map((range) => ({ key, ...range, completed: false }));
     }).filter((group) => group.length > 0);
-    const planned = coverage === 'municipal'
+    const planned = bounded
       ? interleaveQueryWindows(grouped.sort(([left], [right]) =>
         (lastAttemptByKey.get(left!.key) ?? '').localeCompare(lastAttemptByKey.get(right!.key) ?? '') || left!.from.localeCompare(right!.from)))
       : grouped.flat().sort((left, right) => left.from.localeCompare(right.from));
     tally.details['queries'] = planned;
-    if (planned.length > 0 && await pncpQueriesDeferred(context, 'INCREMENTAL')) {
+    const deferredUntil = planned.length > 0 ? await pncpQueriesDeferredUntil(context, 'INCREMENTAL') : undefined;
+    if (deferredUntil) {
+      tally.details['pncpRetryAfter'] = deferredUntil;
       tally.details['stoppedBy'] = PNCP_UNAVAILABLE;
       tally.incomplete = true;
       return;
@@ -444,7 +448,7 @@ export function runIncremental(context: CollectorContext, options: NoticeIncreme
       const params = { ...query.params, dataInicial: toPncpDate(detail.from), dataFinal: toPncpDate(detail.to) };
       const requestsBefore = context.pncp.requestCount;
       const queryLimit = detail.from === detail.to ? NOTICE_SINGLE_DAY_LIMIT_MS : NOTICE_RANGE_LIMIT_MS;
-      const deadlineAt = coverage === 'municipal'
+      const deadlineAt = bounded
         ? Math.min(options.deadlineAt ?? Number.POSITIVE_INFINITY, context.now().getTime() + queryLimit)
         : options.deadlineAt;
       const issue = await collectQuery(context, tally, archive, { ...query, params }, {
@@ -458,7 +462,7 @@ export function runIncremental(context: CollectorContext, options: NoticeIncreme
       if (halves) {
         tally.addDetailCount('paginationSplits', 1);
         const smaller = halves.map((range) => ({ key: detail.key, ...range, completed: false }));
-        if (coverage === 'municipal') {
+        if (bounded) {
           planned.splice(index, 1);
           planned.push(...smaller);
         } else {

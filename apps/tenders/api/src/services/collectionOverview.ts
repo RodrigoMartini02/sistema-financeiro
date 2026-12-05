@@ -1,5 +1,5 @@
 import { and, count, desc, inArray, sql } from 'drizzle-orm';
-import type { TenderCoverage } from '../config/coverage';
+import { MUNICIPAL_SPHERE, sphereForScope, type TenderCoverage, type TenderReadScope } from '../config/coverage';
 import type { BackfillStopReason } from '../collector/contractRuns';
 import { addCalendarDays, brasiliaDate, brasiliaDateTime } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
@@ -336,11 +336,17 @@ export async function listCollectionRuns(db: TendersDb, page: number, perPage: n
 const DATA_RUN_TYPES: CollectionRunType[] = ['VARREDURA', 'INCREMENTAL'];
 
 /** Fim da última coleta de dados que gravou editais, e se a mais recente falhou (aviso em âmbar). */
-export async function readLastDataUpdate(db: TendersDb): Promise<{ lastUpdateAt: string | null; lastRunFailed: boolean }> {
+export async function readLastDataUpdate(db: TendersDb, scope?: TenderReadScope): Promise<{ lastUpdateAt: string | null; lastRunFailed: boolean }> {
+  const sphere = sphereForScope(scope);
+  const coverage = sql`coalesce(${tenderCollectionRuns.details}->>'coverage', 'national')`;
+  const scopeCondition = sphere === MUNICIPAL_SPHERE ? inArray(coverage, ['national', 'municipal'])
+    : sphere ? inArray(coverage, ['national', sphere]) : undefined;
+  const daily = sql`${tenderCollectionRuns.details}->>'operation' IS DISTINCT FROM 'history'`;
   const runs = await db
     .select({ status: tenderCollectionRuns.status, finishedAt: tenderCollectionRuns.finishedAt })
     .from(tenderCollectionRuns)
-    .where(and(inArray(tenderCollectionRuns.type, DATA_RUN_TYPES), sql`${tenderCollectionRuns.details}->>'operation' IS DISTINCT FROM 'history'`))
+    .where(and(inArray(tenderCollectionRuns.type, DATA_RUN_TYPES), scopeCondition,
+      sphere && sphere !== MUNICIPAL_SPHERE ? sql`(${daily} OR ${coverage} = ${sphere})` : daily))
     .orderBy(desc(tenderCollectionRuns.startedAt))
     .limit(50);
   const lastSuccessful = runs.find((run) => (run.status === 'SUCESSO' || run.status === 'PARCIAL') && run.finishedAt);

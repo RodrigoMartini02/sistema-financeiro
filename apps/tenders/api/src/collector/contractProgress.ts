@@ -1,5 +1,5 @@
 import { and, count, desc, eq, gte, lte, max, min, ne, sql } from 'drizzle-orm';
-import type { TenderCoverage } from '../config/coverage';
+import type { TenderCoverage, TenderReadScope } from '../config/coverage';
 import { tenderCollectionRuns, tenderContractBackfillDays, type CollectionRunDetails } from '../db/schema';
 import type { TendersDb } from './database';
 import { addCalendarDays } from './dates';
@@ -81,14 +81,16 @@ export function recordedContractQueryWindows(details: CollectionRunDetails): Con
     .map((window) => ({ ...window, repair: details['operation'] === 'repair' }));
 }
 
-export async function readContractQueryWindows(db: TendersDb, coverage: TenderCoverage): Promise<ContractQueryWindow[]> {
+export async function readContractQueryWindows(db: TendersDb, coverage: TenderReadScope): Promise<ContractQueryWindow[]> {
   const rows = await db.select({
     queries: sql<unknown>`${tenderCollectionRuns.details}->'queries'`,
     operation: sql<string | null>`${tenderCollectionRuns.details}->>'operation'`,
   }).from(tenderCollectionRuns)
     .where(and(eq(tenderCollectionRuns.type, 'CONTRATOS_DIARIA'), ne(tenderCollectionRuns.status, 'EXECUTANDO'),
-      // O acervo nacional é o mesmo armazém e inclui os contratos municipais. As execuções legadas eram nacionais.
-      coverage === 'national' ? sql`${tenderCollectionRuns.details}->>'coverage' IS DISTINCT FROM 'municipal'` : undefined));
+      // Rodadas isoladas de uma esfera jamais avançam os marcos municipal ou nacional.
+      coverage === 'municipal'
+        ? sql`coalesce(${tenderCollectionRuns.details}->>'coverage', 'national') IN ('municipal', 'national')`
+        : sql`coalesce(${tenderCollectionRuns.details}->>'coverage', 'national') = ${coverage}`));
   return rows.flatMap(recordedContractQueryWindows);
 }
 

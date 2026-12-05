@@ -1,4 +1,5 @@
 import type { Competitor, CompetitorList, CompetitorSummaryList } from '../types';
+import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import { tendersRequest } from './tendersApi';
 
 // Concorrentes monitorados da pessoa na conta (plano .plans/licitacoes-4-concorrentes-monitorados.md). A lista é só do
@@ -8,8 +9,8 @@ export function fetchCompetitors(): Promise<CompetitorList> {
   return tendersRequest<CompetitorList>('/competitors');
 }
 
-export function fetchCompetitorSummaries(): Promise<CompetitorSummaryList> {
-  return tendersRequest<CompetitorSummaryList>('/competitors/summary');
+export function fetchCompetitorSummaries(sphere: CatalogSphere): Promise<CompetitorSummaryList> {
+  return tendersRequest<CompetitorSummaryList>(`/competitors/summary?${queryWithCatalogSphere('', sphere)}`);
 }
 
 /** Idempotente: quem já acompanha o CNPJ continua como está. */

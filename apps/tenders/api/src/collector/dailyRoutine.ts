@@ -4,10 +4,12 @@ import { contractDailyWindowCompleted, runContractReminders, runContractsBackfil
 import { FEDERAL_STEPS, WINNERS_STEPS, dailyJobSteps, type DailyJobStep } from './dailyRoutineSteps';
 import { runFederalCycle, runFederalLoad } from './federalRuns';
 import { createCollectorLogger } from './logger';
+import { runDueMunicipalRefresh } from './municipalRefresh';
 import { runQueuedMunicipalHistory } from './municipalRuns';
 import { PNCP_UNAVAILABLE } from './pncpClient';
 import { runResultsBackfill, runResultsDaily } from './resultRuns';
 import { noticeDailyWindowCompleted, runDeadlineReminders, runIncremental, runNoticesBackfill, runSweep, type CollectorContext, type RunOutcome } from './runs';
+import { COLLECTOR_LOCK_KEYS, tryAcquireCollectorLock } from './repository';
 import { createCollectorRuntime, type CollectorRuntime } from './runtime';
 import type { ObjectStorageMetrics } from '../objectStorage';
 
@@ -20,7 +22,7 @@ export interface StepLimits {
   deadlineAt: number;
 }
 
-const TENDERS_RUNS: Record<DailyJobStep, (context: CollectorContext, limits: StepLimits) => Promise<RunOutcome>> = {
+const TENDERS_RUNS: Record<Exclude<DailyJobStep, 'tenders-municipal-refresh'>, (context: CollectorContext, limits: StepLimits) => Promise<RunOutcome>> = {
   'tenders-incremental': (context, { deadlineAt }) => runIncremental(context, { deadlineAt: Math.min(deadlineAt, context.now().getTime() + 45 * 60_000) }),
   'tenders-notices-backfill': (context, { deadlineAt }) => runNoticesBackfill(context, Math.min(deadlineAt, context.now().getTime() + 30 * 60_000)),
   'tenders-municipal-history': (context, { deadlineAt }) => runQueuedMunicipalHistory(context, Math.min(deadlineAt, context.now().getTime() + 30 * 60_000)),
@@ -99,6 +101,12 @@ export async function runTendersStep(step: DailyJobStep, context: CollectorConte
     context.logger.info('Contratos federais desligados: etapa pulada', { step });
     return 'skipped';
   }
+  if (step === 'tenders-municipal-refresh') {
+    const deadlineAt = Math.min(limits.deadlineAt, context.now().getTime() + (context.config.municipalRefreshMinutes ?? 20) * 60_000);
+    const summary = await runDueMunicipalRefresh(context, deadlineAt);
+    if (summary.failed > 0) throw new Error(`Atualização de fontes municipais incompleta em ${summary.failed} de ${summary.attempted} lotes.`);
+    return summary.attempted > 0 ? 'success' : 'skipped';
+  }
   const run = TENDERS_RUNS[step];
   let outcome = await run(context, limits);
   if (step === 'tenders-contracts-daily' && !contractDailyWindowCompleted(outcome)) {
@@ -151,7 +159,14 @@ export async function runDailyJobs(env: NodeJS.ProcessEnv, now: Date = new Date(
   };
 
   logger.info('Rotina diária iniciada', { steps });
+  let lock: Awaited<ReturnType<typeof tryAcquireCollectorLock>> = null;
   try {
+    const context = collectorContext();
+    lock = await tryAcquireCollectorLock(context.pool, COLLECTOR_LOCK_KEYS.orchestration);
+    if (!lock) {
+      logger.warn('Rotina adiada: outro processo de coleta está ativo');
+      return false;
+    }
     for (const step of steps) {
       const startedAt = Date.now();
       const storageBefore = collector.runtime?.context.storage?.metrics?.() ?? null;
@@ -182,8 +197,10 @@ export async function runDailyJobs(env: NodeJS.ProcessEnv, now: Date = new Date(
       }
     }
   } finally {
-    if (collector.runtime) {
-      await collector.runtime.close();
+    try {
+      await lock?.release();
+    } finally {
+      if (collector.runtime) await collector.runtime.close();
     }
   }
 

@@ -1,4 +1,6 @@
 import { useCallback, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
+import type { CatalogSphere } from '../utils/catalogSphere';
 import { Plus, Radar } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { EmptyState } from '@ui/components/EmptyState';
@@ -17,10 +19,11 @@ import { competitorLimitText, competitorTitle, findCompetitorSummary } from '../
 // eles e a tela tenta de novo sozinha.
 
 export function CompetitorsScreen() {
+  const sphere = useOutletContext<CatalogSphere>();
   const list = useCompetitors();
   const items = list.data?.items ?? [];
   const limit = list.data?.limit ?? 30;
-  const summaries = useCompetitorSummaries(items.length > 0);
+  const summaries = useCompetitorSummaries(sphere, items.length > 0);
   const confirm = useConfirm();
   const remove = useRemoveCompetitor();
   const [formTarget, setFormTarget] = useState<CompetitorFormTarget | null>(null);

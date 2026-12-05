@@ -29,6 +29,10 @@ export const ARCHIVE_DATASETS = {
   petropolisContracts: { source: 'petropolis', name: 'contratos' },
   tceRjNotices: { source: 'tce-rj', name: 'editais' },
   tceRjContracts: { source: 'tce-rj', name: 'contratos' },
+  tcePeNotices: { source: 'tce-pe', name: 'editais' },
+  tcePeContracts: { source: 'tce-pe', name: 'contratos' },
+  tceRsNotices: { source: 'tce-rs', name: 'editais' },
+  tceRsContracts: { source: 'tce-rs', name: 'contratos' },
 } as const;
 export type ArchiveDataset = (typeof ARCHIVE_DATASETS)[keyof typeof ARCHIVE_DATASETS];
 

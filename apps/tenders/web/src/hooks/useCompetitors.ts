@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { addCompetitor, fetchCompetitorSummaries, fetchCompetitors, patchCompetitor, removeCompetitor } from '../services/competitorsService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { isContractStoreUpdating, type TendersApiError } from '../services/tendersApiError';
+import type { CatalogSphere } from '../utils/catalogSphere';
 import type { Competitor, CompetitorList, CompetitorSummaryList } from '../types';
 
 // Concorrentes monitorados da pessoa. A lista é só do Postgres e nunca espera o armazém; os números de cada concorrente
@@ -16,10 +17,10 @@ export function useCompetitors() {
 }
 
 /** Os números do armazém; `enabled` fica falso sem concorrentes, para não consultar à toa. */
-export function useCompetitorSummaries(enabled: boolean) {
+export function useCompetitorSummaries(sphere: CatalogSphere, enabled: boolean) {
   return useQuery<CompetitorSummaryList, TendersApiError>({
-    queryKey: tendersQueryKeys.competitorSummary,
-    queryFn: fetchCompetitorSummaries,
+    queryKey: tendersQueryKeys.competitorSummary(sphere),
+    queryFn: () => fetchCompetitorSummaries(sphere),
     enabled,
     staleTime: SUMMARY_STALE_MS,
     refetchInterval: (query) => (isContractStoreUpdating(query.state.error) ? UPDATING_RETRY_MS : false),

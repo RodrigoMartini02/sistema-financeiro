@@ -16,6 +16,7 @@ export const DAILY_JOB_STEPS = [
   'tenders-contracts-backfill',
   'tenders-notices-backfill',
   'tenders-municipal-history',
+  'tenders-municipal-refresh',
   'tenders-federal-backfill',
   'tenders-winners-backfill',
 ] as const;
@@ -48,6 +49,6 @@ export function dailyJobSteps(now: Date): DailyJobStep[] {
   if (isSundayInBrasilia(now)) {
     steps.push('tenders-sweep');
   }
-  steps.push('tenders-contracts-repair', 'tenders-municipal-history', 'tenders-notices-backfill', 'tenders-contracts-backfill', 'tenders-federal-backfill', 'tenders-winners-backfill');
+  steps.push('tenders-contracts-repair', 'tenders-municipal-refresh', 'tenders-municipal-history', 'tenders-notices-backfill', 'tenders-contracts-backfill', 'tenders-federal-backfill', 'tenders-winners-backfill');
   return steps;
 }

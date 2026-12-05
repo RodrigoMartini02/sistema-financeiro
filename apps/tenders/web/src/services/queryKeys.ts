@@ -4,6 +4,8 @@
 //
 // As listas com rolagem infinita (editais e contratos) guardam os dados em outro formato
 // (`pages`), por isso têm chaves próprias, com `infinite` no terceiro lugar, dentro dos mesmos grupos.
+import type { CatalogSphere } from '../utils/catalogSphere';
+
 const INFINITE_LIST = 'infinite';
 
 /** A chave é de uma lista com rolagem infinita? */
@@ -40,7 +42,7 @@ export const tendersQueryKeys = {
   /** Concorrentes monitorados da pessoa: a lista (só Postgres) e os números do armazém, sob o mesmo prefixo. */
   competitors: ['tenders', 'competitors'] as const,
   competitorList: ['tenders', 'competitors', 'list'] as const,
-  competitorSummary: ['tenders', 'competitors', 'summary'] as const,
+  competitorSummary: (sphere: CatalogSphere) => ['tenders', 'competitors', 'summary', sphere] as const,
   /** Cofre de documentos: os documentos (os da empresa e, para o titular, os de pessoa) e as pessoas, sob o mesmo prefixo. */
   vault: ['tenders', 'vault'] as const,
   vaultDocuments: ['tenders', 'vault', 'documents'] as const,
@@ -48,8 +50,9 @@ export const tendersQueryKeys = {
   /** Sanções: a empresa e, para o titular, as pessoas do cofre, numa leitura só (a consulta atualiza esta chave). */
   sanctions: ['tenders', 'sanctions'] as const,
   dashboard: ['tenders', 'dashboard'] as const,
+  dashboardView: (sphere: CatalogSphere) => ['tenders', 'dashboard', 'view', sphere] as const,
   /** Contratos que vencem, do Dashboard: lê o armazém, então tem consulta própria. */
-  dashboardContracts: ['tenders', 'dashboard', 'contracts'] as const,
+  dashboardContracts: (sphere: CatalogSphere) => ['tenders', 'dashboard', 'contracts', sphere] as const,
   domains: ['tenders', 'domains'] as const,
   /** Prefixo das notificações: listas e contador do sino. */
   notifications: ['tenders', 'notifications'] as const,
@@ -67,6 +70,7 @@ export const tendersQueryKeys = {
   /** Histórico de cobrança da conta: fica sob `billingAll`, então pagar ou cancelar o atualiza. */
   billingHistory: (accountId: number) => ['tenders', 'billing', accountId, 'history'] as const,
   collectionStatus: ['tenders', 'collection', 'status'] as const,
+  searchCoverage: (query: string) => ['tenders', 'collection', 'search-coverage', query] as const,
   collectionRuns: ['tenders', 'collection', 'runs'] as const,
   // Tela "Contas habilitadas" (admin da plataforma).
   adminAccounts: ['tenders', 'admin', 'accounts'] as const,

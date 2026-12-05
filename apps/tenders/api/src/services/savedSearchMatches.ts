@@ -1,5 +1,5 @@
 import { sql, type SQL } from 'drizzle-orm';
-import { noticeCoverageCondition, type TenderCoverage } from '../config/coverage';
+import { noticeCoverageCondition, type TenderReadScope } from '../config/coverage';
 import type { TendersDb } from '../collector/database';
 
 // Editais abertos que batem com as buscas salvas do usuário na conta: o total
@@ -31,7 +31,7 @@ function searchesWithQueries(scope: SearchesScope): SQL {
      WHERE b.conta_id = ${scope.accountId} AND b.usuario_id = ${scope.userId} ${onlyActive} ${onlyIds}`;
 }
 
-function matchesSearch(coverage?: TenderCoverage): SQL {
+function matchesSearch(coverage?: TenderReadScope): SQL {
   return sql`
   licitacoes.fn_edital_atende_criterios(
     e, bs.consulta, bs.exclusao, bs.ufs, bs.municipios, bs.orgaos, bs.modalidades,
@@ -46,7 +46,7 @@ export async function countOpenMatchesBySearch(
   accountId: number,
   userId: number,
   searchIds?: number[],
-  coverage?: TenderCoverage,
+  coverage?: TenderReadScope,
 ): Promise<Map<number, number>> {
   const result = await db.execute<{ id: string; open_count: string }>(sql`
     WITH buscas AS MATERIALIZED (${searchesWithQueries({ accountId, userId, onlyActive: false, searchIds })})
@@ -67,7 +67,7 @@ export interface OpenMatchesSummary {
 }
 
 /** Resumo do painel pelas buscas salvas ativas do usuário na conta. */
-export async function summarizeOpenMatches(db: TendersDb, accountId: number, userId: number, coverage?: TenderCoverage): Promise<OpenMatchesSummary> {
+export async function summarizeOpenMatches(db: TendersDb, accountId: number, userId: number, coverage?: TenderReadScope): Promise<OpenMatchesSummary> {
   const result = await db.execute<{ new_today: string; open_by_state: Array<{ state: string; count: number }> }>(sql`
     WITH buscas AS MATERIALIZED (${searchesWithQueries({ accountId, userId, onlyActive: true })}),
     casados AS (

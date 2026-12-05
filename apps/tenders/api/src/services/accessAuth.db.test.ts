@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, describe, test } from 'node:test';
 import bcrypt from 'bcryptjs';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import { closeLocalTestDatabase, databaseTestsSkipReason, withRollback } from '../collector/dbTestSupport';
 import { accountMembers, accounts, passwordRecoveryCodes, users } from '../db/identity';
@@ -13,6 +13,7 @@ import { readCompanyAccountInput, type CompanyAccountInput } from './companyAcco
 import { signInWithGoogle, signInWithPassword } from './login';
 import { issueRecoveryCode, resetPasswordWithCode, verifyRecoveryCode } from './passwordRecovery';
 import { createAdminAccount, registerCompany } from './registration';
+import { parseDbTimestamp } from './subscription';
 
 // Acesso a Licitações no banco local (identidade própria): cadastro da empresa, login, Google, recuperação de
 // senha e o admin criado pelo terminal. Cada teste roda numa transação desfeita no fim.
@@ -51,7 +52,10 @@ describe('acesso de Licitações (banco local)', { skip: databaseTestsSkipReason
   test('cadastro: titular da empresa, conta padrão e teste de 15 dias, tudo de uma vez', async () => {
     await withRollback(async (tx) => {
       const email = uniqueEmail('Cadastro');
-      const created = await registerCompany(tx, { email, password: PASSWORD, company: company(101) }, NOW);
+      const { rows: [clock] } = await tx.execute<{ now: string }>(sql`select now()`);
+      const registeredAt = parseDbTimestamp(clock?.now ?? null);
+      assert.ok(registeredAt, 'relógio do banco disponível');
+      const created = await registerCompany(tx, { email, password: PASSWORD, company: company(101) }, registeredAt);
 
       assert.equal(created.user.type, 'titular');
       assert.equal(created.user.status, 'ativo');

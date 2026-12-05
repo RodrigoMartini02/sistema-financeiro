@@ -7,7 +7,7 @@ import { contractSavedSearchCriteria, findOwnContractSavedSearch } from '../serv
 import { searchContracts } from '../services/contractSearch';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
-import { readContractSearchRequest } from './requestReaders';
+import { readCatalogSphere, readContractSearchRequest } from './requestReaders';
 import { contractSearchValidators } from './validators';
 
 // Contratos a vencer (planos .plans/licitacoes-contratos-a-vencer.md, Parte B,
@@ -32,7 +32,8 @@ export function contractRoutes(deps: TendersApiDeps): Router {
     [...contractSearchValidators, validate],
     tenderRoute('Tender contract search failed:', 'Não foi possível buscar os contratos agora.', async (req, res) => {
       const requester = requesterOf(req);
-      const { filters, savedSearchId } = readContractSearchRequest(req.query as Record<string, unknown>);
+      const { filters, savedSearchId } = readContractSearchRequest(req.query);
+      const coverage = readCatalogSphere(req.query) ?? (filters.favoritesOnly ? 'national' : deps.coverage);
       const criteria =
         savedSearchId === null
           ? filters.criteria
@@ -40,7 +41,7 @@ export function contractRoutes(deps: TendersApiDeps): Router {
       if (filters.sort === 'relevance' && criteria.terms.length === 0) {
         throw new RequestInputError('Ordenar por relevância exige termos de busca.');
       }
-      const result = await searchContracts(deps, requester, { ...filters, criteria });
+      const result = await searchContracts({ ...deps, coverage }, requester, { ...filters, criteria });
       res.json({
         success: true,
         data: {

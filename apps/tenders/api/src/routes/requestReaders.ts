@@ -1,3 +1,4 @@
+import { isCatalogSphere, type CatalogSphere } from '../config/coverage';
 import { RequestInputError } from '../utils/requestInput';
 import { normalizeCnpj } from '../cnpj';
 import type { ContractSort, NoticeSort, SearchTermsMode, TrackingFilter } from '../domains';
@@ -12,6 +13,16 @@ import { DEFAULT_PER_PAGE } from './validators';
 // conferências que envolvem mais de um campo (mínimo ≤ máximo, início ≤ fim).
 
 type RequestValues = Record<string, unknown>;
+
+/** Seleção exclusiva da navegação. Os filtros legados de outros fluxos continuam válidos. */
+export function readCatalogSphere(query: RequestValues): CatalogSphere | undefined {
+  const raw = query['catalogSphere'];
+  if (raw === undefined) return undefined;
+  const sphere = typeof raw === 'string' ? raw.trim().toUpperCase() : raw;
+  if (!isCatalogSphere(sphere)) throw new RequestInputError('Selecione uma esfera: Municipal, Estadual ou Federal.');
+  if (query['sphere'] !== undefined) throw new RequestInputError('Envie somente uma esfera na consulta do catálogo.');
+  return sphere;
+}
 
 function stringList(value: unknown): string[] {
   if (value === undefined || value === null) {

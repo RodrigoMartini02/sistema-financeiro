@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { BookmarkPlus, CircleCheck, Loader2, Search, SearchX, SlidersHorizontal, X } from 'lucide-react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { Drawer } from '@ui/components/drawer';
 import { EmptyState } from '@ui/components/EmptyState';
@@ -13,6 +13,7 @@ import { ContractFiltersPanel } from '../components/ContractFiltersPanel';
 import { ContractSearchFormDialog, type ContractSearchFormTarget } from '../components/ContractSearchFormDialog';
 import { FilterChips } from '../components/FilterChips';
 import { ContractsUpdating, LoadError, LoadingBlock } from '../components/LoadStates';
+import { SearchCoverageDetails } from '../components/SearchCoverageDetails';
 import { VirtualCardList } from '../components/VirtualCardList';
 import { useDomainLists, useDomainLookups } from '../hooks/useDomainLists';
 import { useInfiniteList } from '../hooks/useInfiniteList';
@@ -32,6 +33,7 @@ import {
   withContractFilters,
   type ContractSearchState,
 } from '../utils/contractFilters';
+import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import { cnpjFromSearchText, cnpjPagePath } from '../utils/cnpj';
 import { contractKeyFromParam } from '../utils/contractKey';
 import { contractStateToForm } from '../utils/contractSearchForm';
@@ -66,11 +68,12 @@ function lastContractsUpdate(status: CollectionStatus | undefined): { at: string
 
 export function ContractsScreen() {
   const [params, setParams] = useSearchParams();
+  const sphere = useOutletContext<CatalogSphere>();
   const location = useLocation();
   const navigate = useNavigate();
   const paramsText = params.toString();
-  const state = useMemo(() => parseContractSearchParams(new URLSearchParams(paramsText)), [paramsText]);
-  const apiQuery = useMemo(() => toContractApiQuery(state), [state]);
+  const state = useMemo(() => ({ ...parseContractSearchParams(new URLSearchParams(paramsText)), spheres: [] }), [paramsText]);
+  const apiQuery = useMemo(() => queryWithCatalogSphere(toContractApiQuery(state), sphere), [state, sphere]);
   const todayIso = getLocalTodayIso();
   const contractKey = contractKeyFromParam(params.get(CONTRACT_URL_PARAM));
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -97,7 +100,11 @@ export function ContractsScreen() {
   const collection = useQuery<CollectionStatus, TendersApiError>({ queryKey: tendersQueryKeys.collectionStatus, queryFn: fetchCollectionStatus });
   const lastUpdate = lastContractsUpdate(collection.data);
 
-  const applyState = useCallback((next: ContractSearchState) => setParams(toContractSearchParams(next)), [setParams]);
+  const applyState = useCallback((next: ContractSearchState) => {
+    const nextParams = toContractSearchParams(next);
+    nextParams.set('sphere', sphere);
+    setParams(nextParams);
+  }, [setParams, sphere]);
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const closeForm = useCallback(() => setFormTarget(null), []);
   const closeContract = useCallback(() => {
@@ -175,15 +182,17 @@ export function ContractsScreen() {
     content = (
       <EmptyState
         icon={SearchX}
-        title="Nenhum contrato encontrado."
-        description={chips.length > 0 ? 'Tente outros termos ou tire alguns filtros.' : 'Ainda não há contratos vigentes na base.'}
-        action={
-          chips.length > 0 ? (
-            <Button type="button" variant="secondary" size="sm" onClick={() => applyState(clearAllContractFilters(state))}>
-              Limpar tudo
-            </Button>
-          ) : undefined
-        }
+        title="Nenhum resultado no acervo para este recorte."
+        action={(
+          <>
+            {chips.length > 0 && (
+              <Button type="button" variant="secondary" size="sm" onClick={() => applyState(clearAllContractFilters(state))}>
+                Limpar filtros
+              </Button>
+            )}
+            <SearchCoverageDetails dataset="contracts" scope={sphere} municipalityCodes={state.municipalityCodes} year={state.contractYear} />
+          </>
+        )}
       />
     );
   } else {
@@ -305,9 +314,6 @@ export function ContractsScreen() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
               {totalLabel ?? 'Contratos'}
-              {domains.data?.spheres.length === 1 && domains.data.spheres[0]?.id === 'M' && (
-                <span className="text-xs font-normal text-slate-500 dark:text-slate-400">· Cobertura municipal</span>
-              )}
               {results.isFetching && !results.isPending && <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />}
             </p>
             <div className="flex flex-wrap items-center gap-2">

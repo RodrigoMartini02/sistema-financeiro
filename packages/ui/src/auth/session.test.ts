@@ -62,6 +62,27 @@ test('independent page instances share a product session and preserve the assist
   assert.equal(finance.getToken(), 'token', 'persistent session survives a new tab');
 });
 
+test('tab preferences are product-scoped and reset on login from another page', () => {
+  const { finance, tenders, local, tab } = sessions();
+  const site = createSession('tenders', { local, tab });
+  const user = { id: 2 };
+  site.setSession('first', user);
+  tenders.setTabPreference('catalogSphere', 'F');
+  finance.setTabPreference('example', 'retained');
+  assert.equal(site.getTabPreference('catalogSphere'), 'F');
+  assert.equal(finance.getTabPreference('catalogSphere'), null);
+  assert.equal(local.values.has('tenders.tabPreferences'), false);
+
+  site.setSession('first', user);
+  assert.equal(tenders.getTabPreference('catalogSphere'), 'F');
+  site.setSession('second', user);
+  assert.equal(tenders.getTabPreference('catalogSphere'), null);
+  tenders.setTabPreference('catalogSphere', 'E');
+  site.clear();
+  assert.equal(tenders.getTabPreference('catalogSphere'), null);
+  assert.equal(finance.getTabPreference('example'), 'retained');
+});
+
 test('switching user discards the previous active account only for that product', () => {
   const { finance, tenders } = sessions();
   finance.setSession('first', { id: 1 });

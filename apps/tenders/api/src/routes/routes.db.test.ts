@@ -41,6 +41,7 @@ import type { ProfileView } from '../services/profile';
 import type { SanctionSource } from '../services/sanctionSource';
 import type { SanctionCheckResult, SanctionOverview } from '../services/sanctions';
 import type { SavedSearchView } from '../services/savedSearches';
+import type { SearchCoverageSource } from '../services/searchCoverage';
 import type { BillingEventView } from '../services/billingHistory';
 import { applyOneTimePayment, clearRecurring, setRecurring, startTenderTrial, type SubscriptionView } from '../services/subscription';
 import type { CourtesyChangeView, TeamMemberView, TenderAccountAdminView } from '../services/team';
@@ -237,6 +238,26 @@ async function withApi(
 
 describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
+
+  test('cobertura de busca usa a autorização do módulo e o recorte informado', async () => {
+    await withRollback(async (tx) => {
+      const account = await createTestAccount(tx, 'http-cobertura');
+      const disabled = await createTestAccount(tx, 'http-cobertura-sem', { enabled: false });
+      await withApi(tx, async (call) => {
+        const path = '/api/tenders/collection/search-coverage';
+        const as = { id: account.ownerId, type: 'titular' as const };
+        assert.equal((await call('GET', `${path}?dataset=editais`, { as })).status, 400);
+        assert.equal((await call('GET', `${path}?dataset=notices&year=xx`, { as })).status, 400);
+        assert.equal((await call('GET', `${path}?dataset=notices`, { as: { id: disabled.ownerId, type: 'titular' } })).status, 404);
+        const municipal = await call<{ sources: SearchCoverageSource[] }>('GET', `${path}?dataset=notices&municipality=4305702`, { as });
+        assert.equal(municipal.status, 200);
+        assert.deepEqual(municipal.body.data.sources.map(({ id, status }) => [id, status]), [['pncp', 'unknown'], ['tce-rs', 'unknown']]);
+        const federal = await call<{ sources: SearchCoverageSource[] }>('GET', `${path}?dataset=contracts&municipality=4305702&catalogSphere=F`, { as });
+        assert.equal(federal.status, 200);
+        assert.deepEqual(federal.body.data.sources.map(({ url }) => url), ['https://pncp.gov.br/app/contratos']);
+      });
+    });
+  });
 
   test('conta sem o módulo responde como rota inexistente; colaborador sem acesso, 403', async () => {
     await withRollback(async (tx) => {
@@ -981,11 +1002,21 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
             assert.deepEqual(await noticeIds(`${saved}&openOnly=false&situation=1&situation=2`), sorted([federal, municipal, revoked]));
             assert.deepEqual(await noticeIds(`/api/tenders/notices?q=${token}&sphere=F&sphere=M`), sorted([federal, municipal]), 'sem busca salva, com a busca da tela');
             assert.deepEqual(await noticeIds(`/api/tenders/notices?q=${token}&sphere=D`), [], 'nenhum distrital');
+            assert.deepEqual(await noticeIds(`${saved}&catalogSphere=F`), [federal]);
+            assert.deepEqual(await noticeIds(`${saved}&catalogSphere=M`), [municipal]);
+            assert.equal((await call('GET', `${saved}&catalogSphere=F&catalogSphere=M`, { as })).status, 400);
 
             // Contratos: a esfera filtra a lista, por cima de uma busca salva também.
             assert.deepEqual(await contractKeys(`/api/tenders/contracts?q=${token}`), [federalContract.pncpControlNumber, municipalContract.pncpControlNumber]);
             assert.deepEqual(await contractKeys(`/api/tenders/contracts?q=${token}&sphere=F`), [federalContract.pncpControlNumber]);
             assert.deepEqual(await contractKeys(`/api/tenders/contracts?q=${token}&sphere=m`), [municipalContract.pncpControlNumber]);
+            const scopedContracts = await call<ContractSearchData>('GET', `/api/tenders/contracts?q=${token}&catalogSphere=M&perPage=1`, { as });
+            assert.equal(scopedContracts.body.data.total, 1);
+            assert.deepEqual(scopedContracts.body.data.items.map((item) => item.pncpControlNumber), [municipalContract.pncpControlNumber]);
+            const dashboard = await call<{ openBySphere: { sphere: string }[] }>('GET', '/api/tenders/dashboard?catalogSphere=F', { as });
+            assert.equal(dashboard.status, 200);
+            assert.deepEqual(dashboard.body.data.openBySphere.map(({ sphere }) => sphere), ['F']);
+            assert.equal((await call('GET', '/api/tenders/competitors/summary?catalogSphere=F&catalogSphere=E', { as })).status, 400);
             assert.deepEqual(
               await contractKeys(`/api/tenders/contracts?q=${token}&sphere=F&sphere=M`),
               [federalContract.pncpControlNumber, municipalContract.pncpControlNumber],

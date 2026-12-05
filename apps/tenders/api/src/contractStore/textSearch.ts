@@ -1,7 +1,7 @@
 import { sql, type SQL } from 'drizzle-orm';
 import type { TenderContractRow } from '../collector/contractMapping';
 import type { TendersDb } from '../collector/database';
-import type { ContractSearchFields } from './layout';
+import { contractOriginOf, type ContractSearchFields } from './layout';
 
 // Campos de busca dos contratos, sempre pelo Postgres: o dicionário de texto
 // (licitacoes.pt_unaccent, o mesmo dos editais: sem acento e com radical),
@@ -70,7 +70,7 @@ export function postgresSearchFields(db: TendersDb): ContractSearchFieldsProvide
                  ${sql.param(rows.map((row) => row.processNumber ?? null))}::text[],
                  ${sql.param(rows.map((row) => row.contractYear))}::int[],
                  ${sql.param(rows.map((row) => row.pncpControlNumber))}::text[],
-                 ${sql.param(rows.map((row) => row.purchaseControlNumber ?? null))}::text[]
+                 ${sql.param(rows.map((row) => contractOriginOf(row.pncpControlNumber) === 'MUNICIPAL' ? null : row.purchaseControlNumber))}::text[]
                ) WITH ORDINALITY AS t(texto, numero, processo, ano, controle, compra, ord)
          ORDER BY t.ord`);
       return result.rows.map((row) => ({

@@ -1,5 +1,5 @@
 import { and, count, desc, eq, gte, isNotNull, lt, min, sql } from 'drizzle-orm';
-import { noticeCoverageCondition, type TenderCoverage } from '../config/coverage';
+import { noticeCoverageCondition, type TenderReadScope } from '../config/coverage';
 import type { TendersDb } from '../collector/database';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import { openCondition, searchedNotice, startOfBrasiliaDay } from './noticeSearch';
@@ -110,7 +110,7 @@ export function seriesStartDay(today: string): string {
   return `${shiftMonth(today.slice(0, 7), -(MONTHLY_MONTHS - 1))}-01`;
 }
 
-async function readPublicationRows(db: TendersDb, today: string, coverage?: TenderCoverage): Promise<PublicationRow[]> {
+async function readPublicationRows(db: TendersDb, today: string, coverage?: TenderReadScope): Promise<PublicationRow[]> {
   const publishedDay = sql<string>`to_char(${searchedNotice.publishedAt} AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD')`;
   const rows = await db
     .select({ day: publishedDay, modalityId: searchedNotice.modalityId, total: count() })
@@ -128,7 +128,7 @@ async function readPublicationRows(db: TendersDb, today: string, coverage?: Tend
   return rows.flatMap((row) => (row.modalityId === null ? [] : [{ day: row.day, modalityId: row.modalityId, total: row.total }]));
 }
 
-async function readOpen(db: TendersDb, coverage?: TenderCoverage): Promise<MarketView['open']> {
+async function readOpen(db: TendersDb, coverage?: TenderReadScope): Promise<MarketView['open']> {
   const rows = await db
     .select({ modalityId: searchedNotice.modalityId, sphere: searchedNotice.governmentSphere, total: count() })
     .from(searchedNotice)
@@ -152,7 +152,7 @@ async function readOpen(db: TendersDb, coverage?: TenderCoverage): Promise<Marke
   };
 }
 
-async function readTopAgencies(db: TendersDb, today: string, coverage?: TenderCoverage): Promise<TopAgency[]> {
+async function readTopAgencies(db: TendersDb, today: string, coverage?: TenderReadScope): Promise<TopAgency[]> {
   const total = count();
   const rows = await db
     .select({ cnpj: searchedNotice.agencyCnpj, name: sql<string | null>`max(${searchedNotice.agencyName})`, total })
@@ -172,7 +172,7 @@ async function readTopAgencies(db: TendersDb, today: string, coverage?: TenderCo
   return rows.flatMap((row) => (row.cnpj === null ? [] : [{ cnpj: row.cnpj, name: row.name, count: row.total }]));
 }
 
-async function readCoverageSince(db: TendersDb, coverage?: TenderCoverage): Promise<string | null> {
+async function readCoverageSince(db: TendersDb, coverage?: TenderReadScope): Promise<string | null> {
   const [row] = await db
     .select({ since: sql<string | null>`to_char(${min(searchedNotice.firstCollectedAt)} AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD')` })
     .from(searchedNotice)
@@ -180,7 +180,7 @@ async function readCoverageSince(db: TendersDb, coverage?: TenderCoverage): Prom
   return row?.since ?? null;
 }
 
-export async function readMarket(db: TendersDb, now: Date, coverage?: TenderCoverage): Promise<MarketView> {
+export async function readMarket(db: TendersDb, now: Date, coverage?: TenderReadScope): Promise<MarketView> {
   const today = brasiliaDate(now);
   const [rows, open, topAgencies, coverageSince] = await Promise.all([
     readPublicationRows(db, today, coverage),

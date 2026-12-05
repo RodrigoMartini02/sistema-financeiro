@@ -10,6 +10,7 @@ const WEEKDAY_STEPS = [
   'tenders-contract-reminders',
   'tenders-winners-daily',
   'tenders-contracts-repair',
+  'tenders-municipal-refresh',
   'tenders-municipal-history',
   'tenders-notices-backfill',
   'tenders-contracts-backfill',
@@ -25,6 +26,7 @@ const SUNDAY_STEPS = [
   'tenders-winners-daily',
   'tenders-sweep',
   'tenders-contracts-repair',
+  'tenders-municipal-refresh',
   'tenders-municipal-history',
   'tenders-notices-backfill',
   'tenders-contracts-backfill',
@@ -45,6 +47,7 @@ test('rotina diária: os nomes das etapas não mudam (o script do PC lê o log p
     'tenders-contracts-backfill',
     'tenders-notices-backfill',
     'tenders-municipal-history',
+    'tenders-municipal-refresh',
     'tenders-federal-backfill',
     'tenders-winners-backfill',
   ]);

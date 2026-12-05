@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RequestInputError } from '../utils/requestInput';
 import {
+  readCatalogSphere,
   readContractSavedSearchCriteria,
   readContractSavedSearchInput,
   readContractSearchRequest,
@@ -9,6 +10,15 @@ import {
   readSavedSearchCriteria,
   readSavedSearchInput,
 } from './requestReaders';
+
+test('recorte interativo aceita uma esfera e mantém os pedidos legados sem recorte explícito', () => {
+  assert.equal(readCatalogSphere({ catalogSphere: ' e ' }), 'E');
+  assert.equal(readCatalogSphere({ catalogSphere: 'M' }), 'M');
+  assert.equal(readCatalogSphere({ sphere: ['E', 'F'] }), undefined);
+  for (const query of [{ catalogSphere: ['E', 'F'] }, { catalogSphere: 'D' }, { catalogSphere: '' }, { catalogSphere: 'F', sphere: 'E' }]) {
+    assert.throws(() => readCatalogSphere(query), RequestInputError);
+  }
+});
 
 test('busca sem parâmetros: só abertos, oculta descartados, prazo mais próximo, 20 por página, modo E', () => {
   const { filters, savedSearchId } = readNoticeSearchRequest({});

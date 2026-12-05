@@ -1,14 +1,17 @@
 import { Router } from 'express';
+import { MUNICIPAL_SPHERE } from '../config/coverage';
+import { RequestInputError } from '../utils/requestInput';
 import { validate } from '../middleware/validation';
 import { requireTenderTitularOrAdmin, tenderAccessOf } from '../middleware/tenderAccess';
 import { listCollectionRuns, readCollectionOverview } from '../services/collectionOverview';
 import { readDashboard } from '../services/dashboard';
 import { readExpiringContracts } from '../services/dashboardContracts';
 import { readDomainLists } from '../services/domainLists';
+import { readSearchCoverage } from '../services/searchCoverage';
 import { readSubscription } from '../services/subscription';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
-import { readPagination } from './requestReaders';
+import { readCatalogSphere, readPagination } from './requestReaders';
 import { paginationQuery } from './validators';
 
 // Painel, listas de apoio, coleta e acesso (escopo, seção 8.4). A equipe e o perfil do titular ficam em team.ts e profile.ts.
@@ -20,7 +23,8 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
     '/dashboard',
     tenderRoute('Tender dashboard failed:', 'Não foi possível carregar o painel agora.', async (req, res) => {
       const access = tenderAccessOf(req);
-      res.json({ success: true, data: await readDashboard(deps.db, { accountId: access.account.id, userId: access.userId }, deps.now(), deps.coverage) });
+      const scope = readCatalogSphere(req.query) ?? deps.coverage;
+      res.json({ success: true, data: await readDashboard(deps.db, { accountId: access.account.id, userId: access.userId }, deps.now(), scope) });
     }),
   );
 
@@ -29,7 +33,8 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
     '/dashboard/contracts',
     tenderRoute('Tender dashboard contracts failed:', 'Não foi possível carregar os contratos a vencer agora.', async (req, res) => {
       const access = tenderAccessOf(req);
-      res.json({ success: true, data: await readExpiringContracts(deps, { accountId: access.account.id, userId: access.userId }) });
+      const coverage = readCatalogSphere(req.query) ?? deps.coverage;
+      res.json({ success: true, data: await readExpiringContracts({ ...deps, coverage }, { accountId: access.account.id, userId: access.userId }) });
     }),
   );
 
@@ -44,6 +49,25 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
     '/collection/status',
     tenderRoute('Tender collection status failed:', 'Não foi possível carregar o status da coleta agora.', async (_req, res) => {
       res.json({ success: true, data: await readCollectionOverview(deps.db, deps.contractStore, deps.now(), deps.coverage) });
+    }),
+  );
+
+  router.get(
+    '/collection/search-coverage',
+    tenderRoute('Tender search coverage failed:', 'Não foi possível consultar a cobertura agora.', async (req, res) => {
+      const { dataset, municipality, year } = req.query;
+      if (dataset !== 'notices' && dataset !== 'contracts') throw new RequestInputError('Informe o tipo de consulta.');
+      if (municipality !== undefined && (typeof municipality !== 'string' || !/^\d{7}$/.test(municipality))) {
+        throw new RequestInputError('Informe um código de município válido.');
+      }
+      if (year !== undefined && (typeof year !== 'string' || !/^(19|20)\d{2}$/.test(year))) {
+        throw new RequestInputError('Informe um ano válido.');
+      }
+      const data = await readSearchCoverage(deps.db, {
+        dataset, municipality, year: year === undefined ? undefined : Number(year),
+        sphere: readCatalogSphere(req.query) ?? MUNICIPAL_SPHERE,
+      }, deps.now());
+      res.json({ success: true, data });
     }),
   );
 

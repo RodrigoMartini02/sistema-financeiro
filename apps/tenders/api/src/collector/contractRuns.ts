@@ -1,4 +1,5 @@
 import { ContractStoreReader } from '../contractStore/reader';
+import { collectionScope } from './config';
 import { isCoveredPncpRecord } from '../config/coverage';
 import type { CheckedContractTerms, ContractStoreState, PendingTermsContract } from '../contractStore/writer';
 import { ARCHIVE_DATASETS, type RunArchive } from './archive';
@@ -19,7 +20,7 @@ import { interleaveQueryWindows, remainingQueryTime, splitQueryWindow, splitSlow
 import { COLLECTOR_LOCK_KEYS } from './repository';
 import { CollectorResourceLimitError } from './resourceBudget';
 import { RunContractStore, requireStorage } from './runContractStore';
-import { deferPncpQueries, pncpQueriesDeferred, withCollectionRun, type CollectorContext, type RunOutcome, type RunTally } from './runs';
+import { deferPncpQueries, pncpQueriesDeferredUntil, withCollectionRun, type CollectorContext, type RunOutcome, type RunTally } from './runs';
 
 // Execuções de contratos (planos .plans/licitacoes-contratos-a-vencer.md e
 // .plans/licitacoes-contratos-no-r2.md): coleta diária, carga inicial (um dia de
@@ -264,9 +265,8 @@ async function collectContractQuery(
       const page = next.value;
       tally.recordsRead += page.records.length;
       counts.recordsRead += page.records.length;
-      const coveredRecords = context.config.coverage === 'municipal'
-        ? page.records.filter((record) => isCoveredPncpRecord(context.config.coverage, record))
-        : page.records;
+      const coverage = collectionScope(context.config);
+      const coveredRecords = coverage === 'national' ? page.records : page.records.filter((record) => isCoveredPncpRecord(coverage, record));
       tally.addDetailCount('outsideCoverage', page.records.length - coveredRecords.length);
       await archive.append(ARCHIVE_DATASETS.contracts, coveredRecords);
       assertArchiveHealthy(archive);
@@ -476,22 +476,23 @@ export function runContractsDaily(context: CollectorContext, options: DailyOptio
     async (tally, archive, runId) => {
       const now = context.now();
       const today = brasiliaDate(now);
-      const municipal = context.config.coverage === 'municipal';
+      const coverage = collectionScope(context.config);
+      const bounded = coverage !== 'national';
       const { retry } = options;
-      const history = retry ? [] : await readContractQueryWindows(context.db, context.config.coverage);
+      const history = retry ? [] : await readContractQueryWindows(context.db, coverage);
       const retryWindows = retry ? recordedContractQueryWindows(retry.details).filter(({ completed }) => !completed) : [];
       const repair = options.repairWindow;
-      const backfill = repair ? await readCompletedBackfillDays(context.db, repair.from, repair.to) : new Set<string>();
+      const backfill = repair && !context.config.pilotSphere ? await readCompletedBackfillDays(context.db, repair.from, repair.to) : new Set<string>();
       const grouped = PNCP_CONTRACT_ENDPOINTS.map((endpoint): DailyQueryDetail[] => {
         const endpointHistory = history.filter(({ key }) => key === endpoint);
         const previousRetry = retryWindows.filter(({ key }) => key === endpoint);
         const windows = retry ? previousRetry : repair
           ? pendingContractWindows(endpoint, repair, history, backfill)
           : [dailyContractWindow(today, contractDailyBoundary(endpointHistory, today))];
-        const ranges = municipal ? splitSlowQueryWindows(windows, retry ? previousRetry : endpointHistory) : windows;
+        const ranges = bounded ? splitSlowQueryWindows(windows, retry ? previousRetry : endpointHistory) : windows;
         return ranges.map(({ from, to }) => ({ from, to, endpoint, completed: false, recordsRead: 0 }));
       });
-      const queries = municipal ? interleaveQueryWindows(grouped) : grouped.flat();
+      const queries = bounded ? interleaveQueryWindows(grouped) : grouped.flat();
       const froms = queries.map((window) => window.from).sort();
       const tos = queries.map((window) => window.to).sort();
       tally.details['today'] = today;
@@ -500,13 +501,15 @@ export function runContractsDaily(context: CollectorContext, options: DailyOptio
       if (repair) tally.details['operation'] = 'repair';
       if (retry) tally.details['retryOf'] = retry.runId;
       if (queries.length === 0) return;
-      if (await pncpQueriesDeferred(context, 'CONTRATOS_DIARIA')) {
+      const deferredUntil = await pncpQueriesDeferredUntil(context, 'CONTRATOS_DIARIA');
+      if (deferredUntil) {
+        tally.details['pncpRetryAfter'] = deferredUntil;
         tally.details['stoppedBy'] = PNCP_UNAVAILABLE;
         tally.incomplete = true;
         return;
       }
 
-      const deadline = municipal && options.deadlineAt !== undefined
+      const deadline = bounded && options.deadlineAt !== undefined
         ? Math.min(options.deadlineAt, now.getTime() + MUNICIPAL_CONTRACT_STAGE_MINUTES * 60_000)
         : options.deadlineAt;
       const stopAt = deadline === undefined ? undefined : deadline - DEADLINE_MARGIN_MINUTES * 60_000;
@@ -530,15 +533,15 @@ export function runContractsDaily(context: CollectorContext, options: DailyOptio
           const params = { dataInicial: toPncpDate(from), dataFinal: toPncpDate(to) };
           const requestsBefore = context.contractsPncp.requestCount;
           const queryLimit = from === to ? CONTRACT_SINGLE_DAY_LIMIT_MS : CONTRACT_RANGE_LIMIT_MS;
-          const queryStopAt = municipal ? Math.min(stopAt ?? Number.POSITIVE_INFINITY, context.now().getTime() + queryLimit) : stopAt;
+          const queryStopAt = bounded ? Math.min(stopAt ?? Number.POSITIVE_INFINITY, context.now().getTime() + queryLimit) : stopAt;
           const counts = await collectContractQuery(context, tally, archive, store, endpoint, params, queryStopAt);
-          if (municipal) query.attempted = context.contractsPncp.requestCount > requestsBefore;
+          if (bounded) query.attempted = context.contractsPncp.requestCount > requestsBefore;
           failedTerms.push(...counts.failedTerms);
           const halves = counts.requestIssue === 'pagination' ? splitQueryWindow(query) : null;
           if (halves) {
             tally.addDetailCount('paginationSplits', 1);
             const smaller = halves.map((window) => ({ ...window, endpoint, completed: false, recordsRead: 0 }));
-            if (municipal) {
+            if (bounded) {
               queries.splice(index, 1);
               queries.push(...smaller);
             } else {

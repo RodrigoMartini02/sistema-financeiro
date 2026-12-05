@@ -6,7 +6,7 @@ import { addCompetitor, listCompetitors, readCompetitorSummaries, removeCompetit
 import { CNPJ_RATE_LIMIT } from './cnpj';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
-import { readCompetitorChanges, readCompetitorInput } from './requestReaders';
+import { readCatalogSphere, readCompetitorChanges, readCompetitorInput } from './requestReaders';
 import { cnpjParam, competitorBodyValidators, competitorPatchValidators } from './validators';
 
 // Concorrentes monitorados da pessoa na conta (plano .plans/licitacoes-4-concorrentes-monitorados.md): o CNPJ do
@@ -36,7 +36,8 @@ export function competitorRoutes(deps: TendersApiDeps): Router {
     '/summary',
     summaryLimiter,
     tenderRoute('Tender competitors summary failed:', 'Não foi possível carregar os números dos concorrentes agora.', async (req, res) => {
-      res.json({ success: true, data: await readCompetitorSummaries(deps, requesterOf(req)) });
+      const coverage = readCatalogSphere(req.query) ?? deps.coverage;
+      res.json({ success: true, data: await readCompetitorSummaries({ ...deps, coverage }, requesterOf(req)) });
     }),
   );
 

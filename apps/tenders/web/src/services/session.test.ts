@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { afterEach } from 'node:test';
-import { getToken, logout, setSession } from './session';
+import { getToken, logout, readSessionCatalogSphere, setSession, writeSessionCatalogSphere } from './session';
 import { tendersRequest } from './tendersApi';
 import { readLoggedUserName } from '../utils/loggedUser';
 
@@ -37,6 +37,19 @@ afterEach(() => {
   Reflect.deleteProperty(globalThis, 'localStorage');
   Reflect.deleteProperty(globalThis, 'window');
   Object.defineProperty(globalThis, 'fetch', { value: originalFetch, configurable: true });
+});
+
+test('esfera é mantida na sessão atual e volta para Municipal no login seguinte', () => {
+  installStorages({}, {});
+  const user = { id: 1, nome: 'Ana', sobrenome: 'Silva' };
+  setSession('primeiro', user);
+  assert.equal(readSessionCatalogSphere(), 'M');
+  writeSessionCatalogSphere('F');
+  setSession('primeiro', user);
+  assert.equal(readSessionCatalogSphere(), 'F');
+  logout();
+  setSession('segundo', user);
+  assert.equal(readSessionCatalogSphere(), 'M');
 });
 
 test('sessão de Licitações: o token da aba vale antes do guardado no navegador', () => {

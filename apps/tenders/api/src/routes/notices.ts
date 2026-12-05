@@ -18,7 +18,7 @@ import { getNoticeFiles, getNoticeItems } from '../services/pncpDetails';
 import { findOwnSavedSearch, savedSearchCriteria } from '../services/savedSearches';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
-import { readNoticeSearchRequest } from './requestReaders';
+import { readCatalogSphere, readNoticeSearchRequest } from './requestReaders';
 import { idParam, noticeSearchValidators } from './validators';
 
 // Editais (escopo, seção 8.1): busca, detalhe, itens e arquivos do PNCP,
@@ -35,7 +35,8 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
     [...noticeSearchValidators, validate],
     tenderRoute('Tender notice search failed:', 'Não foi possível buscar os editais agora.', async (req, res) => {
       const access = tenderAccessOf(req);
-      const { filters, savedSearchId } = readNoticeSearchRequest(req.query as Record<string, unknown>);
+      const { filters, savedSearchId } = readNoticeSearchRequest(req.query);
+      const scope = readCatalogSphere(req.query) ?? (filters.favoritesOnly ? 'national' : deps.coverage);
       const criteria =
         savedSearchId === null
           ? filters.criteria
@@ -45,7 +46,7 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
       if (filters.sort === 'relevance' && criteria.terms.length === 0) {
         throw new RequestInputError('Ordenar por relevância exige termos de busca.');
       }
-      const result = await searchNotices(deps.db, { accountId: access.account.id, userId: access.userId }, { ...filters, criteria }, deps.coverage);
+      const result = await searchNotices(deps.db, { accountId: access.account.id, userId: access.userId }, { ...filters, criteria }, scope);
       res.json({
         success: true,
         data: {

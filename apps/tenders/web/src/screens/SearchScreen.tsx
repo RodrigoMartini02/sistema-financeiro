@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { BookmarkPlus, CircleCheck, Clock, Loader2, Search, SearchX, SlidersHorizontal, X } from 'lucide-react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { Drawer } from '@ui/components/drawer';
 import { EmptyState } from '@ui/components/EmptyState';
@@ -12,6 +12,7 @@ import { LoadError, LoadingBlock } from '../components/LoadStates';
 import { NoticeCard } from '../components/NoticeCard';
 import { NoticeDetailView } from '../components/NoticeDetailView';
 import { SavedSearchFormDialog, type SavedSearchFormTarget } from '../components/SavedSearchFormDialog';
+import { SearchCoverageDetails } from '../components/SearchCoverageDetails';
 import { SearchFiltersPanel } from '../components/SearchFiltersPanel';
 import { VirtualCardList } from '../components/VirtualCardList';
 import { useDomainLists, useDomainLookups } from '../hooks/useDomainLists';
@@ -21,6 +22,7 @@ import { tendersQueryKeys } from '../services/queryKeys';
 import { fetchSavedSearches } from '../services/savedSearchesService';
 import type { TendersApiError } from '../services/tendersApiError';
 import { NOTICE_SORTS, type NoticeListItem, type NoticeSearchResult } from '../types';
+import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import { cnpjFromSearchText, cnpjPagePath } from '../utils/cnpj';
 import { formatIsoDate } from '../utils/dates';
 import { LIST_PAGE_SIZE, withPaging } from '../utils/infiniteList';
@@ -61,14 +63,18 @@ function positiveId(text: string | null): number | null {
 
 export function SearchScreen() {
   const [params, setParams] = useSearchParams();
+  const sphere = useOutletContext<CatalogSphere>();
   const location = useLocation();
   const navigate = useNavigate();
   const paramsText = params.toString();
-  const state = useMemo(() => parseSearchParams(new URLSearchParams(paramsText)), [paramsText]);
+  const state = useMemo(() => ({ ...parseSearchParams(new URLSearchParams(paramsText)), spheres: [] }), [paramsText]);
   const todayIso = getLocalTodayIso();
   // A API recebe o estado com o prazo mínimo (hoje + 3 dias), salvo as exceções da regra.
-  const apiQuery = useMemo(() => toApiQuery(withMinimumDeadline(state, todayIso)), [state, todayIso]);
-  const closingSoonQuery = useMemo(() => closingSoonCountQuery(state, todayIso), [state, todayIso]);
+  const apiQuery = useMemo(() => queryWithCatalogSphere(toApiQuery(withMinimumDeadline(state, todayIso)), sphere), [state, todayIso, sphere]);
+  const closingSoonQuery = useMemo(() => {
+    const query = closingSoonCountQuery(state, todayIso);
+    return query === null ? null : queryWithCatalogSphere(query, sphere);
+  }, [state, todayIso, sphere]);
   const noticeId = positiveId(params.get(NOTICE_URL_PARAM));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [formTarget, setFormTarget] = useState<SavedSearchFormTarget | null>(null);
@@ -98,7 +104,11 @@ export function SearchScreen() {
   });
   const hiddenClosingSoon = closingSoonQuery !== null ? (closingSoon.data?.total ?? 0) : 0;
 
-  const applyState = useCallback((next: SearchState) => setParams(toSearchParams(next)), [setParams]);
+  const applyState = useCallback((next: SearchState) => {
+    const nextParams = toSearchParams(next);
+    nextParams.set('sphere', sphere);
+    setParams(nextParams);
+  }, [setParams, sphere]);
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const closeForm = useCallback(() => setFormTarget(null), []);
   const closeNotice = useCallback(() => {
@@ -174,17 +184,18 @@ export function SearchScreen() {
     content = (
       <EmptyState
         icon={SearchX}
-        title="Nenhum edital encontrado."
-        description={state.openOnly && chips.length === 0
-          ? 'Você também pode consultar o histórico.'
-          : 'Confira os filtros e o período da busca. A cobertura varia por fonte e município.'}
-        action={
-          chips.length > 0 ? (
-            <Button type="button" variant="secondary" size="sm" onClick={() => applyState(clearAllFilters(state))}>
-              Limpar tudo
-            </Button>
-          ) : undefined
-        }
+        title="Nenhum resultado no acervo para este recorte."
+        description={state.openOnly && chips.length === 0 ? 'Você também pode consultar o histórico.' : undefined}
+        action={(
+          <>
+            {chips.length > 0 && (
+              <Button type="button" variant="secondary" size="sm" onClick={() => applyState(clearAllFilters(state))}>
+                Limpar filtros
+              </Button>
+            )}
+            <SearchCoverageDetails dataset="notices" scope={sphere} municipalityCodes={state.municipalityCodes} year={state.purchaseYear} />
+          </>
+        )}
       />
     );
   } else {
@@ -296,9 +307,6 @@ export function SearchScreen() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
               {totalLabel ?? 'Editais'}
-              {domains.data?.spheres.length === 1 && domains.data.spheres[0]?.id === 'M' && (
-                <span className="text-xs font-normal text-slate-500 dark:text-slate-400">· Cobertura municipal</span>
-              )}
               {results.isFetching && !results.isPending && (
                 <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />
               )}

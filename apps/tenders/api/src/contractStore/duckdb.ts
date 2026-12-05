@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises';
-import { MUNICIPAL_SPHERE, type TenderCoverage } from '../config/coverage';
+import { sphereForScope, type TenderReadScope } from '../config/coverage';
 import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
 
 // DuckDB do armazém de contratos: a gravação no Cron Job (writer.ts) e a
@@ -55,8 +55,9 @@ export function sqlLiteral(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
 }
 
-export function contractCoverageCondition(coverage?: TenderCoverage): string {
-  return coverage === 'municipal' ? `upper(trim(esfera)) = ${sqlLiteral(MUNICIPAL_SPHERE)}` : 'true';
+export function contractCoverageCondition(coverage?: TenderReadScope): string {
+  const sphere = sphereForScope(coverage);
+  return sphere ? `upper(trim(esfera)) = ${sqlLiteral(sphere)}` : 'true';
 }
 
 /** Número de uma linha lida do DuckDB (contagens saem com `::INTEGER`, nunca BigInt); vazio vira 0. */

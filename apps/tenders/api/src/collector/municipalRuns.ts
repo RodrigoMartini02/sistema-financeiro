@@ -1,7 +1,8 @@
 import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
-import { tenderCollectionRuns, tenderNotices, tenderNoticeSourceRefs } from '../db/schema';
+import { tenderNotices, tenderNoticeSourceRefs } from '../db/schema';
 import { ARCHIVE_DATASETS, type ArchiveDataset } from './archive';
 import type { TendersDb } from './database';
+import { collectionStopReason, flushArchiveOrAbort } from './blockTime';
 import { brasiliaDate } from './dates';
 import {
   MunicipalSource,
@@ -12,17 +13,32 @@ import {
   type MunicipalDataset,
   type MunicipalNotice,
   type MunicipalWindow,
+  type SourceRow,
 } from './municipalSources';
+import { HISTORY_OPERATION, MUNICIPAL_DATASETS, readMunicipalProgress, REFRESH_OPERATION } from './municipalProgress';
 import { COLLECTOR_LOCK_KEYS } from './repository';
+import { tcePePdfLink } from './tcePeSource';
+import { tceRsDetailLink, type SourceVersion } from './tceRsSource';
 import { RunContractStore } from './runContractStore';
 import { withCollectionRun, type CollectorContext, type RunOutcome } from './runs';
 
-const MUNICIPAL_DATASETS: readonly MunicipalDataset[] = ['notices', 'contracts'];
-const HISTORY_OPERATION = 'municipal-history';
+export interface MunicipalRefreshCheckpoint {
+  cadenceMinutes: number;
+  version?: SourceVersion;
+  records?: number;
+}
 const ARCHIVES = {
   [MunicipalSource.Petropolis]: {
     notices: ARCHIVE_DATASETS.petropolisNotices,
     contracts: ARCHIVE_DATASETS.petropolisContracts,
+  },
+  [MunicipalSource.TcePe]: {
+    notices: ARCHIVE_DATASETS.tcePeNotices,
+    contracts: ARCHIVE_DATASETS.tcePeContracts,
+  },
+  [MunicipalSource.TceRs]: {
+    notices: ARCHIVE_DATASETS.tceRsNotices,
+    contracts: ARCHIVE_DATASETS.tceRsContracts,
   },
   [MunicipalSource.TceRj]: {
     notices: ARCHIVE_DATASETS.tceRjNotices,
@@ -30,7 +46,9 @@ const ARCHIVES = {
   },
 } as const satisfies Record<MunicipalSource, Record<MunicipalDataset, ArchiveDataset>>;
 
-async function upsertMunicipalNotices(db: TendersDb, source: MunicipalSource, notices: readonly MunicipalNotice[]) {
+async function upsertMunicipalNotices(
+  db: TendersDb, source: MunicipalSource, notices: readonly MunicipalNotice[], archiveChanges?: (ids: string[]) => Promise<void>,
+) {
   if (notices.length === 0) return { inserted: 0, updated: 0 };
 
   return db.transaction(async (tx) => {
@@ -39,19 +57,26 @@ async function upsertMunicipalNotices(db: TendersDb, source: MunicipalSource, no
       noticeId: tenderNotices.id,
       pncp: tenderNotices.pncpControlNumber,
       hash: tenderNotices.payloadHash,
+      sourceDate: tenderNoticeSourceRefs.sourceDate,
     }).from(tenderNoticeSourceRefs)
       .innerJoin(tenderNotices, eq(tenderNoticeSourceRefs.noticeId, tenderNotices.id))
       .where(and(eq(tenderNoticeSourceRefs.source, source), inArray(tenderNoticeSourceRefs.nativeId, notices.map(({ nativeId }) => nativeId))));
     const existing = new Map(known.map((row) => [row.nativeId, row]));
-    const officialLinks = source === MunicipalSource.Petropolis
-      ? notices.flatMap(({ row }) => row.sourceSystemLink ? [row.sourceSystemLink] : [])
-      : [];
+    const officialLinks = notices.flatMap(({ row }) => {
+      const link = row.sourceSystemLink;
+      return link && (source === MunicipalSource.Petropolis || tcePePdfLink(link) !== null || tceRsDetailLink(link) !== null) ? [link] : [];
+    });
     const canonical = officialLinks.length > 0 ? await tx.select({
       id: tenderNotices.id,
       link: tenderNotices.sourceSystemLink,
     }).from(tenderNotices).where(and(isNotNull(tenderNotices.pncpControlNumber), inArray(tenderNotices.sourceSystemLink, officialLinks))) : [];
     const idsByLink = new Map<string | null, number | null>();
     for (const row of canonical) idsByLink.set(row.link, idsByLink.has(row.link) ? null : row.id);
+    const changedIds = notices.filter((notice) => {
+      const previous = existing.get(notice.nativeId);
+      return !previous || previous.sourceDate !== notice.sourceDate || (previous.pncp === null && previous.hash !== notice.row.payloadHash);
+    }).map(({ nativeId }) => nativeId);
+    if (archiveChanges && changedIds.length > 0) await archiveChanges(changedIds);
     let inserted = 0;
     let updated = 0;
     for (const notice of notices) {
@@ -61,8 +86,10 @@ async function upsertMunicipalNotices(db: TendersDb, source: MunicipalSource, no
           await tx.update(tenderNotices).set({ ...notice.row, lastCollectedAt: sql`now()` }).where(eq(tenderNotices.id, previous.noticeId));
           updated += 1;
         }
-        await tx.update(tenderNoticeSourceRefs).set({ sourceDate: notice.sourceDate })
-          .where(and(eq(tenderNoticeSourceRefs.source, source), eq(tenderNoticeSourceRefs.nativeId, notice.nativeId)));
+        if (previous.sourceDate !== notice.sourceDate) {
+          await tx.update(tenderNoticeSourceRefs).set({ sourceDate: notice.sourceDate })
+            .where(and(eq(tenderNoticeSourceRefs.source, source), eq(tenderNoticeSourceRefs.nativeId, notice.nativeId)));
+        }
         continue;
       }
       let noticeId = idsByLink.get(notice.row.sourceSystemLink ?? null);
@@ -79,9 +106,11 @@ async function upsertMunicipalNotices(db: TendersDb, source: MunicipalSource, no
 }
 
 function scrubSupplierDocument(raw: Record<string, unknown>): Record<string, unknown> {
-  const document = raw['CNPJCPFContratado'];
-  if (typeof document === 'string' && document.replace(/\D/g, '').length === 14) return raw;
-  const { CNPJCPFContratado: _hidden, ...publicData } = raw;
+  const publicData = { ...raw };
+  for (const key of ['CNPJCPFContratado', 'CPF_CNPJ', 'NumeroDocumento', 'NumeroDocumentoAjustado', 'NR_DOCUMENTO', 'NR_DOCUMENTO_FORNECEDOR', 'NR_DOCUMENTO_VENCEDOR']) {
+    const document = raw[key];
+    if (key in raw && (typeof document !== 'string' || document.replace(/\D/g, '').length !== 14)) delete publicData[key];
+  }
   return publicData;
 }
 
@@ -90,16 +119,29 @@ export function runMunicipalHistory(
   window: MunicipalWindow,
   dataset: MunicipalDataset,
   deadlineAt = Number.POSITIVE_INFINITY,
+  refresh?: MunicipalRefreshCheckpoint,
 ): Promise<RunOutcome> {
   const lock = dataset === 'contracts' ? COLLECTOR_LOCK_KEYS.contracts : COLLECTOR_LOCK_KEYS.collection;
   let requests = 0;
-  const countedFetch: typeof fetch = (input, init) => {
-    requests += 1;
-    return fetch(input, init);
-  };
   return withCollectionRun(context, 'MANUAL', lock, async (tally, archive, runId) => {
+    const countedFetch: typeof fetch = async (input, init) => {
+      requests += 1;
+      try {
+        const response = await fetch(input, init);
+        if (!response.ok && response.status !== 304) tally.details['sourceUnavailable'] = { status: response.status, retry: 'next-round' };
+        const contentLength = response.headers.get('content-length');
+        if (response.ok && contentLength && /^\d+$/.test(contentLength)) {
+          tally.addDetailCount('sourceContentLengthBytes', Number(contentLength));
+        }
+        return response;
+      } catch (error) {
+        tally.details['sourceUnavailable'] = { reason: error instanceof Error ? error.name : 'request', retry: 'next-round' };
+        throw error;
+      }
+    };
     Object.assign(tally.details, {
-      operation: HISTORY_OPERATION,
+      operation: refresh ? REFRESH_OPERATION : HISTORY_OPERATION,
+      cadenceMinutes: refresh?.cadenceMinutes,
       source: window.source,
       window: municipalWindowKey(window),
       municipality: window.municipality.code,
@@ -108,51 +150,84 @@ export function runMunicipalHistory(
       completed: false,
       coverage: 'municipal',
     });
-    const seen = new Set<string>();
+    const seen = new Map<string, string>();
     const baseArchive = ARCHIVES[window.source][dataset];
     let store: RunContractStore | undefined;
+    let version: SourceVersion | undefined;
+    let unchanged = false;
     try {
       if (!context.storage) throw new Error('Configure o R2 para persistir o acervo bruto da fonte municipal.');
-      for await (const page of readMunicipalSource(window, dataset, countedFetch)) {
-        if (context.now().getTime() >= deadlineAt) {
-          tally.addError({ kind: 'deadline', dataset });
+      const archiveRows = async (rows: SourceRow[]) => {
+        if (rows.length === 0) return;
+        await archive.append(baseArchive, dataset === 'contracts' || window.source === MunicipalSource.TceRs
+          ? rows.map(scrubSupplierDocument) : rows, { scope: municipalWindowKey(window) });
+      };
+      for await (const page of readMunicipalSource(window, dataset, countedFetch, {
+        previousVersion: refresh?.version,
+        onVersion: (next, unchangedVersion) => { version = next; unchanged = unchangedVersion; },
+      })) {
+        const stoppedBy = await collectionStopReason(context, deadlineAt, store?.canContinue ?? true);
+        if (stoppedBy) {
+          tally.addError({ kind: stoppedBy, dataset });
           return;
         }
         tally.recordsRead += page.length;
-        const accept = <T>(entry: T | null, keyOf: (entry: T) => string): entry is T => {
-          if (!entry) {
+        const accept = (key: string | undefined, hash: string | undefined): boolean => {
+          if (key === undefined || hash === undefined) {
             tally.addDetailCount('rejected', 1);
             return false;
           }
-          const key = keyOf(entry);
-          if (seen.has(key)) {
-            tally.addDetailCount('duplicates', 1);
+          const previous = seen.get(key);
+          if (previous !== undefined) {
+            tally.addDetailCount(previous === hash ? 'duplicates' : 'rejected', 1);
             return false;
           }
-          seen.add(key);
+          seen.set(key, hash);
           return true;
         };
-        await archive.append(baseArchive, dataset === 'contracts' ? page.map(scrubSupplierDocument) : page, {
-          scope: municipalWindowKey(window),
-        });
+        if (!refresh) await archiveRows(page);
         if (dataset === 'notices') {
-          const notices = page.map((raw) => mapMunicipalNotice(window, raw)).filter((entry) => accept(entry, (notice) => notice.nativeId));
-          const result = await upsertMunicipalNotices(context.db, window.source, notices);
+          const rawById = new Map<string, SourceRow>();
+          const notices = page.flatMap((raw) => {
+            const mapped = mapMunicipalNotice(window, raw);
+            if (!accept(mapped?.nativeId, mapped?.row.payloadHash) || !mapped) return [];
+            rawById.set(mapped.nativeId, raw);
+            return [mapped];
+          });
+          const result = await upsertMunicipalNotices(context.db, window.source, notices, refresh ? async (ids) => {
+            await archiveRows(ids.map((id) => rawById.get(id)!));
+            await flushArchiveOrAbort(archive);
+          } : undefined);
           tally.addDetailCount('accepted', notices.length);
           tally.newCount += result.inserted;
           tally.updatedCount += result.updated;
         } else {
-          const contracts = page.map((raw) => mapMunicipalContract(window, raw)).filter((entry) => accept(entry, (contract) => contract.pncpControlNumber));
+          const rawByKey = new Map<string, SourceRow>();
+          const contracts = page.flatMap((raw) => {
+            const mapped = mapMunicipalContract(window, raw);
+            if (!accept(mapped?.pncpControlNumber, mapped?.payloadHash) || !mapped) return [];
+            rawByKey.set(mapped.pncpControlNumber, raw);
+            return [mapped];
+          });
           tally.addDetailCount('accepted', contracts.length);
           if (contracts.length > 0) {
             store ??= await RunContractStore.open(context, tally, runId, brasiliaDate(context.now()));
             const result = await store.writer.upsert(contracts);
+            if (refresh) await archiveRows([...result.changedKeys].map((key) => rawByKey.get(key)!));
             tally.newCount += result.insertedCount;
             tally.updatedCount += result.updatedCount;
           }
         }
       }
-      const complete = async () => { tally.details['completed'] = true; };
+      const complete = async () => {
+        tally.incomplete = Number(tally.details['rejected'] ?? 0) > 0;
+        tally.details['completed'] = !tally.incomplete;
+        if (!tally.incomplete) {
+          tally.details['sourceVersion'] = version;
+          tally.details['sourceRecords'] = unchanged ? refresh?.records : tally.recordsRead;
+          if (unchanged) tally.details['unchangedVersion'] = true;
+        }
+      };
       if (store) {
         await store.publish(archive, complete);
       } else {
@@ -165,25 +240,25 @@ export function runMunicipalHistory(
   }, () => requests);
 }
 
+export async function readMunicipalHistoryQueue(context: CollectorContext, queue: readonly MunicipalWindow[]) {
+  if (queue.length === 0) return [];
+  const { attempts, confirmed } = await readMunicipalProgress(context.db, {
+    windows: queue.map(municipalWindowKey), operation: HISTORY_OPERATION,
+  });
+  const attemptByKey = new Map(attempts.map((row) => [`${row.window}/${row.dataset}`, row]));
+  const confirmedByKey = new Map(confirmed.map((row) => [`${row.window}/${row.dataset}`, row]));
+  return queue.flatMap((window) => MUNICIPAL_DATASETS.map((dataset) => {
+    const key = `${municipalWindowKey(window)}/${dataset}`;
+    const attempt = attemptByKey.get(key);
+    return { window, dataset, key, confirmed: confirmedByKey.get(key), lastAttempt: attempt?.id ?? 0,
+      sourceUnavailable: attempt?.details['sourceUnavailable'] };
+  }));
+}
+
 export async function runQueuedMunicipalHistory(context: CollectorContext, deadlineAt: number): Promise<RunOutcome> {
-  const queue = context.config.municipalHistory ?? [];
-  if (queue.length === 0 || context.now().getTime() >= deadlineAt) {
-    return { skipped: true, reason: 'Sem janelas de fontes municipais configuradas ou sem tempo na rotina' };
-  }
-  const runs = await context.db.select({ id: tenderCollectionRuns.id, details: tenderCollectionRuns.details })
-    .from(tenderCollectionRuns)
-    .where(sql`${tenderCollectionRuns.details}->>'operation' = ${HISTORY_OPERATION}`);
-  const confirmed = new Set<string>();
-  const lastAttempt = new Map<string, number>();
-  for (const { id, details } of runs) {
-    const key = `${details['window']}/${details['dataset']}`;
-    lastAttempt.set(key, Math.max(id, lastAttempt.get(key) ?? 0));
-    if (details['completed'] === true) confirmed.add(key);
-  }
-  const pending = queue.flatMap((window) => MUNICIPAL_DATASETS.map((dataset) => ({
-    window, dataset, key: `${municipalWindowKey(window)}/${dataset}`,
-  }))).filter(({ key }) => !confirmed.has(key))
-    .sort((a, b) => (lastAttempt.get(a.key) ?? 0) - (lastAttempt.get(b.key) ?? 0))[0];
+  if (context.now().getTime() >= deadlineAt) return { skipped: true, reason: 'Sem tempo para as fontes municipais' };
+  const queue = await readMunicipalHistoryQueue(context, context.config.municipalHistory ?? []);
+  const pending = queue.filter(({ confirmed }) => !confirmed).sort((a, b) => a.lastAttempt - b.lastAttempt)[0];
   return pending ? runMunicipalHistory(context, pending.window, pending.dataset, deadlineAt) :
     { skipped: true, reason: 'Sem janelas de fontes municipais pendentes' };
 }

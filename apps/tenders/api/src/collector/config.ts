@@ -1,7 +1,8 @@
 import { z } from 'zod/v4';
 import { BRAZILIAN_STATES, DEFAULT_COLLECTED_MODALITIES, TENDER_MODALITY_IDS, type BrazilianState } from '../domains';
 import { LOG_LEVELS, type LogLevel } from './logger';
-import { readTenderCoverage, type TenderCoverage } from '../config/coverage';
+import { readTenderCoverage, type PilotSphere, type TenderCoverage, type TenderReadScope } from '../config/coverage';
+import { parseMunicipalRefresh, type MunicipalRefreshWindow } from './municipalSchedule';
 import { parseMunicipalWindow, type MunicipalWindow } from './municipalSources';
 
 // Configuração do coletor, só por variáveis de ambiente (seção 6.2 do escopo).
@@ -90,9 +91,15 @@ export interface StorageSettings {
   prefix: string;
 }
 
+export function collectionScope(config: Pick<CollectorConfig, 'coverage' | 'pilotSphere'>): TenderReadScope {
+  return config.pilotSphere ?? config.coverage;
+}
+
 export interface CollectorConfig {
   databaseUrl: string;
   coverage: TenderCoverage;
+  /** Definido pelo comando de piloto. O ambiente diário continua municipal ou nacional. */
+  pilotSphere?: PilotSphere;
   pncp: PncpSettings;
   contracts: ContractsSettings;
   comprasGov: ComprasGovSettings;
@@ -100,6 +107,8 @@ export interface CollectorConfig {
   federal: FederalSettings;
   resources: ResourceSettings;
   municipalHistory?: MunicipalWindow[];
+  municipalRefresh?: MunicipalRefreshWindow[];
+  municipalRefreshMinutes?: number;
   /** Sem as variáveis do R2, o arquivo bruto e o armazém de contratos ficam desligados. */
   storage: StorageSettings | null;
   logLevel: LogLevel;
@@ -152,6 +161,8 @@ const collectorEnvSchema = z.object({
   PNCP_PAGE_SIZE: z.coerce.number().int().min(10).max(50).default(50),
   TENDERS_NOTICES_BACKFILL_FROM: z.iso.date('deve ser uma data AAAA-MM-DD').optional(),
   TENDERS_MUNICIPAL_HISTORY: z.string().optional(),
+  TENDERS_MUNICIPAL_REFRESH: z.string().optional(),
+  TENDERS_MUNICIPAL_REFRESH_MINUTES: z.coerce.number().int().min(1).max(60).default(20),
   // Medido na Fase 1: a 400 ms e a 1 s o PNCP responde 429 depois de poucas
   // requisições; a 4 s, nenhum 429 numa varredura inteira.
   PNCP_REQUEST_INTERVAL_MS: z.coerce.number().int().min(0).max(60_000).default(4000),
@@ -297,6 +308,8 @@ export function loadCollectorConfig(env: NodeJS.ProcessEnv): CollectorConfig {
     databaseUrl: values.TENDERS_COLLECTOR_DATABASE_URL,
     coverage: readTenderCoverage(env, storage?.prefix === PRODUCTION_STORAGE_PREFIX ? 'municipal' : 'national'),
     ...(values.TENDERS_MUNICIPAL_HISTORY ? { municipalHistory: splitList(values.TENDERS_MUNICIPAL_HISTORY).map(parseMunicipalWindow) } : {}),
+    ...(values.TENDERS_MUNICIPAL_REFRESH ? { municipalRefresh: parseMunicipalRefresh(values.TENDERS_MUNICIPAL_REFRESH, new Date()) } : {}),
+    municipalRefreshMinutes: values.TENDERS_MUNICIPAL_REFRESH_MINUTES,
     pncp: {
       baseUrl: values.PNCP_BASE_URL.replace(/\/+$/, ''),
       modalities: values.PNCP_MODALITIES,

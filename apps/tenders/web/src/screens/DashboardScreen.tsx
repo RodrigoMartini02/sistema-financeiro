@@ -1,4 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
+import { useOutletContext } from 'react-router-dom';
+import type { CatalogSphere } from '../utils/catalogSphere';
 import { TriangleAlert } from 'lucide-react';
 import { getLocalTodayIso } from '@ui/utils/date';
 import { AgenciesCard, DeadlineLoadCard, FunnelCard, SphereCard, StatesCard } from '../components/DashboardBarCards';
@@ -27,8 +29,9 @@ function contractsIndicator(contracts: { data: ExpiringContractsView | undefined
  * Os contratos que vencem vêm de outra consulta, que lê o armazém: o Dashboard abre sem esperar por ela.
  */
 export function DashboardScreen() {
-  const dashboard = useQuery<DashboardView, TendersApiError>({ queryKey: tendersQueryKeys.dashboard, queryFn: fetchDashboard });
-  const expiring = useExpiringContracts();
+  const sphere = useOutletContext<CatalogSphere>();
+  const dashboard = useQuery<DashboardView, TendersApiError>({ queryKey: tendersQueryKeys.dashboardView(sphere), queryFn: () => fetchDashboard(sphere) });
+  const expiring = useExpiringContracts(sphere);
 
   if (dashboard.isPending) return <LoadingBlock label="Carregando o dashboard…" />;
   if (dashboard.isError) {

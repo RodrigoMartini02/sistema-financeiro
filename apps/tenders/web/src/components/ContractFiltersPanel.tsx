@@ -226,14 +226,6 @@ export function ContractFiltersPanel({ state, onChange, domains, lookups, todayI
             />
           </FilterSection>
 
-          <FilterSection title="Esfera">
-            <CheckList
-              label="Esfera"
-              options={domainLists.spheres.map((sphere) => ({ value: sphere.id, label: sphere.name }))}
-              selected={state.spheres}
-              onChange={(spheres) => update({ spheres })}
-            />
-          </FilterSection>
         </>
       )}
 

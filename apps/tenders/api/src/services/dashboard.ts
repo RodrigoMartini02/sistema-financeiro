@@ -1,5 +1,5 @@
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
-import { noticeCoverageCondition, type TenderCoverage } from '../config/coverage';
+import { noticeCoverageCondition, type TenderReadScope } from '../config/coverage';
 import type { TendersDb } from '../collector/database';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import { tenderTrackingHistory, tenderTrackings } from '../db/schema';
@@ -73,7 +73,7 @@ interface TrackingByModality {
   closingIn7Days: number;
 }
 
-async function readTrackings(db: TendersDb, accountId: number, coverage?: TenderCoverage): Promise<TrackingByModality[]> {
+async function readTrackings(db: TendersDb, accountId: number, coverage?: TenderReadScope): Promise<TrackingByModality[]> {
   const isActive = inArray(tenderTrackings.status, [...ACTIVE_TRACKING]);
   return db
     .select({
@@ -93,7 +93,7 @@ async function readTrackings(db: TendersDb, accountId: number, coverage?: Tender
     .groupBy(searchedNotice.modalityId);
 }
 
-async function readFunnel(db: TendersDb, accountId: number, coverage?: TenderCoverage): Promise<DashboardView['funnel']> {
+async function readFunnel(db: TendersDb, accountId: number, coverage?: TenderReadScope): Promise<DashboardView['funnel']> {
   const [row] = await db
     .select({
       tracked: sql<number>`count(DISTINCT ${tenderTrackingHistory.noticeId})`.mapWith(Number),
@@ -119,7 +119,7 @@ async function readFunnel(db: TendersDb, accountId: number, coverage?: TenderCov
   return { tracked: row?.tracked ?? 0, participating: row?.participating ?? 0, participated: row?.participated ?? 0 };
 }
 
-async function readDeadlineLoad(db: TendersDb, accountId: number, today: string, coverage?: TenderCoverage): Promise<DashboardView['deadlineLoad']> {
+async function readDeadlineLoad(db: TendersDb, accountId: number, today: string, coverage?: TenderReadScope): Promise<DashboardView['deadlineLoad']> {
   const weekOfDeadline = sql<number>`(((${searchedNotice.proposalClosesAt} AT TIME ZONE 'America/Sao_Paulo')::date - ${today}::date) / ${WEEK_DAYS})::int`;
   const rows = await db
     .select({ week: weekOfDeadline, total: sql<number>`count(*)`.mapWith(Number) })
@@ -186,7 +186,7 @@ export function buildModalityCards(market: MarketView, trackings: readonly Track
     });
 }
 
-export async function readDashboard(db: TendersDb, requester: Requester, now: Date, coverage?: TenderCoverage): Promise<DashboardView> {
+export async function readDashboard(db: TendersDb, requester: Requester, now: Date, coverage?: TenderReadScope): Promise<DashboardView> {
   const today = brasiliaDate(now);
   const [market, trackings, funnel, deadlineLoad, matches, lastUpdate] = await Promise.all([
     readMarket(db, now, coverage),
@@ -194,7 +194,7 @@ export async function readDashboard(db: TendersDb, requester: Requester, now: Da
     readFunnel(db, requester.accountId, coverage),
     readDeadlineLoad(db, requester.accountId, today, coverage),
     summarizeOpenMatches(db, requester.accountId, requester.userId, coverage),
-    readLastDataUpdate(db),
+    readLastDataUpdate(db, coverage),
   ]);
 
   const dailyTotals = market.publications.daily.map((point) => sum(Object.values(point.byModality)));

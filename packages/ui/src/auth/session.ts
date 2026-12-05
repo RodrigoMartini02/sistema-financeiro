@@ -37,6 +37,7 @@ export function createSession(product: SessionProduct, stores?: SessionStores) {
     accountName: `${product}.activeAccountName`,
     accountType: `${product}.activeAccountType`,
     loginOrigin: `${product}.loginOrigin`,
+    tabPreferences: `${product}.tabPreferences`,
   };
 
   // Resolve lazily: importing a service must also work outside the browser.
@@ -58,6 +59,34 @@ export function createSession(product: SessionProduct, stores?: SessionStores) {
 
   function getToken(): string | null {
     return read(keys.token, 'tab') ?? read(keys.token);
+  }
+
+  function readTabPreferences(): Record<string, unknown> {
+    const raw = read(keys.tabPreferences, 'tab');
+    if (!raw) return {};
+    try {
+      const value: unknown = JSON.parse(raw);
+      return typeof value === 'object' && value !== null && !Array.isArray(value)
+        ? value as Record<string, unknown> : {};
+    } catch (error) {
+      if (error instanceof SyntaxError) return {};
+      throw error;
+    }
+  }
+
+  function getTabPreference(name: string): string | null {
+    const value = readTabPreferences()[name];
+    return typeof value === 'string' ? value : null;
+  }
+
+  function setTabPreference(name: string, value: string): void {
+    try {
+      tab()?.setItem(keys.tabPreferences, JSON.stringify({ ...readTabPreferences(), [name]: value }));
+    } catch (error) {
+      // A preference can remain only in memory if the browser denies storage.
+      if (typeof DOMException === 'undefined' || !(error instanceof DOMException)
+        || !['SecurityError', 'QuotaExceededError'].includes(error.name)) throw error;
+    }
   }
 
   function getUser(): StoredSessionUser | null {
@@ -102,7 +131,11 @@ export function createSession(product: SessionProduct, stores?: SessionStores) {
     const localStore = local();
     const tabStore = tab();
     if (!localStore || !tabStore) throw new Error('Browser session storage is unavailable');
-    if (getUser()?.id !== user.id) clearActiveAccount();
+    const changedUser = getUser()?.id !== user.id;
+    if (changedUser) clearActiveAccount();
+    if (tabStore.getItem(keys.tabPreferences) !== null && (changedUser || getToken() !== token)) {
+      tabStore.removeItem(keys.tabPreferences);
+    }
     // The login destination is consumed by the caller after this write.
     localStore.setItem(keys.user, JSON.stringify(user));
     localStore.setItem(keys.token, token);
@@ -151,6 +184,8 @@ export function createSession(product: SessionProduct, stores?: SessionStores) {
     getUser,
     setSession,
     clear,
+    getTabPreference,
+    setTabPreference,
     getActiveAccountId,
     getActiveAccountName: (): string | null => read(keys.accountName),
     getActiveAccountType,

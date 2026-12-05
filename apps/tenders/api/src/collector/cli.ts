@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import type { PilotSphere } from '../config/coverage';
 import { loadEnvironment } from '../config/environment';
 import { BRAZILIAN_STATES, TENDER_MODALITY_IDS, type BrazilianState } from '../domains';
 import { PORTAL_API_KEY_VARIABLE, PORTAL_REQUEST_INTERVAL_VARIABLE, readSanctionRequestInterval } from '../services/sanctionSource';
@@ -8,9 +9,10 @@ import { contractDailyWindowCompleted, DAILY_MAX_WINDOW_DAYS, runContractReminde
 import { addCalendarDays, brasiliaDate, isValidCalendarDate } from './dates';
 import { renderFederalProbeReport, runFederalProbe } from './federalProbe';
 import { runFederalCycle, runFederalLoad } from './federalRuns';
+import { runLocalRecovery } from './localRecovery';
 import { errorMessage } from './logger';
 import { runMunicipalHistory } from './municipalRuns';
-import { parseMunicipalWindow, type MunicipalDataset, type MunicipalWindow } from './municipalSources';
+import { municipalHistoryWindows, municipalWindowKey, MunicipalSource, parseMunicipalWindow, type MunicipalDataset, type MunicipalWindow } from './municipalSources';
 import { runNoticesPayloadExport } from './noticePayloadExport';
 import { renderProbeReport, runResultProbe } from './resultProbe';
 import { runResultsBackfill, runResultsDaily } from './resultRuns';
@@ -54,6 +56,7 @@ export const CLI_COMMANDS = [
   'incremental',
   'notices-repair',
   'municipal-history',
+  'local-recovery',
   'deadline-reminders',
   'reprocess-notifications',
   'status',
@@ -91,6 +94,7 @@ export type CliCommand =
   | { name: 'reprocess-notifications'; since: string }
   | { name: 'contracts-repair' | 'notices-repair'; from: string; to: string }
   | { name: 'municipal-history'; window: MunicipalWindow; dataset: MunicipalDataset }
+  | { name: 'local-recovery'; from: string; to: string; apply: boolean; maxMinutes: number; sources: MunicipalSource[]; pilotSphere?: PilotSphere }
   | { name: 'collect'; modality: number; state: BrazilianState | null; maxPages: number | null }
   | { name: 'contracts-backfill' | 'winners-backfill'; from: string | null; to: string | null; maxMinutes: number | null }
   | {
@@ -138,10 +142,11 @@ export class CliUsageError extends Error {
 }
 
 const USAGE = [
-  'Uso: npm --prefix backend run tenders -- <comando>',
+  'Uso: npm --prefix apps/tenders/api run tenders -- <comando>',
   '  sweep | incremental | deadline-reminders | cleanup | status',
   '  notices-repair --from AAAA-MM-DD --to AAAA-MM-DD',
   '  municipal-history --window fonte:IBGE:ano --dataset notices|contracts',
+  '  local-recovery --from AAAA-MM-DD --to AAAA-MM-DD [--mode plan|apply] [--max-minutes N] [--history-source fonte[,fonte]] [--sphere E|F]',
   '  reprocess-notifications --since AAAA-MM-DD',
   '  collect --modality N [--state UF] [--max-pages N]',
   '  contracts-daily | contract-reminders',
@@ -176,6 +181,9 @@ const CLI_OPTIONS = {
   'cpf-env': { type: 'string' },
   window: { type: 'string' },
   dataset: { type: 'string' },
+  mode: { type: 'string' },
+  'history-source': { type: 'string' },
+  sphere: { type: 'string' },
 } as const;
 type CliOptionName = keyof typeof CLI_OPTIONS;
 
@@ -184,6 +192,7 @@ const OPTIONS_BY_COMMAND: Record<CliCommandName, readonly CliOptionName[]> = {
   incremental: [],
   'notices-repair': ['from', 'to'],
   'municipal-history': ['window', 'dataset'],
+  'local-recovery': ['from', 'to', 'mode', 'max-minutes', 'history-source', 'sphere'],
   'deadline-reminders': [],
   status: [],
   cleanup: [],
@@ -284,6 +293,27 @@ export function parseCliArgs(argv: string[]): CliCommand {
       throw new CliUsageError('Informe --from e --to em ordem, com até 8 dias corridos incluindo as duas datas.');
     }
     return { name, from, to };
+  }
+
+  if (name === 'local-recovery') {
+    const from = readOptionalDate(values.from, 'from');
+    const to = readOptionalDate(values.to, 'to');
+    if (!from || !to || from > to) throw new CliUsageError('Informe --from e --to em ordem.');
+    const mode = values.mode ?? 'plan';
+    if (mode !== 'plan' && mode !== 'apply') throw new CliUsageError('--mode deve ser plan ou apply.');
+    const sphere = values.sphere?.trim().toUpperCase();
+    if (sphere !== undefined && sphere !== 'E' && sphere !== 'F') throw new CliUsageError('--sphere do piloto deve ser E ou F.');
+    const sources = (values['history-source'] ?? '').split(',').filter(Boolean).map((name) => {
+      const source = Object.values(MunicipalSource).find((value) => value === name.trim());
+      if (!source) throw new CliUsageError('Fonte histórica desconhecida.');
+      if (source === MunicipalSource.TceRs) throw new CliUsageError('Configure as janelas por órgão do TCE-RS em TENDERS_MUNICIPAL_HISTORY.');
+      return source;
+    });
+    if (sphere && sources.length > 0) throw new CliUsageError('Importe o histórico municipal em uma rodada separada do piloto.');
+    if (sphere && to > addCalendarDays(from, DAILY_MAX_WINDOW_DAYS)) throw new CliUsageError('O piloto aceita no máximo oito dias por rodada.');
+    const maxMinutes = values['max-minutes'] ? readPositiveInteger(values['max-minutes'], 'max-minutes', 1440) : sphere ? 75 : 1440;
+    if (maxMinutes <= 15) throw new CliUsageError('Reserve mais de 15 minutos para o reparo e a publicação.');
+    return { name, from, to, apply: mode === 'apply', maxMinutes, sources, pilotSphere: sphere };
   }
 
   if (name === 'municipal-history') {
@@ -535,6 +565,22 @@ async function runCommand(context: CollectorContext, command: Exclude<CliCommand
       return runIncremental(context, { historicalWindow: { from: command.from, to: command.to } });
     case 'municipal-history':
       return runMunicipalHistory(context, command.window, command.dataset);
+    case 'local-recovery': {
+      const year = Number(brasiliaDate(context.now()).slice(0, 4));
+      const historyWindows = command.pilotSphere ? [] : [...new Map([
+        ...(context.config.municipalHistory ?? []),
+        ...municipalHistoryWindows(command.sources, year),
+      ].map((window) => [municipalWindowKey(window), window])).values()];
+      const complete = await runLocalRecovery(context, {
+        window: { from: command.from, to: command.to },
+        apply: command.apply,
+        maxMinutes: command.maxMinutes,
+        pilotSphere: command.pilotSphere,
+        historyWindows,
+      });
+      if (!complete) process.exitCode = 1;
+      return null;
+    }
     case 'deadline-reminders':
       return runDeadlineReminders(context);
     case 'cleanup':

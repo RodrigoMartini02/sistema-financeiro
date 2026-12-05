@@ -1,7 +1,7 @@
 import { and, asc, count, eq, sql } from 'drizzle-orm';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
-import type { TenderCoverage } from '../config/coverage';
+import type { TenderReadScope } from '../config/coverage';
 import { queryCompetitorSummaries } from '../contractStore/competitorQueries';
 import type { ContractStoreAccess } from '../contractStore/reader';
 import { tenderCompetitors } from '../db/schema';
@@ -56,7 +56,7 @@ export interface CompetitorSummaryDeps {
   db: TendersDb;
   contractStore: ContractStoreAccess;
   now: () => Date;
-  coverage?: TenderCoverage;
+  coverage?: TenderReadScope;
 }
 
 type CompetitorRow = typeof tenderCompetitors.$inferSelect;
