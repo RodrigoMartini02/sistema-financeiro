@@ -4,7 +4,7 @@ import { tenderCollectionRuns, tenderContractBackfillDays, type CollectionRunDet
 import type { TendersDb } from './database';
 import { addCalendarDays } from './dates';
 import { PNCP_CONTRACT_ENDPOINTS, type PncpContractEndpoint } from './pncpClient';
-import { firstMissingDay, recordedQueryWindows, type QueryWindow } from './queryWindows';
+import { firstMissingDay, pendingQueryWindows, recordedQueryWindows, type QueryWindow, type RecordedQueryWindow } from './queryWindows';
 
 // O andamento da coleta de contratos, que fica no Postgres (plano
 // .plans/licitacoes-contratos-no-r2.md): o último dia que cada consulta da
@@ -71,19 +71,49 @@ export async function readLastCompletedDay(
   return completedDayOf(run?.details, endpoint);
 }
 
-/** Último dia lido sem falha do PNCP em cada consulta da coleta diária de contratos. */
-export async function readLastCompletedDailyDays(
-  db: TendersDb,
-  coverage?: TenderCoverage,
-): Promise<Partial<Record<PncpContractEndpoint, string>>> {
-  const days: Partial<Record<PncpContractEndpoint, string>> = {};
-  for (const endpoint of PNCP_CONTRACT_ENDPOINTS) {
-    const day = await readLastCompletedDay(db, 'CONTRATOS_DIARIA', endpoint, coverage);
-    if (day) {
-      days[endpoint] = day;
-    }
-  }
-  return days;
+export type ContractQueryWindow = RecordedQueryWindow & { repair: boolean };
+
+export function recordedContractQueryWindows(details: CollectionRunDetails): ContractQueryWindow[] {
+  const queries = details['queries'];
+  if (!Array.isArray(queries)) return [];
+  return recordedQueryWindows({ queries: queries.map((query: unknown) =>
+    typeof query === 'object' && query !== null && 'endpoint' in query ? { ...query, key: query.endpoint } : query) })
+    .map((window) => ({ ...window, repair: details['operation'] === 'repair' }));
+}
+
+export async function readContractQueryWindows(db: TendersDb, coverage: TenderCoverage): Promise<ContractQueryWindow[]> {
+  const rows = await db.select({
+    queries: sql<unknown>`${tenderCollectionRuns.details}->'queries'`,
+    operation: sql<string | null>`${tenderCollectionRuns.details}->>'operation'`,
+  }).from(tenderCollectionRuns)
+    .where(and(eq(tenderCollectionRuns.type, 'CONTRATOS_DIARIA'), ne(tenderCollectionRuns.status, 'EXECUTANDO'),
+      // O acervo nacional é o mesmo armazém e inclui os contratos municipais. As execuções legadas eram nacionais.
+      coverage === 'national' ? sql`${tenderCollectionRuns.details}->>'coverage' IS DISTINCT FROM 'municipal'` : undefined));
+  return rows.flatMap(recordedContractQueryWindows);
+}
+
+/** Avança a referência diária somente pelos reparos contíguos à cobertura diária. */
+export function contractDailyBoundary(windows: readonly ContractQueryWindow[], today: string): string | null {
+  const confirmed = windows.filter(({ completed, from }) => completed && from <= today);
+  const dailyEnd = newestDay(confirmed.filter(({ repair }) => !repair));
+  if (dailyEnd === null) return null;
+  const end = addCalendarDays(firstMissingDay(dailyEnd, confirmed), -1);
+  return end < today ? end : today;
+}
+
+function newestDay(windows: readonly QueryWindow[]): string | null {
+  return windows.reduce<string | null>((end, range) => end === null || range.to > end ? range.to : end, null);
+}
+
+export function pendingContractWindows(
+  endpoint: PncpContractEndpoint,
+  range: QueryWindow,
+  windows: readonly ContractQueryWindow[],
+  publishedBackfillDays: ReadonlySet<string>,
+): QueryWindow[] {
+  const confirmed: QueryWindow[] = windows.filter(({ key, completed }) => key === endpoint && completed);
+  if (endpoint === 'contratos') confirmed.push(...[...publishedBackfillDays].map((day) => ({ from: day, to: day })));
+  return pendingQueryWindows(range, confirmed);
 }
 
 /** Recent gaps between the initial load and confirmed daily windows, including manual repairs. */
@@ -94,27 +124,16 @@ export async function readRecentContractGap(
   maxWindowDays: number,
 ): Promise<QueryWindow | null> {
   const lastBackfillDay = await readNewestBackfillDay(db);
-  if (!lastBackfillDay) return null;
-
-  const from = addCalendarDays(lastBackfillDay, 1);
-  if (from >= today) return null;
-  const rows = await db.select({ details: tenderCollectionRuns.details })
-    .from(tenderCollectionRuns)
-    .where(and(eq(tenderCollectionRuns.type, 'CONTRATOS_DIARIA'), ne(tenderCollectionRuns.status, 'EXECUTANDO'),
-      gte(tenderCollectionRuns.startedAt, `${from}T00:00:00-03:00`),
-      coverage === 'national' ? sql`${tenderCollectionRuns.details}->>'coverage' IS DISTINCT FROM 'municipal'` : undefined));
-  const windows = rows.flatMap(({ details }) => {
-    const queries = details?.['queries'];
-    return Array.isArray(queries)
-      ? recordedQueryWindows({ queries: queries.map((query: unknown) =>
-        typeof query === 'object' && query !== null && 'endpoint' in query ? { ...query, key: query.endpoint } : query) })
-      : [];
-  });
+  const windows = await readContractQueryWindows(db, coverage);
   const gaps = PNCP_CONTRACT_ENDPOINTS.flatMap((endpoint) => {
-    const confirmed = windows.filter((window) => window.key === endpoint && window.completed);
-    const newest = confirmed.reduce<string | null>((end, range) => end === null || range.to > end ? range.to : end, null);
-    const firstGap = firstMissingDay(from, confirmed);
-    return newest !== null && firstGap < newest ? [{ from: firstGap, to: newest }] : [];
+    const endpointWindows = windows.filter(({ key }) => key === endpoint);
+    const startOfDaily = endpointWindows.filter(({ repair }) => !repair).map(({ from }) => from).sort()[0];
+    const from = lastBackfillDay ? addCalendarDays(lastBackfillDay, 1) : startOfDaily;
+    const confirmed = endpointWindows.filter(({ completed }) => completed);
+    const newest = newestDay(confirmed);
+    if (!from || !newest || from >= today || from > newest) return [];
+    const to = newest < today ? newest : addCalendarDays(today, -1);
+    return pendingQueryWindows({ from, to }, confirmed).slice(0, 1);
   }).sort((a, b) => a.from.localeCompare(b.from));
   const gap = gaps[0];
   if (!gap) return null;

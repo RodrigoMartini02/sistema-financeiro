@@ -83,11 +83,19 @@ export interface PncpClientOptions {
 export class PncpRequestError extends Error {
   constructor(
     message: string,
-    readonly details: { endpoint: PncpRequestTarget; page: number; attempts: number; status?: number },
+    readonly details: { endpoint: PncpRequestTarget; page: number; attempts: number; status?: number; pagination?: true },
   ) {
     super(message);
     this.name = 'PncpRequestError';
   }
+}
+
+export const PNCP_UNAVAILABLE = 'unavailable';
+export type PncpQueryIssue = typeof PNCP_UNAVAILABLE | 'pagination' | 'request';
+
+export function pncpQueryIssue(error: PncpRequestError): PncpQueryIssue {
+  if (error.details.status === 503) return PNCP_UNAVAILABLE;
+  return error.details.pagination ? 'pagination' : 'request';
 }
 
 const pageEnvelopeSchema = z.object({
@@ -170,14 +178,14 @@ export class PncpClient {
           (page.remainingPages > 0 && page.records.length === 0) ||
           recordsRead > expectedRecords || (page.remainingPages === 0 && recordsRead !== expectedRecords);
         if (inconsistent) {
-          throw new PncpRequestError('Paginação incompleta ou total alterado no PNCP', { endpoint, page: pageNumber, attempts: 1 });
+          throw new PncpRequestError('Paginação incompleta ou total alterado no PNCP', { endpoint, page: pageNumber, attempts: 1, pagination: true });
         }
         for (const item of page.records) {
           if (typeof item !== 'object' || item === null || !('numeroControlePNCP' in item) || typeof item.numeroControlePNCP !== 'string') {
             continue;
           }
           if (identifiers.has(item.numeroControlePNCP)) {
-            throw new PncpRequestError('Registro repetido na paginação do PNCP', { endpoint, page: pageNumber, attempts: 1 });
+            throw new PncpRequestError('Registro repetido na paginação do PNCP', { endpoint, page: pageNumber, attempts: 1, pagination: true });
           }
           identifiers.add(item.numeroControlePNCP);
         }

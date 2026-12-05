@@ -26,9 +26,11 @@ import {
   BACKFILL_FINISHED,
   BACKFILL_NOT_STARTED,
   BACKFILL_NO_TIME,
+  contractDailyWindowCompleted,
   runContractReminders,
   runContractsBackfill,
   runContractsDaily,
+  runRecentContractsRepair,
   type DailyQueryDetail,
 } from './contractRuns';
 import { markBackfillDayCompleted } from './contractProgress';
@@ -416,11 +418,73 @@ describe('execuções de contratos (banco local e armazém de exemplo)', { skip:
 
         updatesDown = false;
         requests.length = 0;
+        const retry = await runContractsDaily(contextAt('2026-10-15'), { retry: failed });
+        assert.equal(contractDailyWindowCompleted(retry), true);
+        assert.deepEqual(requests, [['contratos-atualizacao', '20261014', '20261015']]);
+
+        requests.length = 0;
         await runContractsDaily(contextAt('2026-10-16'));
         assert.deepEqual(requests, [
           ['contratos', '20261015', '20261016'],
-          ['contratos-atualizacao', '20261014', '20261016'],
+          ['contratos-atualizacao', '20261015', '20261016'],
         ]);
+      });
+    });
+  });
+
+  test('reparo: carga inicial e coleta diária cobrem publicação, reparo consulta só a lacuna de atualização', async () => {
+    await withRollback(async (tx) => {
+      await withEnvironment(async (env) => {
+        await withoutLocalDailyRuns(tx);
+        await markBackfillDayCompleted(tx, '2026-10-10', { recordsRead: 0, storedCount: 0, termsChecked: 0 });
+        await insertDailyRun(tx, [
+          { endpoint: 'contratos', from: '2026-10-11', to: '2026-10-13', completed: true },
+          { endpoint: 'contratos-atualizacao', from: '2026-10-10', to: '2026-10-10', completed: true },
+          { endpoint: 'contratos-atualizacao', from: '2026-10-12', to: '2026-10-13', completed: true },
+        ]);
+        const requests: string[][] = [];
+        const context = contextOf(tx, env, { contractsFetch: recordingFetch(requests), now: () => NOW });
+        const outcome = await runRecentContractsRepair(context, NOW.getTime() + 60 * 60_000);
+        assert.equal(contractDailyWindowCompleted(outcome), true);
+        assert.deepEqual(requests, [['contratos-atualizacao', '20261011', '20261011']]);
+        assert.equal((await runRecentContractsRepair(context, NOW.getTime() + 60 * 60_000)).skipped, true);
+        const repairWindow = { from: '2026-10-10', to: '2026-10-13' };
+        const rerun = assertRan(await runContractsDaily(context, { repairWindow }));
+        assert.equal(contractDailyWindowCompleted(rerun), true);
+        assert.equal(rerun.requestCount, 0);
+        assert.equal(requests.length, 1);
+      });
+    });
+  });
+
+  test('reparo: 503 adia as consultas restantes e conserva as pendências para a próxima tentativa', async () => {
+    await withRollback(async (tx) => {
+      await withEnvironment(async (env) => {
+        await withoutLocalDailyRuns(tx);
+        const requests: string[][] = [];
+        let clock = NOW;
+        let unavailable = true;
+        const context = contextOf(tx, env, {
+          contractsFetch: recordingFetch(requests, () => unavailable ? new Response(null, { status: 503 }) : pageOf([])),
+          now: () => clock,
+        });
+        const repairWindow = { from: '2026-10-11', to: '2026-10-11' };
+        const failed = assertRan(await runContractsDaily(context, { repairWindow }));
+        assert.equal(contractDailyWindowCompleted(failed), false);
+        assert.deepEqual(queriesOf(failed), [
+          ['contratos', '2026-10-11', '2026-10-11', false],
+          ['contratos-atualizacao', '2026-10-11', '2026-10-11', false],
+        ]);
+        assert.equal(failed.details['stoppedBy'], 'unavailable');
+        const deferred = assertRan(await runContractsDaily(context, { repairWindow }));
+        assert.equal(deferred.status, 'PARCIAL');
+        assert.equal(deferred.requestCount, 0);
+        assert.equal(requests.length, 1);
+
+        clock = new Date(NOW.getTime() + 15 * 60_000);
+        unavailable = false;
+        assert.equal(contractDailyWindowCompleted(await runContractsDaily(context, { repairWindow })), true);
+        assert.equal(requests.length, 3);
       });
     });
   });
@@ -453,7 +517,10 @@ describe('execuções de contratos (banco local e armazém de exemplo)', { skip:
 
         const failed = assertRan(await runContractsDaily(context));
         assert.equal(failed.status, 'FALHA');
-        assert.deepEqual(queriesOf(failed), [['contratos', '2026-10-10', '2026-10-13', false]], 'a que terminou também não conta: não foi publicada');
+        assert.deepEqual(queriesOf(failed), [
+          ['contratos', '2026-10-10', '2026-10-13', false],
+          ['contratos-atualizacao', '2026-10-10', '2026-10-13', false],
+        ], 'a janela interrompida e a que ainda não começou permanecem pendentes');
         assert.equal(await storedRevision(env), null, 'nada foi publicado');
         assert.equal(await storedContract(env, record.numeroControlePNCP), null);
 

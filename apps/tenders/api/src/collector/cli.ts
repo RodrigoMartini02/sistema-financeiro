@@ -5,7 +5,7 @@ import { PORTAL_API_KEY_VARIABLE, PORTAL_REQUEST_INTERVAL_VARIABLE, readSanction
 import { ComprasGovClient } from './comprasGovClient';
 import { CollectorConfigError, databaseHost, loadComprasGovSettings } from './config';
 import { contractDailyWindowCompleted, DAILY_MAX_WINDOW_DAYS, runContractReminders, runContractsBackfill, runContractsDaily } from './contractRuns';
-import { addCalendarDays, brasiliaDate } from './dates';
+import { addCalendarDays, brasiliaDate, isValidCalendarDate } from './dates';
 import { renderFederalProbeReport, runFederalProbe } from './federalProbe';
 import { runFederalCycle, runFederalLoad } from './federalRuns';
 import { errorMessage } from './logger';
@@ -215,15 +215,6 @@ const MAX_BACKFILL_MINUTES = 600;
 
 function isCliCommandName(value: string): value is CliCommandName {
   return (CLI_COMMANDS as readonly string[]).includes(value);
-}
-
-function isValidCalendarDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return false;
-  }
-  const [year, month, day] = value.split('-').map(Number);
-  const date = new Date(Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1));
-  return date.toISOString().slice(0, 10) === value;
 }
 
 function readPositiveInteger(value: string, option: string, max: number): number {

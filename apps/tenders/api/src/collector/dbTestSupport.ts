@@ -153,6 +153,7 @@ export function createTestCollectorContext(
   tx: TendersDb,
   options: {
     contractsFetch: FakePncpFetch;
+    noticesFetch?: FakePncpFetch;
     termsFetch?: FakePncpFetch;
     /** Resultados do Compras.gov.br; sem ela, qualquer pedido falha ("pedido inesperado"). */
     resultsFetch?: FakePncpFetch;
@@ -178,7 +179,7 @@ export function createTestCollectorContext(
   return {
     db: tx,
     pool: localTestPool(),
-    pncp: new PncpClient({ ...clientOptions, fetch: fakeFetch(unexpected) }),
+    pncp: new PncpClient({ ...clientOptions, fetch: fakeFetch(options.noticesFetch ?? unexpected) }),
     contractsPncp: new PncpClient({ ...clientOptions, pageSize: 500, fetch: fakeFetch(options.contractsFetch) }),
     termsPncp: new PncpClient({
       ...clientOptions,

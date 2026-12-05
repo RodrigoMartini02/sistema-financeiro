@@ -15,8 +15,8 @@ import { notifyExpiringDocuments } from './documentNotifications';
 import { errorMessage, type CollectorLogger } from './logger';
 import { mapPncpRecord, type TenderNoticeRow } from './mapping';
 import { notifyChangedNotices, notifyNewNotices, notifyNewNoticesCollectedSince, notifyUpcomingDeadlines } from './notifications';
-import { PncpRequestError, type PncpClient, type PncpEndpoint, type PncpQueryParams } from './pncpClient';
-import { firstMissingDay, nextDailyQueryWindow, recordedQueryWindows, type QueryWindow, type RecordedQueryWindow } from './queryWindows';
+import { PNCP_UNAVAILABLE, PncpRequestError, pncpQueryIssue, type PncpClient, type PncpEndpoint, type PncpQueryIssue, type PncpQueryParams } from './pncpClient';
+import { firstMissingDay, nextDailyQueryWindow, pendingQueryWindows, recordedQueryWindows, splitQueryWindow, type QueryWindow, type RecordedQueryWindow } from './queryWindows';
 import type { CollectorResourceBudget } from './resourceBudget';
 import {
   COLLECTOR_LOCK_KEYS,
@@ -62,6 +62,19 @@ export type RunOutcome =
 const MAX_ERROR_DETAILS = 50;
 const DAILY_NOTICE_WINDOW_DAYS = 7;
 const NOTICE_CHANGE_ENDPOINTS = ['publicacao', 'atualizacao'] as const;
+const PNCP_RECOVERY_DELAY_MS = 15 * 60_000;
+
+export function deferPncpQueries(tally: RunTally, now: Date): void {
+  tally.details['pncpRetryAfter'] = new Date(now.getTime() + PNCP_RECOVERY_DELAY_MS).toISOString();
+}
+
+export async function pncpQueriesDeferred(context: CollectorContext, type: 'INCREMENTAL' | 'CONTRATOS_DIARIA'): Promise<boolean> {
+  const [run] = await context.db.select({ id: tenderCollectionRuns.id }).from(tenderCollectionRuns)
+    .where(and(eq(tenderCollectionRuns.type, type), ne(tenderCollectionRuns.status, 'EXECUTANDO'),
+      sql`${tenderCollectionRuns.details} @> ${JSON.stringify({ coverage: context.config.coverage })}::jsonb`,
+      sql`${tenderCollectionRuns.details}->>'pncpRetryAfter' > ${context.now().toISOString()}`)).limit(1);
+  return run !== undefined;
+}
 
 /** Contadores de uma execução. Erros vão para os detalhes até um limite, e o excedente só é contado. */
 export class RunTally {
@@ -70,6 +83,7 @@ export class RunTally {
   updatedCount = 0;
   notificationCount = 0;
   errorCount = 0;
+  incomplete = false;
   readonly details: CollectionRunDetails = {};
   private readonly errors: Array<Record<string, unknown>> = [];
   private omittedErrors = 0;
@@ -94,10 +108,10 @@ export class RunTally {
     this.omittedErrors += 1;
   }
 
-  /** Sem erro: sucesso. Com erro mas com registros lidos: parcial. Só erros: falha. */
+  /** Uma etapa planejada pode ficar parcial mesmo sem erro, por exemplo ao chegar ao prazo. */
   resolveStatus(): CollectionRunStatus {
     if (this.errorCount === 0) {
-      return 'SUCESSO';
+      return this.incomplete ? 'PARCIAL' : 'SUCESSO';
     }
     return this.recordsRead > 0 ? 'PARCIAL' : 'FALHA';
   }
@@ -241,15 +255,19 @@ async function collectQuery(
   archive: RunArchive,
   query: CollectionQuery,
   options: { keepHistory?: boolean; notifySince?: string; suppressNotifications?: boolean; deadlineAt?: number; maxPages?: number },
-): Promise<boolean> {
+): Promise<PncpQueryIssue | 'time' | null> {
   const nowInBrasilia = brasiliaDateTime(context.now());
   const skipped: Record<NoticeSkipReason, number> = { withoutDeadline: 0, closed: 0 };
+  const pages = context.pncp.pages(query.endpoint, query.params, { maxPages: options.maxPages, verifyComplete: options.keepHistory });
 
   try {
-    for await (const page of context.pncp.pages(query.endpoint, query.params, { maxPages: options.maxPages, verifyComplete: options.keepHistory })) {
+    while (true) {
       if (options.deadlineAt !== undefined && context.now().getTime() >= options.deadlineAt) {
-        return false;
+        return 'time';
       }
+      const next = await pages.next();
+      if (next.done) break;
+      const page = next.value;
       tally.recordsRead += page.records.length;
       const rows: TenderNoticeRow[] = [];
       const rawByControlNumber = new Map<string, unknown>();
@@ -294,20 +312,26 @@ async function collectQuery(
         inserted: result.insertedIds.length,
         updated: result.updatedIds.length,
       });
+      if (page.remainingPages <= 0 || page.records.length === 0) break;
     }
   } catch (error) {
     if (!(error instanceof PncpRequestError)) {
       throw error;
     }
-    tally.addError({ kind: 'request', params: query.params, ...error.details, message: error.message });
+    const issue = pncpQueryIssue(error);
+    if (!options.keepHistory || issue !== 'pagination' || query.params['dataInicial'] === query.params['dataFinal']) {
+      tally.addError({ kind: 'request', params: query.params, ...error.details, message: error.message });
+    }
     context.logger.warn('Consulta ao PNCP interrompida', { endpoint: query.endpoint, params: query.params, error });
-    return false;
+    return issue;
+  } finally {
+    await pages.return(undefined);
   }
 
   for (const reason of Object.keys(skipped) as NoticeSkipReason[]) {
     tally.addDetailCount(SKIP_DETAIL_KEYS[reason], skipped[reason]);
   }
-  return true;
+  return null;
 }
 
 /** Data final da varredura: hoje (Brasília) + PNCP_HORIZON_DAYS, no formato do PNCP. */
@@ -340,60 +364,91 @@ export function runIncremental(context: CollectorContext, options: NoticeIncreme
     const coverage = context.config.coverage;
     tally.details['operation'] = operation;
     tally.details['source'] = 'pncp';
-    const history = await context.db.select({ details: tenderCollectionRuns.details })
+    const history = await context.db.select({
+      queries: sql<unknown>`${tenderCollectionRuns.details}->'queries'`,
+      operation: sql<string | null>`${tenderCollectionRuns.details}->>'operation'`,
+    })
       .from(tenderCollectionRuns)
       .where(and(eq(tenderCollectionRuns.type, 'INCREMENTAL'), ne(tenderCollectionRuns.status, 'EXECUTANDO'),
-        sql`${tenderCollectionRuns.details} @> ${JSON.stringify({ operation, source: 'pncp', coverage })}::jsonb`));
-    const byKey = new Map<string, RecordedQueryWindow[]>();
+        sql`${tenderCollectionRuns.details} @> ${JSON.stringify({ source: 'pncp', coverage })}::jsonb`));
+    const byKey = new Map<string, Array<RecordedQueryWindow & { daily: boolean }>>();
     for (const row of history) {
-      for (const window of recordedQueryWindows(row.details)) {
+      for (const window of recordedQueryWindows(row)) {
         const windows = byKey.get(window.key) ?? [];
-        windows.push(window);
+        windows.push({ ...window, daily: row.operation === 'daily' });
         byKey.set(window.key, windows);
       }
     }
     const modalities = coverage === 'municipal' ? TENDER_MODALITY_IDS : context.config.pncp.modalities;
     const queries = NOTICE_CHANGE_ENDPOINTS.flatMap((endpoint) => queriesByModalityAndState(context.config, endpoint, {}, modalities));
     const yesterday = addCalendarDays(today, -1);
-    const planned = queries.flatMap((query) => {
+    const queriesByKey = new Map<string, CollectionQuery>();
+    const planned = queries.flatMap((query): Array<RecordedQueryWindow & { stoppedBy?: PncpQueryIssue | 'time' }> => {
       const key = ['pncp', query.endpoint, query.params['codigoModalidadeContratacao'], query.params['uf'] ?? '*'].join('/');
+      queriesByKey.set(key, query);
       const previous = byKey.get(key) ?? [];
       const confirmed = previous.filter(({ completed }) => completed);
       let window: QueryWindow;
       if (options.historicalWindow) {
         window = options.historicalWindow;
-        if (firstMissingDay(window.from, confirmed) > window.to) return [];
       } else if (options.historyFrom) {
         const from = firstMissingDay(options.historyFrom, confirmed);
         if (from > yesterday) return [];
         const end = addCalendarDays(from, DAILY_NOTICE_WINDOW_DAYS - 1);
         window = { from, to: end < yesterday ? end : yesterday };
       } else {
-        window = nextDailyQueryWindow(today, previous, DAILY_NOTICE_WINDOW_DAYS);
+        window = nextDailyQueryWindow(today, previous.filter(({ daily }) => daily), DAILY_NOTICE_WINDOW_DAYS, confirmed);
       }
-      const detail: RecordedQueryWindow = { key, ...window, completed: false };
-      return [{ query, detail }];
-    }).sort((left, right) => left.detail.from.localeCompare(right.detail.from));
-    tally.details['queries'] = planned.map(({ detail }) => detail);
+      // O dia atual e o anterior continuam sujeitos à sobreposição da rotina diária.
+      const covered = operation === 'daily'
+        ? confirmed.filter(({ from }) => from < yesterday).map((range) => ({ ...range, to: range.to < yesterday ? range.to : addCalendarDays(yesterday, -1) }))
+        : confirmed;
+      return pendingQueryWindows(window, covered).map((range) => ({ key, ...range, completed: false }));
+    }).sort((left, right) => left.from.localeCompare(right.from));
+    tally.details['queries'] = planned;
+    if (planned.length > 0 && await pncpQueriesDeferred(context, 'INCREMENTAL')) {
+      tally.details['stoppedBy'] = PNCP_UNAVAILABLE;
+      tally.incomplete = true;
+      return;
+    }
     const eligible: RecordedQueryWindow[] = [];
-    for (const { query, detail } of planned) {
+    for (let index = 0; index < planned.length;) {
       if (options.deadlineAt !== undefined && context.now().getTime() >= options.deadlineAt) {
+        tally.details['stoppedBy'] = 'time';
         break;
       }
+      const detail = planned[index]!;
+      const query = queriesByKey.get(detail.key)!;
       const params = { ...query.params, dataInicial: toPncpDate(detail.from), dataFinal: toPncpDate(detail.to) };
-      if (await collectQuery(context, tally, archive, { ...query, params }, {
+      const issue = await collectQuery(context, tally, archive, { ...query, params }, {
         keepHistory: true,
         notifySince: addCalendarDays(today, -1),
         suppressNotifications: operation === 'history',
         deadlineAt: options.deadlineAt,
-      })) {
-        eligible.push(detail);
+      });
+      const halves = issue === 'pagination' ? splitQueryWindow(detail) : null;
+      if (halves) {
+        tally.addDetailCount('paginationSplits', 1);
+        planned.splice(index, 1, ...halves.map((range) => ({ key: detail.key, ...range, completed: false })));
+        continue;
       }
+      if (issue === null) {
+        eligible.push(detail);
+      } else {
+        detail.stoppedBy = issue;
+        if (issue === PNCP_UNAVAILABLE) deferPncpQueries(tally, context.now());
+        if (issue === PNCP_UNAVAILABLE || issue === 'time') {
+          tally.details['stoppedBy'] = issue;
+          break;
+        }
+      }
+      index += 1;
     }
     await archive.flush();
     if ((archive.summary()?.failures ?? 0) === 0) {
       for (const detail of eligible) detail.completed = true;
     }
+    tally.incomplete = planned.some(({ completed }) => !completed);
   });
 }
 

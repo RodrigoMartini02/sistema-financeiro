@@ -45,6 +45,10 @@ export function addCalendarDays(date: string, days: number): string {
   return shifted.toISOString().slice(0, 10);
 }
 
+export function isValidCalendarDate(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && addCalendarDays(value, 0) === value;
+}
+
 /** AAAA-MM-DD → AAAAMMDD, o formato dos parâmetros de data da API do PNCP. */
 export function toPncpDate(date: string): string {
   return date.replaceAll('-', '');
