@@ -7,6 +7,8 @@ import { tenderDetailCache, tenderNotices } from '../db/schema';
 import type { DetailCacheType } from '../domains';
 import { toBrasiliaIso } from './dates';
 import { tcePePdfLink } from '../collector/tcePeSource';
+import { tceMaPdfLink } from '../collector/tceMaSource';
+import { isSacopDetailLink } from '../collector/tceMaSacopSource';
 import { isPetropolisSourceDetail, readMunicipalDocumentLinks } from './municipalDocuments';
 
 // Itens e arquivos de um edital, buscados na API principal do PNCP quando a
@@ -201,9 +203,9 @@ async function readNoticeDetailList(
   const empty = { records: [], foundOnPncp: false, hasMore: false, stale: false, fetchedAt: null, pncpLink: notice.pncpLink };
   if (notice.pncpControlNumber === null) {
     if (type !== 'ARQUIVOS') return empty;
-    const pdf = tcePePdfLink(notice.sourceLink);
-    const links = pdf ? [pdf] : await readMunicipalDocumentLinks(notice.sourceLink ?? '');
-    if (links.length === 0 && !isPetropolisSourceDetail(notice.sourceLink)) return empty;
+    const pdf = tcePePdfLink(notice.sourceLink) ?? tceMaPdfLink(notice.sourceLink);
+    const links = pdf ? [pdf] : await readMunicipalDocumentLinks(notice.sourceLink);
+    if (links.length === 0 && !isPetropolisSourceDetail(notice.sourceLink) && !isSacopDetailLink(notice.sourceLink, 'notices')) return empty;
     return {
       ...empty,
       foundInSource: true,

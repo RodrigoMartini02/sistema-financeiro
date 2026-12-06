@@ -18,9 +18,9 @@ import { parseMunicipalRefresh } from './municipalSchedule';
 import { mapMunicipalContract, municipalWindowKey } from './municipalSources';
 
 /** ZIP sem compressão com uma única tabela, sem depender de arquivos externos. */
-function zipCsv(filename: string, csv: string): Buffer {
+function zipTable(filename: string, contents: string): Buffer {
   const name = Buffer.from(filename);
-  const data = Buffer.from(csv);
+  const data = Buffer.from(contents);
   const local = Buffer.alloc(30);
   local.writeUInt32LE(0x04034b50, 0);
   local.writeUInt16LE(20, 4);
@@ -67,7 +67,7 @@ describe('atualização versionada da fonte municipal', { skip: databaseTestsSki
         const csv = notice
           ? `CD_ORGAO,ANO_LICITACAO,NR_LICITACAO,CD_TIPO_MODALIDADE,DS_OBJETO\n45601,2025,848484,1,Edital ${version}\n`
           : `CD_ORGAO,ANO_CONTRATO,NR_CONTRATO,TP_INSTRUMENTO,DS_OBJETO,VL_CONTRATO,ANO_LICITACAO,NR_LICITACAO,CD_TIPO_MODALIDADE\n45601,2025,848484,C,Contrato ${version},100,2025,848484,1\n`;
-        return new Response(new Uint8Array(zipCsv(notice ? 'licitacao.csv' : 'contrato.csv', csv)), { headers: { etag } });
+        return new Response(new Uint8Array(zipTable(notice ? 'licitacao.csv' : 'contrato.csv', csv)), { headers: { etag } });
       });
       const context = createTestCollectorContext(db, {
         contractsFetch: () => { throw new Error('PNCP fora do teste'); },
@@ -141,5 +141,93 @@ describe('atualização versionada da fonte municipal', { skip: databaseTestsSki
       assert.equal(contractCoverage.sources.find(({ id }) => id === 'tce-rs')?.status, 'partial');
       assert.ok(noticeCoverage.sources.find(({ id }) => id === 'tce-rs')?.confirmedAt);
     }));
+  });
+
+  test('grava e revisa mais de um lote de editais sem recriar IDs após a carga local', async (t) => {
+    await withRollback(async (db) => {
+      const [item] = parseMunicipalRefresh('tce-pr:4100103:2022@10080', new Date());
+      const window = item!.window;
+      const { storage } = createMemoryStorage();
+      let revision = 1;
+      t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => {
+        assert.equal(input, 'https://pit.tce.pr.gov.br/Arquivos/2022/2022_410010_Licitacao.zip');
+        const etag = `"v${revision}"`;
+        if (new Headers(init.headers).get('if-none-match') === etag) return new Response(null, { status: 304 });
+        const rows = Array.from({ length: 501 }, (_, index) => {
+          const version = index < 500 ? revision : 1;
+          return `<Licitacao cdIBGE="410010" nrAnoLicitacao="2022" idPessoa="42" idLicitacao="${index + 1}" nrLicitacao="${index + 1}" dsObjeto="Objeto ${version}" dtEdital="2022-01-0${version}T00:00:00"/>`;
+        });
+        const zip = zipTable('2022_410010_Licitacao.xml', `<root>${rows.join('')}</root>`);
+        const prefix = zip.subarray(0, 65_536);
+        const range = new Headers(init.headers).get('range');
+        if (range === 'bytes=0-65535') {
+          return new Response(new Uint8Array(prefix), {
+            status: 206, headers: { etag, 'content-range': `bytes 0-${prefix.length - 1}/${zip.length}` },
+          });
+        }
+        const match = /^bytes=(\d+)-(\d+)$/.exec(range ?? '');
+        assert.ok(match);
+        const [, start, end] = match;
+        assert.equal(Number(start), prefix.length);
+        assert.equal(new Headers(init.headers).get('if-range'), etag);
+        return new Response(new Uint8Array(zip.subarray(Number(start), Number(end) + 1)), {
+          status: 206, headers: { etag, 'content-range': `bytes ${start}-${end}/${zip.length}` },
+        });
+      });
+      const context = createTestCollectorContext(db, {
+        contractsFetch: () => { throw new Error('PNCP fora do teste'); }, storage,
+      });
+      const read = () => db.select({ id: tenderNotices.id, title: tenderNotices.procurementObject, date: tenderNoticeSourceRefs.sourceDate,
+        nativeId: tenderNoticeSourceRefs.nativeId }).from(tenderNoticeSourceRefs)
+        .innerJoin(tenderNotices, eq(tenderNoticeSourceRefs.noticeId, tenderNotices.id))
+        .where(eq(tenderNoticeSourceRefs.source, 'tce-pr')).orderBy(tenderNotices.id);
+
+      const start = Date.now();
+      const initial = await runMunicipalHistory(context, window, 'notices');
+      assert.ok(!initial.skipped && initial.details['completed'] === true, JSON.stringify(initial));
+      assert.equal(initial.newCount, 501);
+      const before = await read();
+      assert.equal(before.length, 501);
+      assert.equal(new Set(before.map(({ id }) => id)).size, 501);
+      revision = 2;
+      const updated = await runMunicipalHistory(context, window, 'notices', Infinity, { cadenceMinutes: 10_080, version: { etag: '"v1"' } });
+      assert.ok(!updated.skipped && updated.details['completed'] === true, JSON.stringify(updated));
+      assert.equal(updated.newCount, 0);
+      assert.equal(updated.updatedCount, 500);
+      const afterUpdate = await read();
+      assert.deepEqual(afterUpdate.map(({ id, nativeId }) => ({ id, nativeId })), before.map(({ id, nativeId }) => ({ id, nativeId })));
+      assert.equal(afterUpdate.filter(({ title, date }) => title === 'Objeto 2' && date === '2022-01-02').length, 500);
+      const unchanged = await runMunicipalHistory(context, window, 'notices', Infinity, { cadenceMinutes: 10_080, version: { etag: '"v2"' }, records: 501 });
+      assert.ok(!unchanged.skipped && unchanged.details['unchangedVersion'] === true);
+      assert.equal(unchanged.updatedCount, 0);
+      t.diagnostic(`501 novos editais, 500 revisões e resposta 304 em ${Date.now() - start} ms no PostgreSQL isolado.`);
+    });
+  });
+
+  test('o cron aproveita a cadência da última carga local em fonte sem versão HTTP', async (t) => {
+    await withRollback(async (db) => {
+      let now = new Date();
+      const queue = parseMunicipalRefresh('tce-ma:2107308:2022@60', now);
+      const window = queue[0]!.window;
+      const { storage } = createMemoryStorage();
+      let requests = 0;
+      t.mock.method(globalThis, 'fetch', async () => {
+        requests += 1;
+        return Response.json({ content: [], totalElements: 0, totalPages: 0, number: 0, numberOfElements: 0, size: 100 });
+      });
+      const context = createTestCollectorContext(db, {
+        contractsFetch: () => { throw new Error('PNCP fora do teste'); }, storage, now: () => now,
+      });
+      context.config.municipalRefresh = queue;
+      for (const dataset of ['notices', 'contracts'] as const) {
+        const history = await runMunicipalHistory(context, window, dataset);
+        assert.ok(!history.skipped && history.details['completed'] === true);
+      }
+      assert.deepEqual(await runDueMunicipalRefresh(context, now.getTime() + 60_000), { attempted: 0, failed: 0 });
+      assert.equal(requests, 2);
+      now = new Date(now.getTime() + 120 * 60_000);
+      assert.deepEqual(await runDueMunicipalRefresh(context, now.getTime() + 60_000), { attempted: 2, failed: 0 });
+      assert.equal(requests, 4);
+    });
   });
 });

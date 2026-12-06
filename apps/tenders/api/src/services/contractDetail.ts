@@ -2,7 +2,8 @@ import { and, eq } from 'drizzle-orm';
 import { RequestInputError } from '../utils/requestInput';
 import type { TendersDb } from '../collector/database';
 import type { ContractTermSummary } from '../collector/contractMapping';
-import { MunicipalSource, parseTceRsNoticeReference } from '../collector/municipalSources';
+import { parseMunicipalNoticeReference } from '../collector/municipalSources';
+import { isSacopDetailLink, readSacopDocuments } from '../collector/tceMaSacopSource';
 import { PURCHASE_CONTROL_NUMBER, contractOriginOf, isContractKey, type ContractOrigin } from '../contractStore/layout';
 import { contractExists, readContract } from '../contractStore/queries';
 import { tenderContractFavorites, tenderNotices, tenderNoticeSourceRefs } from '../db/schema';
@@ -112,10 +113,12 @@ function favoriteOf(requester: SearchRequester, key: string) {
 }
 
 /** Compra de origem do contrato na base de editais, pela referência oficial da fonte. */
-async function readOriginNoticeId(db: TendersDb, purchaseControlNumber: string | null, tceRsNoticeId: string | null): Promise<number | null> {
-  if (tceRsNoticeId) {
+async function readOriginNoticeId(db: TendersDb, purchaseControlNumber: string | null,
+  municipalReference: ReturnType<typeof parseMunicipalNoticeReference>,
+): Promise<number | null> {
+  if (municipalReference) {
     const [reference] = await db.select({ id: tenderNoticeSourceRefs.noticeId }).from(tenderNoticeSourceRefs)
-      .where(and(eq(tenderNoticeSourceRefs.source, MunicipalSource.TceRs), eq(tenderNoticeSourceRefs.nativeId, tceRsNoticeId)))
+      .where(and(eq(tenderNoticeSourceRefs.source, municipalReference.source), eq(tenderNoticeSourceRefs.nativeId, municipalReference.nativeId)))
       .limit(1);
     return reference?.id ?? null;
   }
@@ -150,12 +153,17 @@ export async function getContractDetail(context: ContractContext, requester: Sea
   }
 
   const origin = contractOriginOf(data.pncpControlNumber);
-  const tceRsNoticeId = origin === 'MUNICIPAL' ? parseTceRsNoticeReference(data.purchaseControlNumber) : null;
-  const purchaseControlNumber = tceRsNoticeId ? null : data.purchaseControlNumber;
-  const [originNoticeId, isFavorite] = await Promise.all([
-    readOriginNoticeId(context.db, purchaseControlNumber, tceRsNoticeId),
+  const municipalReference = origin === 'MUNICIPAL' ? parseMunicipalNoticeReference(data.purchaseControlNumber) : null;
+  const purchaseControlNumber = municipalReference ? null : data.purchaseControlNumber;
+  const sacopLink = isSacopDetailLink(data.sourceLink, 'contracts') ? data.sourceLink : null;
+  const [originNoticeId, isFavorite, originalFile] = await Promise.all([
+    readOriginNoticeId(context.db, purchaseControlNumber, municipalReference),
     isFavoriteOf(context.db, requester, key),
+    sacopLink ? readSacopDocuments(sacopLink, 'contracts')
+      .then((files) => files.find(({ kind }) => /^(?:contrato|termo de contrato|instrumento contratual|carta-contrato)$/i.test(kind?.trim() ?? ''))?.url)
+      .catch(() => undefined) : undefined,
   ]);
+  const sourceLink = originalFile ?? data.sourceLink;
   const toNumber = (value: string | null) => (value === null ? null : Number(value));
   return {
     pncpControlNumber: data.pncpControlNumber,
@@ -193,7 +201,7 @@ export async function getContractDetail(context: ContractContext, requester: Sea
     pncpUpdatedAt: toBrasiliaIso(data.pncpUpdatedAt),
     lastCollectedAt: toBrasiliaIso(data.lastCollectedAt),
     pncpLink: contractPncpLink(data.pncpControlNumber, data.agencyCnpj, data.contractYear, data.contractSequence),
-    ...(data.sourceLink ? { sourceLink: data.sourceLink } : {}),
+    ...(sourceLink ? { sourceLink } : {}),
     ...(data.sourceDate ? { sourceDate: data.sourceDate } : {}),
     origin,
     originNoticeId,

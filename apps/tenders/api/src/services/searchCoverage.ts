@@ -2,7 +2,7 @@ import { MUNICIPAL_SPHERE, type CatalogSphere } from '../config/coverage';
 import type { TendersDb } from '../collector/database';
 import { brasiliaDate } from '../collector/dates';
 import { readMunicipalProgress, REFRESH_OPERATION } from '../collector/municipalProgress';
-import { MunicipalSource, municipalSourceProfiles, type MunicipalDataset } from '../collector/municipalSources';
+import { municipalSourceProfiles, type MunicipalDataset } from '../collector/municipalSources';
 import { IBGE_MUNICIPALITIES } from './domainLists';
 
 const PNCP_PAGES = { notices: 'editais', contracts: 'contratos' } as const;
@@ -40,7 +40,8 @@ export async function readSearchCoverage(db: TendersDb, scope: SearchCoverageSco
   const municipality = IBGE_MUNICIPALITIES.find((city) => city.code === scope.municipality);
   if (scope.sphere !== MUNICIPAL_SPHERE || !municipality) return { sources: [pncp] };
 
-  const profiles = Object.entries(municipalSourceProfiles).filter(([, profile]) => profile.covers(municipality));
+  const profiles = Object.entries(municipalSourceProfiles).filter(([, profile]) => profile.covers(municipality) &&
+    (scope.year === undefined || profile.throughYear === undefined || scope.year <= profile.throughYear));
   if (!scope.year) {
     const sources = profiles.map(([id, profile]): SearchCoverageSource => ({
       id, label: profile.label, url: profile.url, status: 'unknown', confirmedAt: null,
@@ -70,7 +71,7 @@ export async function readSearchCoverage(db: TendersDb, scope: SearchCoverageSco
     });
     return {
       id, label: profile.label, url: profile.url, confirmedAt: lastConfirmed,
-      status: lastAttempts.length === 0 ? 'unknown' : coverageStatus({ confirmed: known.length, unavailable, municipalityWide: id !== MunicipalSource.TceRs,
+      status: lastAttempts.length === 0 ? 'unknown' : coverageStatus({ confirmed: known.length, unavailable, municipalityWide: !profile.requiresAgency,
         partial: hasIncomplete || (scope.year === currentYear && known.length > 0 && !fresh) }),
     };
   });

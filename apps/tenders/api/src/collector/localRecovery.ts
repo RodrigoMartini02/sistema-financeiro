@@ -4,6 +4,7 @@ import { collectionStopReason } from './blockTime';
 import { DAILY_MAX_WINDOW_DAYS, contractDailyWindowCompleted, runContractsDaily } from './contractRuns';
 import { addCalendarDays, brasiliaDate } from './dates';
 import { readMunicipalHistoryQueue, runMunicipalHistory } from './municipalRuns';
+import { interleaveMunicipalSources } from './municipalSchedule';
 import type { MunicipalWindow } from './municipalSources';
 import type { QueryWindow } from './queryWindows';
 import { COLLECTOR_LOCK_KEYS, tryAcquireCollectorLock } from './repository';
@@ -94,7 +95,9 @@ export async function runLocalRecovery(context: CollectorContext, options: Local
   if (options.apply && !lock) throw new Error('Há outra rotina de coleta ativa. Tente novamente após a conclusão.');
   try {
     const queue = await readMunicipalHistoryQueue(scoped, options.historyWindows);
-    const pending = queue.filter(({ confirmed }) => !confirmed).sort((a, b) => a.lastAttempt - b.lastAttempt);
+    const pending = interleaveMunicipalSources(
+      queue.filter(({ confirmed }) => !confirmed).sort((a, b) => a.lastAttempt - b.lastAttempt),
+    );
     context.logger.info('Plano da recuperação local', {
       apply: options.apply, scope, windows, maxMinutes: options.maxMinutes,
       historicalConfirmed: queue.length - pending.length,

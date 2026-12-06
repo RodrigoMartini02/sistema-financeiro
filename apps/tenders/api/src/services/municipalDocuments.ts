@@ -1,4 +1,5 @@
 import { PETROPOLIS_PORTAL } from '../collector/municipalSources';
+import { isSacopDetailLink, readSacopDocuments } from '../collector/tceMaSacopSource';
 import { RequestInputError } from '../utils/requestInput';
 
 const portal = new URL(PETROPOLIS_PORTAL);
@@ -23,9 +24,10 @@ export function municipalPdfLinksFromHtml(html: string): string[] {
 }
 
 /** Links públicos resolvidos sob demanda no portal oficial, sem espelhar os PDFs. */
-export async function readMunicipalDocumentLinks(link: string, fetcher: typeof fetch = fetch): Promise<string[]> {
-  if (!isPetropolisSourceDetail(link)) return [];
+export async function readMunicipalDocumentLinks(link: string | null, fetcher: typeof fetch = fetch): Promise<string[]> {
   try {
+    if (isSacopDetailLink(link, 'notices')) return (await readSacopDocuments(link, 'notices', fetcher)).map(({ url }) => url);
+    if (!isPetropolisSourceDetail(link)) return [];
     const response = await fetcher(link, { signal: AbortSignal.timeout(5_000), redirect: 'error' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return municipalPdfLinksFromHtml(await response.text());

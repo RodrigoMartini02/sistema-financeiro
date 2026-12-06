@@ -24,7 +24,7 @@ export async function readMunicipalProgress(db: TendersDb, filter: ProgressQuery
   const scope = and(
     eq(tenderCollectionRuns.type, 'MANUAL'),
     inArray(operation, filter.operation ? [filter.operation] : [...OPERATIONS]),
-    filter.windows ? inArray(window, filter.windows) : undefined,
+    filter.windows ? sql`${window} = ANY(${sql.param(filter.windows)}::text[])` : undefined,
     filter.municipality ? eq(sql`${details}->>'municipality'`, filter.municipality) : undefined,
     filter.dataset ? eq(dataset, filter.dataset) : undefined,
     filter.year ? eq(sql`${details}->>'year'`, String(filter.year)) : undefined,

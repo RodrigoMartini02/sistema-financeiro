@@ -1,18 +1,20 @@
 import { collectionStopReason } from './blockTime';
 import { HISTORY_OPERATION, MUNICIPAL_DATASETS, readMunicipalProgress, REFRESH_OPERATION } from './municipalProgress';
 import { runMunicipalHistory } from './municipalRuns';
-import type { MunicipalRefreshWindow } from './municipalSchedule';
+import { interleaveMunicipalSources, type MunicipalRefreshWindow } from './municipalSchedule';
 import { municipalWindowKey } from './municipalSources';
 import type { CollectorContext } from './runs';
-import type { SourceVersion } from './tceRsSource';
+import type { SourceVersion } from './municipalSourceIo';
 
 const MINUTE_MS = 60_000;
 const RETRY_MINUTES = 60;
+const MAX_RETRY_MINUTES = 1_440;
 
 export interface RefreshProgress {
   attemptedAt?: string | null;
   confirmedAt?: string | null;
   failed?: boolean;
+  failedAttempts?: number;
   version?: SourceVersion;
   records?: number;
 }
@@ -20,16 +22,19 @@ export interface RefreshProgress {
 export function dueMunicipalRefresh(
   queue: readonly MunicipalRefreshWindow[], progress: ReadonlyMap<string, RefreshProgress>, now: Date,
 ) {
-  return queue.flatMap((item) => MUNICIPAL_DATASETS.map((dataset) => {
+  const due = queue.flatMap((item) => MUNICIPAL_DATASETS.map((dataset) => {
     const key = `${municipalWindowKey(item.window)}/${dataset}`;
     const state = progress.get(key);
     const attempted = state?.attemptedAt ? Date.parse(state.attemptedAt) : 0;
     const confirmed = state?.confirmedAt ? Date.parse(state.confirmedAt) : 0;
-    const retry = state?.failed ? attempted + Math.min(item.cadenceMinutes, RETRY_MINUTES) * MINUTE_MS : 0;
+    const failedAttempts = Math.min(6, Math.max(1, state?.failedAttempts ?? 1));
+    const delay = Math.min(item.cadenceMinutes, MAX_RETRY_MINUTES, RETRY_MINUTES * 2 ** (failedAttempts - 1));
+    const retry = state?.failed ? attempted + delay * MINUTE_MS : 0;
     const next = Math.max(confirmed ? confirmed + item.cadenceMinutes * MINUTE_MS : 0, retry);
     return { ...item, dataset, key, next, attempted, state };
   })).filter(({ next }) => next <= now.getTime())
     .sort((left, right) => left.next - right.next || left.attempted - right.attempted);
+  return interleaveMunicipalSources(due);
 }
 
 function sourceVersion(value: unknown): SourceVersion | undefined {
@@ -46,23 +51,30 @@ export async function runDueMunicipalRefresh(context: CollectorContext, deadline
   const { attempts, confirmed } = await readMunicipalProgress(context.db, {
     windows: queue.map(({ window }) => municipalWindowKey(window)),
   });
-  const progress = new Map<string, RefreshProgress>();
+  const latestConfirmation = new Map<string, (typeof confirmed)[number]>();
   for (const row of confirmed) {
     const key = `${row.window}/${row.dataset}`;
-    if (row.operation === HISTORY_OPERATION && progress.has(key)) continue;
+    if (row.id > (latestConfirmation.get(key)?.id ?? 0)) latestConfirmation.set(key, row);
+  }
+  const progress = new Map<string, RefreshProgress>();
+  for (const [key, row] of latestConfirmation) {
     const records = row.details['sourceRecords'];
-    // A versão histórica evita o download no primeiro ciclo. A cadência tem marco próprio.
+    const version = sourceVersion(row.details['sourceVersion']);
+    // A fonte versionada pode responder 304 no primeiro ciclo. As demais já foram lidas na carga local.
     progress.set(key, {
-      confirmedAt: row.operation === REFRESH_OPERATION ? row.finishedAt : undefined,
-      version: sourceVersion(row.details['sourceVersion']),
+      confirmedAt: row.operation === HISTORY_OPERATION && version ? undefined : row.finishedAt,
+      version,
       records: typeof records === 'number' ? records : undefined,
     });
   }
   for (const row of attempts) {
     if (row.operation !== REFRESH_OPERATION) continue;
     const key = `${row.window}/${row.dataset}`;
+    if (row.id < (latestConfirmation.get(key)?.id ?? 0)) continue;
+    const attemptsSinceSuccess = row.details['failedAttempts'];
     progress.set(key, { ...progress.get(key), attemptedAt: row.finishedAt ?? row.startedAt,
-      failed: row.status === 'FALHA' || row.details['completed'] !== true });
+      failed: row.status === 'FALHA' || row.details['completed'] !== true,
+      failedAttempts: typeof attemptsSinceSuccess === 'number' ? attemptsSinceSuccess : undefined });
   }
 
   let attempted = 0;
@@ -71,6 +83,7 @@ export async function runDueMunicipalRefresh(context: CollectorContext, deadline
     if (await collectionStopReason(context, deadlineAt)) break;
     const outcome = await runMunicipalHistory(context, item.window, item.dataset, deadlineAt, {
       cadenceMinutes: item.cadenceMinutes, version: item.state?.version, records: item.state?.records,
+      failedAttempts: item.state?.failed ? item.state.failedAttempts ?? 1 : 0,
     });
     if (outcome.skipped) continue;
     attempted += 1;

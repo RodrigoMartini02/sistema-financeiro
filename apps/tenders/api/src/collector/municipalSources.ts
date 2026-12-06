@@ -1,16 +1,25 @@
 import { TENDER_MODALITIES } from '../domains';
 import type { NewTenderNotice } from '../db/schema';
 import { IBGE_MUNICIPALITIES, type Municipality } from '../services/domainLists';
-import { MUNICIPAL_CONTRACT_KEY_PREFIX } from '../contractStore/layout';
+import { MUNICIPAL_CONTRACT_KEY_PREFIX, PURCHASE_CONTROL_NUMBER } from '../contractStore/layout';
 import type { TenderContractRow } from './contractMapping';
 import { payloadHash } from './mapping';
 import { readTcePeSource, tcePePdfLink } from './tcePeSource';
-import { readTceRsSource, tceRsDetailLink, type MunicipalSourceOptions } from './tceRsSource';
+import { readTceRsSource, tceRsDetailLink } from './tceRsSource';
+import { readTcePrSource, TCE_PR_CATALOG } from './tcePrSource';
+import { readTceCeSource, TCE_CE_SIM } from './tceCeSource';
+import { readTceMaSource, tceMaCompanyDocument, tceMaNoticeId, tceMaRecordLink, TCE_MA_MURAL } from './tceMaSource';
+import { LAST_SACOP_YEAR, readTceMaSacopSource, sacopDetailLink, sacopNoticeId, TCE_MA_SACOP } from './tceMaSacopSource';
+import type { MunicipalSourceOptions } from './municipalSourceIo';
 
 export enum MunicipalSource {
   Petropolis = 'petropolis',
   TceRj = 'tce-rj',
   TcePe = 'tce-pe',
+  TcePr = 'tce-pr',
+  TceCe = 'tce-ce',
+  TceMa = 'tce-ma',
+  TceMaSacop = 'tce-ma-sacop',
   TceRs = 'tce-rs',
 }
 
@@ -24,6 +33,7 @@ export interface MunicipalWindow {
 export interface MunicipalNotice {
   nativeId: string;
   sourceDate: string | null;
+  officialPurchaseId?: string;
   row: NewTenderNotice;
 }
 
@@ -32,7 +42,6 @@ export type MunicipalDataset = 'notices' | 'contracts';
 
 const PETROPOLIS_CODE = '3303906';
 const RIO_DE_JANEIRO_CODE = '3304557';
-const TCE_RS_NOTICE_REFERENCE = 'tce-rs:';
 export const PETROPOLIS_PORTAL = 'https://web3.petropolis.rj.gov.br/e-gov/sad/licitacoes_contratos';
 const TCE_PE_CATALOG = 'https://sistemas.tce.pe.gov.br/DadosAbertos/Exemplo!listar';
 const TCE_RJ_API = 'https://dados.tcerj.tc.br/api/v1';
@@ -42,31 +51,56 @@ const TCE_MAX_PAGES = 50;
 
 const text = (value: unknown): string | null => ['string', 'number'].includes(typeof value) ? String(value).trim() || null : null;
 const normalized = (value: string): string => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
-export const municipalSourceProfiles = {
+interface MunicipalSourceProfile {
+  label: string;
+  url: string;
+  covers: (city: Municipality) => boolean;
+  requiresAgency?: boolean;
+  throughYear?: number;
+}
+
+export const municipalSourceProfiles: Record<MunicipalSource, MunicipalSourceProfile> = {
   [MunicipalSource.Petropolis]: { label: 'Portal municipal', url: PETROPOLIS_PORTAL, covers: (city: Municipality) => city.code === PETROPOLIS_CODE },
   [MunicipalSource.TceRj]: { label: 'TCE-RJ', url: `${TCE_RJ_API}/docs`, covers: (city: Municipality) => city.state === 'RJ' && city.code !== RIO_DE_JANEIRO_CODE },
   [MunicipalSource.TcePe]: { label: 'TCE-PE', url: TCE_PE_CATALOG, covers: (city: Municipality) => city.state === 'PE' },
-  [MunicipalSource.TceRs]: { label: 'TCE-RS', url: 'https://dados.tce.rs.gov.br/dataset', covers: (city: Municipality) => city.state === 'RS' },
-} satisfies Record<MunicipalSource, { label: string; url: string; covers: (city: Municipality) => boolean }>;
+  [MunicipalSource.TcePr]: { label: 'TCE-PR', url: TCE_PR_CATALOG, covers: (city: Municipality) => city.state === 'PR' },
+  [MunicipalSource.TceCe]: { label: 'TCE-CE', url: TCE_CE_SIM, covers: (city: Municipality) => city.state === 'CE' },
+  [MunicipalSource.TceMa]: { label: 'TCE-MA SINC-Contrata', url: `${TCE_MA_MURAL}/procedimento`, covers: (city: Municipality) => city.state === 'MA' },
+  [MunicipalSource.TceMaSacop]: { label: 'TCE-MA SACOP', url: TCE_MA_SACOP, covers: (city: Municipality) => city.state === 'MA', throughYear: LAST_SACOP_YEAR },
+  [MunicipalSource.TceRs]: { label: 'TCE-RS', url: 'https://dados.tce.rs.gov.br/dataset', covers: (city: Municipality) => city.state === 'RS', requiresAgency: true },
+};
+
+export function parseMunicipalSource(value: string | undefined): MunicipalSource | undefined {
+  return Object.values(MunicipalSource).find((source) => source === value);
+}
 
 export function parseMunicipalWindow(value: string): MunicipalWindow {
   const [sourceId, code, year, agencyCode, extra] = value.split(':');
-  const source = Object.values(MunicipalSource).find((item) => item === sourceId);
+  const source = parseMunicipalSource(sourceId);
   const municipality = IBGE_MUNICIPALITIES.find((city) => city.code === code);
+  const endingYear = source && municipalSourceProfiles[source].throughYear;
   if (!source || !municipality ||
     !municipalSourceProfiles[source].covers(municipality) || !year || !/^(19|20)\d{2}$/.test(year) || extra !== undefined ||
-    (source === MunicipalSource.TceRs ? !/^\d{1,10}$/.test(agencyCode ?? '') : agencyCode !== undefined)) {
+    (endingYear !== undefined && Number(year) > endingYear) ||
+    (municipalSourceProfiles[source].requiresAgency ? !/^\d{1,10}$/.test(agencyCode ?? '') : agencyCode !== undefined)) {
     throw new Error('Use fonte:código-IBGE:ano com um município atendido. Para tce-rs, acrescente :código-do-órgão.');
   }
   return { source, municipality, year: Number(year), ...(agencyCode ? { agencyCode } : {}) };
 }
 
+export function municipalWindowsForYear(source: MunicipalSource, year: number): MunicipalWindow[] {
+  const profile = municipalSourceProfiles[source];
+  if (profile.requiresAgency || (profile.throughYear !== undefined && year > profile.throughYear)) return [];
+  return IBGE_MUNICIPALITIES.filter(profile.covers).map((municipality) => ({ source, municipality, year }));
+}
+
 export function municipalHistoryWindows(sources: readonly MunicipalSource[], lastYear: number): MunicipalWindow[] {
   const windows: MunicipalWindow[] = [];
   for (const source of new Set(sources)) {
-    if (source === MunicipalSource.TceRs) continue;
-    for (const municipality of IBGE_MUNICIPALITIES.filter(municipalSourceProfiles[source].covers)) {
-      for (let year = 2021; year <= lastYear; year += 1) windows.push({ source, municipality, year });
+    const municipalities = municipalWindowsForYear(source, 2021);
+    for (const window of municipalities) {
+      const throughYear = Math.min(lastYear, municipalSourceProfiles[source].throughYear ?? lastYear);
+      for (let year = 2021; year <= throughYear; year += 1) windows.push({ ...window, year });
     }
   }
   return windows;
@@ -152,31 +186,19 @@ function tceUrl(window: MunicipalWindow, dataset: MunicipalDataset, start: numbe
   return `${TCE_RJ_API}/${dataset === 'notices' ? 'licitacoes' : 'contratos_municipio'}?${params}`;
 }
 
-export async function* readMunicipalSource(window: MunicipalWindow, dataset: MunicipalDataset, fetcher: typeof fetch = fetch,
-  options: MunicipalSourceOptions = {},
-): AsyncGenerator<SourceRow[]> {
-  if (window.source === MunicipalSource.TceRs) {
-    yield* readTceRsSource(window, dataset, fetcher, options);
-    return;
-  }
-  if (window.source === MunicipalSource.Petropolis) {
-    const folder = dataset === 'notices' ? 'licitacoes' : 'contratos';
-    const response = await fetchSource(`${PETROPOLIS_PORTAL}/${folder}/geracsv?ano=${window.year}`, fetcher, true);
-    const bytes = await response.arrayBuffer();
-    const csv = new TextDecoder().decode(bytes);
-    const decoded = csv.includes('\uFFFD') ? new TextDecoder('windows-1252').decode(bytes) : csv;
-    const idColumn = dataset === 'notices' ? 'Licitacao.id' : 'Contrato.id';
-    if (!decoded.split('\n', 1)[0]?.split(';').includes(idColumn)) throw new Error('A origem retornou um CSV diferente do catálogo esperado.');
-    const rows = parseMunicipalCsv(decoded);
-    for (let index = 0; index < rows.length; index += TCE_PAGE_SIZE) yield rows.slice(index, index + TCE_PAGE_SIZE);
-    return;
-  }
+async function* readPetropolisSource(window: MunicipalWindow, dataset: MunicipalDataset, fetcher: typeof fetch) {
+  const folder = dataset === 'notices' ? 'licitacoes' : 'contratos';
+  const response = await fetchSource(`${PETROPOLIS_PORTAL}/${folder}/geracsv?ano=${window.year}`, fetcher, true);
+  const bytes = await response.arrayBuffer();
+  const csv = new TextDecoder().decode(bytes);
+  const decoded = csv.includes('\uFFFD') ? new TextDecoder('windows-1252').decode(bytes) : csv;
+  const idColumn = dataset === 'notices' ? 'Licitacao.id' : 'Contrato.id';
+  if (!decoded.split('\n', 1)[0]?.split(';').includes(idColumn)) throw new Error('A origem retornou um CSV diferente do catálogo esperado.');
+  const rows = parseMunicipalCsv(decoded);
+  for (let index = 0; index < rows.length; index += TCE_PAGE_SIZE) yield rows.slice(index, index + TCE_PAGE_SIZE);
+}
 
-  if (window.source === MunicipalSource.TcePe) {
-    yield* readTcePeSource(window, dataset, fetcher);
-    return;
-  }
-
+async function* readTceRjSource(window: MunicipalWindow, dataset: MunicipalDataset, fetcher: typeof fetch) {
   const previousPages = new Set<string>();
   for (let page = 0; page < TCE_MAX_PAGES; page += 1) {
     const body = await (await fetchSource(tceUrl(window, dataset, page * TCE_PAGE_SIZE), fetcher)).json() as Record<string, unknown>;
@@ -196,6 +218,39 @@ export async function* readMunicipalSource(window: MunicipalWindow, dataset: Mun
   throw new Error('O TCE-RJ ainda tem páginas pendentes neste município e ano.');
 }
 
+type MunicipalSourceReader = (window: MunicipalWindow, dataset: MunicipalDataset,
+  fetcher: typeof fetch, options: MunicipalSourceOptions) => AsyncGenerator<SourceRow[]>;
+
+const sourceReaders: Record<MunicipalSource, MunicipalSourceReader> = {
+  [MunicipalSource.Petropolis]: readPetropolisSource,
+  [MunicipalSource.TceCe]: readTceCeSource,
+  [MunicipalSource.TceMa]: readTceMaSource,
+  [MunicipalSource.TceMaSacop]: readTceMaSacopSource,
+  [MunicipalSource.TcePe]: readTcePeSource,
+  [MunicipalSource.TcePr]: readTcePrSource,
+  [MunicipalSource.TceRj]: readTceRjSource,
+  [MunicipalSource.TceRs]: readTceRsSource,
+};
+
+export function readMunicipalSource(window: MunicipalWindow, dataset: MunicipalDataset, fetcher: typeof fetch = fetch,
+  options: MunicipalSourceOptions = {},
+): AsyncGenerator<SourceRow[]> {
+  return sourceReaders[window.source](window, dataset, fetcher, options);
+}
+
+function tcePrId(window: MunicipalWindow, raw: SourceRow, field: 'idLicitacao' | 'idContrato'): string | null {
+  const agency = text(raw['idPessoa']);
+  const id = text(raw[field]);
+  return agency && id && /^\d+$/.test(agency) && /^\d+$/.test(id) ? payloadHash([window.municipality.code, agency, id]) : null;
+}
+
+function tcePrModality(raw: SourceRow): string | null {
+  const label = text(raw['dsModalidadeLicitacao']);
+  if (label === 'Processo Dispensa') return 'Dispensa';
+  if (label === 'Processo Inexigibilidade') return 'Inexigibilidade';
+  return label;
+}
+
 function tceRsNoticeId(window: MunicipalWindow, raw: SourceRow): string | null {
   const number = text(raw['NR_LICITACAO']);
   const modality = text(raw['CD_TIPO_MODALIDADE']);
@@ -204,14 +259,32 @@ function tceRsNoticeId(window: MunicipalWindow, raw: SourceRow): string | null {
     ? payloadHash([window.agencyCode, Number(year), modality, number]) : null;
 }
 
-export function parseTceRsNoticeReference(value: string | null): string | null {
-  if (!value?.startsWith(TCE_RS_NOTICE_REFERENCE)) return null;
-  const nativeId = value.slice(TCE_RS_NOTICE_REFERENCE.length);
-  return /^[a-f0-9]{64}$/.test(nativeId) ? nativeId : null;
+export function parseMunicipalNoticeReference(value: string | null) {
+  const [source, nativeId, extra] = value?.split(':') ?? [];
+  if ((source !== MunicipalSource.TceRs && source !== MunicipalSource.TceCe && source !== MunicipalSource.TceMa && source !== MunicipalSource.TceMaSacop) ||
+    !nativeId || !/^[a-f0-9]{64}$/.test(nativeId) || extra !== undefined) return null;
+  return { source, nativeId };
+}
+
+function tceCeNoticeId(window: MunicipalWindow, date: unknown, number: unknown): string | null {
+  const day = civilDay(text(date)?.slice(0, 10));
+  const process = text(number);
+  return day && process ? payloadHash([window.municipality.code, day, process]) : null;
+}
+
+function tceCeModality(raw: SourceRow): string | null {
+  const kind = raw['modalidade_processo_administrativo'];
+  if (kind === 'D') return 'Dispensa';
+  if (kind === 'I') return 'Inexigibilidade';
+  return null;
 }
 
 export function mapMunicipalNotice(window: MunicipalWindow, raw: SourceRow): MunicipalNotice | null {
+  const ce = window.source === MunicipalSource.TceCe;
+  const ma = window.source === MunicipalSource.TceMa;
+  const sacop = window.source === MunicipalSource.TceMaSacop;
   const pe = window.source === MunicipalSource.TcePe;
+  const pr = window.source === MunicipalSource.TcePr;
   const rs = window.source === MunicipalSource.TceRs;
   const original = raw;
   if (pe) {
@@ -227,6 +300,17 @@ export function mapMunicipalNotice(window: MunicipalWindow, raw: SourceRow): Mun
   }
   const portal = window.source === MunicipalSource.Petropolis;
   const municipality = window.municipality;
+  if (sacop) raw = { Objeto: raw['objeto'], NumeroEdital: raw['numeroInstrumento'], ProcessoLicitatorio: raw['numeroProcesso'],
+    Unidade: raw['unidade'], Modalidade: raw['tipoProcedimento'] };
+  if (ma) raw = { Objeto: raw['objeto'], NumeroEdital: raw['numeroProcedimento'], ProcessoLicitatorio: raw['numeroProcesso'],
+    Unidade: raw['nomeEntidadeProcedimento'], Modalidade: raw['nomeTipoProcedimento'], DataPublicacaoEdital: raw['dataPublicacao'],
+    ValorEstimado: raw['valorSigiloso'] === true ? undefined : raw['valorEstimado'] };
+  if (ce) raw = { Objeto: raw['descricao_objeto_licitacao'], ProcessoLicitatorio: raw['numero_licitacao'],
+    Modalidade: tceCeModality(raw), DataPublicacaoEdital: raw['data_publicacao_edital'],
+    ValorEstimado: raw['valor_orcado_estimado'] };
+  if (pr) raw = { Objeto: raw['dsObjeto'], NumeroEdital: raw['nrEditalOrigem'] ?? raw['nrLicitacao'],
+    Unidade: raw['nmEntidade'], Modalidade: tcePrModality(raw), DataPublicacaoEdital: text(raw['dtEdital'])?.slice(0, 10),
+    ValorEstimado: raw['vlLicitacao'] };
   if (rs) raw = { Objeto: raw['DS_OBJETO'], NumeroEdital: raw['NR_LICITACAO'], ProcessoLicitatorio: raw['NR_PROCESSO'],
     Unidade: raw['NM_ORGAO'], DataPublicacaoEdital: raw['DT_ABERTURA'], ValorEstimado: raw['VL_LICITACAO'] };
   const object = text(raw[portal ? 'Licitacao.objeto' : 'Objeto']);
@@ -234,39 +318,52 @@ export function mapMunicipalNotice(window: MunicipalWindow, raw: SourceRow): Mun
   const process = portal ? null : text(raw['ProcessoLicitatorio']);
   const unit = text(raw[portal ? 'Secretaria.nome' : 'Unidade']);
   const modality = text(raw[portal ? 'Modalidade.nome' : 'Modalidade']);
-  const day = civilDay(raw[portal ? 'Licitacao.Data' : 'DataPublicacaoEdital']);
-  const id = rs ? tceRsNoticeId(window, original)
+  const publishedDay = civilDay(raw[portal ? 'Licitacao.Data' : 'DataPublicacaoEdital']);
+  const sourceDate = publishedDay ?? (ce ? civilDay(text(original['data_realizacao_autuacao_licitacao'])?.slice(0, 10))
+    : ma ? civilDay(text(original['dataSessao'])?.slice(0, 10)) : sacop ? civilDay(original['dataAbertura']) : null);
+  const id = sacop ? sacopNoticeId(original['id']) : ma ? tceMaNoticeId(window, original['entidadeId'], original['anoProcedimento'], original['idProcedimento'])
+    : ce ? tceCeNoticeId(window, original['data_realizacao_autuacao_licitacao'], process)
+    : pr ? tcePrId(window, original, 'idLicitacao') : rs ? tceRsNoticeId(window, original)
     : pe ? text(original['CODIGOPL']) : portal ? text(raw['Licitacao.id']) :
     unit && (number || process) ? payloadHash([municipality.code, window.year, unit, modality, number, process]) : null;
   if (!id || !object || (portal && !/^\d{1,12}$/.test(id))) return null;
+  const purchase = ce ? text(original['numero_id_contratacao_pncp']) : ma ? text(original['idContratacaoPncp']) : null;
   return {
     nativeId: id,
-    sourceDate: day,
+    sourceDate,
+    ...(purchase && purchase.slice(14, 17) === '-1-' && PURCHASE_CONTROL_NUMBER.test(purchase) ? { officialPurchaseId: purchase } : {}),
     row: {
       procurementObject: object,
       agencyName: unit,
-      ...(rs ? { agencyCnpj: text(original['agencyCnpj']) } : {}),
+      ...(rs ? { agencyCnpj: text(original['agencyCnpj']) }
+        : ma || sacop ? { agencyCnpj: tceMaCompanyDocument(original[ma ? 'cnpjProcedimento' : 'cnpj']) ?? null } : {}),
       governmentSphere: 'M',
       state: municipality.state,
       cityName: municipality.name,
       cityIbgeCode: municipality.code,
       modalityId: modalityId(modality),
       modalityName: modality,
-      situationName: pe ? text(original['SITUACAOLICITACAO']) : portal ? text(raw['Situacao.nome']) : null,
+      situationName: sacop ? text(original['status']) : ma ? text(original['statusMuralStr']) : pr ? text(original['dsTipoSituacaoLicitacao'])
+        : pe ? text(original['SITUACAOLICITACAO']) : portal ? text(raw['Situacao.nome']) : null,
       purchaseYear: window.year,
       purchaseNumber: number,
       processNumber: process,
-      publishedAt: portal || pe || rs ? null : publication(civilDay(raw['DataPublicacaoOficial']) ?? day),
+      publishedAt: portal || pe || pr || rs ? null : publication(civilDay(raw['DataPublicacaoOficial']) ?? publishedDay),
       estimatedTotalValue: valueInReais(raw[portal ? 'Licitacao.valor' : 'ValorEstimado']),
-      sourceSystemLink: rs ? tceRsDetailLink(original['LINK_LICITACON_CIDADAO']) ?? municipalSourceProfiles[window.source].url
-        : pe ? tcePePdfLink(original['LinkArquivo']) ?? TCE_PE_CATALOG : portal ? documentLink('notices', id) : `${TCE_RJ_API}/docs`,
+      sourceSystemLink: sacop ? sacopDetailLink('notices', original['id']) : ma ? tceMaRecordLink('notices', original)
+        : rs ? tceRsDetailLink(original['LINK_LICITACON_CIDADAO']) ?? municipalSourceProfiles[window.source].url
+        : pe ? tcePePdfLink(original['LinkArquivo']) ?? TCE_PE_CATALOG : portal ? documentLink('notices', id) : municipalSourceProfiles[window.source].url,
       payloadHash: payloadHash(original),
     },
   };
 }
 
 export function mapMunicipalContract(window: MunicipalWindow, raw: SourceRow): TenderContractRow | null {
+  const ce = window.source === MunicipalSource.TceCe;
+  const ma = window.source === MunicipalSource.TceMa;
+  const sacop = window.source === MunicipalSource.TceMaSacop;
   const pe = window.source === MunicipalSource.TcePe;
+  const pr = window.source === MunicipalSource.TcePr;
   const rs = window.source === MunicipalSource.TceRs;
   const original = raw;
   if (pe) {
@@ -282,6 +379,21 @@ export function mapMunicipalContract(window: MunicipalWindow, raw: SourceRow): T
   }
   const portal = window.source === MunicipalSource.Petropolis;
   const municipality = window.municipality;
+  if (sacop) raw = { Objeto: raw['objeto'], NumeroContrato: raw['numeroContrato'], UnidadeGestora: raw['unidade'],
+    Contratado: raw['fornecedor'], CNPJCPFContratado: raw['cnpjFornecedor'], AnoContrato: raw['anoContrato'],
+    ValorContrato: raw['valorContrato'], ProcessoLicitatorio: raw['numeroProcesso'], DataAssinaturaContrato: raw['dataAssinatura'] };
+  if (ma) raw = { Objeto: raw['objeto'], NumeroContrato: raw['numeroContrato'], UnidadeGestora: raw['nomeEntidadeContratante'],
+    Contratado: raw['nomeContratado'], AnoContrato: raw['anoContrato'], ValorContrato: raw['valor'],
+    CNPJCPFContratado: raw['contratado'], ProcessoLicitatorio: raw['numeroProcesso'],
+    DataAssinaturaContrato: text(raw['dataAssinatura'])?.slice(0, 10), DataVencimentoContrato: text(raw['dataFim'])?.slice(0, 10) };
+  if (ce) raw = { Objeto: raw['descricao_objeto_contrato'], NumeroContrato: raw['numero_contrato'],
+    AnoContrato: text(raw['data_contrato'])?.slice(0, 4), ValorContrato: raw['valor_total_contrato'],
+    ProcessoLicitatorio: raw['numero_processo_adm'], DataAssinaturaContrato: text(raw['data_contrato'])?.slice(0, 10),
+    DataVencimentoContrato: text(raw['data_fim_vigencia_contrato'])?.slice(0, 10) };
+  if (pr) raw = { Objeto: raw['dsObjeto'], NumeroContrato: raw['nrContrato'], UnidadeGestora: raw['nmEntidade'],
+    Contratado: raw['nmContratado'], AnoContrato: raw['nrAnoContrato'], ValorContrato: raw['vlContrato'],
+    TipoContrato: raw['dsTipoAtoContrato'], CNPJCPFContratado: raw['nrDocContratado'],
+    DataAssinaturaContrato: text(raw['dtAssinatura'])?.slice(0, 10), DataVencimentoContrato: text(raw['dtFim'])?.slice(0, 10) };
   if (rs) raw = { Objeto: raw['DS_OBJETO'], NumeroContrato: raw['NR_CONTRATO'], UnidadeGestora: raw['NM_ORGAO'],
     AnoContrato: raw['ANO_CONTRATO'], ValorContrato: raw['VL_CONTRATO'], DataAssinaturaContrato: raw['DT_ASSINATURA'],
     DataVencimentoContrato: raw['DT_FINAL_VIGENCIA'], ProcessoLicitatorio: raw['NR_PROCESSO'], CNPJCPFContratado: raw['NR_DOCUMENTO'] };
@@ -297,22 +409,30 @@ export function mapMunicipalContract(window: MunicipalWindow, raw: SourceRow): T
   const supplierDocument = text(raw['CNPJCPFContratado'])?.replace(/\D/g, '') ?? '';
   const supplierCnpj = supplierDocument.length === 14 ? supplierDocument : null;
   const rsKind = text(original['TP_INSTRUMENTO']);
-  const nativeId = rs ? (number && rsKind ? payloadHash([window.agencyCode, year, rsKind, number]) : null)
+  const ceKind = text(original['tipo_contrato']);
+  const process = portal ? null : text(raw['ProcessoLicitatorio'] ?? raw['ProcessoDispensa']);
+  const nativeId = ma || sacop ? text(original['id']) : ce ? (number && signedAt && ceKind ? payloadHash([municipality.code, signedAt, ceKind, number, process]) : null)
+    : pr ? tcePrId(window, original, 'idContrato') : rs ? (number && rsKind ? payloadHash([window.agencyCode, year, rsKind, number]) : null)
     : pe ? text(original['CodigoContrato']) : portal ? text(raw['Contrato.id']) : agency && number ? payloadHash([municipality.code, year, agency, number, signedAt, supplierCnpj ?? supplier, kind, object]) : null;
-  if (!nativeId || !object || year !== window.year || (portal && !/^\d{1,12}$/.test(nativeId))) return null;
+  if (!nativeId || !object || (sacop ? !/^(19|20)\d{2}$/.test(String(year)) : year !== window.year) ||
+    (portal && !/^\d{1,12}$/.test(nativeId))) return null;
   const key = MUNICIPAL_CONTRACT_KEY_PREFIX + payloadHash([window.source, nativeId]).slice(0, 40);
-  const noticeId = rs ? tceRsNoticeId(window, original) : null;
+  const noticeId = sacop ? sacopNoticeId(original['licitacao'])
+    : ma ? tceMaNoticeId(window, original['entidadeIdProcedimento'], original['anoProcedimento'], original['idProcedimento'])
+    : ce ? tceCeNoticeId(window, original['data_autuacao_processo_adm'], process)
+    : rs ? tceRsNoticeId(window, original) : null;
   return {
     pncpControlNumber: key,
-    purchaseControlNumber: noticeId ? `${TCE_RS_NOTICE_REFERENCE}${noticeId}` : null,
+    purchaseControlNumber: noticeId ? `${window.source}:${noticeId}` : null,
     contractYear: year,
     contractSequence: portal && Number(nativeId) <= 2_147_483_647 ? Number(nativeId) : 0,
     contractNumber: number,
-    processNumber: portal ? null : text(raw['ProcessoLicitatorio'] ?? raw['ProcessoDispensa']),
-    agencyCnpj: rs ? text(original['agencyCnpj']) : null,
-    agencyName: portal || pe || rs ? agency : municipality.name,
+    processNumber: process,
+    agencyCnpj: rs ? text(original['agencyCnpj'])
+      : ma || sacop ? tceMaCompanyDocument(original[ma ? 'cnpjContratante' : 'cnpj']) ?? null : null,
+    agencyName: portal || pe || pr || rs || ce || ma || sacop ? agency : municipality.name,
     governmentSphere: 'M',
-    unitCode: portal ? null : agency?.slice(0, 30) ?? null,
+    unitCode: pr ? text(original['idPessoa']) : portal ? null : agency?.slice(0, 30) ?? null,
     unitName: portal ? agency : null,
     state: municipality.state,
     cityName: municipality.name,
@@ -327,18 +447,20 @@ export function mapMunicipalContract(window: MunicipalWindow, raw: SourceRow): T
     initialValue: valueInReais(raw[portal ? 'Contrato.valor' : 'ValorContrato']),
     globalValue: valueInReais(raw[portal ? 'Contrato.valor' : 'ValorContrato']),
     signedAt,
-    termStart: rs ? civilDay(original['DT_INICIO_VIGENCIA']) : null,
+    termStart: ma ? civilDay(text(original['dataInicio'])?.slice(0, 10)) : ce ? civilDay(text(original['data_inicio_vigencia_contrato'])?.slice(0, 10))
+      : pr ? civilDay(text(original['dtInicio'])?.slice(0, 10)) : rs ? civilDay(original['DT_INICIO_VIGENCIA']) : null,
     originalTermEnd: expiresOn,
     expiresOn,
     contractTypeId: null,
     contractTypeName: kind,
-    publishedAt: null,
+    publishedAt: ma ? publication(civilDay(text(original['dataPublicacao'])?.slice(0, 10))) : null,
     pncpUpdatedAt: null,
     pncpGlobalUpdatedAt: null,
     amendments: null,
     amendmentsReference: null,
-    sourceLink: rs ? tceRsDetailLink(original['LINK_LICITACON_CIDADAO']) ?? municipalSourceProfiles[window.source].url
-      : pe ? tcePePdfLink(original['LinkArquivo']) ?? TCE_PE_CATALOG : portal ? documentLink('contracts', nativeId) : `${TCE_RJ_API}/docs`,
+    sourceLink: sacop ? sacopDetailLink('contracts', original['id']) : ma ? tceMaRecordLink('contracts', original)
+      : rs ? tceRsDetailLink(original['LINK_LICITACON_CIDADAO']) ?? municipalSourceProfiles[window.source].url
+      : pe ? tcePePdfLink(original['LinkArquivo']) ?? TCE_PE_CATALOG : portal ? documentLink('contracts', nativeId) : municipalSourceProfiles[window.source].url,
     sourceDate,
     payloadHash: payloadHash(original),
   };
