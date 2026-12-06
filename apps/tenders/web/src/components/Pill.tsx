@@ -36,8 +36,10 @@ export function Pill({ tone = 'neutral', icon, title, children }: PillProps) {
 }
 
 const TRACKING_TONES: Record<TrackingStatus, PillTone> = {
+  INTERESSE: 'neutral',
   ANALISAR: 'brand',
   PARTICIPAR: 'success',
+  PARTICIPEI: 'success',
   DESCARTADO: 'muted',
 };
 

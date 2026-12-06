@@ -6,6 +6,7 @@ import { phraseContractCriteria } from './criteria';
 import {
   contractExists,
   countActiveContracts,
+  queryContractExpiryCounts,
   queryContractPage,
   readContract,
   readExpiringByCriteria,
@@ -79,6 +80,15 @@ test('vigentes: só quem vence de hoje em diante; "contratos" traz todos, até o
   assert.deepEqual(keys(all.rows), [key(4), key(2), key(1), key(3), key(5)], 'o vencido primeiro e o sem vencimento por último');
   assert.equal(all.rows.at(-1)?.vencimento, null);
   assert.equal(all.total, 5);
+});
+
+test('os atalhos contam as quatro janelas em lote e aplicam o recorte sem Empenho', async () => {
+  const query = await baseQuery({ expiryTo: day(6) }, { terms: ['limpeza'] });
+  const counts = await store.reader.query((connection) => queryContractExpiryCounts(connection, query, TODAY));
+  assert.deepEqual(counts.map(({ days, count }) => [days, count]), [[30, 3], [90, 3], [180, 3], [365, 3]]);
+  const withoutCommitments = await store.reader.query((connection) =>
+    queryContractExpiryCounts(connection, { ...query, excludeCommitments: true }, TODAY));
+  assert.deepEqual(withoutCommitments.map(({ count }) => count), [2, 2, 2, 2]);
 });
 
 test('total: sai da própria página quando ela é a última; senão, uma contagem', async () => {

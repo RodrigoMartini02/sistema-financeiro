@@ -5,8 +5,8 @@ import type { TendersPermissions } from './navigation';
 // navegador fecha o modal, e o endereço pode ser compartilhado. A rota antiga `/configuracoes` é a que o Mercado Pago
 // usa na volta da cobrança: ela redireciona para a página inicial com o modal aberto na Assinatura.
 
-export type SettingsItemId = 'perfil' | 'usuarios' | 'assinatura' | 'coleta';
-export type SettingsGroup = 'Empresa' | 'Conta' | 'Avançado';
+export type SettingsItemId = 'perfil' | 'usuarios' | 'assinatura' | 'notificacoes' | 'contas' | 'coleta';
+export type SettingsGroup = 'Empresa' | 'Conta' | 'Admin';
 
 export interface SettingsItem {
   id: SettingsItemId;
@@ -15,15 +15,17 @@ export interface SettingsItem {
 }
 
 /** Cada seção e a permissão de `GET /access` que a libera (a API confere de novo em cada rota). */
-const SETTINGS_ITEMS: ReadonlyArray<SettingsItem & { permission: keyof TendersPermissions }> = [
+const SETTINGS_ITEMS: ReadonlyArray<SettingsItem & { permission?: keyof TendersPermissions }> = [
   { id: 'perfil', label: 'Perfil', group: 'Empresa', permission: 'manageCompany' },
   { id: 'usuarios', label: 'Usuários', group: 'Empresa', permission: 'manageTeam' },
   { id: 'assinatura', label: 'Assinatura', group: 'Conta', permission: 'manageBilling' },
-  { id: 'coleta', label: 'Coleta', group: 'Avançado', permission: 'viewCollectionRuns' },
+  { id: 'notificacoes', label: 'Notificações', group: 'Conta' },
+  { id: 'contas', label: 'Contas habilitadas', group: 'Admin', permission: 'manageEnabledAccounts' },
+  { id: 'coleta', label: 'Coleta', group: 'Admin', permission: 'manageEnabledAccounts' },
 ];
 
 /** Ordem dos grupos no menu lateral do modal. */
-const GROUP_ORDER: readonly SettingsGroup[] = ['Empresa', 'Conta', 'Avançado'];
+const GROUP_ORDER: readonly SettingsGroup[] = ['Empresa', 'Conta', 'Admin'];
 
 /** Parâmetro da URL que abre o modal. */
 export const SETTINGS_PARAM = 'config';
@@ -33,7 +35,7 @@ export const SETTINGS_ROUTE_PATH = '/configuracoes';
 
 /** Seções que a pessoa pode ver, na ordem do menu. */
 export function visibleSettingsItems(permissions: TendersPermissions): SettingsItem[] {
-  return SETTINGS_ITEMS.filter((item) => permissions[item.permission]).map(({ id, label, group }) => ({ id, label, group }));
+  return SETTINGS_ITEMS.filter(({ permission }) => !permission || permissions[permission]).map(({ id, label, group }) => ({ id, label, group }));
 }
 
 /** As seções agrupadas para o menu lateral; grupo sem seção visível não aparece. */

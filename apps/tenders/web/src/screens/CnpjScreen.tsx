@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Building2, SearchX } from 'lucide-react';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { EmptyState } from '@ui/components/EmptyState';
 import { isValidCnpj, onlyDigits } from '@ui/utils/brazilDocuments';
 import { CnpjContractList, CnpjNoticeList, CnpjWinnersList } from '../components/CnpjLists';
@@ -9,10 +9,11 @@ import { CompetitorButton } from '../components/CompetitorButton';
 import { ContractsUpdating, LoadError, LoadingBlock } from '../components/LoadStates';
 import { Pill } from '../components/Pill';
 import { TabPanel, Tabs } from '../components/Tabs';
-import { fetchCnpjSummary } from '../services/cnpjService';
+import { fetchCnpjPartners, fetchCnpjSummary } from '../services/cnpjService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { isContractStoreUpdating, type TendersApiError } from '../services/tendersApiError';
 import type { CnpjSummary } from '../types';
+import type { CatalogSphere } from '../utils/catalogSphere';
 import {
   CNPJ_LIST_SIZE,
   CNPJ_TAB_LABELS,
@@ -33,7 +34,6 @@ import { formatMoneyValue } from '../utils/money';
 
 /** Os dados da página não são da conta: ficam em cache por alguns minutos, e a tela tenta de novo se os contratos estão atualizando. */
 const SUMMARY_STALE_MS = 5 * 60_000;
-const UPDATING_RETRY_MS = 15_000;
 
 const count = (value: number) => value.toLocaleString('pt-BR');
 
@@ -41,11 +41,29 @@ function plural(value: number, one: string, many: string): string {
   return `${count(value)} ${value === 1 ? one : many}`;
 }
 
+export function CnpjPartners({ cnpj, role }: { cnpj: string; role: CnpjTab }) {
+  const sphere = useOutletContext<CatalogSphere>();
+  const title = role === 'fornecedor' ? 'Órgãos que mais contrataram' : 'Fornecedores mais contratados';
+  const query = useQuery({
+    queryKey: tendersQueryKeys.cnpjPartners(cnpj, role, sphere),
+    queryFn: () => fetchCnpjPartners(cnpj, role, sphere),
+    staleTime: SUMMARY_STALE_MS,
+  });
+  if (query.data?.length === 0) return null;
+  return (
+    <CnpjSection title={title} hint="Pelo valor dos contratos.">
+      {query.isPending ? <LoadingBlock /> : query.isError
+        ? <LoadError message={query.error.message} onRetry={() => void query.refetch()} retrying={query.isFetching} />
+        : <PartnerRanking partners={query.data} label={title} />}
+    </CnpjSection>
+  );
+}
+
 function SupplierTab({ cnpj, data }: { cnpj: string; data: CnpjSummary['supplier'] }) {
   if (!data) {
     return <EmptyState icon={SearchX} title="Sem registros como fornecedor." description="Este CNPJ não tem contratos nem licitações vencidas na base." />;
   }
-  const { contracts, winners, topAgencies } = data;
+  const { contracts, winners } = data;
   const tiles: StatTile[] = [
     { label: 'Contratos', value: count(contracts.total), hint: plural(contracts.active, 'vigente', 'vigentes') },
     { label: 'Valor dos contratos', value: formatMoneyValue(contracts.totalValue), hint: 'Soma do valor global' },
@@ -60,11 +78,7 @@ function SupplierTab({ cnpj, data }: { cnpj: string; data: CnpjSummary['supplier
           <WinnersByYear years={winners.byYear} />
         </CnpjSection>
       )}
-      {topAgencies.length > 0 && (
-        <CnpjSection title="Órgãos que mais contrataram" hint="Pelo valor dos contratos.">
-          <PartnerRanking partners={topAgencies} label="Órgãos que mais contrataram" />
-        </CnpjSection>
-      )}
+      {contracts.total > 0 && <CnpjPartners cnpj={cnpj} role="fornecedor" />}
       {contracts.total > 0 && (
         <CnpjSection
           title="Contratos mais recentes"
@@ -86,7 +100,7 @@ function AgencyTab({ cnpj, data }: { cnpj: string; data: CnpjSummary['agency'] }
   if (!data) {
     return <EmptyState icon={SearchX} title="Sem registros como órgão." description="Este CNPJ não tem contratos nem editais abertos na base." />;
   }
-  const { contracts, openNotices, topSuppliers } = data;
+  const { contracts, openNotices } = data;
   const tiles: StatTile[] = [
     { label: 'Contratos', value: count(contracts.total), hint: plural(contracts.active, 'vigente', 'vigentes') },
     { label: 'Valor dos contratos', value: formatMoneyValue(contracts.totalValue), hint: 'Soma do valor global' },
@@ -95,11 +109,7 @@ function AgencyTab({ cnpj, data }: { cnpj: string; data: CnpjSummary['agency'] }
   return (
     <div className="grid grid-cols-1 gap-6">
       <StatTiles tiles={tiles} />
-      {topSuppliers.length > 0 && (
-        <CnpjSection title="Fornecedores mais contratados" hint="Pelo valor dos contratos.">
-          <PartnerRanking partners={topSuppliers} label="Fornecedores mais contratados" />
-        </CnpjSection>
-      )}
+      {contracts.total > 0 && <CnpjPartners cnpj={cnpj} role="orgao" />}
       {contracts.total > 0 && (
         <CnpjSection
           title="Contratos mais recentes"
@@ -169,6 +179,7 @@ function CnpjContent({ cnpj, summary }: { cnpj: string; summary: CnpjSummary }) 
 
 /** Página de um CNPJ (/cnpj/:cnpj). */
 export function CnpjScreen() {
+  const sphere = useOutletContext<CatalogSphere>();
   const { cnpj: param } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -178,11 +189,10 @@ export function CnpjScreen() {
   const canGoBack = location.key !== 'default';
 
   const summary = useQuery<CnpjSummary, TendersApiError>({
-    queryKey: tendersQueryKeys.cnpj(cnpj ?? ''),
-    queryFn: () => fetchCnpjSummary(cnpj ?? ''),
+    queryKey: tendersQueryKeys.cnpj(cnpj ?? '', sphere),
+    queryFn: () => fetchCnpjSummary(cnpj ?? '', sphere),
     enabled: cnpj !== null,
     staleTime: SUMMARY_STALE_MS,
-    refetchInterval: (query) => (isContractStoreUpdating(query.state.error) ? UPDATING_RETRY_MS : false),
   });
 
   let content;
@@ -199,10 +209,10 @@ export function CnpjScreen() {
         }
       />
     );
+  } else if (summary.isPending || (summary.isFetching && !summary.data)) {
+    content = <LoadingBlock label="Carregando o CNPJ…" layout="detail" />;
   } else if (isContractStoreUpdating(summary.error)) {
     content = <ContractsUpdating message={summary.error?.message} onRetry={() => void summary.refetch()} retrying={summary.isFetching} />;
-  } else if (summary.isPending) {
-    content = <LoadingBlock label="Carregando o CNPJ…" />;
   } else if (summary.isError) {
     content = <LoadError title="Não foi possível carregar o CNPJ" message={summary.error.message} onRetry={() => void summary.refetch()} retrying={summary.isFetching} />;
   } else {

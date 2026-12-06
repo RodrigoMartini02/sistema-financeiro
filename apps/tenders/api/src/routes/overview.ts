@@ -1,8 +1,11 @@
 import { Router } from 'express';
-import { MUNICIPAL_SPHERE } from '../config/coverage';
+import { and, desc, eq, ilike, isNotNull, sql } from 'drizzle-orm';
+import { MUNICIPAL_SPHERE, noticeCoverageCondition } from '../config/coverage';
+import { tenderCollectionRuns, tenderNotices } from '../db/schema';
 import { RequestInputError } from '../utils/requestInput';
 import { validate } from '../middleware/validation';
-import { requireTenderTitularOrAdmin, tenderAccessOf } from '../middleware/tenderAccess';
+import { userRateLimiter } from '../middleware/userRateLimiter';
+import { requireTenderPlatformAdmin, tenderAccessOf } from '../middleware/tenderAccess';
 import { listCollectionRuns, readCollectionOverview } from '../services/collectionOverview';
 import { readDashboard } from '../services/dashboard';
 import { readExpiringContracts } from '../services/dashboardContracts';
@@ -19,12 +22,32 @@ import { paginationQuery } from './validators';
 export function overviewRoutes(deps: TendersApiDeps): Router {
   const router = Router();
 
+  router.get('/search/agencies',
+    userRateLimiter({ max: 60, windowMs: 60_000, message: 'Muitas buscas seguidas. Tente novamente em instantes.' }),
+    tenderRoute('Tender agency suggestions failed:', 'Não foi possível buscar os órgãos agora.', async (req, res) => {
+      const term = typeof req.query['q'] === 'string' ? req.query['q'].trim() : '';
+      if (term.length < 3 || term.length > 100) throw new RequestInputError('Informe entre 3 e 100 caracteres.');
+      const scope = readCatalogSphere(req.query) ?? deps.coverage;
+      const pattern = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
+      const data = await deps.db.select({
+        cnpj: tenderNotices.agencyCnpj,
+        name: sql<string>`min(${tenderNotices.agencyName})`,
+      }).from(tenderNotices).where(and(
+        isNotNull(tenderNotices.agencyCnpj),
+        ilike(tenderNotices.agencyName, pattern),
+        noticeCoverageCondition(scope, tenderNotices.governmentSphere),
+      )).groupBy(tenderNotices.agencyCnpj).orderBy(sql`2`, tenderNotices.agencyCnpj).limit(4);
+      res.json({ success: true, data });
+    }));
+
   router.get(
     '/dashboard',
     tenderRoute('Tender dashboard failed:', 'Não foi possível carregar o painel agora.', async (req, res) => {
       const access = tenderAccessOf(req);
       const scope = readCatalogSphere(req.query) ?? deps.coverage;
-      res.json({ success: true, data: await readDashboard(deps.db, { accountId: access.account.id, userId: access.userId }, deps.now(), scope) });
+      const start = performance.now();
+      const data = await readDashboard(deps.db, { accountId: access.account.id, userId: access.userId }, deps.now(), scope);
+      res.set('Server-Timing', `dashboard;dur=${Math.round(performance.now() - start)}`).json({ success: true, data });
     }),
   );
 
@@ -47,10 +70,19 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
 
   router.get(
     '/collection/status',
+    requireTenderPlatformAdmin,
     tenderRoute('Tender collection status failed:', 'Não foi possível carregar o status da coleta agora.', async (_req, res) => {
       res.json({ success: true, data: await readCollectionOverview(deps.db, deps.contractStore, deps.now(), deps.coverage) });
     }),
   );
+
+  router.get('/collection/alert', requireTenderPlatformAdmin,
+    tenderRoute('Tender collection alert failed:', 'Não foi possível verificar os avisos da coleta.', async (_req, res) => {
+      const [latest] = await deps.db.select({ id: tenderCollectionRuns.id, status: tenderCollectionRuns.status })
+        .from(tenderCollectionRuns).where(eq(tenderCollectionRuns.type, 'VARREDURA'))
+        .orderBy(desc(tenderCollectionRuns.id)).limit(1);
+      res.json({ success: true, data: latest?.status === 'FALHA' ? { runId: latest.id } : null });
+    }));
 
   router.get(
     '/collection/search-coverage',
@@ -73,7 +105,7 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
 
   router.get(
     '/collection/runs',
-    requireTenderTitularOrAdmin,
+    requireTenderPlatformAdmin,
     [...paginationQuery(), validate],
     tenderRoute('Tender collection runs failed:', 'Não foi possível carregar o histórico da coleta agora.', async (req, res) => {
       const { page, perPage } = readPagination(req.query as Record<string, unknown>);
@@ -100,7 +132,7 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
             manageBilling: access.role === 'TITULAR',
             // Pessoas do cofre e os documentos delas (dado pessoal de terceiros): só o titular (as rotas conferem de novo).
             manageVaultPeople: access.role === 'TITULAR',
-            viewCollectionRuns: access.role === 'TITULAR' || access.isPlatformAdmin,
+            viewCollectionRuns: access.isPlatformAdmin,
             // Tela "Contas habilitadas": só o admin da plataforma (as rotas de admin conferem de novo).
             manageEnabledAccounts: access.isPlatformAdmin,
           },

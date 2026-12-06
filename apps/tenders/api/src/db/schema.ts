@@ -28,6 +28,7 @@ import type {
   BillingMethod,
   CollectionRunStatus,
   CollectionRunType,
+  NotificationCategory,
   DetailCacheType,
   DocumentTypeId,
   PersonRole,
@@ -308,6 +309,7 @@ export const tenderContractSavedSearches = tendersSchema.table(
     createdAt: timestampWithZone('criado_em').defaultNow().notNull(),
     updatedAt: timestampWithZone('atualizado_em').defaultNow().notNull(),
     activeTotal: integer('total_vigentes'),
+    recentTotal: integer('total_novos'),
     activeTotalAt: timestampWithZone('total_em'),
   },
   (table) => ({
@@ -522,6 +524,9 @@ export const tenderNotifications = tendersSchema.table(
     // Desambigua EDITAL_ALTERADO (data de atualização), prazos (data de encerramento) e
     // os avisos de contrato e de documento (vencimento, AAAA-MM-DD).
     reference: text('referencia'),
+    context: jsonb('contexto').$type<{ supplierCnpj: string; supplierName: string; agencyName: string | null; state: string | null; value: number | null }>(),
+    emailSentAt: timestampWithZone('email_enviado_em'),
+    digestSentAt: timestampWithZone('resumo_enviado_em'),
     readAt: timestampWithZone('lida_em'),
     createdAt: timestampWithZone('criada_em').defaultNow().notNull(),
   },
@@ -544,6 +549,18 @@ export const tenderNotifications = tendersSchema.table(
       .where(sql`documento_id IS NOT NULL`),
   }),
 );
+
+export const tenderNotificationPreferences = tendersSchema.table('notificacao_preferencia', {
+  accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  userId: integer('usuario_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  category: varchar('categoria', { length: 20 }).$type<NotificationCategory>().notNull(),
+  bell: boolean('sino').default(true).notNull(),
+  email: boolean('email').default(false).notNull(),
+  digest: boolean('resumo').default(false).notNull(),
+  updatedAt: timestampWithZone('atualizado_em').defaultNow().notNull(),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.accountId, table.userId, table.category] }),
+}));
 
 /** Global: registro de cada execução do coletor. */
 export const tenderCollectionRuns = tendersSchema.table('coleta_execucao', {

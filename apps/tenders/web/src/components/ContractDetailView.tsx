@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ExternalLink, FileSearch, Maximize2 } from 'lucide-react';
+import { ExternalLink, FileSearch } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { EmptyState } from '@ui/components/EmptyState';
 import { getLocalTodayIso } from '@ui/utils/date';
@@ -8,7 +8,7 @@ import { fetchContract } from '../services/contractsService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { isContractStoreUpdating, type TendersApiError } from '../services/tendersApiError';
 import type { ContractAmendment, ContractDetail } from '../types';
-import { contractPath } from '../utils/contractKey';
+import { sentenceText } from '../utils/sentenceText';
 import { contractOriginView } from '../utils/contractOrigin';
 import { formatIsoDate } from '../utils/dates';
 import { formatCnpj } from '../utils/labels';
@@ -121,7 +121,7 @@ interface ContractDetailContentProps {
   inDrawer: boolean;
 }
 
-export function ContractDetailContent({ contract, inDrawer }: ContractDetailContentProps) {
+export function ContractDetailContent({ contract }: ContractDetailContentProps) {
   const todayIso = getLocalTodayIso();
   const city = [contract.cityName, contract.state].filter(Boolean).join('/');
   const sphere = contract.governmentSphere ? SPHERE_LABELS[contract.governmentSphere] : undefined;
@@ -132,10 +132,10 @@ export function ContractDetailContent({ contract, inDrawer }: ContractDetailCont
     <article className="grid grid-cols-1 gap-6">
       <header className="grid grid-cols-1 gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          <ContractBadges contract={contract} todayIso={todayIso} />
+          <ContractBadges contract={contract} />
           <ExpiryBadge expiresOn={contract.expiresOn} todayIso={todayIso} />
         </div>
-        <h2 className="text-base font-semibold leading-snug text-slate-900 dark:text-slate-100 sm:text-lg">{contract.contractObject}</h2>
+        <h2 className="text-base font-semibold leading-snug text-slate-900 dark:text-slate-100 sm:text-lg">{sentenceText(contract.contractObject)}</h2>
         <div className="flex flex-wrap items-start gap-2">
           <ContractFavoriteButton contract={contract} variant="labeled" />
           {origin.documentLink && (
@@ -156,12 +156,6 @@ export function ContractDetailContent({ contract, inDrawer }: ContractDetailCont
                 Ver edital de origem
               </a>
             )
-          )}
-          {inDrawer && (
-            <Link to={contractPath(contract.pncpControlNumber)} className={linkClass}>
-              <Maximize2 size={14} aria-hidden="true" />
-              Abrir em página própria
-            </Link>
           )}
         </div>
       </header>

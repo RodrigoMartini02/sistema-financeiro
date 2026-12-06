@@ -3,15 +3,17 @@ import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Bell, CalendarClock, CalendarSync, Clock, FileClock, FileWarning, Radar, RefreshCw, Sparkles, X, type LucideIcon } from 'lucide-react';
 import { Z_SYSTEM_OVERLAY } from '@ui/components/zIndex';
-import { LoadError } from '../components/LoadStates';
-import { useMarkAllNotificationsRead, useOpenNotification } from '../hooks/useNotificationActions';
-import { fetchNotifications } from '../services/notificationsService';
+import { LoadError, LoadingBlock } from '../components/LoadStates';
+import { Tabs } from '../components/Tabs';
+import { Select } from '@ui/components/form';
+import { formatMoneyValue } from '../utils/money';
+import { useMarkAllNotificationsRead, useMarkNotificationRead, useOpenNotification } from '../hooks/useNotificationActions';
+import { fetchNotificationGroup, fetchNotifications, NOTIFICATION_CATEGORY_LABELS } from '../services/notificationsService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import type { TendersApiError } from '../services/tendersApiError';
 import type { Paginated, TenderNotification, TenderNotificationType } from '../types';
 import { formatIsoDateTime } from '../utils/dates';
 import { NOTIFICATION_TYPE_LABELS } from '../utils/labels';
-import { NOTIFICATION_PANEL_QUERY } from '../utils/notifications';
 
 // Sino da barra superior (escopo, seção 9.4): painel lateral à direita com as
 // 10 mais recentes, no visual do painel de notificações do app de finanças
@@ -43,24 +45,29 @@ const linkClass =
 function PanelNotification({ notification, onOpen }: { notification: TenderNotification; onOpen: (notification: TenderNotification) => void }) {
   const unread = !notification.readAt;
   const { icon: Icon, circle } = TYPE_STYLES[notification.type];
+  const grouped = notification.type === 'CONTRATO_NOVO_CONCORRENTE' && (notification.groupCount ?? 0) > 1;
+  const name = notification.context?.supplierName ?? notification.title.replace(/^Novo contrato de /, '');
+  const secondary = notification.context
+    ? [notification.context.agencyName, notification.context.state, notification.context.value === null ? null : formatMoneyValue(notification.context.value)].filter(Boolean).join(' · ')
+    : notification.message;
   return (
     <button
       type="button"
       onClick={() => onOpen(notification)}
       className={[
         'flex w-full items-start gap-3 rounded-2xl border px-4 py-3 text-left shadow-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600',
-        unread
-          ? 'border-cyan-200 bg-cyan-50/60 hover:bg-cyan-50 dark:border-cyan-900 dark:bg-cyan-950/20 dark:hover:bg-cyan-950/30'
-          : 'border-slate-100 bg-white opacity-70 hover:border-cyan-200 hover:opacity-100 dark:border-slate-800 dark:bg-slate-900',
+        'border-slate-100 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-600',
       ].join(' ')}
     >
       <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ring-1 ${circle}`} aria-hidden="true">
         <Icon size={14} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="line-clamp-2 text-sm font-semibold text-slate-900 dark:text-white">{notification.title}</span>
-        {notification.message && (
-          <span className="mt-0.5 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">{notification.message}</span>
+        <span className={`line-clamp-2 text-sm text-slate-900 dark:text-white ${unread ? 'font-bold' : 'font-medium'}`}>
+          {grouped ? `${name} publicou ${notification.groupCount} contratos novos · Ver` : notification.title}
+        </span>
+        {secondary && (
+          <span className="mt-0.5 line-clamp-2 text-xs text-slate-600 dark:text-slate-300">{secondary}</span>
         )}
         <span className="mt-1 block text-[11px] tabular-nums text-slate-400 dark:text-slate-500">
           {NOTIFICATION_TYPE_LABELS[notification.type]} · {formatIsoDateTime(notification.createdAt)}
@@ -79,22 +86,36 @@ interface NotificationsBellProps {
 
 export function NotificationsBell({ unreadCount, buttonClassName }: NotificationsBellProps) {
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<'all' | 'unread'>('all');
+  const [category, setCategory] = useState('');
+  const [page, setPage] = useState(1);
+  const [selectedGroup, setSelectedGroup] = useState<number | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const titleId = useId();
   // Abrir uma notificação navega: o foco fica na página nova.
-  const close = useCallback(() => setOpen(false), []);
+  const close = useCallback(() => { setSelectedGroup(null); setOpen(false); }, []);
   // Esc, X e clique fora: o foco volta para o sino.
   const dismiss = useCallback(() => {
     setOpen(false);
+    setSelectedGroup(null);
     buttonRef.current?.focus();
   }, []);
   const openNotification = useOpenNotification(close);
   const markAll = useMarkAllNotificationsRead();
+  const markRead = useMarkNotificationRead();
+  const query = new URLSearchParams({ page: String(page), perPage: '15', grouped: 'true', unread: String(tab === 'unread') });
+  if (category) query.set('category', category);
+  const queryText = query.toString();
   const list = useQuery<Paginated<TenderNotification>, TendersApiError>({
-    queryKey: tendersQueryKeys.notificationList(NOTIFICATION_PANEL_QUERY),
-    queryFn: () => fetchNotifications(NOTIFICATION_PANEL_QUERY),
+    queryKey: tendersQueryKeys.notificationList(queryText),
+    queryFn: () => fetchNotifications(queryText),
     enabled: open,
+  });
+  const group = useQuery({
+    queryKey: tendersQueryKeys.notificationGroup(selectedGroup),
+    queryFn: () => fetchNotificationGroup(selectedGroup!),
+    enabled: open && selectedGroup !== null,
   });
 
   useEffect(() => {
@@ -129,19 +150,21 @@ export function NotificationsBell({ unreadCount, buttonClassName }: Notification
     };
   }, [open, dismiss]);
 
-  const unreadLabel = unreadCount > 9 ? '9+' : String(unreadCount);
+  const unreadLabel = unreadCount > 99 ? '99+' : String(unreadCount);
   const items = list.data?.items ?? [];
 
   let body;
-  if (list.isPending) {
+  if (selectedGroup !== null) {
     body = (
-      <div
-        role="status"
-        className="rounded-2xl border border-slate-100 bg-slate-50 py-10 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400"
-      >
-        Carregando notificações…
+      <div className="grid gap-3">
+        <button type="button" className={`${linkClass} justify-self-start text-sm`} onClick={() => setSelectedGroup(null)}>← Voltar às notificações</button>
+        {group.isPending && <LoadingBlock label="Carregando os avisos do grupo…" />}
+        {group.isError && <LoadError message={group.error.message} onRetry={() => void group.refetch()} />}
+        {group.data?.map((notification) => <PanelNotification key={notification.id} notification={notification} onOpen={openNotification} />)}
       </div>
     );
+  } else if (list.isPending) {
+    body = <LoadingBlock label="Carregando notificações…" />;
   } else if (list.isError) {
     body = <LoadError message={list.error.message} onRetry={() => void list.refetch()} retrying={list.isFetching} />;
   } else if (items.length === 0) {
@@ -159,7 +182,12 @@ export function NotificationsBell({ unreadCount, buttonClassName }: Notification
       <ul className="grid gap-2">
         {items.map((notification) => (
           <li key={notification.id}>
-            <PanelNotification notification={notification} onOpen={openNotification} />
+            <PanelNotification notification={notification} onOpen={(item) => {
+              if (item.type === 'CONTRATO_NOVO_CONCORRENTE' && (item.groupCount ?? 0) > 1) {
+                setSelectedGroup(item.id);
+                if (!item.readAt) markRead.mutate({ id: item.id, grouped: true });
+              } else openNotification(item);
+            }} />
           </li>
         ))}
       </ul>
@@ -215,7 +243,21 @@ export function NotificationsBell({ unreadCount, buttonClassName }: Notification
                 </button>
               </div>
 
-              <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-5 py-5">{body}</div>
+              <div className="grid gap-2 px-5 pt-3">
+                <Tabs tabs={[{ id: 'all', label: 'Todas' }, { id: 'unread', label: 'Não lidas' }]} active={tab} label="Leitura das notificações"
+                  idPrefix="notification-filter" onChange={(next) => { setTab(next); setPage(1); setSelectedGroup(null); }} />
+                <Select value={category} onChange={(event) => { setCategory(event.target.value); setPage(1); setSelectedGroup(null); }} aria-label="Tipo de notificação">
+                  <option value="">Todos os tipos</option>
+                  {Object.entries(NOTIFICATION_CATEGORY_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                </Select>
+              </div>
+              <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-5 py-3" role="tabpanel" id={`notification-filter-panel-${tab}`}>
+                {body}
+                {selectedGroup === null && (page > 1 || (list.data?.totalPages ?? 0) > page) && <nav aria-label="Páginas das notificações" className="mt-4 flex justify-between text-xs">
+                  <button type="button" className={linkClass} disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button>
+                  <button type="button" className={linkClass} disabled={(list.data?.totalPages ?? 0) <= page} onClick={() => setPage(page + 1)}>Próxima</button>
+                </nav>}
+              </div>
 
               {markAll.error && (
                 <p role="alert" className="px-5 pb-2 text-xs font-medium text-red-600 dark:text-red-400">

@@ -505,11 +505,18 @@ export function filterChips(state: SearchState, lookups: ChipLookups = {}): Filt
   if (state.includeClosingSoon) {
     add('includeClosingSoon', `Inclui os que encerram em menos de ${MIN_DAYS_TO_CLOSE} dias`, { includeClosingSoon: false });
   }
-  state.trackingStatuses.forEach((status) =>
-    add(`tracking:${status}`, `Acompanhamento: ${TRACKING_FILTER_LABELS[status]}`, {
-      trackingStatuses: state.trackingStatuses.filter((item) => item !== status),
-    }),
-  );
+  const pipelineStages = TRACKING_FILTERS.filter((status) => status !== TRACKING_FILTER_NONE);
+  const allPipelineStages = state.trackingStatuses.length === pipelineStages.length &&
+    pipelineStages.every((status) => state.trackingStatuses.includes(status));
+  if (allPipelineStages) {
+    add('pipeline', 'No Pipeline', { trackingStatuses: [] });
+  } else {
+    state.trackingStatuses.forEach((status) =>
+      add(`tracking:${status}`, `Acompanhamento: ${TRACKING_FILTER_LABELS[status]}`, {
+        trackingStatuses: state.trackingStatuses.filter((item) => item !== status),
+      }),
+    );
+  }
   if (!state.hideDiscarded) {
     add('showDiscarded', 'Mostra descartados', { hideDiscarded: true });
   }

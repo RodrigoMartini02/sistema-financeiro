@@ -8,8 +8,31 @@ export function fetchNotifications(apiQuery: string): Promise<Paginated<TenderNo
   return tendersRequest<Paginated<TenderNotification>>(`/notifications?${apiQuery}`);
 }
 
-export function markNotificationRead(id: number): Promise<{ id: number }> {
-  return tendersRequest<{ id: number }>(`/notifications/${id}/read`, { method: 'PATCH' });
+export function fetchNotificationGroup(id: number) {
+  return tendersRequest<TenderNotification[]>(`/notifications/${id}/group`);
+}
+
+export function markNotificationRead(id: number, grouped = false): Promise<{ id: number }> {
+  return tendersRequest<{ id: number }>(`/notifications/${id}/read${grouped ? '?grouped=true' : ''}`, { method: 'PATCH' });
+}
+
+export const NOTIFICATION_CATEGORY_LABELS = {
+  notices: 'Editais', competitors: 'Concorrentes', deadlines: 'Prazos', documents: 'Documentos',
+} as const;
+export type NotificationCategory = keyof typeof NOTIFICATION_CATEGORY_LABELS;
+export interface NotificationPreference {
+  category: NotificationCategory;
+  bell: boolean;
+  email: boolean;
+  digest: boolean;
+}
+
+export function fetchNotificationPreferences() {
+  return tendersRequest<NotificationPreference[]>('/notifications/preferences');
+}
+
+export function saveNotificationPreference(preference: NotificationPreference) {
+  return tendersRequest<NotificationPreference>('/notifications/preferences', { method: 'PUT', body: JSON.stringify(preference) });
 }
 
 export function markAllNotificationsRead(): Promise<{ updated: number }> {

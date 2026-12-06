@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, LogOut } from 'lucide-react';
+import { useMutation } from '@tanstack/react-query';
+import { Building2, ChevronDown, LogOut, Settings, UserRound } from 'lucide-react';
 import { Z_DROPDOWN } from '@ui/components/zIndex';
-import { logout } from '../services/session';
+import { Dialog } from '@ui/components/dialog';
+import { OwnerProfileDialog } from '../components/settings/OwnerProfileDialog';
+import { LoadError, LoadingBlock } from '../components/LoadStates';
+import { useOwnerProfile } from '../hooks/useOwnerProfile';
+import type { TenderAccess } from '../hooks/useTenderAccess';
+import { getUser, logout, selectTenderAccount } from '../services/session';
+import { tendersRequest } from '../services/tendersApi';
 import { TENDERS_LOGIN_ADDRESS } from '../utils/loginAddress';
+import { TENDERS_APP_BASE } from '../utils/modulePaths';
 import { initials } from '../utils/teamMembers';
 
 // Menu do usuário: nome, conta e sair. Licitações não leva ao FINGERENCE: são
@@ -10,12 +18,25 @@ import { initials } from '../utils/teamMembers';
 
 interface TendersUserMenuProps {
   userName: string;
-  accountName: string;
+  access: TenderAccess;
+  openSettings?: () => void;
 }
 
-export function TendersUserMenu({ userName, accountName }: TendersUserMenuProps) {
+export function TendersUserMenu({ userName, access, openSettings }: TendersUserMenuProps) {
   const [open, setOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [accountsOpen, setAccountsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const profile = useOwnerProfile(profileOpen && access.permissions.manageTeam);
+  const email = getUser()?.email;
+  const switchAccount = useMutation({
+    mutationFn: (accountId: number) => tendersRequest<TenderAccess>(`/access?accountId=${accountId}`),
+    onSuccess: ({ account }) => {
+      selectTenderAccount(account.id);
+      // Recarregar desmonta todas as queries e descarta os dados privados do contexto anterior.
+      window.location.replace(`${TENDERS_APP_BASE}/`);
+    },
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -42,7 +63,7 @@ export function TendersUserMenu({ userName, accountName }: TendersUserMenuProps)
     'flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm text-slate-700 transition hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none dark:text-slate-200 dark:hover:bg-slate-800 dark:focus-visible:bg-slate-800';
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative shrink-0">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
@@ -56,7 +77,7 @@ export function TendersUserMenu({ userName, accountName }: TendersUserMenuProps)
         </span>
         <span className="hidden min-w-0 flex-col items-start sm:flex">
           <span className="max-w-[180px] truncate text-[12.5px] font-bold text-[#E8F4F5]">{userName}</span>
-          <span className="max-w-[180px] truncate text-[10.5px] font-medium text-[rgba(14,196,216,0.55)]">{accountName}</span>
+          <span className="max-w-[180px] truncate text-[10.5px] font-medium text-[rgba(14,196,216,0.68)]">{access.account.name}</span>
         </span>
         <ChevronDown size={14} className="text-[rgba(14,196,216,0.4)]" aria-hidden="true" />
       </button>
@@ -68,14 +89,40 @@ export function TendersUserMenu({ userName, accountName }: TendersUserMenuProps)
         >
           <div className="border-b border-slate-100 px-4 py-3 dark:border-slate-800">
             <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{userName}</p>
-            <p className="truncate text-xs text-slate-500 dark:text-slate-400">{accountName}</p>
+            {email && <p className="truncate text-xs text-slate-500 dark:text-slate-400">{email}</p>}
           </div>
+          <button role="menuitem" type="button" onClick={() => { setOpen(false); setProfileOpen(true); }} className={itemClass}>
+            <UserRound size={16} aria-hidden="true" /> Meus dados
+          </button>
+          {openSettings && <button role="menuitem" type="button" onClick={() => { setOpen(false); openSettings(); }} className={itemClass}>
+            <Settings size={16} aria-hidden="true" /> Configurações
+          </button>}
+          <button role="menuitem" type="button" onClick={() => { setOpen(false); setAccountsOpen(true); }} className={itemClass}>
+            <Building2 size={16} aria-hidden="true" /> Trocar de conta
+          </button>
           <button role="menuitem" type="button" onClick={signOut} className={itemClass}>
             <LogOut size={16} aria-hidden="true" />
             Sair
           </button>
         </div>
       )}
+      <OwnerProfileDialog profile={profileOpen && profile.data ? profile.data.profile : null} onClose={() => setProfileOpen(false)} />
+      <Dialog title="Meus dados" open={profileOpen && !profile.data} onClose={() => setProfileOpen(false)} size="sm">
+        {access.permissions.manageTeam
+          ? profile.isError ? <LoadError message={profile.error.message} onRetry={() => void profile.refetch()} /> : <LoadingBlock />
+          : <div className="space-y-2 text-sm"><p>{userName}</p>{email && <p>{email}</p>}</div>}
+      </Dialog>
+      <Dialog title="Trocar de conta" open={accountsOpen} onClose={() => { setAccountsOpen(false); switchAccount.reset(); }} size="sm">
+        <ul className="space-y-2">
+          {access.accounts.map(({ id, name }) => (
+            <li key={id}><button type="button" disabled={id === access.account.id || switchAccount.isPending} onClick={() => switchAccount.mutate(id)}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-left text-sm hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:hover:bg-slate-800">
+              {name}{id === access.account.id ? ' (conta atual)' : ''}
+            </button></li>
+          ))}
+        </ul>
+        {switchAccount.isError && <LoadError message={switchAccount.error.message} />}
+      </Dialog>
     </div>
   );
 }

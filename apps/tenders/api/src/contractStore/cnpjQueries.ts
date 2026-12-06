@@ -1,6 +1,6 @@
 import type { DuckDBConnection } from '@duckdb/node-api';
 import { requireCnpjFormat } from '../cnpj';
-import type { TenderCoverage } from '../config/coverage';
+import type { TenderReadScope } from '../config/coverage';
 import { SqlParameters, activeContractCondition } from './criteria';
 import { contractCoverageCondition, integerOf, sqlLiteral, textOrNull } from './duckdb';
 
@@ -62,13 +62,13 @@ async function summarizeContracts(
 }
 
 /** Os contratos em que o CNPJ é o fornecedor. `today` é o dia (AAAA-MM-DD, Brasília) que separa os vigentes. */
-export function queryContractsAsSupplier(connection: DuckDBConnection, cnpj: string, today: string, coverage?: TenderCoverage): Promise<ContractRoleSummary> {
+export function queryContractsAsSupplier(connection: DuckDBConnection, cnpj: string, today: string, coverage?: TenderReadScope): Promise<ContractRoleSummary> {
   return summarizeContracts(connection, coverage === 'municipal' ? 'contratos' : 'fornecedor',
     `fornecedor_documento = ${sqlLiteral(requireCnpjFormat(cnpj))} AND ${contractCoverageCondition(coverage)}`, 'fornecedor_nome', today);
 }
 
 /** Os contratos em que o CNPJ é o órgão contratante. */
-export function queryContractsAsAgency(connection: DuckDBConnection, cnpj: string, today: string, coverage?: TenderCoverage): Promise<ContractRoleSummary> {
+export function queryContractsAsAgency(connection: DuckDBConnection, cnpj: string, today: string, coverage?: TenderReadScope): Promise<ContractRoleSummary> {
   return summarizeContracts(connection, 'contratos',
     `orgao_cnpj = ${sqlLiteral(requireCnpjFormat(cnpj))} AND ${contractCoverageCondition(coverage)}`, 'orgao_razao_social', today);
 }
@@ -95,7 +95,7 @@ export async function queryTopAgenciesByContracts(
   connection: DuckDBConnection,
   cnpj: string,
   limit = DEFAULT_RANKING_LIMIT,
-  coverage?: TenderCoverage,
+  coverage?: TenderReadScope,
 ): Promise<ContractPartner[]> {
   const result = await connection.runAndReadAll(
     `SELECT orgao_cnpj AS documento, arg_max(orgao_razao_social, data_publicacao_pncp) AS nome, count(*)::INTEGER AS contratos,
@@ -117,7 +117,7 @@ export async function queryTopSuppliersOfAgency(
   connection: DuckDBConnection,
   cnpj: string,
   limit = DEFAULT_RANKING_LIMIT,
-  coverage?: TenderCoverage,
+  coverage?: TenderReadScope,
 ): Promise<ContractPartner[]> {
   const result = await connection.runAndReadAll(
     `SELECT fornecedor_documento AS documento, arg_max(fornecedor_nome, data_publicacao_pncp) AS nome, count(*)::INTEGER AS contratos,
@@ -139,7 +139,7 @@ export interface StoreCoverage {
   winnersTo: string | null;
 }
 
-export async function queryStoreCoverage(connection: DuckDBConnection, coverage?: TenderCoverage): Promise<StoreCoverage> {
+export async function queryStoreCoverage(connection: DuckDBConnection, coverage?: TenderReadScope): Promise<StoreCoverage> {
   const result = await connection.runAndReadAll(
     `SELECT (SELECT substr(min(data_publicacao_pncp), 1, 10)
                FROM ${coverage === 'municipal' ? 'contratos' : 'fornecedor'} WHERE ${contractCoverageCondition(coverage)}) AS contratos,

@@ -7,8 +7,7 @@ import { useDomainLists } from '../hooks/useDomainLists';
 import { useCheckAllSanctions, useCheckSanctions, useSanctions } from '../hooks/useSanctions';
 import { useSettingsModal } from '../hooks/useSettingsModal';
 import { useTenderAccess } from '../hooks/useTenderAccess';
-import type { SanctionCompany, SanctionOverview } from '../types';
-import { registrationStatusView, lookupDateText } from '../utils/companyProfile';
+import type { SanctionOverview } from '../types';
 import { formatCnpj } from '../utils/labels';
 import type { TendersPermissions } from '../utils/navigation';
 import {
@@ -21,7 +20,6 @@ import {
 } from '../utils/sanctions';
 import { personRolesText } from '../utils/vault';
 import { LoadError, LoadingBlock } from './LoadStates';
-import { Pill, type PillTone } from './Pill';
 import { SanctionSubjectCard } from './SanctionSubjectCard';
 
 // Aba Sanções (plano .plans/licitacoes-6-sancoes.md): a consulta de CEIS, CNEP e CEPIM da empresa e das pessoas do cofre. A empresa
@@ -37,37 +35,8 @@ const NO_PERMISSIONS: TendersPermissions = {
   manageEnabledAccounts: false,
 };
 
-const RECEITA_TONES: Record<'income' | 'warning' | 'expense', PillTone> = { income: 'success', warning: 'warning', expense: 'danger' };
-
 const LINK_BUTTON =
   'inline-flex h-8 items-center rounded-lg border border-brand-200 bg-brand-50 px-3 text-xs font-semibold text-brand-700 transition hover:bg-brand-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-200 dark:hover:bg-brand-500/20';
-
-/** A situação cadastral que o Perfil guarda (consulta da Receita), só leitura, com o atalho para atualizá-la no Perfil. */
-function ReceitaStatus({ registration, onOpenProfile }: { registration: SanctionCompany['registration']; onOpenProfile: (() => void) | null }) {
-  const status = registration ? registrationStatusView({ code: registration.code, since: registration.since }) : null;
-  const lookedUp = lookupDateText(registration?.lookedUpAt ?? null);
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-900/40">
-      <div className="min-w-0">
-        <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Situação cadastral na Receita</p>
-        {status ? (
-          <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-            <Pill tone={RECEITA_TONES[status.tone]}>{status.label}</Pill>
-            {status.since && <span className="text-xs text-slate-500 dark:text-slate-400">{status.since}</span>}
-          </div>
-        ) : (
-          <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">Ainda não consultada.</p>
-        )}
-        {lookedUp && <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400">{lookedUp}</p>}
-      </div>
-      {onOpenProfile && (
-        <button type="button" onClick={onOpenProfile} className={LINK_BUTTON}>
-          Atualizar no Perfil
-        </button>
-      )}
-    </div>
-  );
-}
 
 const COMPANY_KEY = 'company';
 const personKey = (id: number) => `person:${id}`;
@@ -156,7 +125,7 @@ function SanctionsContent({ overview }: { overview: SanctionOverview }) {
         busy={busy}
         blockedText={company.cnpj === null ? SANCTIONS_NO_CNPJ_TEXT : null}
         extra={
-          <ReceitaStatus registration={company.registration} onOpenProfile={canOpenProfile ? () => settings.open('perfil') : null} />
+          canOpenProfile && <button type="button" onClick={() => settings.open("perfil")} className={LINK_BUTTON}>Consultar situação na Receita no Perfil</button>
         }
         note={notes[COMPANY_KEY] ?? null}
         onCheck={() => handleCheck(null)}

@@ -4,7 +4,8 @@ import { eq } from 'drizzle-orm';
 import { tenderCollectionRuns } from '../db/schema';
 import { TENDER_MODALITY_IDS } from '../domains';
 import { createMemoryStorage } from '../objectStorageTestSupport';
-import { closeLocalTestDatabase, createTestCollectorContext, databaseTestsSkipReason, withRollback } from './dbTestSupport';
+import { closeLocalTestDatabase, createTestCollectorContext, databaseTestsSkipReason, localTestPool, withRollback } from './dbTestSupport';
+import { failExpiredSweeps, finishCollectionRun, refreshSweepHeartbeat, startCollectionRun } from './repository';
 import { noticeDailyWindowCompleted, runIncremental } from './runs';
 
 const day = '2026-12-04';
@@ -13,6 +14,31 @@ const noRecords = () => new Response(null, { status: 204 });
 
 describe('retomada de editais (banco local e PNCP simulado)', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
+
+  test('a perda de heartbeat marca a varredura uma vez e impede uma finalização tardia', async () => {
+    await withRollback(async (tx) => {
+      const deadline = Date.now() + 60_000;
+      const stalled = await startCollectionRun(tx, 'VARREDURA', deadline);
+      const active = await startCollectionRun(tx, 'VARREDURA', deadline);
+      await tx.update(tenderCollectionRuns).set({
+        details: { heartbeatAt: '2020-01-01T00:00:00Z', deadlineAt: new Date(deadline).toISOString() },
+      }).where(eq(tenderCollectionRuns.id, stalled));
+
+      assert.equal(await refreshSweepHeartbeat(tx, active), true);
+      const expired = await failExpiredSweeps(tx, localTestPool());
+      assert.ok(expired.includes(stalled));
+      assert.ok(!expired.includes(active));
+      assert.ok(!(await failExpiredSweeps(tx, localTestPool())).includes(stalled));
+      await finishCollectionRun(tx, stalled, {
+        status: 'SUCESSO', requestCount: 0, recordsRead: 0, newCount: 0, updatedCount: 0,
+        notificationCount: 0, errorCount: 0, details: {},
+      });
+      assert.equal(await refreshSweepHeartbeat(tx, stalled), false);
+      const [saved] = await tx.select().from(tenderCollectionRuns).where(eq(tenderCollectionRuns.id, stalled));
+      assert.equal(saved?.status, 'FALHA');
+      assert.equal(saved?.details.errors?.[0]?.['kind'], 'watchdog');
+    });
+  });
 
   test('o reparo faz só as sete consultas pendentes mesmo com registros de outros recortes', async () => {
     await withRollback(async (tx) => {

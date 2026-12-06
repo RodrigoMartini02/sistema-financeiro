@@ -36,7 +36,8 @@ export function patchCachedContract(
 
 /** A consulta da lista é só dos favoritos (a tela Favoritos ou o filtro "Só favoritos")? */
 export function listDependsOnFavorites(apiQuery: string): boolean {
-  return new URLSearchParams(apiQuery).get('favoritesOnly') === 'true';
+  const params = new URLSearchParams(apiQuery);
+  return params.get('favoritesOnly') === 'true' || params.getAll('trackingStatus').includes('INTERESSE');
 }
 
 /** A consulta da lista filtra pelo acompanhamento (Analisar, Vou participar, Descartado ou sem acompanhamento)? */

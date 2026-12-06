@@ -1,5 +1,6 @@
 import { listValue, type DuckDBConnection } from '@duckdb/node-api';
-import type { ContractSort } from '../domains';
+import { COMMITMENT_CONTRACT_TYPE, type ContractSort } from '../domains';
+import { addCalendarDays } from '../collector/dates';
 import {
   SqlParameters,
   activeContractCondition,
@@ -82,6 +83,7 @@ export interface ContractListQuery {
   /** Só estes contratos (os favoritos da pessoa); null = qualquer um. */
   keys: readonly string[] | null;
   contractTypes: readonly number[];
+  excludeCommitments?: boolean;
   /** Esfera do órgão em maiúsculas (`F`, `E`, `M`, `D`); vazio = todas. */
   spheres: readonly string[];
   /** Grupos de dígitos do "Número, processo ou controle PNCP"; vazio = sem filtro. */
@@ -119,6 +121,9 @@ function listConditions(query: ContractListQuery, params: SqlParameters): string
   }
   if (query.contractTypes.length > 0) {
     conditions.push(`list_contains(${params.add(listValue([...query.contractTypes]))}, tipo_contrato_id)`);
+  }
+  if (query.excludeCommitments && query.contractTypes.length === 0) {
+    conditions.push(`tipo_contrato_id IS DISTINCT FROM ${params.add(COMMITMENT_CONTRACT_TYPE)}`);
   }
   if (query.spheres.length > 0) {
     // Em maiúsculas dos dois lados, como o Dashboard agrupa a esfera; contrato sem esfera (nula) fica de fora.
@@ -200,6 +205,22 @@ export async function queryContractPage(
   return { rows, total: integerOf(countResult.getRows()[0]?.[0]) };
 }
 
+const EXPIRY_FILTER_DAYS = [30, 90, 180, 365] as const;
+
+export async function queryContractExpiryCounts(connection: DuckDBConnection, query: ContractListQuery, today: string) {
+  if (query.keys !== null && keyLiterals(query.keys) === '') {
+    return EXPIRY_FILTER_DAYS.map((days) => ({ days, count: 0 }));
+  }
+  const params = new SqlParameters();
+  const where = listConditions({ ...query, activeOn: today, expiryFrom: null, expiryTo: null }, params).join(' AND ');
+  const counts = EXPIRY_FILTER_DAYS.map((days) => `count(*) FILTER (
+    WHERE vencimento <= ${params.add(addCalendarDays(today, days))}::DATE
+  )::INTEGER`);
+  const result = await connection.runAndReadAll(`SELECT ${counts.join(', ')} FROM ${query.dataset} WHERE ${where}`, params.values);
+  const row = result.getRows()[0];
+  return EXPIRY_FILTER_DAYS.map((days, index) => ({ days, count: integerOf(row?.[index]) }));
+}
+
 /** O contrato inteiro pela chave; null quando não está no armazém. */
 export async function readContract(connection: DuckDBConnection, key: string): Promise<StoredContract | null> {
   if (!isContractKey(key)) {
@@ -227,10 +248,24 @@ export async function countActiveContracts(
   today: string,
   coverage?: TenderReadScope,
 ): Promise<number> {
+  return (await countActiveAndNewContracts(connection, phrased, today, coverage)).active;
+}
+
+export async function countActiveAndNewContracts(
+  connection: DuckDBConnection,
+  phrased: PhrasedContractCriteria,
+  today: string,
+  coverage?: TenderReadScope,
+): Promise<{ active: number; newCount: number }> {
   const params = new SqlParameters();
   const where = [contractCriteriaCondition(phrased, params), activeContractCondition(today, params), contractCoverageCondition(coverage)].join(' AND ');
-  const result = await connection.runAndReadAll(`SELECT count(*)::INTEGER FROM vigentes WHERE ${where}`, params.values);
-  return integerOf(result.getRows()[0]?.[0]);
+  const result = await connection.runAndReadAll(
+    `SELECT count(*)::INTEGER, count(*) FILTER (
+      WHERE data_publicacao_pncp >= ${params.add(addCalendarDays(today, -1))}
+    )::INTEGER FROM vigentes WHERE ${where}`, params.values,
+  );
+  const row = result.getRows()[0];
+  return { active: integerOf(row?.[0]), newCount: integerOf(row?.[1]) };
 }
 
 /** Contrato que vence numa janela de dias, para os avisos. */

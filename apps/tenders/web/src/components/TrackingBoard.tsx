@@ -10,6 +10,8 @@ import type { BoardColumns } from '../utils/trackingBoard';
 import { CountdownBadge } from './CountdownBadge';
 import { MoveMenu } from './MoveMenu';
 import { NoticePlace } from './NoticeCard';
+import { sentenceText } from '../utils/sentenceText';
+import type { To } from 'react-router-dom';
 
 // Quadro de Acompanhamento: uma coluna por status, com arrastar e soltar
 // nativo (desktop) e o menu "Mover para…" em cada card (teclado e celular).
@@ -17,14 +19,18 @@ import { NoticePlace } from './NoticeCard';
 const DRAG_TYPE = 'text/plain';
 
 const COLUMN_ACCENTS: Record<TrackingStatus, string> = {
+  INTERESSE: 'bg-sky-400',
   ANALISAR: 'bg-brand-500',
   PARTICIPAR: 'bg-emerald-500',
+  PARTICIPEI: 'bg-violet-500',
   DESCARTADO: 'bg-slate-400',
 };
 
 const EMPTY_COLUMN_HINTS: Record<TrackingStatus, string> = {
+  INTERESSE: 'Editais de interesse aparecem aqui.',
   ANALISAR: 'Editais marcados como Analisar aparecem aqui.',
   PARTICIPAR: 'Editais em que a conta vai participar aparecem aqui.',
+  PARTICIPEI: 'Editais em que a conta participou aparecem aqui.',
   DESCARTADO: 'Editais descartados aparecem aqui.',
 };
 
@@ -44,9 +50,11 @@ interface BoardCardProps {
   onMove: (status: TrackingStatus) => void;
   onDragStart: () => void;
   onDragEnd: () => void;
+  detailLink: To;
+  detailState?: unknown;
 }
 
-function BoardCard({ notice, status, moving, onMove, onDragStart, onDragEnd }: BoardCardProps) {
+function BoardCard({ notice, status, moving, onMove, onDragStart, onDragEnd, detailLink, detailState }: BoardCardProps) {
   const now = useNow();
   const tone = countdownFor(notice.proposalClosesAt, now).tone;
   return (
@@ -68,12 +76,13 @@ function BoardCard({ notice, status, moving, onMove, onDragStart, onDragEnd }: B
         <span className="text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-200">{formatMoneyValue(notice.estimatedTotalValue)}</span>
       </div>
       <Link
-        to={`/editais/${notice.id}`}
+        to={detailLink}
+        state={detailState}
         draggable={false}
         title={notice.procurementObject}
         className="mt-1.5 line-clamp-3 rounded text-sm font-semibold leading-snug text-slate-900 hover:text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-slate-100 dark:hover:text-brand-300"
       >
-        {notice.procurementObject}
+        {sentenceText(notice.procurementObject)}
       </Link>
       <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400"><NoticePlace notice={notice} /></p>
       <div className="mt-2 flex items-center justify-between gap-2">
@@ -90,9 +99,11 @@ interface TrackingBoardProps {
   totals: Record<TrackingStatus, number | null>;
   movingIds: ReadonlySet<number>;
   onMove: (notice: NoticeListItem, status: TrackingStatus) => void;
+  detailLink: (id: number) => To;
+  detailState?: unknown;
 }
 
-export function TrackingBoard({ columns, totals, movingIds, onMove }: TrackingBoardProps) {
+export function TrackingBoard({ columns, totals, movingIds, onMove, detailLink, detailState }: TrackingBoardProps) {
   const [draggedId, setDraggedId] = useState<number | null>(null);
   const [dropTarget, setDropTarget] = useState<TrackingStatus | null>(null);
 
@@ -110,7 +121,7 @@ export function TrackingBoard({ columns, totals, movingIds, onMove }: TrackingBo
   };
 
   return (
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+    <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
       {TRACKING_STATUSES.map((status) => {
         const notices = columns[status];
         const total = totals[status];
@@ -155,6 +166,8 @@ export function TrackingBoard({ columns, totals, movingIds, onMove }: TrackingBo
                   <li key={notice.id}>
                     <BoardCard
                       notice={notice}
+                  detailLink={detailLink(notice.id)}
+                  detailState={detailState}
                       status={status}
                       moving={movingIds.has(notice.id)}
                       onMove={(target) => onMove(notice, target)}

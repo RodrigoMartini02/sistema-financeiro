@@ -17,6 +17,7 @@ export interface PncpSettings {
   requestIntervalMs: number;
   timeoutMs: number;
   maxAttempts: number;
+  incrementalConcurrency?: number;
   historyFrom?: string;
 }
 
@@ -166,6 +167,7 @@ const collectorEnvSchema = z.object({
   // Medido na Fase 1: a 400 ms e a 1 s o PNCP responde 429 depois de poucas
   // requisições; a 4 s, nenhum 429 numa varredura inteira.
   PNCP_REQUEST_INTERVAL_MS: z.coerce.number().int().min(0).max(60_000).default(4000),
+  PNCP_INCREMENTAL_CONCURRENCY: z.coerce.number().int().min(1).max(2).optional(),
   PNCP_TIMEOUT_S: z.coerce.number().int().min(1).max(300).default(30),
   PNCP_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),
   PNCP_CONTRACTS_PAGE_SIZE: z.coerce.number().int().min(10).max(500).default(500),
@@ -318,6 +320,7 @@ export function loadCollectorConfig(env: NodeJS.ProcessEnv): CollectorConfig {
       pageSize: values.PNCP_PAGE_SIZE,
       ...(values.TENDERS_NOTICES_BACKFILL_FROM ? { historyFrom: values.TENDERS_NOTICES_BACKFILL_FROM } : {}),
       requestIntervalMs: values.PNCP_REQUEST_INTERVAL_MS,
+      ...(values.PNCP_INCREMENTAL_CONCURRENCY ? { incrementalConcurrency: values.PNCP_INCREMENTAL_CONCURRENCY } : {}),
       timeoutMs: values.PNCP_TIMEOUT_S * 1000,
       maxAttempts: values.PNCP_MAX_ATTEMPTS,
     },

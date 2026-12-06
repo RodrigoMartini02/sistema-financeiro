@@ -1,14 +1,22 @@
-import { AlertCircle, DatabaseZap, Loader2, RefreshCw } from 'lucide-react';
+import { AlertCircle, DatabaseZap, RefreshCw } from 'lucide-react';
 import { Button } from '@ui/components/button';
 
 // Carregando e erro dentro das telas do módulo. O LoadingState de packages/ui (components/states)
 // ocupa a tela inteira e o ErrorState não tem o tema escuro nem "tentar de novo".
 
-export function LoadingBlock({ label = 'Carregando…' }: { label?: string }) {
+export function LoadingBlock({ label = 'Carregando…', layout = 'list' }: { label?: string; layout?: 'list' | 'dashboard' | 'detail' }) {
   return (
-    <div role="status" className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500 dark:text-slate-400">
-      <Loader2 size={18} className="animate-spin text-brand-600 dark:text-brand-400" aria-hidden="true" />
-      {label}
+    <div role="status" aria-label={label} className="grid gap-4">
+      <span className="sr-only">{label}</span>
+      <div aria-hidden="true" className={`grid gap-3 motion-safe:animate-pulse ${layout === 'list' ? '' : 'grid-cols-2 lg:grid-cols-4'}`}>
+        {Array.from({ length: layout === 'list' ? 3 : 4 }, (_, index) => (
+          <div key={index} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
+            <div className="h-3 w-2/5 rounded bg-slate-200 dark:bg-slate-700" />
+            <div className="h-5 w-3/5 rounded bg-slate-100 dark:bg-slate-700/65" />
+          </div>
+        ))}
+        {layout !== 'list' && <div className="col-span-full h-44 rounded-xl bg-slate-100 dark:bg-slate-800" />}
+      </div>
     </div>
   );
 }

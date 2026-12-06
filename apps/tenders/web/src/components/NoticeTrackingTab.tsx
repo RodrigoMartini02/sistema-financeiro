@@ -1,16 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { History } from 'lucide-react';
-import { useConfirm } from '@ui/context/ConfirmContext';
 import { Button } from '@ui/components/button';
 import { Textarea } from '@ui/components/form';
-import { useRemoveTracking, useSaveTracking } from '../hooks/useNoticeTracking';
+import { useSaveTrackingNote } from '../hooks/useNoticeTracking';
 import { fetchTrackingHistory } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import type { TendersApiError } from '../services/tendersApiError';
-import { MAX_TRACKING_NOTE_LENGTH, TRACKING_STATUSES, type NoticeDetail, type TrackingHistoryEntry, type TrackingStatus } from '../types';
+import { MAX_TRACKING_NOTE_LENGTH, type NoticeDetail, type TrackingHistoryEntry } from '../types';
 import { formatIsoDateTime } from '../utils/dates';
-import { TRACKING_HISTORY_LABELS, TRACKING_STATUS_LABELS } from '../utils/labels';
+import { TRACKING_HISTORY_LABELS } from '../utils/labels';
 import { LoadError, LoadingBlock } from './LoadStates';
 
 // Aba Acompanhamento do detalhe: status, observação e histórico da conta.
@@ -49,64 +48,29 @@ function TrackingHistory({ noticeId }: { noticeId: number }) {
 }
 
 export function NoticeTrackingTab({ notice }: { notice: NoticeDetail }) {
-  const save = useSaveTracking();
-  const remove = useRemoveTracking();
-  const confirm = useConfirm();
+  const save = useSaveTrackingNote();
   const savedStatus = notice.tracking?.status ?? null;
   const savedNote = notice.tracking?.note ?? '';
-  const [status, setStatus] = useState<TrackingStatus | null>(savedStatus);
+  const status = savedStatus;
   const [note, setNote] = useState(savedNote);
 
   // Gravado de novo (aqui ou nas ações rápidas): o formulário acompanha.
   useEffect(() => {
-    setStatus(savedStatus);
     setNote(savedNote);
-  }, [savedStatus, savedNote]);
+  }, [savedNote]);
 
-  const dirty = status !== savedStatus || note.trim() !== savedNote;
-  const busy = save.isPending || remove.isPending;
-  const error = save.error ?? remove.error;
+  const dirty = note.trim() !== savedNote;
+  const error = save.error;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!status || !dirty) return;
-    save.mutate({ noticeId: notice.id, status, note: note.trim() || null });
-  };
-
-  const removeTracking = async () => {
-    const confirmed = await confirm({
-      title: 'Remover acompanhamento',
-      message: 'O edital deixa de ser acompanhado pela conta. A observação sai junto; o histórico fica.',
-      confirmLabel: 'Remover',
-      variant: 'danger',
-    });
-    if (confirmed) remove.mutate(notice.id);
+    save.mutate({ noticeId: notice.id, note: note.trim() });
   };
 
   return (
     <div className="grid grid-cols-1 gap-5">
       <form onSubmit={submit} className="grid grid-cols-1 gap-3">
-        <div role="group" aria-label="Status do acompanhamento" className="flex flex-wrap gap-1.5">
-          {TRACKING_STATUSES.map((option) => {
-            const checked = status === option;
-            return (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={checked}
-                onClick={() => setStatus(option)}
-                className={[
-                  'h-9 rounded-lg border px-3 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-600',
-                  checked
-                    ? 'border-brand-600 bg-brand-600 text-white'
-                    : 'border-slate-200 bg-white text-slate-600 hover:border-brand-300 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300',
-                ].join(' ')}
-              >
-                {TRACKING_STATUS_LABELS[option]}
-              </button>
-            );
-          })}
-        </div>
 
         <div className="grid grid-cols-1 gap-1">
           <label htmlFor={`observacao-${notice.id}`} className="text-[11px] font-semibold text-[#64748b] dark:text-slate-400">
@@ -118,6 +82,7 @@ export function NoticeTrackingTab({ notice }: { notice: NoticeDetail }) {
             onChange={(event) => setNote(event.target.value)}
             maxLength={MAX_TRACKING_NOTE_LENGTH}
             rows={4}
+            disabled={!status || save.isPending}
             placeholder="Ex.: pedir atestado de capacidade técnica; visita técnica até dia 10."
           />
           <p className="text-right text-[11px] text-slate-400">
@@ -132,19 +97,9 @@ export function NoticeTrackingTab({ notice }: { notice: NoticeDetail }) {
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" size="sm" disabled={!status || !dirty || busy}>
-            {save.isPending ? 'Salvando…' : 'Salvar acompanhamento'}
+          <Button type="submit" size="sm" disabled={!status || !dirty || save.isPending}>
+            {save.isPending ? 'Salvando…' : 'Salvar observação'}
           </Button>
-          {notice.tracking && (
-            <button
-              type="button"
-              onClick={() => void removeTracking()}
-              disabled={busy}
-              className="h-9 rounded-xl px-3 text-sm font-semibold text-red-600 transition hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-600 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-500/10"
-            >
-              Remover acompanhamento
-            </button>
-          )}
           {notice.tracking?.updatedAt && (
             <span className="text-xs text-slate-500 dark:text-slate-400">Atualizado em {formatIsoDateTime(notice.tracking.updatedAt)}</span>
           )}

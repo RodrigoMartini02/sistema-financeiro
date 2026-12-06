@@ -1,20 +1,18 @@
+import { FilterPanel } from './FilterPanel';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Select, ToggleRow, inputBase } from '@ui/components/form';
 import type { DomainLookups } from '../hooks/useDomainLists';
-import { TRACKING_FILTERS, type DomainLists } from '../types';
-import { TRACKING_FILTER_LABELS, formatCnpj } from '../utils/labels';
+import { TRACKING_STATUSES, type DomainLists } from '../types';
+import { formatCnpj } from '../utils/labels';
 import { decimalToReais, reaisToDecimal } from '../utils/money';
 import { MAX_AGENCIES, MAX_MUNICIPALITIES, VALUE_RANGE_MESSAGE } from '../utils/savedSearchForm';
 import { CNPJ_PAGE_LINK_LABEL, cnpjLinkPath } from '../utils/cnpj';
-import { formatIsoDate } from '../utils/dates';
 import {
   CLOSING_SHORTCUT_DAYS,
   MAX_NUMBER_LENGTH,
-  MIN_DAYS_TO_CLOSE,
   activeClosingShortcut,
   closingWithinDays,
   isValidNumberSearch,
-  minimumClosingDate,
   purchaseYearOptions,
   withFilters,
   type SearchState,
@@ -129,7 +127,7 @@ export function SearchFiltersPanel({ state, onChange, domains, lookups, todayIso
   const domainLists = domains.data;
 
   return (
-    <div className="grid grid-cols-1 gap-5">
+    <FilterPanel advanced={<>
       <FilterSection title="Número e ano" error={numberError}>
         <input
           type="text"
@@ -158,6 +156,42 @@ export function SearchFiltersPanel({ state, onChange, domains, lookups, todayIso
           ))}
         </Select>
       </FilterSection>
+      <FilterSection title="Publicação" error={publishedError}>
+        <div className="grid grid-cols-2 gap-2">
+          <FilterDateField label="Publicação: de" value={state.publishedFrom} onCommit={(iso) => commitPublished(iso, state.publishedTo)} />
+          <FilterDateField label="Publicação: até" value={state.publishedTo} onCommit={(iso) => commitPublished(state.publishedFrom, iso)} />
+        </div>
+      </FilterSection>
+      <FilterSection title="Órgão (CNPJ)">
+        <TagInput
+          label="CNPJ do órgão"
+          values={state.agencyCnpjs}
+          onChange={(agencyCnpjs) => update({ agencyCnpjs })}
+          parse={parseCnpj}
+          format={formatCnpj}
+          linkFor={cnpjLinkPath}
+          linkLabel={CNPJ_PAGE_LINK_LABEL}
+          placeholder="00.000.000/0000-00 e Enter"
+          maxItems={MAX_AGENCIES}
+          maxItemsMessage={`Até ${MAX_AGENCIES} órgãos.`}
+          disabled={locked}
+        />
+      </FilterSection>
+      {domainLists && !state.openOnly && (
+        <FilterSection title="Situação">
+          <CheckList
+            label="Situação"
+            options={domainLists.situations.map((situation) => ({ value: situation.id, label: situation.name }))}
+            selected={state.situations}
+            onChange={(situations) => update({ situations })}
+            disabled={state.openOnly}
+          />
+
+        </FilterSection>
+      )}
+      <ToggleRow label="No Pipeline" checked={state.trackingStatuses.length > 0 || state.favoritesOnly}
+        onChange={() => update({ trackingStatuses: state.trackingStatuses.length || state.favoritesOnly ? [] : [...TRACKING_STATUSES], favoritesOnly: false })} />
+    </>}>
 
       {locked && (
         <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300">
@@ -172,7 +206,7 @@ export function SearchFiltersPanel({ state, onChange, domains, lookups, todayIso
         <LoadingBlock label="Carregando listas…" />
       ) : (
         <>
-          <FilterSection title="UF">
+          <FilterSection title="UF / Município">
             <StatePicker
               label="UF"
               states={domainLists.states}
@@ -180,9 +214,6 @@ export function SearchFiltersPanel({ state, onChange, domains, lookups, todayIso
               onChange={(states) => update({ states })}
               disabled={locked}
             />
-          </FilterSection>
-
-          <FilterSection title="Município">
             <MunicipalityPicker
               label="Município"
               municipalities={domainLists.municipalities}
@@ -221,13 +252,6 @@ export function SearchFiltersPanel({ state, onChange, domains, lookups, todayIso
         />
       </FilterSection>
 
-      <FilterSection title="Publicação" error={publishedError}>
-        <div className="grid grid-cols-2 gap-2">
-          <FilterDateField label="Publicação: de" value={state.publishedFrom} onCommit={(iso) => commitPublished(iso, state.publishedTo)} />
-          <FilterDateField label="Publicação: até" value={state.publishedTo} onCommit={(iso) => commitPublished(state.publishedFrom, iso)} />
-        </div>
-      </FilterSection>
-
       <FilterSection title="Encerramento" error={closingError}>
         <div className="grid grid-cols-2 gap-2">
           <FilterDateField label="Encerramento: de" value={state.closingFrom} onCommit={(iso) => commitClosing(iso, state.closingTo)} />
@@ -254,78 +278,8 @@ export function SearchFiltersPanel({ state, onChange, domains, lookups, todayIso
             );
           })}
         </div>
-        <ToggleRow
-          label="Só editais abertos"
-          description="Recebendo propostas agora."
-          checked={state.openOnly}
-          onChange={() => update({ openOnly: !state.openOnly })}
-        />
-        <ToggleRow
-          label={`Incluir os que encerram em menos de ${MIN_DAYS_TO_CLOSE} dias`}
-          description={
-            state.openOnly
-              ? `Sem esta opção, aparecem os que encerram a partir de ${formatIsoDate(minimumClosingDate(todayIso))}.`
-              : 'Vale com "Só editais abertos" ligado.'
-          }
-          checked={state.includeClosingSoon}
-          disabled={!state.openOnly}
-          onChange={() => update({ includeClosingSoon: !state.includeClosingSoon })}
-        />
-      </FilterSection>
 
-      {domainLists && (
-        <FilterSection title="Situação">
-          <CheckList
-            label="Situação"
-            options={domainLists.situations.map((situation) => ({ value: situation.id, label: situation.name }))}
-            selected={state.situations}
-            onChange={(situations) => update({ situations })}
-            disabled={state.openOnly}
-          />
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            {state.openOnly
-              ? 'Os editais abertos são os Divulgados. Desligue "Só editais abertos" para ver os outros.'
-              : 'Mostra só os editais nas situações marcadas.'}
-          </p>
-        </FilterSection>
-      )}
-
-      <FilterSection title="Acompanhamento">
-        <CheckList
-          label="Acompanhamento"
-          options={TRACKING_FILTERS.map((status) => ({ value: status, label: TRACKING_FILTER_LABELS[status] }))}
-          selected={state.trackingStatuses}
-          onChange={(trackingStatuses) => update({ trackingStatuses })}
-        />
-        <ToggleRow
-          label="Ocultar descartados"
-          description="Marcar Descartado acima mostra os descartados."
-          checked={state.hideDiscarded}
-          onChange={() => update({ hideDiscarded: !state.hideDiscarded })}
-        />
-        <ToggleRow
-          label="Só favoritos"
-          description="Os editais que você marcou com o coração."
-          checked={state.favoritesOnly}
-          onChange={() => update({ favoritesOnly: !state.favoritesOnly })}
-        />
       </FilterSection>
-
-      <FilterSection title="Órgão (CNPJ)">
-        <TagInput
-          label="CNPJ do órgão"
-          values={state.agencyCnpjs}
-          onChange={(agencyCnpjs) => update({ agencyCnpjs })}
-          parse={parseCnpj}
-          format={formatCnpj}
-          linkFor={cnpjLinkPath}
-          linkLabel={CNPJ_PAGE_LINK_LABEL}
-          placeholder="00.000.000/0000-00 e Enter"
-          maxItems={MAX_AGENCIES}
-          maxItemsMessage={`Até ${MAX_AGENCIES} órgãos.`}
-          disabled={locked}
-        />
-      </FilterSection>
-    </div>
+    </FilterPanel>
   );
 }

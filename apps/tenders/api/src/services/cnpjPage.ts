@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm';
-import { noticeCoverageCondition, type TenderCoverage } from '../config/coverage';
+import { noticeCoverageCondition, type TenderReadScope } from '../config/coverage';
 import { brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
 import {
@@ -29,7 +29,7 @@ export interface CnpjPageDeps {
   db: TendersDb;
   contractStore: ContractStoreAccess;
   now: () => Date;
-  coverage?: TenderCoverage;
+  coverage?: TenderReadScope;
 }
 
 export interface CnpjContracts {
@@ -106,10 +106,10 @@ function winnersBlock(summary: WinnerSummary): CnpjWinners {
 const partnerItems = (partners: ContractPartner[]): CnpjPartner[] => partners.map((partner) => ({ ...partner, totalValue: toNumber(partner.totalValue) }));
 
 /** A cobertura só muda quando o armazém publica; fica guardada por armazém e por publicação (a conta varre uma coluna). */
-const coverageCache = new WeakMap<ContractStoreAccess, { revision: string; scope?: TenderCoverage; coverage: StoreCoverage }>();
+const coverageCache = new WeakMap<ContractStoreAccess, { revision: string; scope?: TenderReadScope; coverage: StoreCoverage }>();
 
 /** Editais abertos do órgão e o nome dele no edital mais recente, no Postgres. */
-async function readNotices(db: TendersDb, cnpj: string, coverage?: TenderCoverage): Promise<{ openNotices: number; name: string | null }> {
+async function readNotices(db: TendersDb, cnpj: string, coverage?: TenderReadScope): Promise<{ openNotices: number; name: string | null }> {
   const [row] = await db
     .select({
       openNotices: sql<number>`count(*) FILTER (WHERE ${openCondition})`.mapWith(Number),
@@ -124,16 +124,16 @@ async function readNotices(db: TendersDb, cnpj: string, coverage?: TenderCoverag
  * O resumo de um CNPJ válido (a rota confere os dígitos). CNPJ sem nenhum dado volta com os dois blocos nulos e a
  * cobertura, para a tela dizer "sem registros" e até quando os dados vão.
  */
-export async function getCnpjSummary(deps: CnpjPageDeps, cnpj: string): Promise<CnpjSummary> {
+export async function getCnpjSummary(deps: CnpjPageDeps, cnpj: string, includePartners = true): Promise<CnpjSummary> {
   const today = brasiliaDate(deps.now());
   const [store, notices] = await Promise.all([
     deps.contractStore.query(async (connection) => {
       // Em sequência, numa vaga só da fila do leitor (o limite de tempo vale para o conjunto).
       const supplierContracts = await queryContractsAsSupplier(connection, cnpj, today, deps.coverage);
       const winners = await queryWinnerSummary(connection, cnpj);
-      const topAgencies = supplierContracts.total > 0 ? await queryTopAgenciesByContracts(connection, cnpj, undefined, deps.coverage) : [];
+      const topAgencies = includePartners && supplierContracts.total > 0 ? await queryTopAgenciesByContracts(connection, cnpj, undefined, deps.coverage) : [];
       const agencyContracts = await queryContractsAsAgency(connection, cnpj, today, deps.coverage);
-      const topSuppliers = agencyContracts.total > 0 ? await queryTopSuppliersOfAgency(connection, cnpj, undefined, deps.coverage) : [];
+      const topSuppliers = includePartners && agencyContracts.total > 0 ? await queryTopSuppliersOfAgency(connection, cnpj, undefined, deps.coverage) : [];
       const revision = deps.contractStore.status().revision;
       const cached = coverageCache.get(deps.contractStore);
       const coverage = cached && revision !== null && cached.revision === revision && cached.scope === deps.coverage
@@ -160,6 +160,11 @@ export async function getCnpjSummary(deps: CnpjPageDeps, cnpj: string): Promise<
       : null,
     coverage: store.coverage,
   };
+}
+
+export async function listCnpjPartners(deps: CnpjPageDeps, cnpj: string, asSupplier: boolean): Promise<CnpjPartner[]> {
+  const read = asSupplier ? queryTopAgenciesByContracts : queryTopSuppliersOfAgency;
+  return partnerItems(await deps.contractStore.query((connection) => read(connection, cnpj, undefined, deps.coverage)));
 }
 
 /** Uma licitação vencida pelo CNPJ, da mais recente para a mais antiga. */

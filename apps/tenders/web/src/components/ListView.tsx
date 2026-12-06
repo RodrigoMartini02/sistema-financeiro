@@ -1,0 +1,69 @@
+import { useState, type ReactNode } from 'react';
+import { Button } from '@ui/components/button';
+import { Tabs } from './Tabs';
+
+export function useListMode(screen: string, defaultMode: 'cards' | 'table' = 'cards') {
+  const key = `fin-gerence:list-view:${screen}`;
+  const [mode, setMode] = useState<'cards' | 'table'>(() => {
+    const stored = localStorage.getItem(key);
+    return stored === 'cards' || stored === 'table' ? stored : defaultMode;
+  });
+  return { mode, setMode: (next: 'cards' | 'table') => { localStorage.setItem(key, next); setMode(next); } };
+}
+
+interface ListColumn<Item> {
+  key: string;
+  label: string;
+  render: (item: Item) => ReactNode;
+  onSort?: () => void;
+  sort?: 'ascending' | 'descending';
+}
+
+export function CompactTable<Item>({ items, getKey, columns, label }: {
+  items: Item[];
+  getKey: (item: Item) => string | number;
+  columns: Array<ListColumn<Item>>;
+  label: string;
+}) {
+  return (
+    <div className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+      <table aria-label={label} className="w-full border-collapse text-left text-sm text-slate-700 dark:text-slate-200">
+        <thead className="bg-slate-50 dark:bg-slate-900">
+          <tr>{columns.map((column) => <th key={column.key} scope="col" aria-sort={column.sort} className="whitespace-nowrap px-3 py-2 text-xs font-semibold">
+            {column.onSort ? <button type="button" onClick={column.onSort} className="rounded hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600">
+              {column.label} {column.sort === 'ascending' ? '↑' : column.sort === 'descending' ? '↓' : '↕'}
+            </button> : column.label}
+          </th>)}</tr>
+        </thead>
+        <tbody>{items.map((item) => <tr key={getKey(item)} className="border-t border-slate-100 dark:border-slate-700">
+          {columns.map((column) => <td key={column.key} className="px-3 py-2 align-top">{column.render(item)}</td>)}
+        </tr>)}</tbody>
+      </table>
+    </div>
+  );
+}
+
+export function ListView<Item>({ screen, cards, items, getKey, columns, label, more, busy, cardLabel = 'Cards' }: {
+  screen: string;
+  cards: ReactNode;
+  items: Item[];
+  getKey: (item: Item) => string | number;
+  columns: Array<ListColumn<Item>>;
+  label: string;
+  more?: () => void;
+  busy?: boolean;
+  cardLabel?: string;
+}) {
+  const { mode, setMode } = useListMode(screen);
+  return (
+    <div className="grid min-w-0 gap-3">
+      <Tabs idPrefix={`${screen}-mode`} label="Visualização" tabs={[{ id: 'cards', label: cardLabel }, { id: 'table', label: 'Tabela' }]} active={mode} onChange={setMode} />
+      <div role="tabpanel" id={`${screen}-mode-panel-${mode}`} className="min-w-0">
+        {mode === 'cards' ? cards : <>
+          <CompactTable items={items} getKey={getKey} columns={columns} label={label} />
+          {more && <Button type="button" variant="secondary" size="sm" className="mt-3" onClick={more} disabled={busy}>{busy ? 'Carregando…' : 'Carregar mais'}</Button>}
+        </>}
+      </div>
+    </div>
+  );
+}

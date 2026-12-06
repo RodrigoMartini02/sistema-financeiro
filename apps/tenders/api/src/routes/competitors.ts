@@ -2,7 +2,9 @@ import { Router } from 'express';
 import { validate } from '../middleware/validation';
 import { tenderAccessOf } from '../middleware/tenderAccess';
 import { userRateLimiter } from '../middleware/userRateLimiter';
-import { addCompetitor, listCompetitors, readCompetitorSummaries, removeCompetitor, updateCompetitor } from '../services/competitors';
+import { addCompetitor, listCompetitors, listSuggestedCompetitors, readCompetitorSummaries, readCompetitorTrends,
+  removeCompetitor, searchCompetitorSuppliers, updateCompetitor } from '../services/competitors';
+import { RequestInputError } from '../utils/requestInput';
 import { CNPJ_RATE_LIMIT } from './cnpj';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
@@ -42,6 +44,29 @@ export function competitorRoutes(deps: TendersApiDeps): Router {
   );
 
   // POST /api/tenders/competitors { cnpj, nickname? } → 201 (criado) ou 200 (já acompanhava, nada muda)
+  router.get('/suggestions', summaryLimiter,
+    tenderRoute('Competitor suggestions failed:', 'Não foi possível carregar as sugestões.', async (req, res) => {
+      const coverage = readCatalogSphere(req.query) ?? deps.coverage;
+      const data = await listSuggestedCompetitors({ ...deps, coverage }, requesterOf(req));
+      res.json({ success: true, data });
+    }));
+
+  router.get('/suppliers', summaryLimiter,
+    tenderRoute('Competitor supplier search failed:', 'Não foi possível buscar fornecedores.', async (req, res) => {
+      const name = typeof req.query['q'] === 'string' ? req.query['q'].trim() : '';
+      if (name.length < 3 || name.length > 100) throw new RequestInputError('Informe entre 3 e 100 caracteres.');
+      const coverage = readCatalogSphere(req.query) ?? deps.coverage;
+      const data = await searchCompetitorSuppliers({ ...deps, coverage }, name);
+      res.json({ success: true, data });
+    }));
+
+  router.get('/:cnpj/trends', summaryLimiter, [cnpjParam(), validate],
+    tenderRoute('Competitor trends failed:', 'Não foi possível carregar a evolução do concorrente.', async (req, res) => {
+      const coverage = readCatalogSphere(req.query) ?? deps.coverage;
+      const data = await readCompetitorTrends({ ...deps, coverage }, String(req.params['cnpj']));
+      res.json({ success: true, data });
+    }));
+
   router.post(
     '/',
     [...competitorBodyValidators, validate],

@@ -337,7 +337,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         assert.equal(access.body.success, true);
         assert.equal(access.body.data.role, 'TITULAR');
         assert.deepEqual(access.body.data.permissions, {
-          manageTeam: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: true, manageEnabledAccounts: false,
+          manageTeam: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: false, manageEnabledAccounts: false,
         });
         assert.equal(access.body.data.subscription?.situation, 'cortesia');
 
@@ -398,8 +398,9 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         assert.equal(domains.body.data.legalTypes.length, 5);
         assert.ok(Array.isArray(domains.body.data.municipalities));
 
-        assert.equal((await call('GET', '/api/tenders/collection/status', { as })).status, 200);
-        assert.equal((await call('GET', '/api/tenders/collection/runs?perPage=5', { as })).status, 200);
+        assert.equal((await call('GET', '/api/tenders/collection/status', { as })).status, 403);
+        assert.equal((await call('GET', '/api/tenders/collection/runs?perPage=5', { as })).status, 403);
+        assert.equal((await call('GET', '/api/tenders/collection/alert', { as })).status, 403);
         assert.equal((await call('GET', '/api/tenders/team', { as })).status, 200);
 
         assert.equal((await call('DELETE', `/api/tenders/saved-searches/${searchId}`, { as })).status, 200);
@@ -409,7 +410,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
     });
   });
 
-  test('colaborador com acesso usa a busca; equipe e histórico da coleta são do titular', async () => {
+  test('colaborador com acesso usa a busca, equipe é do titular e coleta exige superadmin', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'http-colab');
       const member = await addAccountMember(tx, account, 'http-colab-membro', { access: true });
@@ -424,7 +425,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         assert.equal((await call('GET', '/api/tenders/team', { as })).status, 403);
         assert.equal((await call('PUT', `/api/tenders/team/${member}`, { as, body: { hasAccess: true } })).status, 403);
         assert.equal((await call('GET', '/api/tenders/collection/runs', { as })).status, 403);
-        assert.equal((await call('GET', '/api/tenders/collection/status', { as })).status, 200);
+        assert.equal((await call('GET', '/api/tenders/collection/status', { as })).status, 403);
       });
     });
   });
@@ -1599,7 +1600,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
   test('status da coleta: os totais de contratos vêm do manifesto do armazém; sem cópia pronta, vêm vazios', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'http-coleta-contratos');
-      const as = { id: account.ownerId, type: 'titular' as const };
+      const as = { id: account.ownerId, type: 'admin' as const };
       type StatusData = {
         contracts: { contracts: number | null; activeContracts: number | null; countedOn: string | null; backfill: { completedDays: number } };
         federal: { agencies: number; withData: number; withoutData: number; notMeasured: number; loaded: number; fromYear: number; sourceUntil: string | null; load: unknown; cycle: unknown };

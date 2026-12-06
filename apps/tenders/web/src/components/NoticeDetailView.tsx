@@ -1,10 +1,10 @@
 import { useId, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Bookmark, Circle, CircleCheck, ExternalLink, FileSearch, Maximize2 } from 'lucide-react';
+import { Bookmark, Circle, CircleCheck, ExternalLink, FileSearch } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { EmptyState } from '@ui/components/EmptyState';
 import { useNow } from '../hooks/useNow';
-import { fetchNotice } from '../services/noticesService';
+import { fetchNotice, fetchNoticeItems } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import type { TendersApiError } from '../services/tendersApiError';
 import type { NoticeDetail } from '../types';
@@ -14,12 +14,12 @@ import { formatMoneyValue } from '../utils/money';
 import { SEARCH_URL_PARAMS } from '../utils/searchFilters';
 import { CnpjLink } from './CnpjLink';
 import { CountdownBadge } from './CountdownBadge';
-import { FavoriteButton } from './FavoriteButton';
+import { TrackAction } from './TrackAction';
+import { sentenceText } from '../utils/sentenceText';
 import { LoadError, LoadingBlock } from './LoadStates';
 import { NoticeBadges } from './NoticeBadges';
 import { NoticeFilesTab, NoticeItemsTab } from './NoticePncpTabs';
 import { NoticeTrackingTab } from './NoticeTrackingTab';
-import { TrackingStatusPill } from './Pill';
 import { TabPanel, Tabs } from './Tabs';
 
 // Detalhe do edital (escopo, seção 9.4): no painel lateral de Editais e na
@@ -119,16 +119,23 @@ export function NoticeDetailContent({ notice, inDrawer }: NoticeDetailContentPro
   const idPrefix = useId();
   const city = [notice.cityName, notice.state].filter(Boolean).join('/');
   const purchase = notice.purchaseNumber ? `${notice.purchaseNumber}${notice.purchaseYear ? `/${notice.purchaseYear}` : ''}` : null;
+  const items = useQuery({
+    queryKey: tendersQueryKeys.noticeItems(notice.id),
+    queryFn: () => fetchNoticeItems(notice.id),
+    enabled: inDrawer || tab === 'itens',
+    staleTime: 5 * 60_000,
+  });
+  const largestItem = items.data?.records.reduce<(typeof items.data.records)[number] | undefined>(
+    (top, item) => (item.estimatedTotalValue ?? -1) > (top?.estimatedTotalValue ?? -1) ? item : top, undefined);
 
   return (
     <article className="grid grid-cols-1 gap-5">
       <header className="grid grid-cols-1 gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
           <NoticeBadges notice={notice} />
-          {notice.tracking && <TrackingStatusPill status={notice.tracking.status} />}
           <CountdownBadge closesAt={notice.proposalClosesAt} />
         </div>
-        <h2 className="text-base font-semibold leading-snug text-slate-900 dark:text-slate-100 sm:text-lg">{notice.procurementObject}</h2>
+        <h2 className="text-base font-semibold leading-snug text-slate-900 dark:text-slate-100 sm:text-lg">{sentenceText(notice.procurementObject)}</h2>
         <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
           <InfoItem label="Órgão">
             {notice.agencyName ? <CnpjLink cnpj={notice.agencyCnpj}>{notice.agencyName}</CnpjLink> : 'Não informado'}
@@ -142,7 +149,7 @@ export function NoticeDetailContent({ notice, inDrawer }: NoticeDetailContentPro
           {notice.sourceDate && !notice.publishedAt && <InfoItem label="Data na fonte oficial">{formatIsoDate(notice.sourceDate)}</InfoItem>}
         </dl>
         <div className="flex flex-wrap items-start gap-2">
-          <FavoriteButton notice={notice} variant="labeled" />
+          <TrackAction notice={notice} />
           {notice.pncpLink && (
             <a href={notice.pncpLink} target="_blank" rel="noopener noreferrer" className={externalLinkClass}>
               <ExternalLink size={14} aria-hidden="true" />
@@ -154,12 +161,6 @@ export function NoticeDetailContent({ notice, inDrawer }: NoticeDetailContentPro
               <ExternalLink size={14} aria-hidden="true" />
               Sistema de origem
             </a>
-          )}
-          {inDrawer && (
-            <Link to={`/editais/${notice.id}`} className={externalLinkClass}>
-              <Maximize2 size={14} aria-hidden="true" />
-              Abrir em página própria
-            </Link>
           )}
         </div>
       </header>
@@ -185,6 +186,11 @@ export function NoticeDetailContent({ notice, inDrawer }: NoticeDetailContentPro
           </>
         )}
       </section>
+
+      {items.data && items.data.records.length > 0 && <p className="text-sm text-slate-700 dark:text-slate-200">
+        {items.data.records.length}{items.data.hasMore ? '+' : ''} itens
+        {largestItem && <> · Maior valor estimado: {largestItem.description ?? `Item ${largestItem.number}`} ({formatMoneyValue(largestItem.estimatedTotalValue)})</>}
+      </p>}
 
       <div>
         <Tabs tabs={TABS} active={tab} onChange={setTab} label="Partes do edital" idPrefix={idPrefix} />

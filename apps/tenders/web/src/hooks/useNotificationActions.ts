@@ -15,8 +15,8 @@ function useInvalidateNotifications() {
 
 export function useMarkNotificationRead() {
   const invalidate = useInvalidateNotifications();
-  return useMutation<{ id: number }, TendersApiError, number>({
-    mutationFn: markNotificationRead,
+  return useMutation<{ id: number }, TendersApiError, { id: number; grouped: boolean }>({
+    mutationFn: ({ id, grouped }) => markNotificationRead(id, grouped),
     onSuccess: invalidate,
   });
 }
@@ -35,7 +35,7 @@ export function useOpenNotification(onOpen: () => void) {
   const markRead = useMarkNotificationRead();
   return (notification: TenderNotification) => {
     if (!notification.readAt) {
-      markRead.mutate(notification.id);
+      markRead.mutate({ id: notification.id, grouped: notification.groupCount !== undefined });
     }
     onOpen();
     const target = notificationTarget(notification);

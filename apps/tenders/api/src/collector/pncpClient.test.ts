@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { PncpClient, PncpRequestError, pncpQueryIssue, type PncpClientOptions, type PncpPage } from './pncpClient';
 
 type FakeReply = Response | Error;
@@ -87,6 +88,25 @@ test('HTTP 204 é página vazia e encerra a paginação', async () => {
   assert.equal(pages.length, 1);
   assert.deepEqual(pages[0]?.records, []);
   assert.equal(requestedUrls.length, 1);
+});
+
+test('prefetch do incremental lê até duas páginas em paralelo e entrega na ordem', async () => {
+  let running = 0;
+  let maxRunning = 0;
+  const { client } = createFakeClient([], {
+    requestIntervalMs: 0,
+    fetch: async (input) => {
+      const page = Number(new URL(String(input)).searchParams.get('pagina'));
+      running += 1;
+      maxRunning = Math.max(maxRunning, running);
+      if (page > 1) await delay(page === 2 ? 20 : 5);
+      running -= 1;
+      return pageResponse(page, 3 - page);
+    },
+  });
+  const pages = await collectPages(client.pages('atualizacao', {}, { verifyComplete: true, concurrency: 2 }));
+  assert.equal(maxRunning, 2);
+  assert.deepEqual(pages.map(({ pageNumber }) => pageNumber), [1, 2, 3]);
 });
 
 test('prazo da consulta impede que a espera pela nova tentativa consuma o restante do tempo', async () => {

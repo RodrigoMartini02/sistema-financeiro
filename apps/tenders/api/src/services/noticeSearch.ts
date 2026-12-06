@@ -12,6 +12,7 @@ import {
   type TrackingStatus,
 } from '../domains';
 import { toBrasiliaIso } from './dates';
+import { ownNewSearchMatch } from './savedSearchMatches';
 
 const SITUATION_NAMES = new Map<number, string>(TENDER_SITUATIONS.map((situation) => [situation.id, situation.name]));
 
@@ -72,6 +73,7 @@ export interface NoticeSearchFilters {
   hideDiscarded: boolean;
   /** Só os favoritos de quem busca (migration 0078). */
   favoritesOnly: boolean;
+  newInMySearches?: boolean;
   /** Grupos de dígitos do "Número, processo ou controle PNCP" (`numberGroupsOf`); vazio = sem filtro. */
   numberGroups: string[];
   /** Ano da compra no PNCP; null = qualquer ano. */
@@ -249,6 +251,7 @@ function filterConditions(filters: NoticeSearchFilters, favorite: SQL): SQL[] {
   const wantsUntracked = filters.trackingStatuses.includes(TRACKING_FILTER_NONE);
   const trackingFilter = or(
     statuses.length > 0 ? inArray(tracking.status, statuses) : undefined,
+    statuses.includes('INTERESSE') ? and(isNull(tracking.status), favorite) : undefined,
     wantsUntracked ? isNull(tracking.status) : undefined,
   );
   if (trackingFilter) {
@@ -290,7 +293,8 @@ export async function searchNotices(
   const tracking = accountTracking;
   const trackingOfAccount = and(eq(tracking.noticeId, searchedNotice.id), eq(tracking.accountId, requester.accountId));
   const favorite = favoriteOf(db, requester);
-  const where = and(noticeCoverageCondition(coverage, searchedNotice.governmentSphere), ...filterConditions(filters, favorite));
+  const where = and(noticeCoverageCondition(coverage, searchedNotice.governmentSphere), ...filterConditions(filters, favorite),
+    filters.newInMySearches ? ownNewSearchMatch({ ...requester, onlyActive: true }) : undefined);
   const consulta = termsQuery(filters.criteria.terms, filters.criteria.termsMode);
   const excerpt =
     filters.criteria.terms.length > 0

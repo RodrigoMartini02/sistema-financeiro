@@ -26,3 +26,22 @@ export function patchCompetitor(cnpj: string, changes: { nickname?: string | nul
 export function removeCompetitor(cnpj: string): Promise<{ cnpj: string }> {
   return tendersRequest<{ cnpj: string }>(`/competitors/${cnpj}`, { method: 'DELETE' });
 }
+
+export interface SupplierSuggestion {
+  cnpj: string;
+  name: string | null;
+  contracts: number;
+}
+
+export function fetchCompetitorSuppliers(name: string, sphere: CatalogSphere, signal: AbortSignal) {
+  return tendersRequest<SupplierSuggestion[]>(`/competitors/suppliers?${queryWithCatalogSphere(new URLSearchParams({ q: name }).toString(), sphere)}`, { signal });
+}
+
+export function fetchCompetitorSuggestions(sphere: CatalogSphere) {
+  return tendersRequest<SupplierSuggestion[]>(`/competitors/suggestions?${queryWithCatalogSphere('', sphere)}`);
+}
+
+export function fetchCompetitorTrends(cnpj: string, sphere: CatalogSphere) {
+  return tendersRequest<{ byState: Array<{ label: string; count: number }>; byMonth: Array<{ label: string; count: number }> }>(
+    `/competitors/${cnpj}/trends?${queryWithCatalogSphere('', sphere)}`);
+}

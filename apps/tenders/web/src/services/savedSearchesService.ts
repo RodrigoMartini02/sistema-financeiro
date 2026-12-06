@@ -1,10 +1,11 @@
 import type { SavedSearch, SavedSearchBody, SavedSearchCriteriaBody, SavedSearchPreview } from '../types';
 import { tendersRequest } from './tendersApi';
+import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 
 // Buscas salvas do usuário na conta.
 
-export function fetchSavedSearches(): Promise<SavedSearch[]> {
-  return tendersRequest<SavedSearch[]>('/saved-searches');
+export function fetchSavedSearches(sphere?: CatalogSphere): Promise<SavedSearch[]> {
+  return tendersRequest<SavedSearch[]>(sphere ? `/saved-searches?${queryWithCatalogSphere('', sphere)}` : '/saved-searches');
 }
 
 export function createSavedSearch(body: SavedSearchBody): Promise<SavedSearch> {

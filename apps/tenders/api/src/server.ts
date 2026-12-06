@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { createTendersApp } from './app';
 import { createCollectorLogger } from './collector/logger';
+import { failExpiredSweeps } from './collector/repository';
 import { loadEnvironment } from './config/environment';
 import { readTenderCoverage } from './config/coverage';
 import { startContractStoreFromEnv, type ContractStoreService } from './contractStore/service';
@@ -11,8 +12,10 @@ import * as schema from './db/schema';
 import { createUserFilesStorageFromEnv, type ObjectStorage } from './objectStorage';
 import { tendersApiDepsFromPool, tendersAuthDepsFromEnv } from './routes';
 import { createPortalSanctionSourceFromEnv } from './services/sanctionSource';
+import { startNotificationDelivery } from './services/notificationDelivery';
 
 export async function startTendersServer(env: NodeJS.ProcessEnv = process.env): Promise<{ server: Server; close: () => Promise<void> }> {
+  const startedAt = performance.now();
   if (env['NODE_ENV'] !== 'production') loadEnvironment(env);
   const production = env['NODE_ENV'] === 'production' || env['RENDER'] === 'true';
   const coverage = readTenderCoverage(env, production ? 'municipal' : 'national');
@@ -36,12 +39,29 @@ export async function startTendersServer(env: NodeJS.ProcessEnv = process.env): 
       const listener = app.listen(port, () => resolve(listener));
       listener.once('error', reject);
     });
+    logger.info('API de Licitações iniciada', { startupMs: Math.round(performance.now() - startedAt), storeReady: contractStore.status().ready });
+    let sweepCheck: Promise<void> | undefined;
+    const checkSweeps = () => {
+      if (sweepCheck) return;
+      sweepCheck = failExpiredSweeps(db, pool).then((runIds) => {
+        if (runIds.length > 0) logger.error('Varreduras sem resposta marcadas como falha', { runIds });
+      }).catch((error) => {
+        logger.warn('Não foi possível verificar as varreduras', { error });
+      }).finally(() => { sweepCheck = undefined; });
+    };
+    const sweepWatchdog = setInterval(checkSweeps, 60_000);
+    sweepWatchdog.unref();
+    checkSweeps();
+    const stopDelivery = startNotificationDelivery(db, env, logger);
     let closing: Promise<void> | undefined;
     const close = (): Promise<void> => {
       closing ??= (async () => {
+        clearInterval(sweepWatchdog);
         try {
           await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
         } finally {
+          await sweepCheck;
+          await stopDelivery?.();
           await Promise.all([contractStore?.close(), pool.end()]);
           userFiles?.close();
         }

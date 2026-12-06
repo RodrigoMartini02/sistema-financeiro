@@ -19,6 +19,15 @@ interface SearchesScope {
   searchIds?: number[];
 }
 
+const FIRST_COLLECTION_TODAY = sql`e.primeira_coleta_em >=
+  date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo'`;
+
+export function ownNewSearchMatch(scope: SearchesScope): SQL {
+  return sql`${FIRST_COLLECTION_TODAY} AND EXISTS (
+    SELECT 1 FROM (${searchesWithQueries(scope)}) bs WHERE ${matchesSearch()}
+  )`;
+}
+
 function searchesWithQueries(scope: SearchesScope): SQL {
   const onlyActive = scope.onlyActive ? sql`AND b.ativa` : sql``;
   const onlyIds = scope.searchIds ? sql`AND b.id = ANY (${sql.param(scope.searchIds)}::bigint[])` : sql``;
@@ -47,14 +56,16 @@ export async function countOpenMatchesBySearch(
   userId: number,
   searchIds?: number[],
   coverage?: TenderReadScope,
+  newOnly = false,
 ): Promise<Map<number, number>> {
+  const condition = newOnly ? sql`${matchesSearch(coverage)} AND ${FIRST_COLLECTION_TODAY}` : matchesSearch(coverage);
   const result = await db.execute<{ id: string; open_count: string }>(sql`
     WITH buscas AS MATERIALIZED (${searchesWithQueries({ accountId, userId, onlyActive: false, searchIds })})
     SELECT bs.id,
            (SELECT count(*) FROM licitacoes.edital e
-             WHERE bs.consulta IS NOT NULL AND e.busca_tsv @@ bs.consulta AND ${matchesSearch(coverage)})
+             WHERE bs.consulta IS NOT NULL AND e.busca_tsv @@ bs.consulta AND ${condition})
          + (SELECT count(*) FROM licitacoes.edital e
-             WHERE bs.consulta IS NULL AND ${matchesSearch(coverage)}) AS open_count
+             WHERE bs.consulta IS NULL AND ${condition}) AS open_count
       FROM buscas bs`);
   return new Map(result.rows.map((row) => [Number(row.id), Number(row.open_count)]));
 }

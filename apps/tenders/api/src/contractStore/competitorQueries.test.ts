@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { InvalidCnpjError } from '../cnpj';
 import type { TenderContractRow } from '../collector/contractMapping';
-import { queryCompetitorSummaries, queryContractsPublishedSince } from './competitorQueries';
+import { queryCompetitorSummaries, queryCompetitorTrends, queryContractsPublishedSince, querySuppliers } from './competitorQueries';
 import { openTestContractStore, sampleContract, type TestContractStore } from './storeTestSupport';
 
 // As consultas do armazém dos concorrentes monitorados (competitorQueries.ts), sobre um armazém de exemplo: o resumo de
@@ -49,8 +49,8 @@ const published = async (cnpjs: string[], since: string) => store.reader.query((
 
 test('resumo: total, vigentes, recentes, última publicação e o nome do contrato mais recente, por CNPJ e numa consulta só', async () => {
   assert.deepEqual(await summaries([ALFA, BETA, GAMA]), [
-    { cnpj: ALFA, name: 'Alfa Ltda', total: 4, active: 2, recent: 3, lastPublishedAt: '2026-10-19T12:00:00' },
-    { cnpj: BETA, name: 'Beta SA', total: 2, active: 2, recent: 1, lastPublishedAt: '2026-10-19T00:00:00' },
+    { cnpj: ALFA, name: 'Alfa Ltda', total: 4, active: 2, expiring90Days: 2, activeValue: 2000, recent: 3, lastPublishedAt: '2026-10-19T12:00:00' },
+    { cnpj: BETA, name: 'Beta SA', total: 2, active: 2, expiring90Days: 1, activeValue: 2000, recent: 1, lastPublishedAt: '2026-10-19T00:00:00' },
   ]);
 });
 
@@ -99,11 +99,22 @@ test('publicados desde um dia: do dia em diante (o dia inteiro), por CNPJ e pela
     contractObject: 'Manutenção de elevadores',
     supplierCnpj: ALFA,
     supplierName: 'Alfa Ltda',
+    agencyName: contracts[2]?.agencyName ?? null,
+    state: contracts[2]?.state ?? null,
+    value: Number(contracts[2]?.globalValue),
     publishedOn: '2026-10-18',
   });
   assert.deepEqual((await published([ALFA, BETA], '2026-10-19')).map((item) => item.controlNumber), [FEDERAL_KEY, key(4)]);
   assert.deepEqual(await published([ALFA, BETA], '2026-10-20'), []);
   assert.deepEqual((await published([BETA], '2026-01-01')).map((item) => item.controlNumber), [key(5), key(4)], 'mais antigo primeiro');
+});
+
+test('busca por fornecedor e evolução usam o recorte de esfera', async () => {
+  const suppliers = await store.reader.query((connection) => querySuppliers(connection, { name: 'alfa' }, 'F'));
+  assert.deepEqual(suppliers, [{ cnpj: ALFA, name: 'Alfa Ltda', contracts: 1 }]);
+  const trends = await store.reader.query((connection) => queryCompetitorTrends(connection, ALFA, '2026-09', 'M'));
+  assert.deepEqual(trends.byMonth, [{ label: '2026-09', count: 1 }, { label: '2026-10', count: 1 }]);
+  assert.equal(trends.byState.reduce((sum, row) => sum + row.count, 0), 3);
 });
 
 test('publicados desde um dia: só os CNPJs pedidos; lista vazia não consulta', async () => {

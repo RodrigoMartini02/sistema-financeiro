@@ -2,12 +2,15 @@ import { and, asc, count, eq, sql } from 'drizzle-orm';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
 import type { TenderReadScope } from '../config/coverage';
-import { queryCompetitorSummaries } from '../contractStore/competitorQueries';
+import { queryCompetitorSummaries, queryCompetitorTrends, querySuppliers } from '../contractStore/competitorQueries';
+import { phraseContractCriteria } from '../contractStore/criteria';
+import { postgresSearchPhrases } from '../contractStore/textSearch';
 import type { ContractStoreAccess } from '../contractStore/reader';
 import { tenderCompetitors } from '../db/schema';
 import { RequestInputError } from '../utils/requestInput';
 import { toBrasiliaIso } from './dates';
 import type { SearchRequester } from './noticeSearch';
+import { listDefaultContractTerms } from './contractSavedSearches';
 
 // Concorrentes monitorados de cada pessoa na conta (plano .plans/licitacoes-4-concorrentes-monitorados.md, migration
 // 0005): o CNPJ do fornecedor que ela acompanha, com apelido opcional e o botão "Avisar contratos novos". São pessoais
@@ -45,6 +48,8 @@ export interface CompetitorSummaryView {
   total: number;
   /** Vigentes hoje. */
   active: number;
+  expiring90Days: number;
+  activeValue: number;
   /** Publicados nos últimos 30 dias. */
   last30Days: number;
   /** Data e hora da publicação mais recente, em ISO 8601 com o fuso de Brasília. */
@@ -194,9 +199,33 @@ export async function readCompetitorSummaries(
         name: summary?.name ?? null,
         total: summary?.total ?? 0,
         active: summary?.active ?? 0,
+        expiring90Days: summary?.expiring90Days ?? 0,
+        activeValue: summary?.activeValue ?? 0,
         last30Days: summary?.recent ?? 0,
         lastPublishedAt: toBrasiliaIso(summary?.lastPublishedAt),
       };
     }),
   };
+}
+
+export async function listSuggestedCompetitors(deps: CompetitorSummaryDeps, requester: SearchRequester) {
+  const [terms, existing] = await Promise.all([listDefaultContractTerms(deps.db, requester), listCompetitors(deps.db, requester)]);
+  if (!terms.length) return [];
+  const criteria = await phraseContractCriteria(postgresSearchPhrases(deps.db), {
+    terms, termsMode: 'OU', excludedTerms: [], states: [], cityIbgeCodes: [], agencyCnpjs: [],
+    categories: [], supplierCnpjs: [], minValue: null, maxValue: null, includeWithoutValue: false,
+  });
+  return deps.contractStore.query((connection) =>
+    querySuppliers(connection, { criteria, excluded: existing.items.map(({ cnpj }) => cnpj) }, deps.coverage));
+}
+
+export function searchCompetitorSuppliers(deps: CompetitorSummaryDeps, name: string) {
+  return deps.contractStore.query((connection) => querySuppliers(connection, { name }, deps.coverage));
+}
+
+export async function readCompetitorTrends(deps: CompetitorSummaryDeps, cnpj: string) {
+  const today = brasiliaDate(deps.now());
+  const [year, month] = today.split('-').map(Number);
+  const since = new Date(Date.UTC(year!, month! - 12, 1)).toISOString().slice(0, 7);
+  return deps.contractStore.query((connection) => queryCompetitorTrends(connection, cnpj, since, deps.coverage));
 }

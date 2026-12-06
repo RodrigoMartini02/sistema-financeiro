@@ -29,22 +29,23 @@ export interface TendersRoute {
 }
 
 export const TENDERS_ROUTES: readonly TendersRoute[] = [
-  { key: 'dashboard', path: '/', title: 'Dashboard', inMenu: true, platformAdminOnly: false },
+  { key: 'dashboard', path: '/', title: 'Início', inMenu: true, platformAdminOnly: false },
   { key: 'buscar', path: '/buscar', title: 'Editais', inMenu: true, platformAdminOnly: false },
-  { key: 'contratos', path: '/contratos', title: 'Contratos a vencer', inMenu: true, platformAdminOnly: false },
+  { key: 'contratos', path: '/contratos', title: 'Contratos', inMenu: true, platformAdminOnly: false },
   { key: 'contrato', path: '/contratos/:chave', title: 'Contrato', inMenu: false, platformAdminOnly: false },
   { key: 'concorrentes', path: '/concorrentes', title: 'Concorrentes', inMenu: true, platformAdminOnly: false },
+  { key: 'concorrentes', path: '/concorrentes/:cnpj', title: 'Concorrente', inMenu: false, platformAdminOnly: false },
   { key: 'cnpj', path: '/cnpj/:cnpj', title: 'CNPJ', inMenu: false, platformAdminOnly: false },
   { key: 'edital', path: '/editais/:id', title: 'Edital', inMenu: false, platformAdminOnly: false },
-  { key: 'buscas', path: '/buscas', title: 'Buscas salvas', inMenu: true, platformAdminOnly: false },
-  { key: 'favoritos', path: '/favoritos', title: 'Favoritos', inMenu: true, platformAdminOnly: false },
-  { key: 'acompanhamento', path: '/acompanhamento', title: 'Acompanhamento', inMenu: true, platformAdminOnly: false },
+  { key: 'buscas', path: '/buscas', title: 'Minhas buscas', inMenu: false, platformAdminOnly: false },
+  { key: 'favoritos', path: '/favoritos', title: 'Favoritos', inMenu: false, platformAdminOnly: false },
+  { key: 'acompanhamento', path: '/acompanhamento', title: 'Pipeline', inMenu: true, platformAdminOnly: false },
   // Documentação: o cofre de documentos da empresa e das pessoas (e, mais adiante, os modelos de documentos).
-  { key: 'documentacao', path: '/documentacao', title: 'Documentação', inMenu: true, platformAdminOnly: false },
+  { key: 'documentacao', path: '/documentacao', title: 'Documentação', inMenu: false, platformAdminOnly: false },
   // Configurações não é uma página: abre em modal (botão no menu lateral). A rota fica só para o retorno da cobrança do
   // Mercado Pago, que redireciona para o modal (utils/settings.ts).
   { key: 'configuracoes', path: '/configuracoes', title: 'Configurações', inMenu: false, platformAdminOnly: false },
-  { key: 'contas', path: '/admin/contas', title: 'Contas habilitadas', inMenu: true, platformAdminOnly: true },
+  { key: 'contas', path: '/admin/contas', title: 'Contas habilitadas', inMenu: false, platformAdminOnly: true },
 ];
 
 export const NOT_FOUND_TITLE = 'Página não encontrada';

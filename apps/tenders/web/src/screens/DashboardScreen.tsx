@@ -1,83 +1,75 @@
 import { useQuery } from '@tanstack/react-query';
-import { useOutletContext } from 'react-router-dom';
-import type { CatalogSphere } from '../utils/catalogSphere';
-import { TriangleAlert } from 'lucide-react';
-import { getLocalTodayIso } from '@ui/utils/date';
-import { AgenciesCard, DeadlineLoadCard, FunnelCard, SphereCard, StatesCard } from '../components/DashboardBarCards';
-import { DashboardCards, type ContractsIndicator } from '../components/DashboardCards';
-import { ExpiringContractsCard } from '../components/DashboardContracts';
-import { DashboardModalityCards } from '../components/DashboardModalityCards';
+import { Link, useOutletContext } from 'react-router-dom';
+import { ArrowUpRight, TriangleAlert } from 'lucide-react';
+import { FunnelCard } from '../components/DashboardBarCards';
+import { DashboardCard } from '../components/DashboardCard';
 import { DashboardPublications } from '../components/DashboardPublications';
+import { CountBars } from '../components/CountBars';
 import { LoadError, LoadingBlock } from '../components/LoadStates';
-import { useExpiringContracts } from '../hooks/useExpiringContracts';
+import { PageHeader } from '../components/PageHeader';
+import { useCompetitorSummaries } from '../hooks/useCompetitors';
 import { fetchDashboard } from '../services/overviewService';
 import { tendersQueryKeys } from '../services/queryKeys';
-import { isContractStoreUpdating, type TendersApiError } from '../services/tendersApiError';
-import type { DashboardView, ExpiringContractsView } from '../types';
-import { expiringHint } from '../utils/dashboard';
+import type { CatalogSphere } from '../utils/catalogSphere';
 import { formatIsoDateTime } from '../utils/dates';
 
-/** O indicador de contratos que vencem: o valor chega com a consulta do armazém, e até lá (ou se falhar) mostra o porquê. */
-function contractsIndicator(contracts: { data: ExpiringContractsView | undefined; isPending: boolean; error: TendersApiError | null }): ContractsIndicator {
-  if (contracts.data) return { value: contracts.data.within30Days, hint: expiringHint(contracts.data) };
-  if (contracts.isPending) return { value: null, hint: 'Carregando…' };
-  return { value: null, hint: isContractStoreUpdating(contracts.error) ? 'Contratos sendo atualizados' : 'Indisponível agora' };
+function SummaryTile({ label, count, to }: { label: string; count: number | null; to: string }) {
+  return (
+    <Link to={to} className="flex min-w-0 items-start justify-between gap-2 rounded-xl border border-slate-200 bg-white p-4 hover:border-brand-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:border-slate-700 dark:bg-slate-800 dark:hover:border-brand-400">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-slate-700 dark:text-slate-200">{label}</p>
+        <p className="mt-2 text-2xl font-bold tabular-nums text-slate-950 dark:text-white">{count?.toLocaleString('pt-BR') ?? '—'}</p>
+      </div>
+      <ArrowUpRight size={15} className="shrink-0 text-brand-700 dark:text-brand-300" aria-hidden="true" />
+    </Link>
+  );
 }
 
-/**
- * Dashboard (escopo, seção 9.4, e plano .plans/licitacoes-dashboard-gestao.md): só números e gráficos de quantidade.
- * Os contratos que vencem vêm de outra consulta, que lê o armazém: o Dashboard abre sem esperar por ela.
- */
 export function DashboardScreen() {
   const sphere = useOutletContext<CatalogSphere>();
-  const dashboard = useQuery<DashboardView, TendersApiError>({ queryKey: tendersQueryKeys.dashboardView(sphere), queryFn: () => fetchDashboard(sphere) });
-  const expiring = useExpiringContracts(sphere);
-
-  if (dashboard.isPending) return <LoadingBlock label="Carregando o dashboard…" />;
-  if (dashboard.isError) {
-    return <LoadError title="Não foi possível carregar o dashboard" message={dashboard.error.message} onRetry={() => void dashboard.refetch()} retrying={dashboard.isFetching} />;
-  }
+  const dashboard = useQuery({ queryKey: tendersQueryKeys.dashboardView(sphere), queryFn: () => fetchDashboard(sphere) });
+  const competitors = useCompetitorSummaries(sphere, true);
+  const expiring = competitors.data?.items.reduce((sum, item) => sum + (item.expiring90Days ?? 0), 0) ?? null;
+  if (dashboard.isPending || (dashboard.isFetching && !dashboard.data)) return <LoadingBlock label="Carregando o início…" layout="dashboard" />;
+  if (dashboard.isError) return <LoadError title="Não foi possível carregar o início" message={dashboard.error.message} onRetry={() => void dashboard.refetch()} retrying={dashboard.isFetching} />;
 
   const view = dashboard.data;
+  const firstDay = view.publications.daily[0]?.day;
+  const yesterday = view.publications.daily.at(-1)?.day;
+  const editais = (params: Record<string, string>) => '/buscar?' + new URLSearchParams({ sphere, ...params });
+  const publications = (from: string, to: string, modality?: number) => editais({
+    abertos: '0', descartados: '1', situacao: '1', ordem: 'recentes', publicacaoDe: from, publicacaoAte: to,
+    ...(modality ? { modalidade: String(modality) } : {}),
+  });
+
   return (
-    <section className="grid grid-cols-1 gap-4">
-      <DashboardCards cards={view.cards} contracts={contractsIndicator(expiring)} todayIso={getLocalTodayIso()} />
-
-      <section aria-labelledby="dashboard-modalities" className="grid grid-cols-1 gap-2">
-        <h2 id="dashboard-modalities" className="text-sm font-bold text-slate-900 dark:text-slate-100">
-          Por modalidade
-        </h2>
-        <DashboardModalityCards modalities={view.modalities} days={view.publications.daily.map((point) => point.day)} />
+    <section className="grid min-w-0 grid-cols-1 gap-4 [&>*]:min-w-0">
+      <PageHeader title="Início" subtitle="Prazos, buscas e publicações para acompanhar hoje." />
+      <section aria-label="Meu trabalho" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <SummaryTile label="Prazos nos próximos 7 dias" count={view.cards.closingIn7Days} to={'/acompanhamento?prazo=7&sphere=' + sphere} />
+        <SummaryTile label="Novos nas minhas buscas" count={view.cards.newToday} to={editais({ minhasBuscas: '1' })} />
+        <SummaryTile label="Contratos de concorrentes vencendo em 90 dias" count={expiring} to={'/concorrentes?sphere=' + sphere} />
       </section>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="lg:col-span-2">
-          <DashboardPublications view={view} />
-        </div>
+      <section aria-label="Mercado" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <SummaryTile label="Publicados ontem" count={view.cards.publishedYesterday} to={yesterday ? publications(yesterday, yesterday) : editais({ abertos: '0' })} />
+        <SummaryTile label="Abertos agora" count={view.cards.openNow} to={editais({ prazoCurto: '1', descartados: '1' })} />
+      </section>
+      <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-3 [&>*]:min-w-0">
+        <div className="min-w-0 xl:col-span-2"><DashboardPublications view={view} /></div>
         <FunnelCard funnel={view.funnel} />
       </div>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <DeadlineLoadCard load={view.deadlineLoad} />
-        <StatesCard openByState={view.openByState} />
-        <SphereCard openBySphere={view.openBySphere} />
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <AgenciesCard topAgencies={view.topAgencies} />
-        <div className="lg:col-span-2">
-          <ExpiringContractsCard query={expiring} />
-        </div>
-      </div>
-
-      <p
-        className={`flex items-center gap-1.5 text-xs ${
-          view.lastRunFailed ? 'font-semibold text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'
-        }`}
-      >
+      <DashboardCard title="Publicações por modalidade" subtitle="Últimos 30 dias">
+        <CountBars label="Publicações por modalidade" labelSize="stacked" items={[...view.modalities]
+          .filter(({ published30Days }) => published30Days > 0)
+          .sort((left, right) => right.published30Days - left.published30Days)
+          .map((item) => ({
+            key: String(item.id), label: item.name, count: item.published30Days,
+            to: firstDay && yesterday ? publications(firstDay, yesterday, item.id) : undefined,
+          }))} />
+      </DashboardCard>
+      <p className={view.lastRunFailed ? 'flex items-center gap-1 text-xs text-amber-800 dark:text-amber-200' : 'text-xs text-slate-600 dark:text-slate-300'}>
         {view.lastRunFailed && <TriangleAlert size={14} aria-hidden="true" />}
-        Última atualização dos dados: {view.lastUpdateAt ? formatIsoDateTime(view.lastUpdateAt) : 'ainda não houve coleta'}
-        {view.lastRunFailed && ' · a última coleta falhou, e os dados podem estar desatualizados.'}
+        Última atualização: {view.lastUpdateAt ? formatIsoDateTime(view.lastUpdateAt) : 'aguardando a primeira coleta'}
       </p>
     </section>
   );

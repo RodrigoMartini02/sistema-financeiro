@@ -58,7 +58,7 @@ export const BRAZILIAN_STATES = [
 ] as const;
 export type BrazilianState = (typeof BRAZILIAN_STATES)[number];
 
-export const TRACKING_STATUSES = ['ANALISAR', 'PARTICIPAR', 'DESCARTADO'] as const;
+export const TRACKING_STATUSES = ['INTERESSE', 'ANALISAR', 'PARTICIPAR', 'PARTICIPEI', 'DESCARTADO'] as const;
 export type TrackingStatus = (typeof TRACKING_STATUSES)[number];
 
 /** Status gravado no histórico quando o acompanhamento é removido da conta. */
@@ -495,6 +495,10 @@ export const CONTRACT_TYPES = [
   { id: 11, name: 'Termo de compromisso' },
   { id: 12, name: 'Carta contrato' },
 ] as const;
+export const COMMITMENT_CONTRACT_TYPE = 7;
+
+export const NOTIFICATION_CATEGORIES = ['notices', 'competitors', 'deadlines', 'documents'] as const;
+export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 export const CONTRACT_TYPE_IDS: readonly number[] = CONTRACT_TYPES.map((type) => type.id);
 
 /** Tipo de pessoa do fornecedor no PNCP: jurídica, física ou estrangeira. */

@@ -6,6 +6,7 @@ import { AppProvider } from '@ui/context/AppContext';
 import { ConfirmProvider } from '@ui/context/ConfirmContext';
 import { TendersApp } from './TendersApp';
 import { TENDERS_APP_BASE } from './utils/modulePaths';
+import { tenderReadRetry } from './services/tendersApiError';
 import './services/paymentApi';
 import '@ui/styles/globals.css';
 
@@ -13,7 +14,7 @@ import '@ui/styles/globals.css';
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: 1, refetchOnWindowFocus: false },
+    queries: { ...tenderReadRetry, refetchOnWindowFocus: false },
   },
 });
 

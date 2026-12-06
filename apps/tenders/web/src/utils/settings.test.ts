@@ -10,30 +10,30 @@ import {
   withSettingsParam,
 } from './settings';
 
-const titular: TendersPermissions = { manageTeam: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: true, manageEnabledAccounts: false };
+const titular: TendersPermissions = { manageTeam: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: false, manageEnabledAccounts: false };
 const platformAdmin: TendersPermissions = { manageTeam: false, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: true, manageEnabledAccounts: true };
 const colaborador: TendersPermissions = { manageTeam: false, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: false, manageEnabledAccounts: false };
 
-test('seções: o titular vê Perfil, Usuários, Assinatura e Coleta; o admin só a Coleta; o colaborador, nenhuma', () => {
-  assert.deepEqual(visibleSettingsItems(titular).map((item) => item.id), ['perfil', 'usuarios', 'assinatura', 'coleta']);
-  assert.deepEqual(visibleSettingsItems(platformAdmin).map((item) => item.id), ['coleta']);
-  assert.deepEqual(visibleSettingsItems(colaborador), []);
+test('seções: o grupo Admin é exclusivo do superadmin, e todos têm preferências de notificações', () => {
+  assert.deepEqual(visibleSettingsItems(titular).map((item) => item.id), ['perfil', 'usuarios', 'assinatura', 'notificacoes']);
+  assert.deepEqual(visibleSettingsItems(platformAdmin).map((item) => item.id), ['notificacoes', 'contas', 'coleta']);
+  assert.deepEqual(visibleSettingsItems(colaborador).map(({ id }) => id), ['notificacoes']);
 });
 
 test('o Perfil some quando a API não manda a permissão (API antiga na janela do deploy); o resto segue', () => {
   const { manageCompany: _omitted, ...oldApi } = titular;
   assert.deepEqual(
     visibleSettingsItems(oldApi as unknown as TendersPermissions).map((item) => item.id),
-    ['usuarios', 'assinatura', 'coleta'],
+    ['usuarios', 'assinatura', 'notificacoes'],
   );
 });
 
 test('menu do modal: seções agrupadas na ordem dos grupos; grupo sem seção visível some', () => {
   assert.deepEqual(
     groupSettingsItems(visibleSettingsItems(titular)).map((entry) => [entry.group, entry.items.map((item) => item.label)]),
-    [['Empresa', ['Perfil', 'Usuários']], ['Conta', ['Assinatura']], ['Avançado', ['Coleta']]],
+    [['Empresa', ['Perfil', 'Usuários']], ['Conta', ['Assinatura', 'Notificações']]],
   );
-  assert.deepEqual(groupSettingsItems(visibleSettingsItems(platformAdmin)).map((entry) => entry.group), ['Avançado']);
+  assert.deepEqual(groupSettingsItems(visibleSettingsItems(platformAdmin)).map((entry) => entry.group), ['Conta', 'Admin']);
   assert.deepEqual(groupSettingsItems([]), []);
 });
 
@@ -54,9 +54,9 @@ test('seção que abre: a pedida se a pessoa a vê; senão a primeira visível; 
   assert.equal(resolveSettingsItem('perfil', visible), 'perfil');
   assert.equal(resolveSettingsItem(null, visible), 'perfil', 'sem pedido, abre no Perfil');
   const adminVisible = visibleSettingsItems(platformAdmin);
-  assert.equal(resolveSettingsItem('usuarios', adminVisible), 'coleta', 'o admin pediu o que não vê: cai na Coleta');
-  assert.equal(resolveSettingsItem('perfil', adminVisible), 'coleta');
-  assert.equal(resolveSettingsItem('usuarios', visibleSettingsItems(colaborador)), null);
+  assert.equal(resolveSettingsItem('usuarios', adminVisible), 'notificacoes', 'o admin pediu uma seção fora de sua conta');
+  assert.equal(resolveSettingsItem('perfil', adminVisible), 'notificacoes');
+  assert.equal(resolveSettingsItem('usuarios', visibleSettingsItems(colaborador)), 'notificacoes');
 });
 
 test('URL: põe e tira o parâmetro do modal sem perder os outros filtros da página', () => {
@@ -71,6 +71,6 @@ test('URL: põe e tira o parâmetro do modal sem perder os outros filtros da pá
 
 test('retorno da cobrança (/configuracoes): início com o modal na Assinatura; sem ela, na primeira seção; sem acesso, só o início', () => {
   assert.deepEqual(settingsRouteTarget(titular), { pathname: '/', search: '?config=assinatura' });
-  assert.deepEqual(settingsRouteTarget(platformAdmin), { pathname: '/', search: '?config=coleta' });
-  assert.deepEqual(settingsRouteTarget(colaborador), { pathname: '/', search: '' });
+  assert.deepEqual(settingsRouteTarget(platformAdmin), { pathname: '/', search: '?config=notificacoes' });
+  assert.deepEqual(settingsRouteTarget(colaborador), { pathname: '/', search: '?config=notificacoes' });
 });

@@ -17,6 +17,7 @@ import {
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
+  saveNotificationPreference,
 } from './notificationInbox';
 
 // Notificações (escopo, seção 8.3): cada pessoa só vê e marca as próprias, na conta.
@@ -80,6 +81,37 @@ describe('notificações da pessoa (banco local)', { skip: databaseTestsSkipReas
       assert.equal(await markAllNotificationsRead(tx, me), 1);
       assert.equal(await countUnreadNotifications(tx, me), 0);
       assert.equal(await countUnreadNotifications(tx, colleagueRequester), 1, 'as da colega continuam não lidas');
+    });
+  });
+
+  test('agrupa contratos no mesmo dia, prioriza prazos e aplica preferências por destinatário', async () => {
+    await withRollback(async (tx) => {
+      const account = await createTestAccount(tx, 'inbox-grouped');
+      const colleague = await addAccountMember(tx, account, 'inbox-grouped-colega', { access: true });
+      const me = requesterOf(account);
+      const other = { accountId: account.accountId, userId: colleague };
+      const deadline = await notify(tx, me, 'PRAZO_1D');
+      for (const requester of [me, other]) {
+        await tx.insert(tenderNotifications).values([1, 2].map((sequence) => ({
+          ...requester,
+          type: 'CONTRATO_NOVO_CONCORRENTE' as const,
+          title: 'Novo contrato de Alfa',
+          link: '/contratos/novo',
+          contractKey: `12345678000188-2-${sequence}/2026`,
+          reference: '2026-12-06',
+          context: { supplierCnpj: '11222333000181', supplierName: 'Alfa', agencyName: 'Órgão Alfa', state: 'SP', value: 100 },
+          createdAt: '2026-12-06T15:00:00-03:00',
+        })));
+      }
+      const inbox = await listNotifications(tx, me, 1, 10, { grouped: true, unread: true });
+      assert.equal(inbox.items[0]?.id, deadline);
+      assert.equal(inbox.items[1]?.groupCount, 2);
+      await markNotificationRead(tx, me, inbox.items[1]!.id, true);
+      assert.equal(await countUnreadNotifications(tx, me), 1);
+      assert.equal(await countUnreadNotifications(tx, other), 2);
+      await saveNotificationPreference(tx, other, { category: 'competitors', bell: false, digest: true, email: false });
+      assert.equal(await countUnreadNotifications(tx, other), 0);
+      assert.equal((await listNotifications(tx, other, 1, 10, { grouped: true, category: 'competitors' })).total, 0);
     });
   });
 });

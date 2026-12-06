@@ -57,7 +57,7 @@ export function buildBoardColumns(
   pendingMoves: Readonly<Record<number, TrackingStatus>>,
   now: Date,
 ): BoardColumns {
-  const columns: BoardColumns = { ANALISAR: [], PARTICIPAR: [], DESCARTADO: [] };
+  const columns: BoardColumns = { INTERESSE: [], ANALISAR: [], PARTICIPAR: [], PARTICIPEI: [], DESCARTADO: [] };
   const placed = new Set<number>();
   for (const status of TRACKING_STATUSES) {
     for (const notice of fetched[status] ?? []) {

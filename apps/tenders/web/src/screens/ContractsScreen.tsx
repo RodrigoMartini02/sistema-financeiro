@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BookmarkPlus, CircleCheck, Loader2, Search, SearchX, SlidersHorizontal, X } from 'lucide-react';
+import { CircleCheck, Loader2, Search, SearchX, SlidersHorizontal, X } from 'lucide-react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { Drawer } from '@ui/components/drawer';
@@ -11,7 +11,16 @@ import { ContractCard } from '../components/ContractCard';
 import { ContractDetailView } from '../components/ContractDetailView';
 import { ContractFiltersPanel } from '../components/ContractFiltersPanel';
 import { ContractSearchFormDialog, type ContractSearchFormTarget } from '../components/ContractSearchFormDialog';
-import { FilterChips } from '../components/FilterChips';
+import { FilterChips, QuickFilterChips } from '../components/FilterChips';
+import { DetailDrawer } from '../components/DetailDrawer';
+import { ListView } from '../components/ListView';
+import { MySearches } from '../components/MySearches';
+import { PageHeader } from '../components/PageHeader';
+import { Tabs } from '../components/Tabs';
+import { ContractFavoriteButton } from '../components/FavoriteButton';
+import { formatMoneyValue } from '../utils/money';
+import { sentenceText } from '../utils/sentenceText';
+import { addDaysToIsoDate } from '../utils/dates';
 import { ContractsUpdating, LoadError, LoadingBlock } from '../components/LoadStates';
 import { SearchCoverageDetails } from '../components/SearchCoverageDetails';
 import { VirtualCardList } from '../components/VirtualCardList';
@@ -20,13 +29,14 @@ import { useInfiniteList } from '../hooks/useInfiniteList';
 import { fetchContracts } from '../services/contractsService';
 import { fetchContractSavedSearches } from '../services/contractSearchesService';
 import { tendersQueryKeys } from '../services/queryKeys';
-import { fetchCollectionStatus } from '../services/settingsService';
-import { isContractStoreUpdating, type TendersApiError } from '../services/tendersApiError';
-import { CONTRACT_SORTS, type CollectionStatus, type ContractListItem, type ContractSearchResult } from '../types';
+import { isContractStoreUpdating } from '../services/tendersApiError';
+import { CONTRACT_SORTS, type ContractListItem, type ContractSearchResult } from '../types';
 import {
   CONTRACT_URL_PARAM,
   clearAllContractFilters,
   contractFilterChips,
+  EXPIRY_SHORTCUT_DAYS,
+  expiryWithinDays,
   parseContractSearchParams,
   toContractApiQuery,
   toContractSearchParams,
@@ -37,7 +47,6 @@ import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphe
 import { cnpjFromSearchText, cnpjPagePath } from '../utils/cnpj';
 import { contractKeyFromParam } from '../utils/contractKey';
 import { contractStateToForm } from '../utils/contractSearchForm';
-import { formatIsoDateTime } from '../utils/dates';
 import { LIST_PAGE_SIZE, withPaging } from '../utils/infiniteList';
 import { CONTRACT_SORT_LABELS, TERMS_MODE_LABELS } from '../utils/labels';
 
@@ -54,27 +63,31 @@ interface ContractDrawerNavigation {
 }
 const CONTRACT_DRAWER_STATE: ContractDrawerNavigation = { contractDrawer: true };
 
-/** Fim da última coleta diária de contratos, para o rodapé; sem coleta, null. */
-function lastContractsUpdate(status: CollectionStatus | undefined): { at: string | null; failed: boolean } | null {
-  const run = status?.latestRuns.find((item) => item.type === 'CONTRATOS_DIARIA');
-  if (!run) return null;
-  const queries: unknown = run.details.queries;
-  const incomplete = Array.isArray(queries) && ['contratos', 'contratos-atualizacao'].some((endpoint) =>
-    !queries.some((query: unknown) => typeof query === 'object' && query !== null &&
-      'endpoint' in query && query.endpoint === endpoint && 'completed' in query && query.completed === true),
-  );
-  return { at: run.finishedAt, failed: run.status === 'FALHA' || incomplete };
-}
-
-export function ContractsScreen() {
+export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}) {
   const [params, setParams] = useSearchParams();
   const sphere = useOutletContext<CatalogSphere>();
   const location = useLocation();
   const navigate = useNavigate();
   const paramsText = params.toString();
-  const state = useMemo(() => ({ ...parseContractSearchParams(new URLSearchParams(paramsText)), spheres: [] }), [paramsText]);
-  const apiQuery = useMemo(() => queryWithCatalogSphere(toContractApiQuery(state), sphere), [state, sphere]);
+  const state = useMemo(() => {
+    const parsed = parseContractSearchParams(new URLSearchParams(paramsText));
+    return { ...parsed, spheres: [], supplierCnpjs: supplierCnpj ? [supplierCnpj] : parsed.supplierCnpjs };
+  }, [paramsText, supplierCnpj]);
   const todayIso = getLocalTodayIso();
+  const useSavedTerms = state.savedSearchId === null && !state.q && !state.favoritesOnly &&
+    !state.supplierCnpjs.length && !state.agencyCnpjs.length && !state.number;
+  const apiQuery = useMemo(() => {
+    const query = new URLSearchParams(queryWithCatalogSphere(toContractApiQuery(state), sphere));
+    if (useSavedTerms) query.set('savedTerms', 'true');
+    if (!state.contractTypes.length && !state.favoritesOnly) query.set('excludeCommitments', 'true');
+    if (state.includeClosed) {
+      const yesterday = addDaysToIsoDate(todayIso, -1);
+      query.set('expiryTo', state.expiryTo && state.expiryTo < yesterday ? state.expiryTo : yesterday);
+    } else if (state.favoritesOnly) {
+      query.set('expiryFrom', state.expiryFrom && state.expiryFrom > todayIso ? state.expiryFrom : todayIso);
+    }
+    return query.toString();
+  }, [state, sphere, todayIso, useSavedTerms]);
   const contractKey = contractKeyFromParam(params.get(CONTRACT_URL_PARAM));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [formTarget, setFormTarget] = useState<ContractSearchFormTarget | null>(null);
@@ -89,22 +102,33 @@ export function ContractsScreen() {
   const savedSearches = useQuery({
     queryKey: tendersQueryKeys.contractSavedSearches,
     queryFn: fetchContractSavedSearches,
-    enabled: state.savedSearchId !== null,
   });
+  const missingTerms = useSavedTerms && savedSearches.isSuccess &&
+    !savedSearches.data.some((search) => search.terms.some((term) => term.trim()));
   const results = useInfiniteList<ContractListItem, ContractSearchResult>({
     queryKey: tendersQueryKeys.contractInfiniteList(apiQuery),
+    enabled: !useSavedTerms || (savedSearches.isSuccess && !missingTerms),
     fetchPage: (page) => fetchContracts(withPaging(apiQuery, { page, perPage: LIST_PAGE_SIZE })),
     getKey: contractListKey,
     retryWhileStoreUpdating: true,
   });
-  const collection = useQuery<CollectionStatus, TendersApiError>({ queryKey: tendersQueryKeys.collectionStatus, queryFn: fetchCollectionStatus });
-  const lastUpdate = lastContractsUpdate(collection.data);
-
+  const countQuery = new URLSearchParams(apiQuery);
+  countQuery.delete('expiryTo');
+  countQuery.delete('expiryFrom');
+  countQuery.delete('sort');
+  countQuery.set('expiryCountsOnly', 'true');
+  const counts = useQuery({
+    queryKey: tendersQueryKeys.contractSearch(countQuery.toString()),
+    queryFn: () => fetchContracts(countQuery.toString()),
+    enabled: !state.includeClosed && !!results.firstPage,
+    staleTime: 2 * 60_000,
+  });
   const applyState = useCallback((next: ContractSearchState) => {
     const nextParams = toContractSearchParams(next);
     nextParams.set('sphere', sphere);
+    if (supplierCnpj) nextParams.set('aba', 'contratos');
     setParams(nextParams);
-  }, [setParams, sphere]);
+  }, [setParams, sphere, supplierCnpj]);
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const closeForm = useCallback(() => setFormTarget(null), []);
   const closeContract = useCallback(() => {
@@ -144,8 +168,7 @@ export function ContractsScreen() {
   };
 
   const openSaveForm = () => {
-    if (!firstPage) return;
-    const { values, leftOut } = contractStateToForm(state, firstPage.parsedQuery);
+    const { values, leftOut } = contractStateToForm(state, firstPage?.parsedQuery ?? { terms: [], termsMode: state.termsMode, excludedTerms: [] });
     setFormTarget({ initialValues: values, leftOut });
   };
 
@@ -165,10 +188,16 @@ export function ContractsScreen() {
   );
 
   let content;
-  if (isContractStoreUpdating(results.error)) {
+  if (useSavedTerms && savedSearches.isError) {
+    content = <LoadError message={savedSearches.error.message} onRetry={() => void savedSearches.refetch()} />;
+  } else if (missingTerms) {
+    content = <EmptyState icon={SearchX} title="Crie sua primeira busca"
+      description="Salve palavras-chave para ver contratos relacionados ao seu trabalho."
+      action={<Button type="button" size="sm" onClick={openSaveForm}>Criar busca</Button>} />;
+  } else if (results.isPending || (results.isFetching && !firstPage)) {
+    content = <LoadingBlock label="Buscando contratos…" />;
+  } else if (isContractStoreUpdating(results.error)) {
     content = <ContractsUpdating message={results.error?.message} onRetry={results.reload} retrying={results.isFetching} />;
-  } else if (results.isPending) {
-    content = <LoadingBlock label={state.includeClosed ? 'Buscando em todos os contratos…' : 'Buscando contratos…'} />;
   } else if (results.error || !firstPage) {
     content = (
       <LoadError
@@ -204,7 +233,16 @@ export function ContractsScreen() {
             Buscando em todos os contratos…
           </p>
         )}
-        <VirtualCardList
+        <ListView screen={supplierCnpj ? 'concorrente-contratos' : 'contratos'} label="Contratos" items={results.items} getKey={contractListKey}
+          columns={[
+            { key: 'object', label: 'Objeto', render: (contract) => <Link to={detailLinkFor(contract.pncpControlNumber)} state={CONTRACT_DRAWER_STATE} className="line-clamp-2 font-semibold hover:underline">{sentenceText(contract.contractObject)}</Link> },
+            { key: 'agency', label: 'Órgão / UF', render: (contract) => [contract.agencyName, contract.state].filter(Boolean).join(' · ') },
+            { key: 'expiry', label: 'Vencimento', render: (contract) => contract.expiresOn?.split('-').reverse().join('/') ?? '—', onSort: () => applyState(withContractFilters(state, { sort: 'expiryAsc' })), sort: state.sort === 'expiryAsc' ? 'ascending' : undefined },
+            { key: 'value', label: 'Valor', render: (contract) => formatMoneyValue(contract.globalValue), onSort: () => applyState(withContractFilters(state, { sort: state.sort === 'valueDesc' ? 'valueAsc' : 'valueDesc' })), sort: state.sort === 'valueDesc' ? 'descending' : state.sort === 'valueAsc' ? 'ascending' : undefined },
+            { key: 'track', label: 'Monitorar', render: (contract) => <ContractFavoriteButton contract={contract} /> },
+          ]}
+          more={results.hasNextPage ? results.loadMore : undefined} busy={results.isFetchingNextPage}
+          cards={<VirtualCardList
           items={results.items}
           getKey={contractListKey}
           renderItem={(contract) => (
@@ -222,6 +260,7 @@ export function ContractsScreen() {
           nextPageError={results.nextPageError}
           resetKey={apiQuery}
           label="Contratos"
+          />}
         />
       </div>
     );
@@ -229,21 +268,18 @@ export function ContractsScreen() {
 
   return (
     <section className="flex flex-col">
+      {!supplierCnpj && <PageHeader title="Contratos" subtitle="Consulte vigências e monitore os contratos de interesse." />}
       <div className="mb-3">
-        <ToggleGroup
-          value={state.includeClosed ? 'history' : 'active'}
-          onChange={(value) => applyState(withContractFilters(state, { includeClosed: value === 'history' }))}
-          options={[
-            { value: 'active', label: 'Contratos vigentes' },
-            { value: 'history', label: 'Histórico' },
-          ]}
-        />
+        <Tabs tabs={[{ id: "active", label: "Vigentes" }, { id: "history", label: "Histórico" }]}
+          active={state.includeClosed ? "history" : "active"} idPrefix="contract-period" label="Vigência dos contratos"
+          onChange={(value) => applyState(withContractFilters(state, { includeClosed: value === "history", expiryFrom: null, expiryTo: null }))} />
       </div>
       <form role="search" onSubmit={submitSearch} className="flex gap-2">
         <label className="relative flex-1">
           <span className="sr-only">Buscar contratos por palavras-chave ou abrir um CNPJ</span>
           <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
           <input
+            id="tenders-local-search"
             type="search"
             value={text}
             onChange={(event) => setText(event.target.value)}
@@ -303,13 +339,30 @@ export function ContractsScreen() {
       <div className="mt-5 flex flex-1 items-start gap-6">
         <aside
           aria-label="Filtros"
-          className="scrollbar-thin hidden w-64 shrink-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800 lg:sticky lg:top-20 lg:block lg:max-h-[calc(100dvh-14rem)] lg:overflow-y-auto"
+          className="hidden w-64 shrink-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800 lg:block"
         >
           {filtersPanel}
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col gap-3 self-stretch">
-          <FilterChips chips={chips} onRemove={applyState} onClearAll={() => applyState(clearAllContractFilters(state))} />
+          {!supplierCnpj && <MySearches items={(savedSearches.data ?? []).map((item) => ({ ...item, count: item.activeCount ?? 0 }))}
+            active={state.savedSearchId} onSelect={(id) => applyState(withContractFilters(state, { savedSearchId: id }))}
+            onSave={openSaveForm} managePath="/buscas?aba=contratos" disabled={inSavedSearch || results.isPlaceholderData}
+            loading={savedSearches.isPending} error={savedSearches.error?.message} />}
+          {!state.includeClosed && <QuickFilterChips label="Prazo de vencimento"
+            choices={EXPIRY_SHORTCUT_DAYS.map((days) => {
+              const range = expiryWithinDays(days, todayIso);
+              return { id: days, label: `${days} dias`, count: counts.data?.expiryCounts?.find((item) => item.days === days)?.count,
+                active: state.expiryFrom === range.expiryFrom && state.expiryTo === range.expiryTo };
+            })}
+            onChange={(days) => {
+              const range = expiryWithinDays(days, todayIso);
+              applyState(withContractFilters(state, range.expiryFrom === state.expiryFrom && range.expiryTo === state.expiryTo
+                ? { expiryFrom: null, expiryTo: null } : range));
+            }} />}
+          <FilterChips chips={chips.filter(({ key }) => key !== 'includeClosed').map((chip) =>
+            chip.key === 'favoritesOnly' ? { ...chip, label: 'Monitorados' } : chip)}
+            onRemove={applyState} onClearAll={() => applyState(clearAllContractFilters(state))} />
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
@@ -334,29 +387,12 @@ export function ContractsScreen() {
                   ))}
                 </Select>
               </label>
-              {!inSavedSearch && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={openSaveForm}
-                  disabled={!firstPage || results.isPlaceholderData}
-                  icon={<BookmarkPlus size={15} aria-hidden="true" />}
-                >
-                  Salvar esta busca
-                </Button>
-              )}
             </div>
           </div>
 
           {content}
 
-          <p
-            className={`text-xs ${lastUpdate?.failed ? 'font-semibold text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'}`}
-          >
-            Última atualização dos contratos: {lastUpdate?.at ? formatIsoDateTime(lastUpdate.at) : 'ainda não houve coleta'}
-            {lastUpdate?.failed && ' · a última coleta ficou incompleta, e os dados podem estar desatualizados.'}
-          </p>
+
         </div>
       </div>
 
@@ -375,9 +411,10 @@ export function ContractsScreen() {
         {filtersPanel}
       </Drawer>
 
-      <Drawer open={contractKey !== null} title="Detalhe do contrato" onClose={closeContract}>
+      <DetailDrawer id={contractKey} ids={results.items.map(contractListKey)} title="Detalhe do contrato" onClose={closeContract}
+        onStep={(key) => navigate(detailLinkFor(key), { replace: true, state: location.state })} pageFor={(key) => `/contratos/${encodeURIComponent(key)}`}>
         {contractKey !== null && <ContractDetailView key={contractKey} contractKey={contractKey} inDrawer />}
-      </Drawer>
+      </DetailDrawer>
 
       <ContractSearchFormDialog target={formTarget} onClose={closeForm} onSaved={(saved) => setSavedName(saved.name)} />
     </section>

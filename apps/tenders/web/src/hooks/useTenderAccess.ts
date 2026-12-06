@@ -22,13 +22,12 @@ export interface TenderAccess {
   subscription: TenderSubscription | null;
 }
 
-/** Conta, papel e permissões no módulo. Erros de acesso não são repetidos automaticamente. */
+/** Conta, papel e permissões no módulo. O retry global distingue falha da API de acesso negado. */
 export function useTenderAccess(enabled: boolean) {
   return useQuery<TenderAccess, TendersApiError>({
     queryKey: tendersQueryKeys.access,
     queryFn: () => tendersRequest<TenderAccess>('/access'),
     enabled,
-    retry: false,
     staleTime: 5 * 60 * 1000,
   });
 }

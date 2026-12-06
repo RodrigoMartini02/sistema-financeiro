@@ -1,8 +1,8 @@
-import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { noticeCoverageCondition, type TenderReadScope } from '../config/coverage';
 import type { TendersDb } from '../collector/database';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
-import { tenderTrackingHistory, tenderTrackings } from '../db/schema';
+import { tenderFavorites, tenderTrackingHistory, tenderTrackings } from '../db/schema';
 import { TENDER_MODALITIES } from '../domains';
 import { readLastDataUpdate } from './collectionOverview';
 import { DAILY_DAYS, readMarket, type CountsByModality, type MarketView } from './dashboardMarket';
@@ -16,6 +16,7 @@ import { summarizeOpenMatches } from './savedSearchMatches';
 // Os contratos que vencem ficam em dashboardContracts.ts: leem o armazém do R2 e têm rota própria.
 
 const ACTIVE_TRACKING = ['ANALISAR', 'PARTICIPAR'] as const;
+const UPCOMING_PIPELINE_STAGES = ['INTERESSE', ...ACTIVE_TRACKING] as const;
 const FUNNEL_DAYS = 30;
 const DEADLINE_WEEKS = 4;
 const WEEK_DAYS = 7;
@@ -33,7 +34,7 @@ export interface ModalityCard {
   open: number;
   analyzing: number;
   participating: number;
-  /** Vou participar com o prazo de proposta já vencido. */
+  /** Editais na etapa Participei. */
   participated: number;
   /** Publicados por dia, 30 valores, do mais antigo ao mais novo (ontem). */
   daily: number[];
@@ -70,22 +71,16 @@ interface TrackingByModality {
   analyzing: number;
   participating: number;
   participated: number;
-  closingIn7Days: number;
 }
 
 async function readTrackings(db: TendersDb, accountId: number, coverage?: TenderReadScope): Promise<TrackingByModality[]> {
-  const isActive = inArray(tenderTrackings.status, [...ACTIVE_TRACKING]);
   return db
     .select({
       modalityId: searchedNotice.modalityId,
       analyzing: sql<number>`count(*) FILTER (WHERE ${tenderTrackings.status} = 'ANALISAR' AND ${openCondition})`.mapWith(Number),
       participating: sql<number>`count(*) FILTER (WHERE ${tenderTrackings.status} = 'PARTICIPAR' AND ${openCondition})`.mapWith(Number),
       participated: sql<number>`count(*) FILTER (
-        WHERE ${tenderTrackings.status} = 'PARTICIPAR' AND ${searchedNotice.proposalClosesAt} <= now())`.mapWith(Number),
-      closingIn7Days: sql<number>`count(*) FILTER (
-        WHERE ${isActive}
-          AND ${openCondition}
-          AND ${searchedNotice.proposalClosesAt} <= now() + interval '7 days')`.mapWith(Number),
+        WHERE ${tenderTrackings.status} = 'PARTICIPEI')`.mapWith(Number),
     })
     .from(tenderTrackings)
     .innerJoin(searchedNotice, eq(searchedNotice.id, tenderTrackings.noticeId))
@@ -98,9 +93,9 @@ async function readFunnel(db: TendersDb, accountId: number, coverage?: TenderRea
     .select({
       tracked: sql<number>`count(DISTINCT ${tenderTrackingHistory.noticeId})`.mapWith(Number),
       participating: sql<number>`count(DISTINCT ${tenderTrackingHistory.noticeId}) FILTER (
-        WHERE ${tenderTrackings.status} = 'PARTICIPAR')`.mapWith(Number),
+        WHERE ${tenderTrackings.status} IN ('PARTICIPAR', 'PARTICIPEI'))`.mapWith(Number),
       participated: sql<number>`count(DISTINCT ${tenderTrackingHistory.noticeId}) FILTER (
-        WHERE ${tenderTrackings.status} = 'PARTICIPAR' AND ${searchedNotice.proposalClosesAt} <= now())`.mapWith(Number),
+        WHERE ${tenderTrackings.status} = 'PARTICIPEI')`.mapWith(Number),
     })
     .from(tenderTrackingHistory)
     .leftJoin(
@@ -112,11 +107,26 @@ async function readFunnel(db: TendersDb, accountId: number, coverage?: TenderRea
       and(
         eq(tenderTrackingHistory.accountId, accountId),
         noticeCoverageCondition(coverage, searchedNotice.governmentSphere),
-        inArray(tenderTrackingHistory.newStatus, [...ACTIVE_TRACKING]),
+        inArray(tenderTrackingHistory.newStatus, [...UPCOMING_PIPELINE_STAGES, 'PARTICIPEI']),
         sql`${tenderTrackingHistory.createdAt} >= now() - ${`${FUNNEL_DAYS} days`}::interval`,
       ),
     );
   return { tracked: row?.tracked ?? 0, participating: row?.participating ?? 0, participated: row?.participated ?? 0 };
+}
+
+async function readUpcomingPipelineCount(db: TendersDb, requester: Requester, today: string, coverage?: TenderReadScope) {
+  const [row] = await db.select({ total: count() }).from(searchedNotice)
+    .leftJoin(tenderTrackings, and(eq(tenderTrackings.noticeId, searchedNotice.id), eq(tenderTrackings.accountId, requester.accountId)))
+    .leftJoin(tenderFavorites, and(eq(tenderFavorites.noticeId, searchedNotice.id), eq(tenderFavorites.accountId, requester.accountId),
+      eq(tenderFavorites.userId, requester.userId)))
+    .where(and(
+      noticeCoverageCondition(coverage, searchedNotice.governmentSphere),
+      openCondition,
+      lt(searchedNotice.proposalClosesAt, startOfBrasiliaDay(addCalendarDays(today, WEEK_DAYS))),
+      or(inArray(tenderTrackings.status, [...UPCOMING_PIPELINE_STAGES]),
+        and(isNull(tenderTrackings.status), sql`${tenderFavorites.noticeId} is not null`)),
+    ));
+  return row?.total ?? 0;
 }
 
 async function readDeadlineLoad(db: TendersDb, accountId: number, today: string, coverage?: TenderReadScope): Promise<DashboardView['deadlineLoad']> {
@@ -188,13 +198,14 @@ export function buildModalityCards(market: MarketView, trackings: readonly Track
 
 export async function readDashboard(db: TendersDb, requester: Requester, now: Date, coverage?: TenderReadScope): Promise<DashboardView> {
   const today = brasiliaDate(now);
-  const [market, trackings, funnel, deadlineLoad, matches, lastUpdate] = await Promise.all([
+  const [market, trackings, funnel, deadlineLoad, matches, lastUpdate, upcoming] = await Promise.all([
     readMarket(db, now, coverage),
     readTrackings(db, requester.accountId, coverage),
     readFunnel(db, requester.accountId, coverage),
     readDeadlineLoad(db, requester.accountId, today, coverage),
     summarizeOpenMatches(db, requester.accountId, requester.userId, coverage),
     readLastDataUpdate(db, coverage),
+    readUpcomingPipelineCount(db, requester, today, coverage),
   ]);
 
   const dailyTotals = market.publications.daily.map((point) => sum(Object.values(point.byModality)));
@@ -207,7 +218,7 @@ export async function readDashboard(db: TendersDb, requester: Requester, now: Da
       newToday: matches.newToday,
       analyzing: sum(trackings.map((item) => item.analyzing)),
       participating: sum(trackings.map((item) => item.participating)),
-      closingIn7Days: sum(trackings.map((item) => item.closingIn7Days)),
+      closingIn7Days: upcoming,
       participated: sum(trackings.map((item) => item.participated)),
     },
     modalities: buildModalityCards(market, trackings),

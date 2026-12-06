@@ -56,7 +56,7 @@ export function DashboardModalityCards({ modalities, days }: { modalities: Dashb
   return (
     <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {modalities.map((modality) => (
-        <li key={modality.id}>
+        <li key={modality.id} className="min-w-0">
           <ModalityCardItem modality={modality} days={days} />
         </li>
       ))}

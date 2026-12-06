@@ -12,6 +12,7 @@ const STORE_UPDATING_RETRY_MS = 15_000;
 
 interface UseInfiniteListOptions<Item, Page extends Paginated<Item>> {
   queryKey: QueryKey;
+  enabled?: boolean;
   fetchPage: (page: number) => Promise<Page>;
   /** Identifica o item na lista; função fixa (de fora do componente), para a lista não ser refeita a cada render. */
   getKey: (item: Item) => string | number;
@@ -43,12 +44,14 @@ export interface InfiniteList<Item, Page extends Paginated<Item>> {
 
 export function useInfiniteList<Item, Page extends Paginated<Item>>({
   queryKey,
+  enabled,
   fetchPage,
   getKey,
   retryWhileStoreUpdating = false,
 }: UseInfiniteListOptions<Item, Page>): InfiniteList<Item, Page> {
   const query = useInfiniteQuery<Page, TendersApiError, InfiniteListData<Page>, QueryKey, number>({
     queryKey,
+    enabled,
     queryFn: ({ pageParam }) => fetchPage(pageParam),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => nextPageNumber(lastPage),

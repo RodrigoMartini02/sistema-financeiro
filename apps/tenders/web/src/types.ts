@@ -2,7 +2,7 @@
 // serviços da Fase 2 (backend/src/modules/tenders/services). Datas e horas vêm
 // em ISO com o fuso de Brasília (-03:00); valores em reais, como número.
 
-export const TRACKING_STATUSES = ['ANALISAR', 'PARTICIPAR', 'DESCARTADO'] as const;
+export const TRACKING_STATUSES = ['INTERESSE', 'ANALISAR', 'PARTICIPAR', 'PARTICIPEI', 'DESCARTADO'] as const;
 export type TrackingStatus = (typeof TRACKING_STATUSES)[number];
 
 /** Filtro de acompanhamento da busca: os status e "sem acompanhamento" (SEM). */
@@ -229,6 +229,7 @@ export interface SavedSearch {
   updatedAt: string | null;
   /** Editais abertos que batem com a busca agora. */
   openCount: number;
+  newCount?: number;
 }
 
 export interface SavedSearchPreview {
@@ -272,6 +273,7 @@ export interface ContractListItem {
 
 export interface ContractSearchResult extends Paginated<ContractListItem> {
   parsedQuery: ParsedQuery;
+  expiryCounts?: Array<{ days: number; count: number }>;
 }
 
 /** Aditivo ou rescisão do contrato, como o PNCP informa (sem os apostilamentos). */
@@ -386,6 +388,7 @@ export interface ContractSavedSearch {
   updatedAt: string | null;
   /** Contratos vigentes que batem com a busca na última contagem; null = ainda não contado. */
   activeCount: number | null;
+  newCount?: number;
   /** Quando o total foi contado (ISO); null = ainda não contado. */
   countedAt: string | null;
 }
@@ -615,6 +618,8 @@ export interface TenderNotification {
   /** Aviso de contrato (vencimento ou vencimento alterado): a chave do contrato. */
   contractKey: string | null;
   savedSearchId: number | null;
+  groupCount?: number;
+  context?: { supplierCnpj: string; supplierName: string; agencyName: string | null; state: string | null; value: number | null } | null;
   readAt: string | null;
   createdAt: string | null;
 }
@@ -961,6 +966,8 @@ export interface CompetitorSummary {
   total: number;
   /** Vigentes hoje. */
   active: number;
+  expiring90Days?: number;
+  activeValue?: number;
   /** Publicados nos últimos 30 dias. */
   last30Days: number;
   /** ISO 8601 com o fuso de Brasília. */

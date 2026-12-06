@@ -15,8 +15,10 @@ import { formatMoneyValue } from './money';
 // Textos da tela para os valores da API.
 
 export const TRACKING_STATUS_LABELS: Record<TrackingStatus, string> = {
+  INTERESSE: 'Interesse',
   ANALISAR: 'Analisar',
   PARTICIPAR: 'Vou participar',
+  PARTICIPEI: 'Participei',
   DESCARTADO: 'Descartado',
 };
 
@@ -32,9 +34,7 @@ export const TRACKING_HISTORY_LABELS: Record<TrackingHistoryStatus, string> = {
 
 /** Ações rápidas: o verbo de cada status. */
 export const TRACKING_ACTION_LABELS: Record<TrackingStatus, string> = {
-  ANALISAR: 'Analisar',
-  PARTICIPAR: 'Vou participar',
-  DESCARTADO: 'Descartar',
+  ...TRACKING_STATUS_LABELS,
 };
 
 export const NOTICE_SORT_LABELS: Record<NoticeSort, string> = {

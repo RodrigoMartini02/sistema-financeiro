@@ -46,7 +46,8 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
       if (filters.sort === 'relevance' && criteria.terms.length === 0) {
         throw new RequestInputError('Ordenar por relevância exige termos de busca.');
       }
-      const result = await searchNotices(deps.db, { accountId: access.account.id, userId: access.userId }, { ...filters, criteria }, scope);
+      const result = await searchNotices(deps.db, { accountId: access.account.id, userId: access.userId },
+        { ...filters, criteria, newInMySearches: req.query['newInMySearches'] === 'true' }, scope);
       res.json({
         success: true,
         data: {
@@ -88,7 +89,7 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
     '/:id/tracking',
     [
       idParam(),
-      body('status').isIn([...TRACKING_STATUSES]).withMessage('Status: ANALISAR, PARTICIPAR ou DESCARTADO'),
+      body('status').isIn([...TRACKING_STATUSES]).withMessage('Selecione uma etapa válida do Pipeline.'),
       body('note')
         .optional({ values: 'null' })
         .isString()
@@ -105,6 +106,29 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
         { status: req.body.status, note: typeof req.body.note === 'string' ? req.body.note : null },
       );
       res.json({ success: true, data: tracking });
+    }),
+  );
+
+  router.patch(
+    '/:id/tracking',
+    [idParam(), body('status').isIn([...TRACKING_STATUSES]).withMessage('Selecione uma etapa válida do Pipeline.'), validate],
+    tenderRoute('Tender tracking move failed:', 'Não foi possível mover o edital agora.', async (req, res) => {
+      const access = tenderAccessOf(req);
+      const tracking = await saveTracking(deps.db, { accountId: access.account.id, userId: access.userId },
+        Number(req.params['id']), { status: req.body.status });
+      res.json({ success: true, data: tracking });
+    }),
+  );
+
+  router.patch(
+    '/:id/tracking/note',
+    [idParam(), body('note').isString().isLength({ max: MAX_TRACKING_NOTE_LENGTH })
+      .withMessage(`Observação com até ${MAX_TRACKING_NOTE_LENGTH} caracteres`), validate],
+    tenderRoute('Tender tracking note save failed:', 'Não foi possível salvar a observação agora.', async (req, res) => {
+      const access = tenderAccessOf(req);
+      const data = await saveTracking(deps.db, { accountId: access.account.id, userId: access.userId },
+        Number(req.params['id']), { note: req.body.note });
+      res.json({ success: true, data });
     }),
   );
 

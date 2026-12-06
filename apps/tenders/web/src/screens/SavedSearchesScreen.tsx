@@ -1,7 +1,7 @@
 import { useCallback, useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { BookmarkPlus, Plus } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { useConfirm } from '@ui/context/ConfirmContext';
 import { Button } from '@ui/components/button';
 import { EmptyState } from '@ui/components/EmptyState';
@@ -22,6 +22,7 @@ import type { ContractSavedSearch, SavedSearch } from '../types';
 import { EMPTY_CONTRACT_SEARCH_FORM, contractSavedSearchToForm } from '../utils/contractSearchForm';
 import { EMPTY_SAVED_SEARCH_FORM, savedSearchToForm } from '../utils/savedSearchForm';
 import { LIST_TABS, listTabOf, listTabParams, type ListTab } from '../utils/tabs';
+import type { CatalogSphere } from '../utils/catalogSphere';
 
 /** Limite da API por pessoa e conta, contado à parte para editais e para contratos. */
 const MAX_SAVED_SEARCHES = 50;
@@ -53,7 +54,10 @@ function ListHeader({ description, canCreate, onCreate, error }: ListHeaderProps
 
 /** Buscas salvas de editais: cards, interruptores, ações e formulário com prévia. */
 function NoticeSavedSearches() {
-  const searches = useQuery<SavedSearch[], TendersApiError>({ queryKey: tendersQueryKeys.savedSearches, queryFn: fetchSavedSearches });
+  const sphere = useOutletContext<CatalogSphere>();
+  const searches = useQuery<SavedSearch[], TendersApiError>({
+    queryKey: tendersQueryKeys.savedSearchesBySphere(sphere), queryFn: () => fetchSavedSearches(sphere),
+  });
   const lookups = useDomainLookups();
   const confirm = useConfirm();
   const remove = useDeleteSavedSearch();

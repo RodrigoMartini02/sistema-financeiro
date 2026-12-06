@@ -3,7 +3,7 @@ import { validate } from '../middleware/validation';
 import { RequestInputError } from '../utils/requestInput';
 import { tenderAccessOf } from '../middleware/tenderAccess';
 import { addContractFavorite, getContractDetail, parseContractKey, removeContractFavorite } from '../services/contractDetail';
-import { contractSavedSearchCriteria, findOwnContractSavedSearch } from '../services/contractSavedSearches';
+import { contractSavedSearchCriteria, findOwnContractSavedSearch, listDefaultContractTerms } from '../services/contractSavedSearches';
 import { searchContracts } from '../services/contractSearch';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
@@ -34,14 +34,26 @@ export function contractRoutes(deps: TendersApiDeps): Router {
       const requester = requesterOf(req);
       const { filters, savedSearchId } = readContractSearchRequest(req.query);
       const coverage = readCatalogSphere(req.query) ?? (filters.favoritesOnly ? 'national' : deps.coverage);
-      const criteria =
+      let criteria =
         savedSearchId === null
           ? filters.criteria
           : contractSavedSearchCriteria(await findOwnContractSavedSearch(deps.db, requester, savedSearchId));
+      if (savedSearchId === null && req.query['savedTerms'] === 'true') {
+        const terms = await listDefaultContractTerms(deps.db, requester);
+        if (!terms.length) {
+          res.json({ success: true, data: { items: [], total: 0, totalPages: 0, page: filters.page, perPage: filters.perPage,
+            parsedQuery: { terms: [], termsMode: 'OU', excludedTerms: [] } } });
+          return;
+        }
+        criteria = { ...criteria, terms, termsMode: 'OU' };
+      }
       if (filters.sort === 'relevance' && criteria.terms.length === 0) {
         throw new RequestInputError('Ordenar por relevância exige termos de busca.');
       }
-      const result = await searchContracts({ ...deps, coverage }, requester, { ...filters, criteria });
+      const result = await searchContracts({ ...deps, coverage }, requester, {
+        ...filters, criteria, excludeCommitments: req.query['excludeCommitments'] === 'true',
+        expiryCountsOnly: req.query['expiryCountsOnly'] === 'true',
+      });
       res.json({
         success: true,
         data: {

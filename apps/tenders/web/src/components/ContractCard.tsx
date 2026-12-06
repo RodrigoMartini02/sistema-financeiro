@@ -8,6 +8,7 @@ import { ContractFavoriteButton } from './FavoriteButton';
 import { HighlightedText } from './HighlightedText';
 import { ListCard, ListCardLine } from './ListCard';
 import { NoticePlace } from './NoticeCard';
+import { sentenceText } from '../utils/sentenceText';
 
 interface ContractCardProps {
   contract: ContractListItem;
@@ -21,7 +22,7 @@ interface ContractCardProps {
 export function ContractCard({ contract, todayIso, detailLink, detailLinkState }: ContractCardProps) {
   return (
     <ListCard
-      badges={<ContractBadges contract={contract} todayIso={todayIso} />}
+      badges={<ContractBadges contract={contract} />}
       topAction={<ContractFavoriteButton contract={contract} />}
       title={
         <Link
@@ -30,7 +31,7 @@ export function ContractCard({ contract, todayIso, detailLink, detailLinkState }
           title={contract.contractObject}
           className="line-clamp-2 rounded hover:text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:hover:text-brand-300"
         >
-          {contract.highlightedExcerpt ? <HighlightedText text={contract.highlightedExcerpt} /> : contract.contractObject}
+          {contract.highlightedExcerpt ? <HighlightedText text={sentenceText(contract.highlightedExcerpt)} /> : sentenceText(contract.contractObject)}
         </Link>
       }
       context={

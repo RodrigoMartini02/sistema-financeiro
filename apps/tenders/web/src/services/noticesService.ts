@@ -36,6 +36,14 @@ export function saveTracking(id: number, input: TrackingInput): Promise<Tracking
   return tendersRequest<TrackingView>(`/notices/${id}/tracking`, { method: 'PUT', body: JSON.stringify(input) });
 }
 
+export function moveTracking(id: number, status: TrackingInput['status']): Promise<TrackingView> {
+  return tendersRequest<TrackingView>(`/notices/${id}/tracking`, { method: 'PATCH', body: JSON.stringify({ status }) });
+}
+
+export function saveTrackingNote(id: number, note: string): Promise<TrackingView> {
+  return tendersRequest<TrackingView>(`/notices/${id}/tracking/note`, { method: 'PATCH', body: JSON.stringify({ note }) });
+}
+
 export function removeTracking(id: number): Promise<{ noticeId: number }> {
   return tendersRequest<{ noticeId: number }>(`/notices/${id}/tracking`, { method: 'DELETE' });
 }

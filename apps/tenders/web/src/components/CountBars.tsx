@@ -61,6 +61,17 @@ export function CountBars({ label, items, labelSize = 'short' }: CountBarsProps)
       {items.map((item) => {
         const share = item.count === 0 ? 0 : Math.max(2, Math.round((item.count / max) * 100));
         if (labelSize === 'stacked') {
+          if (item.to) {
+            return <li key={item.key} className="text-xs">
+              <Link to={item.to} title={item.label} className="grid gap-1 rounded-sm hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:hover:bg-slate-700/40">
+                <span className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
+                  <span className={labelClass}>{item.label}</span>
+                  <Value item={item} />
+                </span>
+                <Bar share={share} />
+              </Link>
+            </li>;
+          }
           return (
             <li key={item.key} className="grid grid-cols-1 gap-1 text-xs">
               <span className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">

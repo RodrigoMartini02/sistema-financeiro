@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BookmarkPlus, CircleCheck, Clock, Loader2, Search, SearchX, SlidersHorizontal, X } from 'lucide-react';
+import { CircleCheck, Clock, Loader2, Search, SearchX, SlidersHorizontal, X } from 'lucide-react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { Drawer } from '@ui/components/drawer';
+import { DetailDrawer } from '../components/DetailDrawer';
+import { ListView } from '../components/ListView';
+import { MySearches } from '../components/MySearches';
+import { PageHeader } from '../components/PageHeader';
+import { Tabs } from '../components/Tabs';
+import { TrackAction } from '../components/TrackAction';
+import { formatMoneyValue } from '../utils/money';
+import { sentenceText } from '../utils/sentenceText';
 import { EmptyState } from '@ui/components/EmptyState';
 import { Select, ToggleGroup } from '@ui/components/form';
 import { getLocalTodayIso } from '@ui/utils/date';
@@ -12,7 +20,6 @@ import { LoadError, LoadingBlock } from '../components/LoadStates';
 import { NoticeCard } from '../components/NoticeCard';
 import { NoticeDetailView } from '../components/NoticeDetailView';
 import { SavedSearchFormDialog, type SavedSearchFormTarget } from '../components/SavedSearchFormDialog';
-import { SearchCoverageDetails } from '../components/SearchCoverageDetails';
 import { SearchFiltersPanel } from '../components/SearchFiltersPanel';
 import { VirtualCardList } from '../components/VirtualCardList';
 import { useDomainLists, useDomainLookups } from '../hooks/useDomainLists';
@@ -69,12 +76,18 @@ export function SearchScreen() {
   const paramsText = params.toString();
   const state = useMemo(() => ({ ...parseSearchParams(new URLSearchParams(paramsText)), spheres: [] }), [paramsText]);
   const todayIso = getLocalTodayIso();
+  const newInMySearches = params.get('minhasBuscas') === '1';
   // A API recebe o estado com o prazo mínimo (hoje + 3 dias), salvo as exceções da regra.
-  const apiQuery = useMemo(() => queryWithCatalogSphere(toApiQuery(withMinimumDeadline(state, todayIso)), sphere), [state, todayIso, sphere]);
+  const apiQuery = useMemo(() => {
+    const effective = newInMySearches ? { ...state, openOnly: true, hideDiscarded: false, includeClosingSoon: true } : withMinimumDeadline(state, todayIso);
+    const query = new URLSearchParams(queryWithCatalogSphere(toApiQuery(effective), sphere));
+    if (newInMySearches) query.set('newInMySearches', 'true');
+    return query.toString();
+  }, [state, todayIso, sphere, newInMySearches]);
   const closingSoonQuery = useMemo(() => {
-    const query = closingSoonCountQuery(state, todayIso);
+    const query = newInMySearches ? null : closingSoonCountQuery(state, todayIso);
     return query === null ? null : queryWithCatalogSphere(query, sphere);
-  }, [state, todayIso, sphere]);
+  }, [state, todayIso, sphere, newInMySearches]);
   const noticeId = positiveId(params.get(NOTICE_URL_PARAM));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [formTarget, setFormTarget] = useState<SavedSearchFormTarget | null>(null);
@@ -87,9 +100,8 @@ export function SearchScreen() {
   const domains = useDomainLists();
   const lookups = useDomainLookups();
   const savedSearches = useQuery({
-    queryKey: tendersQueryKeys.savedSearches,
-    queryFn: fetchSavedSearches,
-    enabled: state.savedSearchId !== null,
+    queryKey: tendersQueryKeys.savedSearchesBySphere(sphere),
+    queryFn: () => fetchSavedSearches(sphere),
   });
   const results = useInfiniteList<NoticeListItem, NoticeSearchResult>({
     queryKey: tendersQueryKeys.noticeInfiniteList(apiQuery),
@@ -193,7 +205,12 @@ export function SearchScreen() {
                 Limpar filtros
               </Button>
             )}
-            <SearchCoverageDetails dataset="notices" scope={sphere} municipalityCodes={state.municipalityCodes} year={state.purchaseYear} />
+            <Link to={`/contratos?sphere=${sphere}&q=${encodeURIComponent(state.q)}`} className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Procurar em Contratos</Link>
+            <button type="button" className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300"
+              onClick={() => {
+                const field = document.getElementById('tenders-local-search');
+                if (field instanceof HTMLInputElement) { field.focus(); field.select(); }
+              }}>Abrir CNPJ</button>
           </>
         )}
       />
@@ -201,7 +218,16 @@ export function SearchScreen() {
   } else {
     content = (
       <div className={`transition-opacity ${results.isPlaceholderData ? 'opacity-60' : ''}`}>
-        <VirtualCardList
+        <ListView screen="editais" items={results.items} getKey={noticeKey} label="Editais"
+          columns={[
+            { key: 'object', label: 'Objeto', render: (notice) => <Link to={detailLinkFor(notice.id)} state={NOTICE_DRAWER_STATE} className="line-clamp-2 font-semibold hover:underline">{sentenceText(notice.procurementObject)}</Link> },
+            { key: 'agency', label: 'Órgão / UF', render: (notice) => [notice.agencyName, notice.state].filter(Boolean).join(' · ') },
+            { key: 'deadline', label: 'Encerramento', render: (notice) => formatIsoDate(notice.proposalClosesAt?.slice(0, 10) ?? ''), onSort: () => applyState(withFilters(state, { sort: 'closingAsc' })), sort: state.sort === 'closingAsc' ? 'ascending' : undefined },
+            { key: 'value', label: 'Valor', render: (notice) => formatMoneyValue(notice.estimatedTotalValue), onSort: () => applyState(withFilters(state, { sort: state.sort === 'valueDesc' ? 'valueAsc' : 'valueDesc' })), sort: state.sort === 'valueDesc' ? 'descending' : state.sort === 'valueAsc' ? 'ascending' : undefined },
+            { key: 'tracking', label: 'Pipeline', render: (notice) => <TrackAction notice={notice} external /> },
+          ]}
+          more={results.hasNextPage ? results.loadMore : undefined} busy={results.isFetchingNextPage}
+          cards={<VirtualCardList
           items={results.items}
           getKey={noticeKey}
           renderItem={(notice) => <NoticeCard notice={notice} detailLink={detailLinkFor(notice.id)} detailLinkState={NOTICE_DRAWER_STATE} />}
@@ -212,6 +238,7 @@ export function SearchScreen() {
           nextPageError={results.nextPageError}
           resetKey={apiQuery}
           label="Editais"
+          />}
         />
       </div>
     );
@@ -219,21 +246,17 @@ export function SearchScreen() {
 
   return (
     <section className="flex flex-col">
-      <div role="group" aria-label="Período dos editais" className="mb-3 flex flex-wrap gap-2">
-        <Button type="button" size="sm" variant={state.openOnly ? 'primary' : 'secondary'} aria-pressed={state.openOnly}
-          onClick={() => { if (!state.openOnly) applyState(withFilters(state, { openOnly: true, sort: 'closingAsc' })); }}>
-          Oportunidades abertas
-        </Button>
-        <Button type="button" size="sm" variant={state.openOnly ? 'secondary' : 'primary'} aria-pressed={!state.openOnly}
-          onClick={() => { if (state.openOnly) applyState(withFilters(state, { openOnly: false, sort: 'publishedDesc' })); }}>
-          Histórico
-        </Button>
-      </div>
+      <PageHeader title="Editais" subtitle={newInMySearches ? 'Editais novos nas suas buscas salvas.' : 'Encontre oportunidades e acompanhe os editais no Pipeline.'}
+        action={newInMySearches ? <Link to="/buscar" className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver todos os editais</Link> : undefined} />
+      <div className="mb-3"><Tabs tabs={[{ id: 'open', label: 'Abertos' }, { id: 'history', label: 'Histórico' }]}
+        active={state.openOnly ? 'open' : 'history'} label="Período dos editais" idPrefix="notices"
+        onChange={(tab) => applyState(withFilters(state, { openOnly: tab === 'open', sort: tab === 'open' ? 'closingAsc' : 'publishedDesc' }))} /></div>
       <form role="search" onSubmit={submitSearch} className="flex gap-2">
         <label className="relative flex-1">
           <span className="sr-only">Buscar editais por palavras-chave ou abrir um CNPJ</span>
           <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
           <input
+            id="tenders-local-search"
             type="search"
             value={text}
             onChange={(event) => setText(event.target.value)}
@@ -296,13 +319,17 @@ export function SearchScreen() {
             da tela e rola por dentro. */}
         <aside
           aria-label="Filtros"
-          className="scrollbar-thin hidden w-64 shrink-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800 lg:sticky lg:top-20 lg:block lg:max-h-[calc(100dvh-14rem)] lg:overflow-y-auto"
+          className="hidden w-64 shrink-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800 lg:block"
         >
           {filtersPanel}
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col gap-3 self-stretch">
-          <FilterChips chips={chips} onRemove={applyState} onClearAll={() => applyState(clearAllFilters(state))} />
+          <MySearches items={(savedSearches.data ?? []).map((item) => ({ ...item, count: item.openCount }))}
+            active={state.savedSearchId} onSelect={(id) => applyState(withFilters(state, { savedSearchId: id }))}
+            onSave={openSaveForm} managePath="/buscas" disabled={!firstPage || inSavedSearch || results.isPlaceholderData}
+            loading={savedSearches.isPending} error={savedSearches.error?.message} />
+          <FilterChips chips={chips.filter(({ key }) => key !== 'openOnly')} onRemove={applyState} onClearAll={() => applyState(clearAllFilters(state))} />
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
@@ -329,18 +356,6 @@ export function SearchScreen() {
                   ))}
                 </Select>
               </label>
-              {!inSavedSearch && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={openSaveForm}
-                  disabled={!firstPage || results.isPlaceholderData}
-                  icon={<BookmarkPlus size={15} aria-hidden="true" />}
-                >
-                  Salvar esta busca
-                </Button>
-              )}
             </div>
           </div>
 
@@ -381,9 +396,10 @@ export function SearchScreen() {
         {filtersPanel}
       </Drawer>
 
-      <Drawer open={noticeId !== null} title="Detalhe do edital" onClose={closeNotice}>
+      <DetailDrawer id={noticeId} ids={results.items.map(noticeKey)} title="Detalhe do edital" onClose={closeNotice}
+        onStep={(id) => navigate(detailLinkFor(id), { replace: true, state: location.state })} pageFor={(id) => `/editais/${id}`}>
         {noticeId !== null && <NoticeDetailView key={noticeId} noticeId={noticeId} inDrawer />}
-      </Drawer>
+      </DetailDrawer>
 
       <SavedSearchFormDialog target={formTarget} onClose={closeForm} onSaved={(saved) => setSavedName(saved.name)} />
     </section>

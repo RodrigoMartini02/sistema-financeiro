@@ -90,7 +90,7 @@ describe('dashboard (banco local)', { skip: databaseTestsSkipReason }, () => {
       const other = await createTestAccount(tx, 'dash-conta-outra');
       const tracked = (modalityId: number, closesInDays: number) =>
         insertTestNotice(tx, { procurementObject: `Acompanhado ${uniqueToken()}`, modalityId, proposalClosesAt: inDays(closesInDays) });
-      const track = (noticeId: number, status: 'ANALISAR' | 'PARTICIPAR' | 'DESCARTADO') =>
+      const track = (noticeId: number, status: 'ANALISAR' | 'PARTICIPAR' | 'PARTICIPEI' | 'DESCARTADO') =>
         trackNotice(tx, { accountId: account.accountId, noticeId, status, userId: account.ownerId });
 
       const analyzingSoon = await tracked(2, 3);
@@ -104,7 +104,7 @@ describe('dashboard (banco local)', { skip: databaseTestsSkipReason }, () => {
       await track(participatingNext, 'PARTICIPAR');
       await track(participatingLater, 'PARTICIPAR');
       await track(analyzingFar, 'ANALISAR');
-      await track(participated, 'PARTICIPAR');
+      await track(participated, 'PARTICIPEI');
       await track(oldAnalysis, 'ANALISAR');
       await track(discarded, 'DESCARTADO');
       await trackNotice(tx, { accountId: other.accountId, noticeId: analyzingSoon, status: 'PARTICIPAR', userId: other.ownerId });
@@ -119,7 +119,7 @@ describe('dashboard (banco local)', { skip: databaseTestsSkipReason }, () => {
       assert.deepEqual(
         [dashboard.cards.analyzing, dashboard.cards.participating, dashboard.cards.participated, dashboard.cards.closingIn7Days],
         [2, 2, 1, 1],
-        'em análise e vou participar só com prazo aberto; participei é Vou participar com prazo vencido; descartado não conta',
+        'em análise e vou participar só com prazo aberto; Participei usa a etapa registrada',
       );
       const [two, three] = [2, 3].map((id) => dashboard.modalities.find((card) => card.id === id));
       assert.deepEqual([two?.analyzing, two?.participating, two?.participated], [1, 1, 1]);
@@ -128,7 +128,7 @@ describe('dashboard (banco local)', { skip: databaseTestsSkipReason }, () => {
       assert.deepEqual(
         dashboard.funnel,
         { tracked: 5, participating: 3, participated: 1 },
-        'entraram nos últimos 30 dias 5 (o de 40 dias e o descartado ficam de fora); 3 estão em Vou participar; 1 já venceu',
+        'entraram cinco nos últimos 30 dias, três chegaram à participação e um está em Participei',
       );
       assert.deepEqual(
         dashboard.deadlineLoad.map((week) => week.count),

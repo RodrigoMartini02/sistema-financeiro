@@ -1,4 +1,4 @@
-import { Activity, Building2, Crown, Users, type LucideIcon } from 'lucide-react';
+import { Activity, Bell, Building2, Crown, Users, type LucideIcon } from 'lucide-react';
 import { Drawer } from '@ui/components/drawer';
 import { CFG, CONFIG_SCOPE_CLASS, cfgNavGroupLabelStyle } from '@ui/components/configTokens';
 import {
@@ -10,6 +10,8 @@ import { BillingPanel } from '../BillingPanel';
 import { CollectionPanel } from '../CollectionPanel';
 import { CompanyProfileSection } from './CompanyProfileSection';
 import { UsersSection } from './UsersSection';
+import { AdminAccountsScreen } from '../../screens/AdminAccountsScreen';
+import { NotificationPreferences } from './NotificationPreferences';
 
 // Configurações do módulo como modal (itens 1A e 1C), no método do modal de Configurações de Finanças: Drawer centrado,
 // menu lateral por grupo à esquerda e a seção à direita. Casco próprio de Licitações: não usa o de Finanças nem os
@@ -19,6 +21,8 @@ const ICONS: Record<SettingsItemId, LucideIcon> = {
   perfil: Building2,
   usuarios: Users,
   assinatura: Crown,
+  notificacoes: Bell,
+  contas: Building2,
   coleta: Activity,
 };
 
@@ -89,6 +93,8 @@ export function SettingsModal({ open, items, activeItem, accountId, onSelect, on
           {current?.id === 'usuarios' && <UsersSection accountId={accountId} />}
           {current?.id === 'assinatura' && <BillingPanel accountId={accountId} />}
           {current?.id === 'coleta' && <CollectionPanel />}
+          {current?.id === 'contas' && <AdminAccountsScreen />}
+          {current?.id === 'notificacoes' && <NotificationPreferences />}
         </div>
       </div>
     </Drawer>

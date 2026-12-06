@@ -393,11 +393,17 @@ function RunsHistory() {
 }
 
 export function CollectionPanel() {
-  const status = useQuery<CollectionStatus, TendersApiError>({ queryKey: tendersQueryKeys.collectionStatus, queryFn: fetchCollectionStatus });
+  const status = useQuery<CollectionStatus, TendersApiError>({
+    queryKey: tendersQueryKeys.collectionStatus, queryFn: fetchCollectionStatus, refetchInterval: 60_000,
+  });
+  const failedSweep = status.data?.latestRuns.find((run) => run.type === 'VARREDURA' && run.status === 'FALHA');
 
   return (
     <div className="grid grid-cols-1 gap-6">
       <section aria-label="Status da coleta" className="grid grid-cols-1 gap-3">
+        {failedSweep && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/50 dark:bg-amber-900/30 dark:text-amber-100">
+          A última varredura falhou. Consulte a execução {failedSweep.id} no histórico.
+        </p>}
         {status.isPending ? (
           <LoadingBlock label="Carregando o status da coleta…" />
         ) : status.isError ? (

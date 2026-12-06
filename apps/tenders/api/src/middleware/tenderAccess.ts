@@ -102,11 +102,10 @@ export function requireTenderTitular(req: Request, res: Response, next: NextFunc
   next();
 }
 
-/** Histórico de execuções da coleta: titular da conta ou admin da plataforma. */
-export function requireTenderTitularOrAdmin(req: Request, res: Response, next: NextFunction): void {
-  const access = tenderAccessOf(req);
-  if (access.role !== 'TITULAR' && !access.isPlatformAdmin) {
-    res.status(403).json({ success: false, message: TITULAR_ONLY });
+/** Operação da coleta: só o administrador da plataforma. */
+export function requireTenderPlatformAdmin(req: Request, res: Response, next: NextFunction): void {
+  if (!tenderAccessOf(req).isPlatformAdmin) {
+    res.status(403).json({ success: false, message: 'Acesso restrito ao administrador da plataforma.' });
     return;
   }
   next();

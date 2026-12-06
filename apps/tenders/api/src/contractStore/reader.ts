@@ -170,6 +170,7 @@ export class ContractStoreReader {
     const timeoutMs = this.options.queryTimeoutMs ?? DEFAULT_QUERY_TIMEOUT_MS;
     const startedAt = Date.now();
     const connection = await this.acquire(timeoutMs);
+    const acquiredAt = Date.now();
     this.activeQueries += 1;
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -184,6 +185,14 @@ export class ContractStoreReader {
       }
       throw error;
     } finally {
+      const finishedAt = Date.now();
+      if (finishedAt - startedAt >= 1_000) {
+        this.options.logger.info('Consulta ao acervo de contratos', {
+          queueMs: acquiredAt - startedAt,
+          queryMs: finishedAt - acquiredAt,
+          timedOut,
+        });
+      }
       clearTimeout(timer);
       this.activeQueries -= 1;
       this.release(connection);
@@ -221,6 +230,7 @@ export class ContractStoreReader {
   }
 
   private async doRefresh(): Promise<boolean> {
+    const startedAt = Date.now();
     try {
       let next = await readManifest(this.options.storage);
       for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -253,7 +263,7 @@ export class ContractStoreReader {
         this.manifest = next;
         this.ready = true;
         this.refreshFailed = false;
-        this.options.logger.info('Cópia dos contratos atualizada', { revision: next?.revision ?? null, downloaded });
+        this.options.logger.info('Cópia dos contratos atualizada', { revision: next?.revision ?? null, downloaded, durationMs: Date.now() - startedAt });
         await this.removeOldFiles();
         return true;
       }

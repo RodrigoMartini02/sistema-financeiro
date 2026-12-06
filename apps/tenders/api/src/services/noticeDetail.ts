@@ -179,9 +179,8 @@ export async function saveTracking(
   db: TendersDb,
   requester: Requester,
   noticeId: number,
-  input: { status: TrackingStatus; note: string | null },
+  input: { status?: TrackingStatus; note?: string | null },
 ): Promise<NoticeTracking & { note: string | null }> {
-  const note = input.note?.trim() ? input.note.trim() : null;
   return db.transaction(async (tx) => {
     await assertNoticeExists(tx, noticeId);
     const [current] = await tx
@@ -189,16 +188,20 @@ export async function saveTracking(
       .from(tenderTrackings)
       .where(and(eq(tenderTrackings.accountId, requester.accountId), eq(tenderTrackings.noticeId, noticeId)))
       .for('update');
-    if (current && current.status === input.status && current.note === note) {
+    const note = input.note === undefined ? current?.note ?? null : input.note?.trim() || null;
+    const status = input.status ?? current?.status;
+    if (!status) throw new RequestInputError('Escolha uma etapa do Pipeline antes de salvar a observação.');
+    if (current && current.status === status && current.note === note) {
       return { status: current.status, note: current.note, updatedAt: toBrasiliaIso(current.updatedAt) };
     }
 
     const [saved] = await tx
       .insert(tenderTrackings)
-      .values({ accountId: requester.accountId, noticeId, status: input.status, note, updatedBy: requester.userId })
+      .values({ accountId: requester.accountId, noticeId, status, note, updatedBy: requester.userId })
       .onConflictDoUpdate({
         target: [tenderTrackings.accountId, tenderTrackings.noticeId],
-        set: { status: input.status, note, updatedBy: requester.userId, updatedAt: sql`now()` },
+        set: { ...(input.status === undefined ? {} : { status }), ...(input.note === undefined ? {} : { note }),
+          updatedBy: requester.userId, updatedAt: sql`now()` },
       })
       .returning();
     if (!saved) {
@@ -208,8 +211,8 @@ export async function saveTracking(
       accountId: requester.accountId,
       noticeId,
       previousStatus: current?.status ?? null,
-      newStatus: input.status,
-      note,
+      newStatus: saved.status,
+      note: saved.note,
       userId: requester.userId,
     });
     return { status: saved.status, note: saved.note, updatedAt: toBrasiliaIso(saved.updatedAt) };

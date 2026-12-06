@@ -180,8 +180,33 @@ async function readCoverageSince(db: TendersDb, coverage?: TenderReadScope): Pro
   return row?.since ?? null;
 }
 
-export async function readMarket(db: TendersDb, now: Date, coverage?: TenderReadScope): Promise<MarketView> {
-  const today = brasiliaDate(now);
+const MARKET_TTL_MS = 5 * 60_000;
+const marketCache = new WeakMap<TendersDb, Map<TenderReadScope | undefined, {
+  day: string;
+  expiresAt: number;
+  value: Promise<MarketView>;
+}>>();
+
+export function readMarket(db: TendersDb, now: Date, coverage?: TenderReadScope): Promise<MarketView> {
+  const day = brasiliaDate(now);
+  let entries = marketCache.get(db);
+  if (!entries) {
+    entries = new Map();
+    marketCache.set(db, entries);
+  }
+  const cached = entries.get(coverage);
+  if (cached?.day === day && cached.expiresAt > now.getTime()) return cached.value;
+  const value = loadMarket(db, day, coverage);
+  const entry = { day, expiresAt: now.getTime() + MARKET_TTL_MS, value };
+  entries.set(coverage, entry);
+  const cache = entries;
+  void value.catch(() => {
+    if (cache.get(coverage) === entry) cache.delete(coverage);
+  });
+  return value;
+}
+
+async function loadMarket(db: TendersDb, today: string, coverage?: TenderReadScope): Promise<MarketView> {
   const [rows, open, topAgencies, coverageSince] = await Promise.all([
     readPublicationRows(db, today, coverage),
     readOpen(db, coverage),

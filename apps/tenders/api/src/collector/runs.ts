@@ -25,7 +25,10 @@ import {
   COLLECTOR_LOCK_KEYS,
   finishCollectionRun,
   readCollectionStatus,
+  refreshSweepHeartbeat,
   startCollectionRun,
+  SWEEP_HEARTBEAT_INTERVAL_MS,
+  SWEEP_TIMEOUT_MS,
   tryAcquireCollectorLock,
   upsertNoticePage,
   type CollectionRunSummary,
@@ -154,6 +157,7 @@ export async function withCollectionRun(
   lockKey: number,
   work: (tally: RunTally, archive: RunArchive, runId: number) => Promise<void>,
   requestCount: () => number = () => context.pncp.requestCount,
+  sweepDeadline?: number,
 ): Promise<RunOutcome> {
   const lock = await tryAcquireCollectorLock(context.pool, lockKey);
   if (!lock) {
@@ -162,8 +166,19 @@ export async function withCollectionRun(
     return { skipped: true, reason };
   }
 
+  let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+  let heartbeatUpdate: Promise<unknown> | undefined;
   try {
-    const runId = await startCollectionRun(context.db, type);
+    const runId = await startCollectionRun(context.db, type, sweepDeadline);
+    if (sweepDeadline !== undefined) {
+      heartbeatTimer = setInterval(() => {
+        if (heartbeatUpdate) return;
+        heartbeatUpdate = refreshSweepHeartbeat(context.db, runId).catch((error) => {
+          context.logger.warn('Falha ao registrar o sinal da varredura', { runId, error });
+        }).finally(() => { heartbeatUpdate = undefined; });
+      }, SWEEP_HEARTBEAT_INTERVAL_MS);
+      heartbeatTimer.unref();
+    }
     const tally = new RunTally(requestCount());
     tally.details['coverage'] = collectionScope(context.config);
     const archive = new RunArchive({
@@ -201,6 +216,8 @@ export async function withCollectionRun(
     context.logger.info('Execução finalizada', { runId, type, ...counters, omittedErrors: details.omittedErrors });
     return { skipped: false, runId, ...summary };
   } finally {
+    clearInterval(heartbeatTimer);
+    await heartbeatUpdate;
     await lock.release();
   }
 }
@@ -260,7 +277,7 @@ async function collectQuery(
   tally: RunTally,
   archive: RunArchive,
   query: CollectionQuery,
-  options: { keepHistory?: boolean; notifySince?: string; suppressNotifications?: boolean; deadlineAt?: number; maxPages?: number },
+  options: { keepHistory?: boolean; notifySince?: string; suppressNotifications?: boolean; deadlineAt?: number; maxPages?: number; concurrency?: number },
 ): Promise<PncpQueryIssue | null> {
   const nowInBrasilia = brasiliaDateTime(context.now());
   const skipped: Record<NoticeSkipReason, number> = { withoutDeadline: 0, closed: 0 };
@@ -268,6 +285,7 @@ async function collectQuery(
     maxPages: options.maxPages,
     verifyComplete: options.keepHistory,
     remainingTime: remainingQueryTime(context.now, options.deadlineAt),
+    concurrency: options.concurrency,
   });
 
   try {
@@ -352,14 +370,16 @@ export function sweepFinalDate(now: Date, horizonDays: number): string {
 
 /** Varredura: todas as contratações com proposta em aberto e com prazo, por modalidade (e UF). */
 export function runSweep(context: CollectorContext, deadlineAt?: number): Promise<RunOutcome> {
+  const stopAt = Math.min(deadlineAt ?? Infinity, context.now().getTime() + SWEEP_TIMEOUT_MS);
   return withCollectionRun(context, 'VARREDURA', COLLECTOR_LOCK_KEYS.collection, async (tally, archive) => {
     const dataFinal = sweepFinalDate(context.now(), context.config.pncp.horizonDays);
     tally.details['dataFinal'] = dataFinal;
     for (const query of queriesByModalityAndState(context.config, 'proposta', { dataFinal })) {
-      if (deadlineAt !== undefined && context.now().getTime() >= deadlineAt) break;
-      await collectQuery(context, tally, archive, query, { deadlineAt });
+      if (context.now().getTime() >= stopAt || await collectQuery(context, tally, archive, query, { deadlineAt: stopAt }) === 'time') {
+        throw new Error('A varredura excedeu o prazo da execução.');
+      }
     }
-  });
+  }, undefined, stopAt);
 }
 
 export interface NoticeIncrementalOptions {
@@ -456,6 +476,7 @@ export function runIncremental(context: CollectorContext, options: NoticeIncreme
         notifySince: addCalendarDays(today, -1),
         suppressNotifications: operation === 'history',
         deadlineAt,
+        concurrency: operation === 'daily' ? context.config.pncp.incrementalConcurrency : undefined,
       });
       detail.attempted = context.pncp.requestCount > requestsBefore;
       const halves = issue === 'pagination' ? splitQueryWindow(detail) : null;

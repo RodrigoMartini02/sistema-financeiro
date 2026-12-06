@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { count, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
+import { and, count, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import {
   tenderCollectionRuns,
   tenderNotices,
@@ -143,10 +143,16 @@ export interface CollectionRunSummary {
   details: CollectionRunDetails;
 }
 
-export async function startCollectionRun(db: TendersDb, type: CollectionRunType): Promise<number> {
+export async function startCollectionRun(db: TendersDb, type: CollectionRunType, sweepDeadline?: number): Promise<number> {
   const [run] = await db
     .insert(tenderCollectionRuns)
-    .values({ type, status: 'EXECUTANDO' })
+    .values({
+      type,
+      status: 'EXECUTANDO',
+      details: sweepDeadline === undefined ? {} : sql`jsonb_build_object(
+        'heartbeatAt', now(), 'deadlineAt', ${new Date(sweepDeadline).toISOString()}::text
+      )`,
+    })
     .returning({ id: tenderCollectionRuns.id });
   if (!run) {
     throw new Error('Não foi possível registrar o início da execução');
@@ -158,7 +164,56 @@ export async function finishCollectionRun(db: TendersDb, runId: number, summary:
   await db
     .update(tenderCollectionRuns)
     .set({ ...summary, finishedAt: sql`now()` })
-    .where(eq(tenderCollectionRuns.id, runId));
+    .where(runningCollection(runId));
+}
+
+function runningCollection(runId: number) {
+  return and(eq(tenderCollectionRuns.id, runId), eq(tenderCollectionRuns.status, 'EXECUTANDO'));
+}
+
+export const SWEEP_TIMEOUT_MS = 60 * 60_000;
+export const SWEEP_HEARTBEAT_INTERVAL_MS = 30_000;
+const SWEEP_HEARTBEAT_EXPIRY_MS = 5 * 60_000;
+
+export async function refreshSweepHeartbeat(db: TendersDb, runId: number): Promise<boolean> {
+  const updated = await db.update(tenderCollectionRuns)
+    .set({ details: sql`jsonb_set(${tenderCollectionRuns.details}, '{heartbeatAt}', to_jsonb(now()))` })
+    .where(runningCollection(runId))
+    .returning({ id: tenderCollectionRuns.id });
+  return updated.length > 0;
+}
+
+/** A trava compartilhada protege execuções legadas que ainda não registram heartbeat. */
+export async function failExpiredSweeps(db: TendersDb, pool: Pool): Promise<number[]> {
+  const details = tenderCollectionRuns.details;
+  const legacyLock = await tryAcquireCollectorLock(pool, COLLECTOR_LOCK_KEYS.collection);
+  try {
+    const expired = await db.update(tenderCollectionRuns)
+      .set({
+        status: 'FALHA',
+        finishedAt: sql`now()`,
+        errorCount: sql`${tenderCollectionRuns.errorCount} + 1`,
+        details: sql`${details} || jsonb_build_object(
+          'errors', jsonb_build_array(jsonb_build_object(
+            'kind', 'watchdog', 'message', 'Varredura interrompida por falta de sinal ou por exceder o prazo.'
+          ))
+        )`,
+      })
+      .where(and(
+        eq(tenderCollectionRuns.type, 'VARREDURA'),
+        eq(tenderCollectionRuns.status, 'EXECUTANDO'),
+        sql`(
+          (${details} ->> 'deadlineAt')::timestamptz + interval '1 minute' < now()
+          OR (${details} ->> 'heartbeatAt')::timestamptz < now() - ${SWEEP_HEARTBEAT_EXPIRY_MS} * interval '1 millisecond'
+          OR (${Boolean(legacyLock)} AND NOT (${details} ? 'heartbeatAt')
+            AND ${tenderCollectionRuns.startedAt} < now() - ${SWEEP_TIMEOUT_MS} * interval '1 millisecond')
+        )`,
+      ))
+      .returning({ id: tenderCollectionRuns.id });
+    return expired.map(({ id }) => id);
+  } finally {
+    await legacyLock?.release();
+  }
 }
 
 /** Última execução de cada tipo, os totais de editais e de contratos e o andamento da carga, para o comando `status`. */

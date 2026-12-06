@@ -1,128 +1,113 @@
-import { useCallback, useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
-import type { CatalogSphere } from '../utils/catalogSphere';
-import { Plus, Radar } from 'lucide-react';
+import { useState } from 'react';
+import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
+import { Bell, BellOff, MoreVertical, Plus, Radar } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { EmptyState } from '@ui/components/EmptyState';
 import { useConfirm } from '@ui/context/ConfirmContext';
-import { CompetitorCard } from '../components/CompetitorCard';
+import { CompactTable } from '../components/ListView';
 import { CompetitorFormDialog, type CompetitorFormTarget } from '../components/CompetitorFormDialog';
+import { DetailDrawer } from '../components/DetailDrawer';
 import { LoadError, LoadingBlock } from '../components/LoadStates';
-import { useCompetitorSummaries, useCompetitors, useRemoveCompetitor } from '../hooks/useCompetitors';
-import { isContractStoreUpdating } from '../services/tendersApiError';
+import { PageHeader } from '../components/PageHeader';
+import { useCompetitorSummaries, useCompetitors, usePatchCompetitor, useRemoveCompetitor } from '../hooks/useCompetitors';
+import type { CatalogSphere } from '../utils/catalogSphere';
 import type { Competitor } from '../types';
-import { competitorLimitText, competitorTitle, findCompetitorSummary } from '../utils/competitors';
+import { competitorLimitText, competitorTitle } from '../utils/competitors';
+import { formatIsoDateTime } from '../utils/dates';
+import { formatCnpj } from '../utils/labels';
+import { formatMoneyValue } from '../utils/money';
+import { cnpjFromSearchText } from '../utils/cnpj';
 
-// Concorrentes monitorados (plano .plans/licitacoes-4-concorrentes-monitorados.md): os fornecedores que a pessoa acompanha,
-// com os números do armazém de contratos, os contratos recentes de cada um e o aviso no sino quando sai contrato novo. A
-// lista vem do Postgres e aparece sempre; os números esperam o armazém e, se ele estiver atualizando, os cards seguem sem
-// eles e a tela tenta de novo sozinha.
+type SortKey = 'name' | 'total' | 'active' | 'last30Days' | 'expiring90Days' | 'activeValue' | 'lastPublishedAt';
+const number = (value: number | undefined) => value === undefined ? '—' : value.toLocaleString('pt-BR');
+const detailPath = (cnpj: string) => '/concorrentes/' + cnpj;
 
 export function CompetitorsScreen() {
   const sphere = useOutletContext<CatalogSphere>();
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const list = useCompetitors();
   const items = list.data?.items ?? [];
   const limit = list.data?.limit ?? 30;
   const summaries = useCompetitorSummaries(sphere, items.length > 0);
   const confirm = useConfirm();
   const remove = useRemoveCompetitor();
+  const patch = usePatchCompetitor();
   const [formTarget, setFormTarget] = useState<CompetitorFormTarget | null>(null);
-  const closeForm = useCallback(() => setFormTarget(null), []);
-
-  const handleRemove = async (competitor: Competitor) => {
-    const confirmed = await confirm({
-      title: 'Deixar de acompanhar',
-      message: `${competitorTitle(competitor, findCompetitorSummary(summaries.data?.items, competitor.cnpj))} sai da lista e deixa de avisar. Os contratos dele continuam na base.`,
-      confirmLabel: 'Deixar de acompanhar',
-      variant: 'danger',
-    });
-    if (confirmed) remove.mutate(competitor.cnpj);
+  const [sort, setSort] = useState<{ key: SortKey; direction: 'ascending' | 'descending' }>({ key: 'expiring90Days', direction: 'descending' });
+  const current = cnpjFromSearchText(params.get('cnpj') ?? '');
+  const byCnpj = new Map(summaries.data?.items.map((summary) => [summary.cnpj, summary]));
+  const sortValue = (item: Competitor, key: SortKey): number | string => {
+    if (key === 'name') return competitorTitle(item, byCnpj.get(item.cnpj));
+    return byCnpj.get(item.cnpj)?.[key] ?? (key === 'lastPublishedAt' ? '' : 0);
   };
-
-  // Por que os cards estão sem os números, quando estão.
-  let numbersNote: string | null = null;
-  if (summaries.isError) {
-    numbersNote = isContractStoreUpdating(summaries.error)
-      ? 'Atualizando os contratos: os números voltam em instantes.'
-      : 'Não foi possível carregar os números agora.';
-  } else if (summaries.isPending && items.length > 0) {
-    numbersNote = 'Carregando os números…';
-  }
-
-  let content;
-  if (list.isPending) {
-    content = <LoadingBlock label="Carregando os concorrentes…" />;
-  } else if (list.isError) {
-    content = <LoadError message={list.error.message} onRetry={() => void list.refetch()} retrying={list.isFetching} />;
-  } else if (items.length === 0) {
-    content = (
-      <EmptyState
-        icon={Radar}
-        title="Você ainda não acompanha nenhum concorrente."
-        description="Adicione o CNPJ de um fornecedor para ver os contratos dele e receber aviso no sino quando sair contrato novo. Também dá para acompanhar pela página do CNPJ."
-        action={
-          <Button type="button" size="sm" onClick={() => setFormTarget({ mode: 'add' })} icon={<Plus size={15} aria-hidden="true" />}>
-            Adicionar concorrente
-          </Button>
-        }
-      />
-    );
-  } else {
-    content = (
-      <>
-        {summaries.isError && (
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-xs text-brand-700 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-200">
-            <span>{numbersNote}</span>
-            {!isContractStoreUpdating(summaries.error) && (
-              <Button type="button" variant="secondary" size="sm" onClick={() => void summaries.refetch()} disabled={summaries.isFetching}>
-                Tentar de novo
-              </Button>
-            )}
-          </div>
-        )}
-        <ul className="grid grid-cols-1 gap-3 xl:grid-cols-2 2xl:grid-cols-3">
-          {items.map((competitor) => (
-            <li key={competitor.cnpj}>
-              <CompetitorCard
-                competitor={competitor}
-                summary={findCompetitorSummary(summaries.data?.items, competitor.cnpj)}
-                numbersNote={summaries.isError ? null : numbersNote}
-                onEdit={() => setFormTarget({ mode: 'edit', competitor })}
-                onRemove={() => void handleRemove(competitor)}
-              />
-            </li>
-          ))}
-        </ul>
-      </>
-    );
-  }
+  const rows = [...items].sort((left, right) => {
+    const a = sortValue(left, sort.key);
+    const b = sortValue(right, sort.key);
+    const order = typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), 'pt-BR');
+    return (sort.direction === 'ascending' ? order : -order) || left.cnpj.localeCompare(right.cnpj);
+  });
+  const handleRemove = async (item: Competitor) => {
+    if (await confirm({ title: 'Deixar de acompanhar', message: 'Remover ' + competitorTitle(item, byCnpj.get(item.cnpj)) + ' dos seus concorrentes?', confirmLabel: 'Remover', variant: 'danger' })) remove.mutate(item.cnpj);
+  };
+  const sortColumn = (key: SortKey) => ({
+    sort: sort.key === key ? sort.direction : undefined,
+    onSort: () => setSort({ key, direction: sort.key === key && sort.direction === 'descending' ? 'ascending' : 'descending' }),
+  });
+  const detailLink = (cnpj: string) => {
+    const next = new URLSearchParams(params);
+    next.set('cnpj', cnpj);
+    return { search: '?' + next.toString() };
+  };
+  const open = list.isSuccess && items.length < limit;
+  const add = <Button type="button" size="sm" onClick={() => setFormTarget({ mode: 'add' })} disabled={!open} icon={<Plus size={16} />}>Adicionar concorrente</Button>;
+  const selected = rows.find(({ cnpj }) => cnpj === current);
 
   return (
-    <section>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-600 dark:text-slate-300">
-          {list.data
-            ? `${competitorLimitText(items.length, limit)}. Receba aviso no sino quando sair contrato novo de cada um.`
-            : 'Os fornecedores que você acompanha nesta conta.'}
-        </p>
-        <Button
-          type="button"
-          size="sm"
-          onClick={() => setFormTarget({ mode: 'add' })}
-          disabled={!list.data || items.length >= limit}
-          icon={<Plus size={15} aria-hidden="true" />}
-          title={list.data && items.length >= limit ? `Você já acompanha ${limit} concorrentes. Deixe de acompanhar algum para adicionar outro.` : undefined}
-        >
-          Adicionar concorrente
-        </Button>
-      </div>
-      {remove.error && (
-        <p role="alert" className="mb-3 text-xs font-medium text-red-600 dark:text-red-400">
-          {remove.error.message}
-        </p>
-      )}
-      {content}
-      <CompetitorFormDialog target={formTarget} onClose={closeForm} />
+    <section className="min-w-0">
+      <PageHeader title="Concorrentes" subtitle={list.data ? competitorLimitText(items.length, limit) + ' acompanhados nesta conta.' : 'Acompanhe fornecedores e oportunidades de vencimento.'} action={items.length ? add : undefined} />
+      {list.isPending && <LoadingBlock label="Carregando concorrentes…" />}
+      {list.isError && <LoadError message={list.error.message} onRetry={() => void list.refetch()} retrying={list.isFetching} />}
+      {list.isSuccess && !items.length && <EmptyState icon={Radar} title="Nenhum concorrente acompanhado" description="Adicione um fornecedor para ver contratos e receber avisos de novas publicações." action={add} />}
+      {(remove.error || patch.error) && <LoadError message={(remove.error ?? patch.error)!.message} />}
+      {rows.length > 0 && <>
+        {summaries.isPending && <p role="status" className="mb-2 text-xs text-slate-600 dark:text-slate-300">Carregando indicadores…</p>}
+        {summaries.isError && <LoadError message={summaries.error.message} onRetry={() => void summaries.refetch()} retrying={summaries.isFetching} />}
+        <CompactTable items={rows} label="Concorrentes acompanhados" getKey={(item) => item.cnpj} columns={[
+          { key: 'name', label: 'Nome / apelido', ...sortColumn('name'), render: (item) => <Link to={detailLink(item.cnpj)} state={{ competitorDrawer: true }} className="font-semibold hover:underline">{competitorTitle(item, byCnpj.get(item.cnpj))}</Link> },
+          { key: 'cnpj', label: 'CNPJ', render: (item) => <span className="whitespace-nowrap">{formatCnpj(item.cnpj)}</span> },
+          ...(['total', 'active', 'last30Days', 'expiring90Days'] as const).map((key, index) => ({
+            key, label: ['Contratos', 'Vigentes', 'Novos 30d', 'Vencendo 90d'][index]!, ...sortColumn(key),
+            render: (item: Competitor) => number(byCnpj.get(item.cnpj)?.[key]),
+          })),
+          { key: 'activeValue', label: 'Valor vigente', ...sortColumn('activeValue'), render: (item) => <span className="whitespace-nowrap">{formatMoneyValue(byCnpj.get(item.cnpj)?.activeValue ?? null)}</span> },
+          { key: 'lastPublishedAt', label: 'Último publicado', ...sortColumn('lastPublishedAt'), render: (item) => <span className="whitespace-nowrap">{formatIsoDateTime(byCnpj.get(item.cnpj)?.lastPublishedAt ?? null)}</span> },
+          { key: 'notify', label: 'Aviso', render: (item) => <button type="button" disabled={patch.isPending} aria-pressed={item.notify} aria-label={'Avisos de ' + competitorTitle(item, byCnpj.get(item.cnpj))}
+            onClick={() => patch.mutate({ cnpj: item.cnpj, changes: { notify: !item.notify } })} className="rounded p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700">{item.notify ? <Bell size={16} /> : <BellOff size={16} />}</button> },
+          { key: 'actions', label: 'Ações', render: (item) => <details>
+            <summary className="cursor-pointer list-none p-1.5" aria-label="Ações do concorrente"><MoreVertical size={16} /></summary>
+            <div className="grid min-w-32 gap-2 p-1 text-xs">
+              <button type="button" onClick={() => setFormTarget({ mode: 'edit', competitor: item })} className="text-left hover:underline">Editar apelido</button>
+              <button type="button" onClick={() => void handleRemove(item)} className="text-left text-red-700 hover:underline dark:text-red-300">Deixar de acompanhar</button>
+            </div>
+          </details> },
+        ]} />
+      </>}
+      <DetailDrawer id={current} ids={rows.map(({ cnpj }) => cnpj)} title="Concorrente" pageFor={detailPath}
+        onStep={(cnpj) => navigate(detailLink(cnpj), { replace: true, state: { competitorDrawer: true } })}
+        onClose={() => {
+          const next = new URLSearchParams(params);
+          next.delete('cnpj');
+          setParams(next, { replace: true });
+        }}>
+        {selected && <div className="space-y-3">
+          <h2 className="text-lg font-bold">{competitorTitle(selected, byCnpj.get(selected.cnpj))}</h2>
+          <p>{formatCnpj(selected.cnpj)}</p>
+          <p>{number(byCnpj.get(selected.cnpj)?.active)} vigentes · {number(byCnpj.get(selected.cnpj)?.expiring90Days)} vencendo em 90 dias</p>
+          <p>{formatMoneyValue(byCnpj.get(selected.cnpj)?.activeValue ?? null)} em contratos vigentes</p>
+        </div>}
+      </DetailDrawer>
+      <CompetitorFormDialog target={formTarget} onClose={() => setFormTarget(null)} />
     </section>
   );
 }

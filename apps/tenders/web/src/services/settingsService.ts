@@ -75,6 +75,10 @@ export function fetchCollectionStatus(): Promise<CollectionStatus> {
   return tendersRequest<CollectionStatus>('/collection/status');
 }
 
+export function fetchCollectionAlert(): Promise<{ runId: number } | null> {
+  return tendersRequest<{ runId: number } | null>('/collection/alert');
+}
+
 export function fetchCollectionRuns(page: number, perPage: number): Promise<Paginated<CollectionRun>> {
   return tendersRequest<Paginated<CollectionRun>>(`/collection/runs?page=${page}&perPage=${perPage}`);
 }

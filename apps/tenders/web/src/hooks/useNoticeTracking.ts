@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { invalidateGroupExceptLists, listDependsOnTracking, patchCachedNotice } from '../services/listCache';
-import { fetchNotice, removeTracking, saveTracking } from '../services/noticesService';
+import { moveTracking, removeTracking, saveTracking, saveTrackingNote } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import type { TendersApiError } from '../services/tendersApiError';
 import type { NoticeTracking, TrackingStatus, TrackingView } from '../types';
@@ -28,24 +28,10 @@ export interface SaveTrackingVariables {
 }
 
 export function useSaveTracking() {
-  const queryClient = useQueryClient();
   const afterChange = useAfterTrackingChange();
   return useMutation<TrackingView, TendersApiError, SaveTrackingVariables>({
-    mutationFn: async ({ noticeId, status, note }) => {
-      // A API grava status e observação juntos: a ação rápida lê a observação
-      // atual do edital para não apagá-la.
-      const keptNote =
-        note !== undefined
-          ? note
-          : ((
-              await queryClient.fetchQuery({
-                queryKey: tendersQueryKeys.notice(noticeId),
-                queryFn: () => fetchNotice(noticeId),
-                staleTime: 0,
-              })
-            ).tracking?.note ?? null);
-      return saveTracking(noticeId, { status, note: keptNote });
-    },
+    mutationFn: ({ noticeId, status, note }) =>
+      note === undefined ? moveTracking(noticeId, status) : saveTracking(noticeId, { status, note }),
     onSuccess: (view, { noticeId }) => afterChange(noticeId, { status: view.status, updatedAt: view.updatedAt }),
   });
 }
@@ -55,5 +41,13 @@ export function useRemoveTracking() {
   return useMutation<{ noticeId: number }, TendersApiError, number>({
     mutationFn: removeTracking,
     onSuccess: (_result, noticeId) => afterChange(noticeId, null),
+  });
+}
+
+export function useSaveTrackingNote() {
+  const afterChange = useAfterTrackingChange();
+  return useMutation<TrackingView, TendersApiError, { noticeId: number; note: string }>({
+    mutationFn: ({ noticeId, note }) => saveTrackingNote(noticeId, note),
+    onSuccess: (view, { noticeId }) => afterChange(noticeId, { status: view.status, updatedAt: view.updatedAt }),
   });
 }

@@ -4,12 +4,11 @@ import { formatIsoDateTime } from '../utils/dates';
 import { formatMoneyValue } from '../utils/money';
 import { CnpjLink } from './CnpjLink';
 import { CountdownBadge } from './CountdownBadge';
-import { FavoriteButton } from './FavoriteButton';
 import { HighlightedText } from './HighlightedText';
+import { sentenceText } from '../utils/sentenceText';
 import { ListCard, ListCardLine } from './ListCard';
 import { NoticeBadges } from './NoticeBadges';
-import { TrackingStatusPill } from './Pill';
-import { TrackingActions } from './TrackingActions';
+import { TrackAction } from './TrackAction';
 
 /** Órgão · Município/UF, com o que houver. */
 export function noticePlace(notice: Pick<NoticeListItem, 'agencyName' | 'cityName' | 'state'>): string {
@@ -44,10 +43,8 @@ export function NoticeCard({ notice, detailLink, detailLinkState }: NoticeCardPr
       badges={
         <>
           <NoticeBadges notice={notice} />
-          {notice.tracking && <TrackingStatusPill status={notice.tracking.status} />}
         </>
       }
-      topAction={<FavoriteButton notice={notice} />}
       title={
         <Link
           to={detailLink}
@@ -55,7 +52,7 @@ export function NoticeCard({ notice, detailLink, detailLinkState }: NoticeCardPr
           title={notice.procurementObject}
           className="line-clamp-2 rounded hover:text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:hover:text-brand-300"
         >
-          {notice.highlightedExcerpt ? <HighlightedText text={notice.highlightedExcerpt} /> : notice.procurementObject}
+          {notice.highlightedExcerpt ? <HighlightedText text={sentenceText(notice.highlightedExcerpt)} /> : sentenceText(notice.procurementObject)}
         </Link>
       }
       context={
@@ -75,7 +72,7 @@ export function NoticeCard({ notice, detailLink, detailLinkState }: NoticeCardPr
           ),
         },
       ]}
-      footer={<TrackingActions notice={notice} />}
+      footer={<TrackAction notice={notice} external />}
     />
   );
 }

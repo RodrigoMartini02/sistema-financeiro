@@ -14,7 +14,7 @@ import {
 } from '../services/savedSearches';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
-import { readSavedSearchCriteria, readSavedSearchInput } from './requestReaders';
+import { readCatalogSphere, readSavedSearchCriteria, readSavedSearchInput } from './requestReaders';
 import { idParam, savedSearchBodyValidators, savedSearchCriteriaValidators } from './validators';
 
 // Buscas salvas do usuário na conta (escopo, seção 8.2).
@@ -30,7 +30,7 @@ export function savedSearchRoutes(deps: TendersApiDeps): Router {
   });
   const requesterOf = (req: Parameters<typeof tenderAccessOf>[0]) => {
     const access = tenderAccessOf(req);
-    return { accountId: access.account.id, userId: access.userId, coverage: deps.coverage };
+    return { accountId: access.account.id, userId: access.userId, coverage: readCatalogSphere(req.query) ?? deps.coverage };
   };
 
   router.get(

@@ -6,9 +6,9 @@ import { phraseContractCriteria } from '../contractStore/criteria';
 import { readExpiringByCriteria, readExpiringByKeys, type DayWindow, type ExpiringContract } from '../contractStore/queries';
 import { isContractStoreBusy } from '../contractStore/reader';
 import { postgresSearchPhrases } from '../contractStore/textSearch';
-import { tenderCompetitors, tenderContractFavorites, tenderContractSavedSearches, tenderEnabledAccounts } from '../db/schema';
+import { tenderCompetitors, tenderContractFavorites, tenderContractSavedSearches, tenderEnabledAccounts, tenderNotifications } from '../db/schema';
 import type { TenderNotificationType } from '../domains';
-import { contractSavedSearchCriteria, countActiveMatches, saveSavedSearchTotal } from '../services/contractSavedSearches';
+import { contractSavedSearchCriteria, countContractMatches, saveSavedSearchTotal } from '../services/contractSavedSearches';
 import type { ContractContext } from '../services/contractSearch';
 import type { TendersDb } from './database';
 import { addCalendarDays } from './dates';
@@ -87,6 +87,7 @@ interface NewContractNotification extends Recipient {
   contractKey: string;
   /** O vencimento (avisos de vencimento) ou o dia da publicação (contrato novo de concorrente), em AAAA-MM-DD. */
   reference: string;
+  context?: typeof tenderNotifications.$inferInsert['context'];
 }
 
 /** Contas com o módulo valendo: a mesma regra da trava de acesso. */
@@ -130,11 +131,22 @@ function notificationOf(recipient: Recipient, type: TenderNotificationType, titl
  * como listas (unnest): um aviso por posição.
  */
 async function insertNotifications(db: TendersDb, notifications: readonly NewContractNotification[]): Promise<number> {
+  const unique = new Map<string, NewContractNotification>();
+  for (const item of notifications) {
+    const reference = item.type === 'CONTRATO_NOVO_CONCORRENTE' ? null : item.reference;
+    const key = JSON.stringify([item.accountId, item.userId, item.type, item.contractKey, reference]);
+    if (!unique.has(key)) unique.set(key, item);
+  }
   let created = 0;
-  for (const batch of chunksOf(notifications, INSERT_BATCH_SIZE)) {
-    const result = await db.execute(sql`
-      INSERT INTO licitacoes.notificacao (conta_id, usuario_id, tipo, titulo, mensagem, link, contrato_chave, referencia)
-      SELECT * FROM unnest(
+  for (const batch of chunksOf([...unique.values()], INSERT_BATCH_SIZE)) {
+    const result = await db.transaction(async (tx) => {
+      if (batch.some(({ type }) => type === 'CONTRATO_NOVO_CONCORRENTE')) {
+        // A data de publicação pode ser corrigida pela fonte. Uma correção não cria outro contrato novo.
+        await tx.execute(sql`select pg_advisory_xact_lock(7274006)`);
+      }
+      return tx.execute(sql`
+      INSERT INTO licitacoes.notificacao (conta_id, usuario_id, tipo, titulo, mensagem, link, contrato_chave, referencia, contexto)
+      SELECT incoming.* FROM unnest(
         ${sql.param(batch.map((item) => item.accountId))}::int[],
         ${sql.param(batch.map((item) => item.userId))}::int[],
         ${sql.param(batch.map((item) => item.type))}::text[],
@@ -142,8 +154,16 @@ async function insertNotifications(db: TendersDb, notifications: readonly NewCon
         ${sql.param(batch.map((item) => item.message))}::text[],
         ${sql.param(batch.map((item) => item.link))}::text[],
         ${sql.param(batch.map((item) => item.contractKey))}::text[],
-        ${sql.param(batch.map((item) => item.reference))}::text[])
+        ${sql.param(batch.map((item) => item.reference))}::text[],
+        ${sql.param(batch.map((item) => item.context ? JSON.stringify(item.context) : null))}::jsonb[])
+        AS incoming(conta_id, usuario_id, tipo, titulo, mensagem, link, contrato_chave, referencia, contexto)
+      WHERE incoming.tipo <> 'CONTRATO_NOVO_CONCORRENTE' OR NOT EXISTS (
+        SELECT 1 FROM licitacoes.notificacao AS existing
+        WHERE existing.conta_id = incoming.conta_id AND existing.usuario_id = incoming.usuario_id
+          AND existing.tipo = incoming.tipo AND existing.contrato_chave = incoming.contrato_chave
+      )
       ON CONFLICT DO NOTHING`);
+    });
     created += result.rowCount ?? 0;
   }
   return created;
@@ -327,6 +347,7 @@ function competitorNotificationOf(recipient: CompetitorRecipient, contract: Publ
     link: `/contratos/${encodeURIComponent(contract.controlNumber)}`,
     contractKey: contract.controlNumber,
     reference: contract.publishedOn,
+    context: { supplierCnpj: recipient.cnpj, supplierName: who, agencyName: contract.agencyName, state: contract.state, value: contract.value },
   };
 }
 
@@ -383,8 +404,8 @@ export async function updateSavedSearchTotals(context: NotificationContext): Pro
   const summary: SavedSearchTotalsSummary = { searches: searches.length, updated: 0, failed: 0 };
   for (const search of searches) {
     try {
-      const total = await countActiveMatches(context, contractSavedSearchCriteria(search.row));
-      await saveSavedSearchTotal(context.db, search.id, total);
+      const totals = await countContractMatches(context, contractSavedSearchCriteria(search.row));
+      await saveSavedSearchTotal(context.db, search.id, totals.active, totals.newCount);
       summary.updated += 1;
     } catch (error) {
       if (!isContractStoreBusy(error)) {

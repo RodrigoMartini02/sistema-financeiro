@@ -4,7 +4,7 @@ import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
 import { contractListDataset, phraseContractCriteria } from '../contractStore/criteria';
 import { contractOriginOf } from '../contractStore/layout';
-import { queryContractPage, type ContractListRow } from '../contractStore/queries';
+import { queryContractExpiryCounts, queryContractPage, type ContractListRow } from '../contractStore/queries';
 import type { ContractStoreAccess } from '../contractStore/reader';
 import { postgresSearchPhrases } from '../contractStore/textSearch';
 import { CONTRACT_TYPES, type ContractSort, type SearchTermsMode } from '../domains';
@@ -76,6 +76,8 @@ export interface ContractSearchFilters {
   includeClosed: boolean;
   /** Tipos de contrato (`CONTRACT_TYPES`); vazio = todos. */
   contractTypes: number[];
+  excludeCommitments?: boolean;
+  expiryCountsOnly?: boolean;
   /** Esfera do órgão (`GOVERNMENT_SPHERES`), em maiúsculas; vazio = todas. Filtro da tela: fica fora da busca salva. */
   spheres: string[];
   /** Grupos de dígitos do "Número, processo ou controle PNCP" (`numberGroupsOf`); vazio = sem filtro. */
@@ -192,7 +194,7 @@ export async function searchContracts(
   context: ContractContext,
   requester: SearchRequester,
   filters: ContractSearchFilters,
-): Promise<Paginated<ContractListItem>> {
+): Promise<Paginated<ContractListItem> & { expiryCounts?: Array<{ days: number; count: number }> }> {
   const sphere = sphereForScope(context.coverage);
   if (sphere && filters.spheres.length > 0 && !filters.spheres.includes(sphere)) {
     return { items: [], page: filters.page, perPage: filters.perPage, total: 0, totalPages: 0 };
@@ -204,13 +206,13 @@ export async function searchContracts(
   // Só os vigentes; "Só favoritos" mostra também os favoritos vencidos, e "Incluir encerrados", todos.
   const allContracts = filters.favoritesOnly || filters.includeClosed;
 
-  const { rows, total } = await context.contractStore.query((connection) =>
-    queryContractPage(connection, {
+  const query: Parameters<typeof queryContractPage>[1] = {
       dataset: contractListDataset(phrased, { allContracts, numberGroups: filters.numberGroups, spheres }),
       phrased,
       activeOn: allContracts ? null : today,
       keys,
       contractTypes: filters.contractTypes,
+      excludeCommitments: filters.excludeCommitments,
       spheres,
       numberGroups: filters.numberGroups,
       contractYear: filters.contractYear,
@@ -222,8 +224,12 @@ export async function searchContracts(
       sort: filters.sort,
       page: filters.page,
       perPage: filters.perPage,
-    }),
-  );
+  };
+  if (filters.expiryCountsOnly) {
+    const expiryCounts = await context.contractStore.query((connection) => queryContractExpiryCounts(connection, query, today));
+    return { items: [], total: 0, totalPages: 0, page: filters.page, perPage: filters.perPage, expiryCounts };
+  }
+  const { rows, total } = await context.contractStore.query((connection) => queryContractPage(connection, query));
 
   const [favorites, excerpts] = await Promise.all([
     favoriteKeysAmong(context.db, requester, rows.map((row) => row.numero_controle_pncp)),

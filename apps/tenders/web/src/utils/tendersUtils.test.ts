@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { NETWORK_ERROR_MESSAGE, tendersErrorFrom } from '../services/tendersApiError';
+import { NETWORK_ERROR_MESSAGE, tenderReadRetry, tendersErrorFrom, TendersApiError } from '../services/tendersApiError';
 import { expiredInfoFrom, resolveGateState } from './gateState';
 import { loggedUserName } from './loggedUser';
 import { NOT_FOUND_TITLE, menuRoutes, quickSearchPath, routeForPath } from './navigation';
@@ -32,29 +32,29 @@ test('assinatura vencida (402): papel e conta vêm em data; resposta incompleta 
 test('menu: as páginas do módulo; Configurações abre em modal e não é item de menu', () => {
   const titular = { manageTeam: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: true, manageEnabledAccounts: false };
   const colaborador = { manageTeam: false, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: false, manageEnabledAccounts: false };
-  const pages = ['dashboard', 'buscar', 'contratos', 'concorrentes', 'buscas', 'favoritos', 'acompanhamento', 'documentacao'];
+  const pages = ['dashboard', 'buscar', 'contratos', 'concorrentes', 'acompanhamento'];
   assert.deepEqual(menuRoutes(titular).map((route) => route.key), pages);
-  assert.deepEqual(menuRoutes(colaborador).map((route) => route.key), pages, 'Documentação é de todos com acesso: o colaborador vê o Cofre da empresa');
+  assert.deepEqual(menuRoutes(colaborador).map((route) => route.key), pages, 'os cinco itens têm a mesma ordem para o colaborador');
   assert.equal(menuRoutes(titular).some((route) => route.key === 'configuracoes'), false);
   assert.equal(routeForPath('/configuracoes')?.title, 'Configurações', 'a rota fica para o retorno da cobrança do Mercado Pago');
   assert.equal(menuRoutes(colaborador).some((route) => route.key === 'edital'), false, 'o edital abre pela lista');
   assert.equal(menuRoutes(colaborador).some((route) => route.key === 'contrato'), false, 'o contrato abre pela lista');
 });
 
-test('menu: Contas habilitadas só para o admin da plataforma, no fim do menu', () => {
+test('menu: Contas habilitadas abre em Configurações e não ocupa um item', () => {
   const titularAdmin = { manageTeam: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: true, manageEnabledAccounts: true };
   const titular = { manageTeam: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: true, manageEnabledAccounts: false };
-  assert.equal(menuRoutes(titularAdmin).at(-1)?.key, 'contas');
+  assert.equal(menuRoutes(titularAdmin).some((route) => route.key === 'contas'), false);
   assert.equal(menuRoutes(titular).some((route) => route.key === 'contas'), false);
   assert.equal(routeForPath('/admin/contas')?.title, 'Contas habilitadas');
 });
 
 test('título da barra pela rota; rota desconhecida não tem título de menu', () => {
-  assert.equal(routeForPath('/')?.title, 'Dashboard');
+  assert.equal(routeForPath('/')?.title, 'Início');
   assert.equal(routeForPath('/buscar')?.title, 'Editais');
   assert.equal(routeForPath('/buscar/')?.title, 'Editais');
   assert.equal(routeForPath('/editais/123')?.title, 'Edital');
-  assert.equal(routeForPath('/contratos')?.title, 'Contratos a vencer');
+  assert.equal(routeForPath('/contratos')?.title, 'Contratos');
   assert.equal(routeForPath('/contratos/45')?.title, 'Contrato');
   assert.equal(routeForPath('/concorrentes')?.title, 'Concorrentes');
   assert.equal(routeForPath('/favoritos')?.title, 'Favoritos');
@@ -66,6 +66,14 @@ test('título da barra pela rota; rota desconhecida não tem título de menu', (
 test('busca rápida leva para Editais com o texto; vazio não navega', () => {
   assert.equal(quickSearchPath('  software de gestão  '), '/buscar?q=software%20de%20gest%C3%A3o');
   assert.equal(quickSearchPath('   '), null);
+});
+
+test('a leitura lenta repete falhas transitórias e preserva erros de entrada e permissões', () => {
+  assert.equal(tenderReadRetry.retry(0, new TendersApiError('Rede', 0)), true);
+  assert.equal(tenderReadRetry.retry(3, new TendersApiError('Atualizando', 503)), true);
+  assert.equal(tenderReadRetry.retry(5, new TendersApiError('Atualizando', 503)), false);
+  assert.equal(tenderReadRetry.retry(0, new TendersApiError('Acesso restrito', 403)), false);
+  assert.deepEqual([0, 1, 2, 3, 4].map(tenderReadRetry.retryDelay), [2000, 4000, 8000, 16000, 30000]);
 });
 
 test('busca rápida: um CNPJ válido (com ou sem pontuação) leva à página dele; CNPJ com dígito errado segue como texto', () => {

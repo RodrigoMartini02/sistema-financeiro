@@ -3,7 +3,7 @@ import { RequestInputError } from '../utils/requestInput';
 import { brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
 import { phraseContractCriteria } from '../contractStore/criteria';
-import { countActiveContracts } from '../contractStore/queries';
+import { countActiveAndNewContracts } from '../contractStore/queries';
 import { isContractStoreBusy } from '../contractStore/reader';
 import { postgresSearchPhrases } from '../contractStore/textSearch';
 import { tenderContractSavedSearches } from '../db/schema';
@@ -51,6 +51,7 @@ export interface ContractSavedSearchView {
   updatedAt: string | null;
   /** Contratos vigentes que batem com a busca na última contagem; null = ainda não contado. */
   activeCount: number | null;
+  newCount?: number;
   /** Quando o total foi contado (ISO, Brasília); null = ainda não contado. */
   countedAt: string | null;
 }
@@ -111,6 +112,7 @@ function toView(row: ContractSavedSearchRow): ContractSavedSearchView {
     createdAt: toBrasiliaIso(row.createdAt),
     updatedAt: toBrasiliaIso(row.updatedAt),
     activeCount: row.activeTotal,
+    ...(row.recentTotal === null ? {} : { newCount: row.recentTotal }),
     countedAt: toBrasiliaIso(row.activeTotalAt),
   };
 }
@@ -144,16 +146,20 @@ function ownedBy(requester: Requester, searchId: number) {
 
 /** Vigentes que batem com os critérios agora, contados no armazém. */
 export async function countActiveMatches(context: ContractContext, criteria: ContractCriteria): Promise<number> {
+  return (await countContractMatches(context, criteria)).active;
+}
+
+export async function countContractMatches(context: ContractContext, criteria: ContractCriteria) {
   const phrased = await phraseContractCriteria(postgresSearchPhrases(context.db), criteria);
   const today = brasiliaDate(context.now());
-  return context.contractStore.query((connection) => countActiveContracts(connection, phrased, today, context.coverage));
+  return context.contractStore.query((connection) => countActiveAndNewContracts(connection, phrased, today, context.coverage));
 }
 
 /** Grava o total de vigentes da busca e a hora da contagem. */
-export async function saveSavedSearchTotal(db: TendersDb, searchId: number, total: number): Promise<void> {
+export async function saveSavedSearchTotal(db: TendersDb, searchId: number, total: number, recent?: number): Promise<void> {
   await db
     .update(tenderContractSavedSearches)
-    .set({ activeTotal: total, activeTotalAt: sql`now()` })
+    .set({ activeTotal: total, activeTotalAt: sql`now()`, ...(recent === undefined ? {} : { recentTotal: recent }) })
     .where(eq(tenderContractSavedSearches.id, searchId));
 }
 
@@ -163,9 +169,9 @@ export async function saveSavedSearchTotal(db: TendersDb, searchId: number, tota
  * a rotina diária contar.
  */
 async function withFreshTotal(context: ContractContext, row: ContractSavedSearchRow): Promise<ContractSavedSearchRow> {
-  let total: number;
+  let totals: Awaited<ReturnType<typeof countContractMatches>>;
   try {
-    total = await countActiveMatches(context, contractSavedSearchCriteria(row));
+    totals = await countContractMatches(context, contractSavedSearchCriteria(row));
   } catch (error) {
     if (isContractStoreBusy(error)) {
       console.warn('Tender contract saved search count postponed:', (error as Error).message);
@@ -173,7 +179,7 @@ async function withFreshTotal(context: ContractContext, row: ContractSavedSearch
     }
     throw error;
   }
-  await saveSavedSearchTotal(context.db, row.id, total);
+  await saveSavedSearchTotal(context.db, row.id, totals.active, totals.newCount);
   const [saved] = await context.db
     .select()
     .from(tenderContractSavedSearches)
@@ -212,6 +218,11 @@ export async function listContractSavedSearches(db: TendersDb, requester: Reques
   return rows.map(toView);
 }
 
+export async function listDefaultContractTerms(db: TendersDb, requester: Requester): Promise<string[]> {
+  const searches = await listContractSavedSearches(db, requester);
+  return [...new Set(searches.flatMap(({ terms }) => terms.map((term) => term.trim()).filter(Boolean)))];
+}
+
 export async function createContractSavedSearch(
   context: ContractContext,
   requester: Requester,
@@ -239,7 +250,7 @@ export async function updateContractSavedSearch(
   // Os critérios mudaram: o total antigo não vale mais, e fica sem total se a contagem nova não puder ser feita agora.
   const [row] = await context.db
     .update(tenderContractSavedSearches)
-    .set({ ...storedValues(input), activeTotal: null, activeTotalAt: null, updatedAt: sql`now()` })
+    .set({ ...storedValues(input), activeTotal: null, recentTotal: null, activeTotalAt: null, updatedAt: sql`now()` })
     .where(ownedBy(requester, searchId))
     .returning();
   if (!row) {

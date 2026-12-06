@@ -1,4 +1,7 @@
 import { useForm } from 'react-hook-form';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useOutletContext } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
@@ -16,6 +19,10 @@ import {
   type CompetitorFormValues,
 } from '../utils/competitors';
 import { formatCnpj } from '../utils/labels';
+import type { CatalogSphere } from '../utils/catalogSphere';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { fetchCompetitorSuggestions, fetchCompetitorSuppliers } from '../services/competitorsService';
+import { tendersQueryKeys } from '../services/queryKeys';
 
 // Diálogo de adicionar um concorrente (CNPJ e apelido opcional) ou de editar o apelido de um que já está na lista (o CNPJ
 // não muda). Os erros do servidor (limite de 30, CNPJ recusado) aparecem no campo ou no rodapé.
@@ -34,6 +41,24 @@ function serverFieldError(error: TendersApiError): { field: keyof CompetitorForm
 }
 
 function AddForm({ onClose }: { onClose: () => void }) {
+  const sphere = useOutletContext<CatalogSphere>();
+  const [name, setName] = useState('');
+  const term = useDebouncedValue(name.trim(), 400);
+  const hasQuery = term.length >= 3;
+  const search = useQuery({
+    queryKey: tendersQueryKeys.competitorSuppliers(term, sphere),
+    queryFn: ({ signal }) => fetchCompetitorSuppliers(term, sphere, signal),
+    enabled: hasQuery,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const suggestions = useQuery({
+    queryKey: tendersQueryKeys.competitorSuggestions(sphere),
+    queryFn: () => fetchCompetitorSuggestions(sphere),
+    enabled: !name.trim(),
+    staleTime: 5 * 60_000,
+  });
+  const matches = hasQuery ? search : suggestions;
   const add = useAddCompetitor();
   const form = useForm<CompetitorFormValues>({ resolver: zodResolver(competitorFormSchema), defaultValues: EMPTY_COMPETITOR_FORM });
   const { errors } = form.formState;
@@ -52,6 +77,25 @@ function AddForm({ onClose }: { onClose: () => void }) {
   return (
     <form onSubmit={(event) => void onSubmit(event)} noValidate className="flex min-h-0 flex-1 flex-col">
       <div className="grid grid-cols-1 gap-4 px-[var(--dialog-px)] py-4">
+        <Field label="Buscar pelo nome">
+          <Input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} placeholder="Nome do fornecedor" />
+        </Field>
+        {(!name.trim() || hasQuery) && (
+          <section aria-label={hasQuery ? 'Resultados da busca' : 'Sugeridos'}>
+            <h3 className="mb-1 text-xs font-semibold">{hasQuery ? 'Resultados da busca' : 'Sugeridos'}</h3>
+            {matches.isPending && <p role="status" className="text-xs">Carregando fornecedores…</p>}
+            {matches.isError && <p role="status" className="text-xs text-slate-600 dark:text-slate-300">{matches.error.message}</p>}
+            {matches.data?.length === 0 && <p className="text-xs text-slate-600 dark:text-slate-300">{hasQuery ? 'Nenhum fornecedor encontrado.' : 'As sugestões aparecem a partir das buscas salvas de contratos.'}</p>}
+            <ul className="grid gap-1">
+              {matches.data?.map((supplier) => (
+                <li key={supplier.cnpj}><button type="button" onClick={() => form.setValue('cnpj', maskCnpj(supplier.cnpj), { shouldValidate: true })}
+                  className="w-full rounded border border-slate-200 px-2 py-1.5 text-left text-xs hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">
+                  {supplier.name ?? formatCnpj(supplier.cnpj)} · {formatCnpj(supplier.cnpj)}
+                </button></li>
+              ))}
+            </ul>
+          </section>
+        )}
         <Field label="CNPJ do concorrente" required error={errors.cnpj?.message} hint="Com ou sem pontuação.">
           <Input
             {...cnpj}

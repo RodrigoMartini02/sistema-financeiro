@@ -46,7 +46,7 @@ export function DashboardPublications({ view }: { view: Pick<DashboardView, 'mod
       {chart.total === 0 ? (
         <Vazio>Nenhum edital publicado no período.</Vazio>
       ) : (
-        <div className="grid grid-cols-1 gap-3">
+        <div className="grid min-w-0 grid-cols-1 gap-3 [&>*]:min-w-0">
           <p className="m-0 text-xs text-slate-500 dark:text-slate-400">
             Total no período: <strong className="tabular-nums text-slate-900 dark:text-slate-100">{formatCount(chart.total)}</strong>
           </p>

@@ -33,6 +33,12 @@ export function isContractStoreUpdating(error: unknown): boolean {
   return error instanceof TendersApiError && error.code === CONTRACT_STORE_UPDATING_CODE;
 }
 
+export const tenderReadRetry = {
+  retry: (failures: number, error: unknown) => failures < 5 && error instanceof TendersApiError &&
+    (error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500),
+  retryDelay: (attempt: number) => Math.min(30_000, 2_000 * 2 ** attempt),
+};
+
 /** Mensagem genérica da validação de formato da API; a tela mostra a do primeiro campo. */
 const VALIDATION_ERROR_MESSAGE = 'Validation error';
 

@@ -149,6 +149,9 @@ export class PncpClient {
   private readonly rateLimitBackoffMs: number;
   private readonly maxRetryDelayMs: number;
   private requests = 0;
+  private parallelPacing = Promise.resolve();
+  private nextParallelRequestAt = 0;
+  private parallelCooldownUntil = 0;
 
   constructor(private readonly options: PncpClientOptions) {
     this.fetchImpl = options.fetch ?? fetch;
@@ -169,46 +172,64 @@ export class PncpClient {
     maxPages?: number;
     verifyComplete?: boolean;
     remainingTime?: () => number;
+    concurrency?: number;
   } = {}): AsyncGenerator<PncpPage> {
     let recordsRead = 0;
     let expectedRecords: number | undefined;
     let expectedPages: number | undefined;
     const identifiers = new Set<string>();
-    for (let pageNumber = 1; ; pageNumber += 1) {
-      const page = await this.fetchPage(endpoint, params, pageNumber, options.remainingTime);
-      recordsRead += page.records.length;
-      if (options.verifyComplete) {
-        expectedRecords ??= page.totalRecords;
-        expectedPages ??= page.totalPages;
-        const inconsistent = page.totalRecords !== expectedRecords || page.totalPages !== expectedPages ||
-          page.remainingPages !== Math.max(0, page.totalPages - pageNumber) ||
-          (page.remainingPages > 0 && page.records.length === 0) ||
-          recordsRead > expectedRecords || (page.remainingPages === 0 && recordsRead !== expectedRecords);
-        if (inconsistent) {
-          throw new PncpRequestError('Paginação incompleta ou total alterado no PNCP', { endpoint, page: pageNumber, attempts: 1, pagination: true });
-        }
-        for (const item of page.records) {
-          if (typeof item !== 'object' || item === null || !('numeroControlePNCP' in item) || typeof item.numeroControlePNCP !== 'string') {
-            continue;
+    const prefetch = options.verifyComplete && options.concurrency === 2;
+    const pending = new Map<number, Promise<PncpPage>>();
+    let stopped = false;
+    const budget = () => stopped ? 0 : options.remainingTime?.() ?? Infinity;
+    try {
+      for (let pageNumber = 1; ; pageNumber += 1) {
+        const page = await (pending.get(pageNumber) ?? this.fetchPage(endpoint, params, pageNumber, options.remainingTime, prefetch));
+        pending.delete(pageNumber);
+        recordsRead += page.records.length;
+        if (options.verifyComplete) {
+          expectedRecords ??= page.totalRecords;
+          expectedPages ??= page.totalPages;
+          const inconsistent = page.totalRecords !== expectedRecords || page.totalPages !== expectedPages ||
+            page.remainingPages !== Math.max(0, page.totalPages - pageNumber) ||
+            (page.remainingPages > 0 && page.records.length === 0) ||
+            recordsRead > expectedRecords || (page.remainingPages === 0 && recordsRead !== expectedRecords);
+          if (inconsistent) {
+            throw new PncpRequestError('Paginação incompleta ou total alterado no PNCP', { endpoint, page: pageNumber, attempts: 1, pagination: true });
           }
-          if (identifiers.has(item.numeroControlePNCP)) {
-            throw new PncpRequestError('Registro repetido na paginação do PNCP', { endpoint, page: pageNumber, attempts: 1, pagination: true });
+          for (const item of page.records) {
+            if (typeof item !== 'object' || item === null || !('numeroControlePNCP' in item) || typeof item.numeroControlePNCP !== 'string') {
+              continue;
+            }
+            if (identifiers.has(item.numeroControlePNCP)) {
+              throw new PncpRequestError('Registro repetido na paginação do PNCP', { endpoint, page: pageNumber, attempts: 1, pagination: true });
+            }
+            identifiers.add(item.numeroControlePNCP);
           }
-          identifiers.add(item.numeroControlePNCP);
         }
+        const reachedPageLimit = options.maxPages !== undefined && pageNumber >= options.maxPages;
+        const last = page.remainingPages <= 0 || page.records.length === 0 || reachedPageLimit;
+        if (prefetch && !last) {
+          const lastPrefetch = Math.min(pageNumber + 2, page.totalPages, options.maxPages ?? Infinity);
+          for (let candidate = pageNumber + 1; candidate <= lastPrefetch; candidate += 1) {
+            if (pending.has(candidate)) continue;
+            const request = this.fetchPage(endpoint, params, candidate, budget, true);
+            void request.catch(() => undefined);
+            pending.set(candidate, request);
+          }
+        }
+        yield page;
+        if (last) return;
       }
-      yield page;
-
-      const reachedPageLimit = options.maxPages !== undefined && pageNumber >= options.maxPages;
-      if (page.remainingPages <= 0 || page.records.length === 0 || reachedPageLimit) {
-        return;
-      }
+    } finally {
+      stopped = true;
+      await Promise.allSettled(pending.values());
     }
   }
 
-  async fetchPage(endpoint: PncpQueryEndpoint, params: PncpQueryParams, pageNumber: number, remainingTime?: () => number): Promise<PncpPage> {
+  async fetchPage(endpoint: PncpQueryEndpoint, params: PncpQueryParams, pageNumber: number, remainingTime?: () => number, paced = false): Promise<PncpPage> {
     const url = this.buildUrl(endpoint, params, pageNumber);
-    return this.withRetries(endpoint, pageNumber, (attempt, timeoutMs) => this.requestPage(url, endpoint, pageNumber, attempt, timeoutMs), remainingTime);
+    return this.withRetries(endpoint, pageNumber, (attempt, timeoutMs) => this.requestPage(url, endpoint, pageNumber, attempt, timeoutMs), remainingTime, paced);
   }
 
   /**
@@ -255,6 +276,7 @@ export class PncpClient {
     pageNumber: number,
     run: (attempt: number, timeoutMs: number) => Promise<T>,
     remainingTime?: () => number,
+    paced = false,
   ): Promise<T> {
     const availableTime = (attempts: number, waitMs = 0, status?: number): number => {
       const remaining = remainingTime?.() ?? Number.POSITIVE_INFINITY;
@@ -267,7 +289,23 @@ export class PncpClient {
       return Math.min(this.options.timeoutMs, Math.floor(remaining));
     };
     for (let attempt = 1; ; attempt += 1) {
-      if (attempt === 1 && this.requests > 0 && this.options.requestIntervalMs > 0) {
+      if (paced) {
+        const slot = this.parallelPacing.then(async () => {
+          let wake = Math.max(this.now(), this.nextParallelRequestAt, this.parallelCooldownUntil);
+          let delay = wake - this.now();
+          availableTime(attempt - 1, delay);
+          if (delay > 0) await this.sleep(delay);
+          while (this.parallelCooldownUntil > wake) {
+            delay = this.parallelCooldownUntil - wake;
+            availableTime(attempt - 1, delay, HTTP_TOO_MANY_REQUESTS);
+            wake = this.parallelCooldownUntil;
+            await this.sleep(delay);
+          }
+          this.nextParallelRequestAt = Math.max(wake, this.now()) + this.options.requestIntervalMs;
+        });
+        this.parallelPacing = slot.catch(() => undefined);
+        await slot;
+      } else if (attempt === 1 && this.requests > 0 && this.options.requestIntervalMs > 0) {
         availableTime(0, this.options.requestIntervalMs);
         await this.sleep(this.options.requestIntervalMs);
       }
@@ -277,6 +315,10 @@ export class PncpClient {
       } catch (error) {
         if (!(error instanceof RetryableFailure)) {
           throw error;
+        }
+        const delayMs = remainingTime && error.retryAfterMs !== undefined ? error.retryAfterMs : this.retryDelay(error, attempt);
+        if (paced && error.status === HTTP_TOO_MANY_REQUESTS) {
+          this.parallelCooldownUntil = Math.max(this.parallelCooldownUntil, this.now() + delayMs);
         }
         availableTime(attempt, 0, error.status);
         if (attempt >= this.options.maxAttempts) {
@@ -289,7 +331,6 @@ export class PncpClient {
             ...(error.timeout ? { timeout: true } : {}),
           });
         }
-        const delayMs = remainingTime && error.retryAfterMs !== undefined ? error.retryAfterMs : this.retryDelay(error, attempt);
         availableTime(attempt, delayMs, error.status);
         this.options.onRetry?.({ endpoint: target, page: pageNumber, attempt, delayMs, reason: error.message });
         await this.sleep(delayMs);

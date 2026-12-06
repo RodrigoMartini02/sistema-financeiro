@@ -1,5 +1,5 @@
 import { getApiUrl } from './apiUrl';
-import { getToken, logout } from './session';
+import { getToken, logout, selectedTenderAccount } from './session';
 import { NETWORK_ERROR_MESSAGE, TendersApiError, tendersErrorFrom } from './tendersApiError';
 
 // Cliente da API de Licitações, com sessão própria e o status HTTP no erro.
@@ -25,22 +25,29 @@ export async function apiJson<T>(apiPath: string, init: RequestInit = {}): Promi
   let response: Response;
   try {
     response = await fetch(`${getApiUrl()}${apiPath}`, { ...init, headers });
-  } catch {
+  } catch (error) {
+    if (init.signal?.aborted) throw error;
     throw new TendersApiError(NETWORK_ERROR_MESSAGE, 0);
   }
-  const payload: unknown = await response.json().catch(() => ({}));
+  const payload: unknown = await response.json().catch(() => null);
 
   if (response.status === 401) {
     logout();
     throw tendersErrorFrom(401, payload);
   }
-  if (!response.ok || (payload as ApiEnvelope<T>).success === false) {
+  const envelope = payload && typeof payload === 'object' ? payload as ApiEnvelope<T> : null;
+  if (!response.ok || envelope?.success === false) {
     throw tendersErrorFrom(response.status, payload);
   }
-  return ((payload as ApiEnvelope<T>).data ?? payload) as T;
+  if (!envelope) throw new TendersApiError(NETWORK_ERROR_MESSAGE, 502);
+  return ('data' in envelope ? envelope.data : payload) as T;
 }
 
 /** Pedido às rotas do módulo (`/api/tenders...`). */
 export function tendersRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-  return apiJson<T>(`/tenders${path}`, init);
+  const accountId = selectedTenderAccount();
+  const [pathname, query] = path.split('?', 2);
+  const params = new URLSearchParams(query);
+  if (accountId && !params.has('accountId')) params.set('accountId', accountId);
+  return apiJson<T>(`/tenders${pathname}${params.size ? `?${params}` : ''}`, init);
 }

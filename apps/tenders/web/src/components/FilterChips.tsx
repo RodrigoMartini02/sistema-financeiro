@@ -39,10 +39,27 @@ export function FilterChips<State>({ chips, onRemove, onClearAll }: FilterChipsP
       <button
         type="button"
         onClick={onClearAll}
-        className="ml-1 rounded px-1 text-xs font-semibold text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-slate-400 dark:hover:text-slate-200"
+        className="ml-1 rounded px-1 text-xs font-semibold text-slate-700 underline-offset-2 hover:text-slate-900 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-slate-200 dark:hover:text-white"
       >
         Limpar tudo
       </button>
+    </div>
+  );
+}
+
+export function QuickFilterChips({ label, choices, onChange }: {
+  label: string;
+  choices: Array<{ id: number; label: string; active: boolean; count?: number }>;
+  onChange: (id: number) => void;
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+      {choices.map((item) => (
+        <button key={item.id} type="button" aria-pressed={item.active} onClick={() => onChange(item.id)}
+          className="rounded-full border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 aria-pressed:border-brand-600 aria-pressed:bg-brand-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:aria-pressed:bg-brand-500/20">
+          {item.label}{item.count === undefined ? '' : ` · ${item.count.toLocaleString('pt-BR')}`}
+        </button>
+      ))}
     </div>
   );
 }

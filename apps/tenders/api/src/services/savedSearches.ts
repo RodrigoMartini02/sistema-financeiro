@@ -1,5 +1,5 @@
 import { and, asc, count, eq, sql } from 'drizzle-orm';
-import type { TenderCoverage } from '../config/coverage';
+import type { TenderReadScope } from '../config/coverage';
 import { RequestInputError } from '../utils/requestInput';
 import type { TendersDb } from '../collector/database';
 import { tenderSavedSearches } from '../db/schema';
@@ -45,13 +45,14 @@ export interface SavedSearchView {
   createdAt: string | null;
   updatedAt: string | null;
   openCount: number;
+  newCount?: number;
 }
 
 type SavedSearchRow = typeof tenderSavedSearches.$inferSelect;
 
 interface Requester {
   accountId: number;
-  coverage?: TenderCoverage;
+  coverage?: TenderReadScope;
   userId: number;
 }
 
@@ -175,8 +176,11 @@ export async function listSavedSearches(db: TendersDb, requester: Requester): Pr
   if (rows.length === 0) {
     return [];
   }
-  const counts = await countOpenMatchesBySearch(db, requester.accountId, requester.userId, undefined, requester.coverage);
-  return rows.map((row) => toView(row, counts.get(row.id) ?? 0));
+  const [counts, newCounts] = await Promise.all([
+    countOpenMatchesBySearch(db, requester.accountId, requester.userId, undefined, requester.coverage),
+    countOpenMatchesBySearch(db, requester.accountId, requester.userId, undefined, requester.coverage, true),
+  ]);
+  return rows.map((row) => ({ ...toView(row, counts.get(row.id) ?? 0), newCount: newCounts.get(row.id) ?? 0 }));
 }
 
 export async function createSavedSearch(db: TendersDb, requester: Requester, input: SavedSearchInput): Promise<SavedSearchView> {

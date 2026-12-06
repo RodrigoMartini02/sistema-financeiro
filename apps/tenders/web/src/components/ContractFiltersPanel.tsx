@@ -1,12 +1,10 @@
+import { FilterPanel } from './FilterPanel';
 import { useEffect, useState } from 'react';
 import { Select, ToggleRow, inputBase } from '@ui/components/form';
 import type { DomainLookups } from '../hooks/useDomainLists';
 import type { DomainLists } from '../types';
 import {
-  EXPIRY_SHORTCUT_DAYS,
-  activeExpiryShortcut,
   contractYearOptions,
-  expiryWithinDays,
   withContractFilters,
   type ContractSearchState,
 } from '../utils/contractFilters';
@@ -104,51 +102,18 @@ export function ContractFiltersPanel({ state, onChange, domains, lookups, todayI
     if (number !== state.number) update({ number });
   };
 
-  const shortcut = activeExpiryShortcut(state, todayIso);
   const domainLists = domains.data;
 
   return (
-    <div className="grid grid-cols-1 gap-5">
-      <FilterSection title="Vencimento" error={expiryError}>
-        <div role="group" aria-label="Vencimento nos próximos dias" className="flex flex-wrap gap-1.5">
-          {EXPIRY_SHORTCUT_DAYS.map((days) => {
-            const active = shortcut === days;
-            return (
-              <button
-                key={days}
-                type="button"
-                aria-pressed={active}
-                onClick={() => update(active ? { expiryFrom: null, expiryTo: null } : expiryWithinDays(days, todayIso))}
-                className={[
-                  'h-8 rounded-full border px-3 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-600',
-                  active
-                    ? 'border-brand-600 bg-brand-600 text-white'
-                    : 'border-slate-200 bg-white text-slate-600 hover:border-brand-300 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300',
-                ].join(' ')}
-              >
-                Até {days} dias
-              </button>
-            );
-          })}
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <FilterDateField label="Vencimento: de" value={state.expiryFrom} onCommit={(iso) => commitExpiry(iso, state.expiryTo)} />
-          <FilterDateField label="Vencimento: até" value={state.expiryTo} onCommit={(iso) => commitExpiry(state.expiryFrom, iso)} />
-        </div>
-        <ToggleRow
-          label="Só favoritos"
-          description="Os contratos que você marcou com o coração, inclusive os vencidos."
-          checked={state.favoritesOnly}
-          onChange={() => update({ favoritesOnly: !state.favoritesOnly })}
+    <FilterPanel advanced={<>
+      {domainLists && <FilterSection title="Tipo de contrato">
+        <CheckList
+          label="Tipo de contrato"
+          options={domainLists.contractTypes.map((type) => ({ value: type.id, label: type.name }))}
+          selected={state.contractTypes}
+          onChange={(contractTypes) => update({ contractTypes })}
         />
-        <ToggleRow
-          label="Incluir encerrados"
-          description="Também os vencidos e os sem data de fim, com a publicação mais recente primeiro."
-          checked={state.includeClosed}
-          onChange={() => update({ includeClosed: !state.includeClosed })}
-        />
-      </FilterSection>
-
+      </FilterSection>}
       <FilterSection title="Número e ano" error={numberError}>
         <input
           type="text"
@@ -177,6 +142,58 @@ export function ContractFiltersPanel({ state, onChange, domains, lookups, todayI
           ))}
         </Select>
       </FilterSection>
+      <FilterSection title="Publicação" error={publishedError}>
+        <div className="grid grid-cols-2 gap-2">
+          <FilterDateField label="Publicação: de" value={state.publishedFrom} onCommit={(iso) => commitPublished(iso, state.publishedTo)} />
+          <FilterDateField label="Publicação: até" value={state.publishedTo} onCommit={(iso) => commitPublished(state.publishedFrom, iso)} />
+        </div>
+      </FilterSection>
+      <FilterSection title="Órgão (CNPJ)">
+        <TagInput
+          label="CNPJ do órgão"
+          values={state.agencyCnpjs}
+          onChange={(agencyCnpjs) => update({ agencyCnpjs })}
+          parse={parseCnpj}
+          format={formatCnpj}
+          linkFor={cnpjLinkPath}
+          linkLabel={CNPJ_PAGE_LINK_LABEL}
+          placeholder="00.000.000/0000-00 e Enter"
+          maxItems={MAX_AGENCIES}
+          maxItemsMessage={`Até ${MAX_AGENCIES} órgãos.`}
+          disabled={locked}
+        />
+      </FilterSection>
+      <FilterSection title="Fornecedor (CNPJ)">
+        <TagInput
+          label="CNPJ do fornecedor"
+          values={state.supplierCnpjs}
+          onChange={(supplierCnpjs) => update({ supplierCnpjs })}
+          parse={parseCnpj}
+          format={formatCnpj}
+          linkFor={cnpjLinkPath}
+          linkLabel={CNPJ_PAGE_LINK_LABEL}
+          placeholder="00.000.000/0000-00 e Enter"
+          maxItems={MAX_SUPPLIERS}
+          maxItemsMessage={`Até ${MAX_SUPPLIERS} fornecedores.`}
+          disabled={locked}
+        />
+      </FilterSection>
+    </>}>
+
+      <FilterSection title="Vencimento" error={expiryError}>
+
+        <div className="grid grid-cols-2 gap-2">
+          <FilterDateField label="Vencimento: de" value={state.expiryFrom} onCommit={(iso) => commitExpiry(iso, state.expiryTo)} />
+          <FilterDateField label="Vencimento: até" value={state.expiryTo} onCommit={(iso) => commitExpiry(state.expiryFrom, iso)} />
+        </div>
+        <ToggleRow
+          label="Monitorados"
+          description="Contratos que você acompanha."
+          checked={state.favoritesOnly}
+          onChange={() => update({ favoritesOnly: !state.favoritesOnly })}
+        />
+
+      </FilterSection>
 
       {locked && (
         <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300">
@@ -191,11 +208,8 @@ export function ContractFiltersPanel({ state, onChange, domains, lookups, todayI
         <LoadingBlock label="Carregando listas…" />
       ) : (
         <>
-          <FilterSection title="UF">
+          <FilterSection title="UF / Município">
             <StatePicker label="UF" states={domainLists.states} selected={state.states} onChange={(states) => update({ states })} disabled={locked} />
-          </FilterSection>
-
-          <FilterSection title="Município">
             <MunicipalityPicker
               label="Município"
               municipalities={domainLists.municipalities}
@@ -217,15 +231,6 @@ export function ContractFiltersPanel({ state, onChange, domains, lookups, todayI
             />
           </FilterSection>
 
-          <FilterSection title="Tipo de contrato">
-            <CheckList
-              label="Tipo de contrato"
-              options={domainLists.contractTypes.map((type) => ({ value: type.id, label: type.name }))}
-              selected={state.contractTypes}
-              onChange={(contractTypes) => update({ contractTypes })}
-            />
-          </FilterSection>
-
         </>
       )}
 
@@ -242,45 +247,6 @@ export function ContractFiltersPanel({ state, onChange, domains, lookups, todayI
           onChange={() => update({ includeWithoutValue: !state.includeWithoutValue })}
         />
       </FilterSection>
-
-      <FilterSection title="Publicação" error={publishedError}>
-        <div className="grid grid-cols-2 gap-2">
-          <FilterDateField label="Publicação: de" value={state.publishedFrom} onCommit={(iso) => commitPublished(iso, state.publishedTo)} />
-          <FilterDateField label="Publicação: até" value={state.publishedTo} onCommit={(iso) => commitPublished(state.publishedFrom, iso)} />
-        </div>
-      </FilterSection>
-
-      <FilterSection title="Órgão (CNPJ)">
-        <TagInput
-          label="CNPJ do órgão"
-          values={state.agencyCnpjs}
-          onChange={(agencyCnpjs) => update({ agencyCnpjs })}
-          parse={parseCnpj}
-          format={formatCnpj}
-          linkFor={cnpjLinkPath}
-          linkLabel={CNPJ_PAGE_LINK_LABEL}
-          placeholder="00.000.000/0000-00 e Enter"
-          maxItems={MAX_AGENCIES}
-          maxItemsMessage={`Até ${MAX_AGENCIES} órgãos.`}
-          disabled={locked}
-        />
-      </FilterSection>
-
-      <FilterSection title="Fornecedor (CNPJ)">
-        <TagInput
-          label="CNPJ do fornecedor"
-          values={state.supplierCnpjs}
-          onChange={(supplierCnpjs) => update({ supplierCnpjs })}
-          parse={parseCnpj}
-          format={formatCnpj}
-          linkFor={cnpjLinkPath}
-          linkLabel={CNPJ_PAGE_LINK_LABEL}
-          placeholder="00.000.000/0000-00 e Enter"
-          maxItems={MAX_SUPPLIERS}
-          maxItemsMessage={`Até ${MAX_SUPPLIERS} fornecedores.`}
-          disabled={locked}
-        />
-      </FilterSection>
-    </div>
+    </FilterPanel>
   );
 }
