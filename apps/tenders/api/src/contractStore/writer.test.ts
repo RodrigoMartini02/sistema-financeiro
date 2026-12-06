@@ -210,6 +210,42 @@ test('gêmeos do PNCP: o federal com o mesmo órgão, ano, fornecedor e número 
   });
 });
 
+test('concilia contratos municipais no acervo publicado com controle oficial ou identificação única', async () => {
+  await withTempDirectory(async (directory) => {
+    const { storage } = createMemoryStorage();
+    const exact = at(1);
+    const matched = at(2, { contractNumber: '18-A/2026' });
+    const ambiguous = at(3, { contractNumber: '42' });
+    const municipal = at(5, { pncpControlNumber: `municipal-${'a'.repeat(40)}`, contractNumber: '55' });
+    await publishWith(storage, directory, 1, async (writer) => {
+      await writer.upsert([exact, matched, ambiguous, at(4, { contractNumber: '42' }), municipal]);
+    });
+    const candidate = (id: number, overrides: Partial<TenderContractRow>, officialControlNumber: string | null = null) => ({
+      row: at(id, { ...overrides, pncpControlNumber: `municipal-${String(id).padStart(40, '0')}` }),
+      officialControlNumber,
+    });
+    const exactCandidate = candidate(100, { contractNumber: null, agencyCnpj: null }, exact.pncpControlNumber);
+    const fallback = candidate(101, { contractNumber: '18-a' });
+    const result = await publishWith(storage, directory, 2, async (writer) => {
+      const matches = await writer.findMunicipalPncpMatches([
+        exactCandidate, fallback,
+        candidate(102, { contractNumber: '42' }),
+        candidate(103, { contractNumber: '18-A', supplierDocument: '99888777000166' }),
+        candidate(104, { contractNumber: '18-A', initialValue: '125.00' }),
+        candidate(105, { contractNumber: '18-A', signedAt: '2026-01-18' }),
+        candidate(106, { contractNumber: '55' }),
+        candidate(107, { contractNumber: '18-A' }, at(99).pncpControlNumber),
+        candidate(108, { cityIbgeCode: '3304557' }, exact.pncpControlNumber),
+      ]);
+      assert.deepEqual(matches, new Map([
+        [exactCandidate.row.pncpControlNumber, exact.pncpControlNumber],
+        [fallback.row.pncpControlNumber, matched.pncpControlNumber],
+      ]));
+    });
+    assert.equal(result, null);
+  });
+});
+
 test('estado anterior: das mudanças da execução e dos arquivos; igual não conta como mudança e nada é publicado', async () => {
   await withTempDirectory(async (directory) => {
     const { storage, objects } = createMemoryStorage();

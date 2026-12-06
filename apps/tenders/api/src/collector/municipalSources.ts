@@ -1,7 +1,7 @@
 import { TENDER_MODALITIES } from '../domains';
 import type { NewTenderNotice } from '../db/schema';
 import { IBGE_MUNICIPALITIES, type Municipality } from '../services/domainLists';
-import { MUNICIPAL_CONTRACT_KEY_PREFIX, PURCHASE_CONTROL_NUMBER } from '../contractStore/layout';
+import { MUNICIPAL_CONTRACT_KEY_PREFIX, PNCP_CONTRACT_KEY_PATTERN, PURCHASE_CONTROL_NUMBER } from '../contractStore/layout';
 import type { TenderContractRow } from './contractMapping';
 import { payloadHash } from './mapping';
 import { readTcePeSource, tcePePdfLink } from './tcePeSource';
@@ -356,6 +356,13 @@ export function mapMunicipalNotice(window: MunicipalWindow, raw: SourceRow): Mun
       payloadHash: payloadHash(original),
     },
   };
+}
+
+export function municipalPncpContractNumber(source: MunicipalSource, raw: SourceRow): string | null {
+  const field = source === MunicipalSource.TceMa ? 'idContratoPncp'
+    : source === MunicipalSource.TceCe ? 'numero_id_contrato_pncp' : null;
+  const control = field ? text(raw[field]) : null;
+  return control && PNCP_CONTRACT_KEY_PATTERN.test(control) ? control : null;
 }
 
 export function mapMunicipalContract(window: MunicipalWindow, raw: SourceRow): TenderContractRow | null {

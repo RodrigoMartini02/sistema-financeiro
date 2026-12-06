@@ -46,6 +46,7 @@ function resultOf(outcome: RunOutcome, completed: boolean) {
     read: outcome.recordsRead,
     inserted: outcome.newCount,
     updated: outcome.updatedCount,
+    pncpDuplicates: outcome.details['pncpDuplicates'],
     stoppedBy: outcome.details['stoppedBy'],
     retryAfter: outcome.details['pncpRetryAfter'],
     errors: outcome.details['errors'],

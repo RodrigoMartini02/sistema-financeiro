@@ -14,6 +14,7 @@ import {
   MANIFEST_KEY,
   MAX_ROWS_PER_FILE,
   PARQUET_CONTENT_TYPE,
+  PNCP_CONTRACT_KEY_PATTERN,
   ROW_GROUP_SIZE,
   PART_KEY,
   ROW_ORDER,
@@ -94,6 +95,11 @@ export interface ContractUpsertResult {
   unchangedCount: number;
   /** As chaves dos contratos novos e alterados (o resto não foi regravado): as execuções arquivam só estes. */
   changedKeys: ReadonlySet<string>;
+}
+
+export interface MunicipalContractCandidate {
+  row: TenderContractRow;
+  officialControlNumber: string | null;
 }
 
 export interface PublishSummary {
@@ -370,6 +376,65 @@ export class ContractStoreWriter {
       }
     }
     return twins;
+  }
+
+  /** Procura no acervo publicado. Um controle oficial informado tem precedência sobre os outros campos. */
+  async findMunicipalPncpMatches(candidates: readonly MunicipalContractCandidate[]): Promise<Map<string, string>> {
+    this.assertWorkReady();
+    const matches = new Map<string, string>();
+    const official = candidates.flatMap(({ row, officialControlNumber }) =>
+      officialControlNumber && PNCP_CONTRACT_KEY_PATTERN.test(officialControlNumber) ? [{ row, key: officialControlNumber }] : []);
+    if (official.length > 0) {
+      const keys = [...new Set(official.map(({ key }) => key))];
+      const result = await this.connection.runAndReadAll(`
+        SELECT numero_controle_pncp, municipio_ibge FROM atual_contratos
+        WHERE esfera = 'M' AND numero_controle_pncp IN (${keys.map(sqlLiteral).join(', ')})`);
+      const citiesByKey = new Map(result.getRowObjectsJson().map((row) =>
+        [String(row['numero_controle_pncp']), row['municipio_ibge']]));
+      for (const { row, key } of official) {
+        const city = citiesByKey.get(key);
+        if (city === null || city === row.cityIbgeCode) matches.set(row.pncpControlNumber, key);
+      }
+    }
+
+    const comparable = candidates.flatMap(({ row, officialControlNumber }) => {
+      const { cityIbgeCode, agencyCnpj, supplierDocument, signedAt, contractYear } = row;
+      const suffix = `/${contractYear}`;
+      const rawNumber = row.contractNumber?.trim().toUpperCase();
+      const number = rawNumber?.endsWith(suffix) ? rawNumber.slice(0, -suffix.length).trim() : rawNumber;
+      const value = row.initialValue ?? row.globalValue;
+      if (officialControlNumber !== null || !number || !/[1-9]/.test(number) ||
+        !cityIbgeCode || !agencyCnpj || !supplierDocument || !signedAt || !value) return [];
+      return [{ key: row.pncpControlNumber, cityIbgeCode, agencyCnpj, supplierDocument, signedAt, contractYear, number, value }];
+    });
+    for (let start = 0; start < comparable.length; start += TWIN_BATCH_SIZE) {
+      const batch = comparable.slice(start, start + TWIN_BATCH_SIZE);
+      const values = batch.map(({ key, cityIbgeCode, agencyCnpj, supplierDocument, signedAt, contractYear, number, value }) =>
+        `(${[
+          key, cityIbgeCode, agencyCnpj, supplierDocument, number, signedAt, value,
+        ].map(sqlLiteral).join(', ')}, ${Math.trunc(contractYear)})`).join(', ');
+      const years = [...new Set(batch.map(({ contractYear }) => Math.trunc(contractYear)))].join(', ');
+      const cities = [...new Set(batch.map(({ cityIbgeCode }) => cityIbgeCode))].map(sqlLiteral).join(', ');
+      const agencies = [...new Set(batch.map(({ agencyCnpj }) => agencyCnpj))].map(sqlLiteral).join(', ');
+      const result = await this.connection.runAndReadAll(`
+        WITH f(chave, ibge, cnpj, fornecedor, numero, assinatura, valor, ano) AS (VALUES ${values}),
+        p AS (
+          SELECT numero_controle_pncp, municipio_ibge, orgao_cnpj, fornecedor_documento, ano_contrato,
+                 data_assinatura, coalesce(valor_inicial, valor_global) AS valor,
+                 trim(regexp_replace(upper(trim(numero_contrato)), '/' || ano_contrato || '$', '')) AS numero
+          FROM atual_contratos
+          WHERE esfera = 'M' AND ano_contrato IN (${years})
+            AND municipio_ibge IN (${cities}) AND orgao_cnpj IN (${agencies})
+            AND regexp_full_match(numero_controle_pncp, ${sqlLiteral(PNCP_CONTRACT_KEY_PATTERN.source)})
+        )
+        SELECT f.chave, min(p.numero_controle_pncp) AS pncp
+        FROM f JOIN p ON p.municipio_ibge = f.ibge AND p.orgao_cnpj = f.cnpj
+          AND p.fornecedor_documento = f.fornecedor AND p.ano_contrato = f.ano AND p.numero = f.numero
+          AND p.data_assinatura = try_cast(f.assinatura AS DATE) AND p.valor = try_cast(f.valor AS DECIMAL(18,2))
+        GROUP BY f.chave HAVING count(DISTINCT p.numero_controle_pncp) = 1`);
+      for (const row of result.getRowObjectsJson()) matches.set(String(row['chave']), String(row['pncp']));
+    }
+    return matches;
   }
 
   /** Os contratos como estão agora: das mudanças da execução, ou dos arquivos quando não mudaram. */

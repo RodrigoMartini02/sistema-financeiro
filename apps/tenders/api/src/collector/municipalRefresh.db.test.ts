@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { after, describe, test } from 'node:test';
-import { crc32 } from 'node:zlib';
+import { crc32, gunzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { readManifest } from '../contractStore/manifest';
 import { ContractStoreReader } from '../contractStore/reader';
-import { withTempDirectory } from '../contractStore/storeTestSupport';
+import { publishWith, sampleContract, withTempDirectory } from '../contractStore/storeTestSupport';
 import { tenderNotices, tenderNoticeSourceRefs } from '../db/schema';
 import { createMemoryStorage } from '../objectStorageTestSupport';
 import { readSearchCoverage } from '../services/searchCoverage';
@@ -15,7 +15,7 @@ import { readMunicipalProgress, REFRESH_OPERATION } from './municipalProgress';
 import { runDueMunicipalRefresh } from './municipalRefresh';
 import { readMunicipalHistoryQueue, runMunicipalHistory } from './municipalRuns';
 import { parseMunicipalRefresh } from './municipalSchedule';
-import { mapMunicipalContract, municipalWindowKey } from './municipalSources';
+import { mapMunicipalContract, municipalWindowKey, parseMunicipalWindow } from './municipalSources';
 
 /** ZIP sem compressão com uma única tabela, sem depender de arquivos externos. */
 function zipTable(filename: string, contents: string): Buffer {
@@ -43,6 +43,41 @@ function zipTable(filename: string, contents: string): Buffer {
 
 describe('atualização versionada da fonte municipal', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
+
+  test('confirma a janela de contratos duplicados sem publicar outro Parquet', async (t) => {
+    await withTempDirectory(async (directory) => withRollback(async (db) => {
+      const { storage, objects } = createMemoryStorage();
+      const window = parseMunicipalWindow('tce-ma:2107308:2025');
+      const original = sampleContract(1, { contractYear: window.year, cityIbgeCode: window.municipality.code, state: 'MA' });
+      const now = () => new Date('2026-12-06T12:00:00Z');
+      await publishWith(storage, directory, 1, async (writer) => void (await writer.upsert([original])), {
+        now, today: '2026-12-06',
+      });
+      const before = await readManifest(storage);
+      assert.ok(before);
+
+      t.mock.method(globalThis, 'fetch', async () => Response.json({
+        content: [{
+          id: '24206570-1c7e-4acf-a666-33b832fc1e9a',
+          enteIdEnvio: 2107308, anoContrato: 2025, numeroContrato: '1/2025',
+          objeto: 'Contrato também publicado no PNCP', idContratoPncp: original.pncpControlNumber,
+        }],
+        totalElements: 1, totalPages: 1, number: 0, size: 100, numberOfElements: 1,
+      }));
+      const context = createTestCollectorContext(db, {
+        storage, contractWorkDirectory: directory, now, contractsFetch: () => { throw new Error('PNCP fora do teste'); },
+      });
+      const outcome = await runMunicipalHistory(context, window, 'contracts');
+      assert.ok(!outcome.skipped && outcome.details['completed'] === true, JSON.stringify(outcome));
+      assert.equal(outcome.details['pncpDuplicates'], 1);
+      assert.equal(outcome.newCount, 0);
+      assert.equal((await readManifest(storage))?.revision, before.revision);
+      const source = [...objects].find(([key]) => key.includes('tce-ma'));
+      assert.ok(source);
+      const archived = JSON.parse(gunzipSync(source[1]).toString('utf8').trim());
+      assert.equal(archived.record.contratoPncpCorrespondente, original.pncpControlNumber);
+    }));
+  });
 
   test('retoma após carga inicial, confirma 304 e preserva o marco quando o R2 falha', async (t) => {
     await withTempDirectory(async (directory) => withRollback(async (db) => {

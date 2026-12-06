@@ -8,6 +8,7 @@ import {
   MunicipalSource,
   mapMunicipalContract,
   mapMunicipalNotice,
+  municipalPncpContractNumber,
   municipalWindowKey,
   readMunicipalSource,
   type MunicipalDataset,
@@ -295,8 +296,8 @@ export function runMunicipalHistory(
           seen.set(key, hash);
           return true;
         };
-        if (!refresh) await archiveRows(page);
         if (dataset === 'notices') {
+          if (!refresh) await archiveRows(page);
           const rawById = new Map<string, SourceRow>();
           const notices = page.flatMap((raw) => {
             const mapped = mapMunicipalNotice(window, raw);
@@ -317,12 +318,26 @@ export function runMunicipalHistory(
             const mapped = mapMunicipalContract(window, raw);
             if (!accept(mapped?.pncpControlNumber, mapped?.payloadHash) || !mapped) return [];
             rawByKey.set(mapped.pncpControlNumber, raw);
-            return [mapped];
+            return [{ row: mapped, officialControlNumber: municipalPncpContractNumber(window.source, raw) }];
           });
           tally.addDetailCount('accepted', contracts.length);
-          if (contracts.length > 0) {
-            store ??= await RunContractStore.open(context, tally, runId, brasiliaDate(context.now()));
-            const result = await store.writer.upsert(contracts);
+          if (contracts.length > 0) store ??= await RunContractStore.open(context, tally, runId, brasiliaDate(context.now()));
+          const matches = await store?.writer.findMunicipalPncpMatches(contracts);
+          if (matches?.size) tally.addDetailCount('pncpDuplicates', matches.size);
+          if (!refresh) {
+            const matchByRaw = new Map<SourceRow, string>();
+            for (const [key, pncp] of matches ?? []) {
+              const raw = rawByKey.get(key);
+              if (raw) matchByRaw.set(raw, pncp);
+            }
+            await archiveRows(page.map((raw) => {
+              const pncp = matchByRaw.get(raw);
+              return pncp ? { ...raw, contratoPncpCorrespondente: pncp } : raw;
+            }));
+          }
+          if (store && contracts.length > 0) {
+            const remaining = contracts.flatMap(({ row }) => matches?.has(row.pncpControlNumber) ? [] : [row]);
+            const result = await store.writer.upsert(remaining);
             if (refresh) await archiveRows([...result.changedKeys].map((key) => rawByKey.get(key)!));
             tally.newCount += result.insertedCount;
             tally.updatedCount += result.updatedCount;

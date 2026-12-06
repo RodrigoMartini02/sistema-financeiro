@@ -92,6 +92,7 @@ export async function runDueMunicipalRefresh(context: CollectorContext, deadline
       key: item.key, runId: outcome.runId, status: outcome.status, completed: outcome.details['completed'],
       unchanged: outcome.details['unchangedVersion'], read: outcome.recordsRead,
       inserted: outcome.newCount, updated: outcome.updatedCount, requests: outcome.requestCount,
+      pncpDuplicates: outcome.details['pncpDuplicates'],
       sourceContentLengthBytes: outcome.details['sourceContentLengthBytes'], archive: outcome.details['archive'],
     });
   }

@@ -253,6 +253,7 @@ export function activeBandExpression(today: string): string {
  * no SQL do armazém: sem aspas nem espaços).
  */
 export const MUNICIPAL_CONTRACT_KEY_PREFIX = 'municipal-';
+export const PNCP_CONTRACT_KEY_PATTERN = /^\d{14}-2-\d{6,10}\/\d{4}$/;
 export const CONTRACT_KEY_PATTERN = /^(?:\d{14}-\d-\d{6,10}\/\d{4}|comprasgov-\d{1,8}-\d{1,3}-[0-9A-Za-z/_.-]{1,40}|municipal-[0-9a-f]{40})$/;
 
 export function isContractKey(value: unknown): value is string {
