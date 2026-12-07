@@ -1,6 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { databaseHost } from './config';
 import { contractDailyWindowCompleted, runContractReminders, runContractsBackfill, runContractsDaily, runRecentContractsRepair } from './contractRuns';
+import { prepareDailySlot, readDailySlot, saveDailyProgress, type ScheduledDailyRun } from './dailySchedule';
 import { FEDERAL_STEPS, WINNERS_STEPS, dailyJobSteps, type DailyJobStep } from './dailyRoutineSteps';
 import { runFederalCycle, runFederalLoad } from './federalRuns';
 import { createCollectorLogger } from './logger';
@@ -8,9 +9,10 @@ import { runDueMunicipalRefresh } from './municipalRefresh';
 import { runQueuedMunicipalHistory } from './municipalRuns';
 import { PNCP_UNAVAILABLE } from './pncpClient';
 import { runResultsBackfill, runResultsDaily } from './resultRuns';
-import { noticeDailyWindowCompleted, runDeadlineReminders, runIncremental, runNoticesBackfill, runSweep, type CollectorContext, type RunOutcome } from './runs';
+import { noticeDailyWindowCompleted, runDeadlineReminders, runIncremental, runNoticesBackfill, type CollectorContext, type RunOutcome } from './runs';
 import { COLLECTOR_LOCK_KEYS, tryAcquireCollectorLock } from './repository';
-import { createCollectorRuntime, type CollectorRuntime } from './runtime';
+import { createCollectorRuntime } from './runtime';
+import { runSupervisedSweep } from './sweepSupervisor';
 import type { ObjectStorageMetrics } from '../objectStorage';
 
 // Rotina diária de Licitações (`npm run daily-jobs`, dailyRoutineCli.ts): roda no Cron Job do Render ou na
@@ -20,13 +22,13 @@ import type { ObjectStorageMetrics } from '../objectStorage';
 /** O que cada etapa recebe além do contexto: o instante em que a rotina inteira precisa ter acabado. */
 export interface StepLimits {
   deadlineAt: number;
+  scheduled?: boolean;
 }
 
-const TENDERS_RUNS: Record<Exclude<DailyJobStep, 'tenders-municipal-refresh'>, (context: CollectorContext, limits: StepLimits) => Promise<RunOutcome>> = {
+const TENDERS_RUNS: Record<Exclude<DailyJobStep, 'tenders-municipal-refresh' | 'tenders-sweep'>, (context: CollectorContext, limits: StepLimits) => Promise<RunOutcome>> = {
   'tenders-incremental': (context, { deadlineAt }) => runIncremental(context, { deadlineAt: Math.min(deadlineAt, context.now().getTime() + 45 * 60_000) }),
   'tenders-notices-backfill': (context, { deadlineAt }) => runNoticesBackfill(context, Math.min(deadlineAt, context.now().getTime() + 30 * 60_000)),
   'tenders-municipal-history': (context, { deadlineAt }) => runQueuedMunicipalHistory(context, Math.min(deadlineAt, context.now().getTime() + 30 * 60_000)),
-  'tenders-sweep': (context, { deadlineAt }) => runSweep(context, Math.min(deadlineAt, context.now().getTime() + 60 * 60_000)),
   'tenders-deadline-reminders': runDeadlineReminders,
   'tenders-contracts-daily': (context, { deadlineAt }) => runContractsDaily(context, { deadlineAt }),
   'tenders-contract-reminders': runContractReminders,
@@ -49,6 +51,8 @@ const TENDERS_RUNS: Record<Exclude<DailyJobStep, 'tenders-municipal-refresh'>, (
  */
 const ROUTINE_DEADLINE_MINUTES = 690;
 const CONTRACT_RETRY_DELAY_MS = 15 * 60_000;
+const DAILY_LOCK_RETRY_MS = 60_000;
+const DAILY_FAILURE_RETRY_MS = 5 * 60_000;
 const BYTES_PER_MB = 1024 * 1024;
 
 export type StepResult = 'success' | 'skipped';
@@ -88,7 +92,9 @@ function storageDifference(after: ObjectStorageMetrics | null, before: ObjectSto
  * TENDERS_WINNERS_ENABLED=1 e as dos contratos federais, com TENDERS_FEDERAL_ENABLED=1; desligadas, são puladas com o
  * motivo no log (os comandos da CLI funcionam sempre).
  */
-export async function runTendersStep(step: DailyJobStep, context: CollectorContext, limits: StepLimits): Promise<StepResult> {
+export async function runTendersStep(
+  step: DailyJobStep, context: CollectorContext, limits: StepLimits, env: NodeJS.ProcessEnv = process.env,
+): Promise<StepResult> {
   if (context.config.coverage === 'municipal' && (FEDERAL_STEPS.has(step) || WINNERS_STEPS.has(step))) {
     context.logger.info('Etapa fora da cobertura municipal', { step });
     return 'skipped';
@@ -107,6 +113,11 @@ export async function runTendersStep(step: DailyJobStep, context: CollectorConte
     if (summary.failed > 0) throw new Error(`Atualização de fontes municipais incompleta em ${summary.failed} de ${summary.attempted} lotes.`);
     return summary.attempted > 0 ? 'success' : 'skipped';
   }
+  if (step === 'tenders-sweep') {
+    const result = await runSupervisedSweep(context, env, limits.deadlineAt);
+    if (result === 'skipped' && limits.scheduled) throw new Error('Varredura adiada pela trava de editais.');
+    return result;
+  }
   const run = TENDERS_RUNS[step];
   let outcome = await run(context, limits);
   if (step === 'tenders-contracts-daily' && !contractDailyWindowCompleted(outcome)) {
@@ -124,6 +135,9 @@ export async function runTendersStep(step: DailyJobStep, context: CollectorConte
   }
   if (outcome.skipped) {
     context.logger.warn('Etapa pulada', { step, reason: outcome.reason });
+    if (limits.scheduled && outcome.reason === 'coleta já em execução') {
+      throw new Error(`Etapa adiada pela trava: ${step}`);
+    }
     return 'skipped';
   }
   if (step === 'tenders-incremental' && !noticeDailyWindowCompleted(outcome)) {
@@ -141,70 +155,78 @@ export async function runTendersStep(step: DailyJobStep, context: CollectorConte
   return 'success';
 }
 
-/** Roda as etapas do dia. Devolve true se nenhuma falhou. */
-export async function runDailyJobs(env: NodeJS.ProcessEnv, now: Date = new Date()): Promise<boolean> {
+async function runDailyRound(
+  context: CollectorContext, env: NodeJS.ProcessEnv, planDate: Date, limits: StepLimits, scheduledRun?: ScheduledDailyRun,
+): Promise<'success' | 'busy' | 'incomplete'> {
   const logger = createCollectorLogger('info');
-  const steps = dailyJobSteps(now);
-  const failedSteps: DailyJobStep[] = [];
-  const limits: StepLimits = { deadlineAt: now.getTime() + ROUTINE_DEADLINE_MINUTES * 60_000 };
-  const collector: { runtime: CollectorRuntime | null } = { runtime: null };
-
-  // O banco do coletor só é aberto na primeira etapa de Licitações.
-  const collectorContext = (): CollectorContext => {
-    if (!collector.runtime) {
-      collector.runtime = createCollectorRuntime(env);
-      logger.info('Coletor de licitações', { database: databaseHost(collector.runtime.context.config.databaseUrl) });
-    }
-    return collector.runtime.context;
-  };
-
-  logger.info('Rotina diária iniciada', { steps });
-  let lock: Awaited<ReturnType<typeof tryAcquireCollectorLock>> = null;
-  try {
-    const context = collectorContext();
-    lock = await tryAcquireCollectorLock(context.pool, COLLECTOR_LOCK_KEYS.orchestration);
-    if (!lock) {
-      logger.warn('Rotina adiada: outro processo de coleta está ativo');
-      return false;
-    }
-    for (const step of steps) {
-      const startedAt = Date.now();
-      const storageBefore = collector.runtime?.context.storage?.metrics?.() ?? null;
-      const before = collector.runtime ? await collectorResourceMetrics(collector.runtime.context, `${step}:inicio`) : {};
-      logger.info('Etapa iniciada', { step, rssMb: rssMb(), ...before });
-      try {
-        const result = await runTendersStep(step, collectorContext(), limits);
-        // O rssMb de cada etapa mostra, em produção, se a memória do processo volta ao nível de antes entre elas.
-        const metrics = collector.runtime ? await collectorResourceMetrics(collector.runtime.context, `${step}:fim`) : null;
-        logger.info('Etapa finalizada', {
-          step,
-          result,
-          durationMs: Date.now() - startedAt,
-          rssMb: rssMb(),
-          ...metrics,
-          storageDelta: storageDifference(metrics?.storage ?? null, storageBefore),
-        });
-      } catch (error) {
-        failedSteps.push(step);
-        const metrics = collector.runtime ? await collectorResourceMetrics(collector.runtime.context, `${step}:falha`) : null;
-        logger.error('Etapa falhou', {
-          step,
-          durationMs: Date.now() - startedAt,
-          error,
-          ...metrics,
-          storageDelta: storageDifference(metrics?.storage ?? null, storageBefore),
-        });
-      }
-    }
-  } finally {
-    try {
-      await lock?.release();
-    } finally {
-      if (collector.runtime) await collector.runtime.close();
-    }
+  const steps = dailyJobSteps(planDate, scheduledRun?.recoverSweep);
+  const lock = await tryAcquireCollectorLock(context.pool, COLLECTOR_LOCK_KEYS.orchestration);
+  if (!lock) {
+    logger.warn('Rotina adiada: outro processo de coleta está ativo', { scheduledAt: scheduledRun?.scheduledAt });
+    return 'busy';
   }
+  try {
+    const slot = scheduledRun ? await readDailySlot(context.db, scheduledRun.id) : null;
+    if (scheduledRun && !slot) throw new Error('Registro da rotina agendada não encontrado.');
+    if (slot?.status === 'SUCESSO') return 'success';
+    const completed = slot?.completedSteps ?? [];
+    if (slot) await saveDailyProgress(context.db, slot.id, 'EXECUTANDO', completed, true);
+    logger.info('Rotina diária iniciada', { steps, scheduledAt: slot?.scheduledAt, completed });
+    for (const step of steps) {
+      if (completed.includes(step)) continue;
+      if (slot && Date.now() >= limits.deadlineAt) break;
+      const startedAt = Date.now();
+      const storageBefore = context.storage?.metrics?.() ?? null;
+      const before = await collectorResourceMetrics(context, `${step}:inicio`);
+      logger.info('Etapa iniciada', { step, rssMb: rssMb(), ...before });
+      let result: StepResult;
+      try {
+        result = await runTendersStep(step, context, limits, env);
+      } catch (error) {
+        const metrics = await collectorResourceMetrics(context, `${step}:falha`);
+        logger.error('Etapa falhou', { step, durationMs: Date.now() - startedAt, rssMb: rssMb(), error, ...metrics,
+          storageDelta: storageDifference(metrics.storage, storageBefore) });
+        continue;
+      }
+      completed.push(step);
+      if (slot) await saveDailyProgress(context.db, slot.id, 'EXECUTANDO', completed);
+      const metrics = await collectorResourceMetrics(context, `${step}:fim`);
+      logger.info('Etapa finalizada', {
+        step, result, durationMs: Date.now() - startedAt, rssMb: rssMb(), ...metrics,
+        storageDelta: storageDifference(metrics.storage, storageBefore),
+      });
+    }
+    const failedSteps = steps.filter((step) => !completed.includes(step));
+    const complete = failedSteps.length === 0;
+    if (slot) await saveDailyProgress(context.db, slot.id, complete ? 'SUCESSO' : 'PARCIAL', completed);
+    const metrics = await collectorResourceMetrics(context, 'rotina:fim');
+    logger.info(slot && !complete ? 'Rotina diária ainda tem etapas pendentes' : 'Rotina diária finalizada', { failedSteps, ...metrics });
+    return complete ? 'success' : 'incomplete';
+  } finally {
+    await lock.release();
+  }
+}
 
-  const metrics = collector.runtime ? await collectorResourceMetrics(collector.runtime.context, 'rotina:fim') : {};
-  logger.info('Rotina diária finalizada', { failedSteps, ...metrics });
-  return failedSteps.length === 0;
+export async function runDailyJobs(env: NodeJS.ProcessEnv, now: Date = new Date(), scheduleTime?: string): Promise<boolean> {
+  const runtime = createCollectorRuntime(env);
+  const { context } = runtime;
+  const logger = createCollectorLogger('info');
+  logger.info('Coletor de licitações', { database: databaseHost(context.config.databaseUrl) });
+  const deadlineAt = now.getTime() + ROUTINE_DEADLINE_MINUTES * 60_000;
+  try {
+    if (!scheduleTime) return await runDailyRound(context, env, now, { deadlineAt }) === 'success';
+    while (Date.now() < deadlineAt) {
+      const slot = await prepareDailySlot(context.db, new Date(), scheduleTime);
+      if (!slot) return true;
+      const outcome = await runDailyRound(context, env, new Date(slot.scheduledAt), { deadlineAt, scheduled: true }, slot);
+      if (outcome === 'success') continue;
+      const interval = outcome === 'busy' ? DAILY_LOCK_RETRY_MS : DAILY_FAILURE_RETRY_MS;
+      if (Date.now() + interval >= deadlineAt) break;
+      await wait(interval);
+    }
+    logger.error('A rotina diária parou com erro', { error: 'Prazo de retomada esgotado. As etapas pendentes foram preservadas.' });
+    return false;
+  } finally {
+    await runtime.close();
+  }
 }

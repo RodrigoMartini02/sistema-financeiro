@@ -51,7 +51,8 @@ const READ_TASK_SCRIPT = wrapScript(`
     return
   }
   $info = Get-ScheduledTaskInfo -TaskName $env:PANEL_TASK_NAME
-  $trigger = @($task.Triggers)[0]
+  $trigger = $task.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskDailyTrigger' } | Select-Object -First 1
+  if ($null -eq $trigger) { $trigger = @($task.Triggers)[0] }
   $time = $null
   if ($null -ne $trigger -and $trigger.StartBoundary) { $time = ([datetime]$trigger.StartBoundary).ToString('HH:mm') }
   [pscustomobject]@{
@@ -65,17 +66,29 @@ const READ_TASK_SCRIPT = wrapScript(`
   } | ConvertTo-Json -Compress`);
 
 // Mesmos parâmetros do documento de operação: diária, roda assim que o PC voltar se perdeu o horário, uma instância por vez.
-const APPLY_TASK_SCRIPT = wrapScript(`
+const APPLY_TASK_SCRIPT = wrapScript(String.raw`
   $name = $env:PANEL_TASK_NAME
   if ($env:PANEL_TASK_TIME) {
     $at = [datetime]::ParseExact($env:PANEL_TASK_TIME, 'HH:mm', [System.Globalization.CultureInfo]::InvariantCulture)
     $trigger = New-ScheduledTaskTrigger -Daily -At $at
-    if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
-      Set-ScheduledTask -TaskName $name -Trigger $trigger | Out-Null
+    $resume = New-ScheduledTaskTrigger -AtLogOn -User ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name)
+    $task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+    if ($task) {
+      $actions = @($task.Actions)
+      if ($actions.Count -eq 1 -and $actions[0].Arguments -match 'run-collector-on-pc[.]ps1') {
+        $previous = $actions[0]
+        $arguments = ($previous.Arguments -replace '(?i)\s+-ScheduledAt\s+("[^"]+"|\S+)', '') + " -ScheduledAt $($env:PANEL_TASK_TIME)"
+        $params = @{ Execute = $previous.Execute; Argument = $arguments }
+        if ($previous.WorkingDirectory) { $params.WorkingDirectory = $previous.WorkingDirectory }
+        $action = New-ScheduledTaskAction @params
+        Set-ScheduledTask -TaskName $name -Action $action -Trigger @($trigger, $resume) | Out-Null
+      } else {
+        Set-ScheduledTask -TaskName $name -Trigger $trigger | Out-Null
+      }
     } else {
       $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $env:PANEL_TASK_ARGUMENTS -WorkingDirectory $env:PANEL_REPO_ROOT
       $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 14) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-      Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings | Out-Null
+      Register-ScheduledTask -TaskName $name -Action $action -Trigger @($trigger, $resume) -Settings $settings | Out-Null
     }
   }
   if ($env:PANEL_TASK_ENABLED -eq 'true') { Enable-ScheduledTask -TaskName $name | Out-Null }
@@ -197,7 +210,7 @@ export function createWindowsAdapters({ repoRoot, collectorScript, envFile, work
           PANEL_TASK_NAME: taskName,
           PANEL_TASK_TIME: time ?? '',
           PANEL_TASK_ENABLED: enabled === undefined ? '' : String(enabled),
-          PANEL_TASK_ARGUMENTS: buildScheduledTaskArguments(collectorOptions),
+          PANEL_TASK_ARGUMENTS: buildScheduledTaskArguments({ ...collectorOptions, time }),
           PANEL_REPO_ROOT: repoRoot,
         });
         scheduleCache.invalidate();

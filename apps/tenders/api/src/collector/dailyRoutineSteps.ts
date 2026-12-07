@@ -37,7 +37,7 @@ export const FEDERAL_STEPS: ReadonlySet<DailyJobStep> = new Set(['tenders-federa
 /**
  * Atualizações e avisos têm prioridade sobre revisão semanal e cargas históricas.
  */
-export function dailyJobSteps(now: Date): DailyJobStep[] {
+export function dailyJobSteps(now: Date, recoverSweep = false): DailyJobStep[] {
   const steps: DailyJobStep[] = [
     'tenders-incremental',
     'tenders-deadline-reminders',
@@ -46,7 +46,7 @@ export function dailyJobSteps(now: Date): DailyJobStep[] {
     'tenders-contract-reminders',
     'tenders-winners-daily',
   ];
-  if (isSundayInBrasilia(now)) {
+  if (recoverSweep || isSundayInBrasilia(now)) {
     steps.push('tenders-sweep');
   }
   steps.push('tenders-contracts-repair', 'tenders-municipal-refresh', 'tenders-municipal-history', 'tenders-notices-backfill', 'tenders-contracts-backfill', 'tenders-federal-backfill', 'tenders-winners-backfill');

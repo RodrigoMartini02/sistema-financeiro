@@ -43,6 +43,9 @@
 .PARAMETER Yes
   Dispensa a confirmacao digitada (para o Agendador de Tarefas).
 
+.PARAMETER ScheduledAt
+  Horario HH:mm em Brasilia da tarefa diaria. Habilita a retomada persistente das rodadas agendadas.
+
 .PARAMETER DryRun
   Confere tudo (arquivo de ambiente, banco, Node, dependencias) e mostra o que rodaria, sem gravar nem executar nada.
 
@@ -75,6 +78,9 @@ param(
     [int]$DiskLimitMb = 20000,
 
     [switch]$Yes,
+
+    [ValidatePattern('^([01]\d|2[0-3]):[0-5]\d$')]
+    [string]$ScheduledAt,
 
     [switch]$DryRun
 )
@@ -247,15 +253,19 @@ function Invoke-Backfill {
 
 function Invoke-Daily {
     Write-Host ('[{0}] Rotina diaria...' -f (Get-Date).ToString('yyyy-MM-dd HH:mm'))
-    $result = Invoke-CollectorCommand -NpmArguments @('--prefix', $ApiDirectory, 'run', 'daily-jobs') -LogFile $LogFile
+    $arguments = @('--prefix', $ApiDirectory, 'run', 'daily-jobs')
+    if ($ScheduledAt) {
+        $arguments += @('--', '--scheduled-at', $ScheduledAt)
+    }
+    $result = Invoke-CollectorCommand -NpmArguments $arguments -LogFile $LogFile
 
     $failed = @($result.FailedSteps | Select-Object -Unique)
-    if ($failed.Count -gt 0) {
-        Write-Host ('Etapas que falharam: ' + ($failed -join ', ') + ". Veja o log: $LogFile") -ForegroundColor Red
-        return 1
-    }
     if ($result.ExitCode -ne 0) {
-        Write-Host "A rotina saiu com erro (codigo $($result.ExitCode)) antes de registrar as etapas. Veja o log: $LogFile" -ForegroundColor Red
+        if ($failed.Count -gt 0) {
+            Write-Host ('Etapas com falha registrada: ' + ($failed -join ', ') + ". Veja o log: $LogFile") -ForegroundColor Red
+        } else {
+            Write-Host "A rotina saiu com erro (codigo $($result.ExitCode)). Veja o log: $LogFile" -ForegroundColor Red
+        }
         return $result.ExitCode
     }
     Write-Host 'Rotina diaria concluida.'
@@ -328,7 +338,8 @@ if ($DryRun) {
     if ($Mode -eq 'backfill') {
         Write-Host "Rodaria em laco: npm --prefix `"$ApiDirectory`" run tenders -- contracts-backfill --from $From --max-minutes $MaxMinutes"
     } else {
-        Write-Host "Rodaria: npm --prefix `"$ApiDirectory`" run daily-jobs"
+        $scheduleArguments = if ($ScheduledAt) { " -- --scheduled-at $ScheduledAt" } else { '' }
+        Write-Host "Rodaria: npm --prefix `"$ApiDirectory`" run daily-jobs$scheduleArguments"
     }
     exit 0
 }

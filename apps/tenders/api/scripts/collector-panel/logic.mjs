@@ -367,7 +367,7 @@ function quoteForCommandLine(value) {
 }
 
 /** Texto dos argumentos da tarefa do Agendador (o mesmo do documento de operação, com -Yes: sem ninguém para digitar SIM). */
-export function buildScheduledTaskArguments({ scriptPath, envFile, workDir, duckDbMemoryMb, diskLimitMb }) {
+export function buildScheduledTaskArguments({ scriptPath, envFile, workDir, duckDbMemoryMb, diskLimitMb, time }) {
   const parts = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', quoteForCommandLine(scriptPath)];
   if (envFile) {
     parts.push('-EnvFile', quoteForCommandLine(envFile));
@@ -382,5 +382,9 @@ export function buildScheduledTaskArguments({ scriptPath, envFile, workDir, duck
     parts.push('-DiskLimitMb', String(diskLimitMb));
   }
   parts.push('-Mode', COLLECTOR_MODE, '-Yes');
+  if (time) {
+    if (!isValidScheduleTime(time)) throw new RangeError('Horário inválido para a tarefa de coleta.');
+    parts.push('-ScheduledAt', time);
+  }
   return parts.join(' ');
 }

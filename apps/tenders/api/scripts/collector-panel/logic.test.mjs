@@ -244,6 +244,14 @@ test('buildScheduledTaskArguments segue o texto do documento de operação', () 
   );
 });
 
+test('o Agendador repassa o horário da rodada sem alterar os parâmetros da coleta', () => {
+  assert.equal(
+    buildScheduledTaskArguments({ scriptPath: 'a.ps1', duckDbMemoryMb: 2560, diskLimitMb: 6000, time: '19:00' }),
+    '-NoProfile -ExecutionPolicy Bypass -File "a.ps1" -DuckDbMemoryMb 2560 -DiskLimitMb 6000 -Mode daily -Yes -ScheduledAt 19:00',
+  );
+  assert.throws(() => buildScheduledTaskArguments({ scriptPath: 'a.ps1', time: '24:00' }), /Horário inválido/);
+});
+
 test('parseOptionalInteger aceita vazio como padrão do script e recusa o que está fora da faixa', () => {
   const range = { name: 'PANEL_DUCKDB_MEMORY_MB', min: 128, max: 16384 };
   assert.equal(parseOptionalInteger(undefined, range), undefined);

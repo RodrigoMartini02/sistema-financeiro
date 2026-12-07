@@ -411,6 +411,12 @@ Depois da carga, o Agendador de Tarefas do Windows chama o modo `daily` (por exe
 
 ### Painel local da coleta (Windows)
 
+A tarefa diária criada pelo painel repassa `-ScheduledAt HH:mm` e inclui um disparo no logon. O coletor guarda o horário da rodada e as etapas concluídas no histórico existente. Quando a trava estiver ocupada, espera e tenta novamente dentro do orçamento da rodada. Ao retomar, aproveita os checkpoints e executa as etapas pendentes. Uma rodada concluída do mesmo horário é ignorada. O aviso de atraso fica disponível para o superadmin após o primeiro registro de uma rodada agendada.
+
+Para atualizar uma tarefa já existente, numa janela autorizada entre rodadas, salve o horário pelo painel atualizado ou acrescente `-ScheduledAt 19:00` (com o horário real de Brasília) e o disparo no logon à tarefa. Preserve os demais argumentos e a exclusão de instâncias simultâneas. A ação manual continua independente da rodada agendada.
+
+A Varredura, inclusive pelo comando manual `sweep`, roda em subprocesso supervisionado. O limite atual é de uma hora, ou o tempo restante da rotina. O processo envia heartbeat a cada 30 segundos quando consegue atualizar o banco. Após cinco minutos sem sinal ou ao atingir o prazo, o supervisor encerra somente esse subprocesso e registra a falha para a execução correspondente.
+
 Para iniciar e acompanhar a rotina diária sem digitar comandos, o PC da coleta tem dois atalhos em `apps/tenders/api/scripts/collector-panel/` (plano `.plans/painel-local-coleta-licitacoes.md`):
 
 - `run-collection.cmd`: clique duplo roda `run-collector-on-pc.ps1 -Mode daily`, com a confirmação `SIM` digitada e a janela aberta no fim. Repassa parâmetros extras ao script (por exemplo, `-EnvFile` e `-WorkDir`).
