@@ -58,6 +58,11 @@ export function TendersShell({ access }: { access: TenderAccess }) {
     setSearchParams(params, { replace: true, state: location.state });
   }
 
+  function navigateFromMenu() {
+    setDrawerOpen(false);
+    window.scrollTo(0, 0);
+  }
+
   useEffect(() => {
     document.title = `${title} · Fin-Gerence`;
   }, [title]);
@@ -74,14 +79,14 @@ export function TendersShell({ access }: { access: TenderAccess }) {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-900">
       <aside className={`group/sidebar fixed inset-y-0 left-0 z-40 hidden border-r border-[rgba(14,196,216,0.18)] shadow-sm md:flex md:flex-col ${pinned ? 'w-60' : 'w-16 hover:w-60 focus-within:w-60'}`}>
-        <TendersSidebar routes={routes} labels={pinned ? 'always' : 'responsive'} onOpenSettings={openSettings} onNavigate={() => window.scrollTo(0, 0)} />
+        <TendersSidebar routes={routes} labels={pinned ? 'always' : 'responsive'} onOpenSettings={openSettings} onNavigate={navigateFromMenu} />
       </aside>
 
       {drawerOpen && (
         <div className={`fixed inset-0 md:hidden ${Z_MOBILE_NAV_OVERLAY}`}>
           <div className="absolute inset-0 bg-[#040E12]/60 backdrop-blur-sm" onClick={() => setDrawerOpen(false)} aria-hidden="true" />
           <aside aria-label="Menu" className="absolute inset-y-0 left-0 flex w-64 flex-col shadow-2xl">
-            <TendersSidebar routes={routes} labels="always" onNavigate={() => setDrawerOpen(false)} onOpenSettings={openSettings} />
+            <TendersSidebar routes={routes} labels="always" onNavigate={navigateFromMenu} onOpenSettings={openSettings} />
           </aside>
         </div>
       )}
