@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { and, desc, eq, ilike, isNotNull, sql } from 'drizzle-orm';
 import { MUNICIPAL_SPHERE, noticeCoverageCondition } from '../config/coverage';
+import { readDailyDelay } from '../collector/dailySchedule';
 import { tenderCollectionRuns, tenderNotices } from '../db/schema';
 import { RequestInputError } from '../utils/requestInput';
 import { validate } from '../middleware/validation';
@@ -78,10 +79,14 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
 
   router.get('/collection/alert', requireTenderPlatformAdmin,
     tenderRoute('Tender collection alert failed:', 'Não foi possível verificar os avisos da coleta.', async (_req, res) => {
-      const [latest] = await deps.db.select({ id: tenderCollectionRuns.id, status: tenderCollectionRuns.status })
-        .from(tenderCollectionRuns).where(eq(tenderCollectionRuns.type, 'VARREDURA'))
-        .orderBy(desc(tenderCollectionRuns.id)).limit(1);
-      res.json({ success: true, data: latest?.status === 'FALHA' ? { runId: latest.id } : null });
+      const [[latest], dailyDelay] = await Promise.all([
+        deps.db.select({ id: tenderCollectionRuns.id, status: tenderCollectionRuns.status })
+          .from(tenderCollectionRuns).where(eq(tenderCollectionRuns.type, 'VARREDURA'))
+          .orderBy(desc(tenderCollectionRuns.id)).limit(1),
+        readDailyDelay(deps.db, deps.now()),
+      ]);
+      const runId = latest?.status === 'FALHA' ? latest.id : null;
+      res.json({ success: true, data: runId !== null || dailyDelay ? { runId, ...(dailyDelay ? { dailyDelay } : {}) } : null });
     }));
 
   router.get(

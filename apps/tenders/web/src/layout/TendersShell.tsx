@@ -14,6 +14,7 @@ import { fetchCollectionAlert } from '../services/settingsService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { readMenuPinned, readSessionCatalogSphere, writeMenuPinned, writeSessionCatalogSphere } from '../services/session';
 import { CATALOG_SPHERES, catalogSphereFromUrl, parseCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
+import { formatIsoDateTime } from '../utils/dates';
 import { NOT_FOUND_TITLE, menuRoutes, routeForPath } from '../utils/navigation';
 import { TendersSidebar } from './TendersSidebar';
 import { TendersTopBar } from './TendersTopBar';
@@ -34,6 +35,7 @@ export function TendersShell({ access }: { access: TenderAccess }) {
     queryKey: tendersQueryKeys.collectionAlert, queryFn: fetchCollectionAlert,
     enabled: access.isPlatformAdmin, refetchInterval: 60_000, retry: false,
   });
+  const adminAlert = access.isPlatformAdmin ? collectionAlert.data : null;
   const openSettings = settings.items.length > 0 ? () => settings.open() : undefined;
   const routes = menuRoutes(access.permissions);
   const route = routeForPath(location.pathname);
@@ -116,9 +118,11 @@ export function TendersShell({ access }: { access: TenderAccess }) {
         />
         {/* Tokens de tela (claro e escuro) do `.config-scope`, os mesmos que o EmptyState usa. */}
         <main className={`${CONFIG_SCOPE_CLASS} px-4 py-6 sm:px-6 lg:px-8`}>
-          {collectionAlert.data?.runId && (
+          {(adminAlert?.runId || adminAlert?.dailyDelay) && (
             <div role="status" className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-100">
-              <TriangleAlert size={16} aria-hidden="true" /> A última varredura falhou.
+              <TriangleAlert size={16} aria-hidden="true" />
+              {adminAlert.runId && <span>A última varredura falhou.</span>}
+              {adminAlert.dailyDelay && <span>A coleta diária de {formatIsoDateTime(adminAlert.dailyDelay.scheduledAt)} está atrasada.</span>}
               <button type="button" onClick={() => settings.open('coleta')} className="font-semibold underline">Ver coleta</button>
             </div>
           )}

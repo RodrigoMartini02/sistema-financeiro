@@ -75,8 +75,13 @@ export function fetchCollectionStatus(): Promise<CollectionStatus> {
   return tendersRequest<CollectionStatus>('/collection/status');
 }
 
-export function fetchCollectionAlert(): Promise<{ runId: number } | null> {
-  return tendersRequest<{ runId: number } | null>('/collection/alert');
+interface CollectionAlert {
+  runId: number | null;
+  dailyDelay?: { scheduledAt: string };
+}
+
+export function fetchCollectionAlert(): Promise<CollectionAlert | null> {
+  return tendersRequest<CollectionAlert | null>('/collection/alert');
 }
 
 export function fetchCollectionRuns(page: number, perPage: number): Promise<Paginated<CollectionRun>> {
