@@ -173,7 +173,20 @@ function runningCollection(runId: number) {
 
 export const SWEEP_TIMEOUT_MS = 60 * 60_000;
 export const SWEEP_HEARTBEAT_INTERVAL_MS = 30_000;
-const SWEEP_HEARTBEAT_EXPIRY_MS = 5 * 60_000;
+export const SWEEP_HEARTBEAT_EXPIRY_MS = 5 * 60_000;
+
+export async function failSupervisedSweep(db: TendersDb, runId: number, reason: string): Promise<void> {
+  await db.update(tenderCollectionRuns)
+    .set({
+      status: 'FALHA',
+      finishedAt: sql`now()`,
+      errorCount: sql`${tenderCollectionRuns.errorCount} + 1`,
+      details: sql`${tenderCollectionRuns.details} || jsonb_build_object(
+        'errors', jsonb_build_array(jsonb_build_object('kind', 'watchdog', 'message', ${reason}::text))
+      )`,
+    })
+    .where(and(runningCollection(runId), eq(tenderCollectionRuns.type, 'VARREDURA')));
+}
 
 export async function refreshSweepHeartbeat(db: TendersDb, runId: number): Promise<boolean> {
   const updated = await db.update(tenderCollectionRuns)

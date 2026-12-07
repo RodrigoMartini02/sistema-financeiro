@@ -158,6 +158,7 @@ export async function withCollectionRun(
   work: (tally: RunTally, archive: RunArchive, runId: number) => Promise<void>,
   requestCount: () => number = () => context.pncp.requestCount,
   sweepDeadline?: number,
+  onSweepHeartbeat?: (runId: number) => void,
 ): Promise<RunOutcome> {
   const lock = await tryAcquireCollectorLock(context.pool, lockKey);
   if (!lock) {
@@ -171,9 +172,12 @@ export async function withCollectionRun(
   try {
     const runId = await startCollectionRun(context.db, type, sweepDeadline);
     if (sweepDeadline !== undefined) {
+      onSweepHeartbeat?.(runId);
       heartbeatTimer = setInterval(() => {
         if (heartbeatUpdate) return;
-        heartbeatUpdate = refreshSweepHeartbeat(context.db, runId).catch((error) => {
+        heartbeatUpdate = refreshSweepHeartbeat(context.db, runId).then((running) => {
+          if (running) onSweepHeartbeat?.(runId);
+        }).catch((error) => {
           context.logger.warn('Falha ao registrar o sinal da varredura', { runId, error });
         }).finally(() => { heartbeatUpdate = undefined; });
       }, SWEEP_HEARTBEAT_INTERVAL_MS);
@@ -369,7 +373,7 @@ export function sweepFinalDate(now: Date, horizonDays: number): string {
 }
 
 /** Varredura: todas as contratações com proposta em aberto e com prazo, por modalidade (e UF). */
-export function runSweep(context: CollectorContext, deadlineAt?: number): Promise<RunOutcome> {
+export function runSweep(context: CollectorContext, deadlineAt?: number, onHeartbeat?: (runId: number) => void): Promise<RunOutcome> {
   const stopAt = Math.min(deadlineAt ?? Infinity, context.now().getTime() + SWEEP_TIMEOUT_MS);
   return withCollectionRun(context, 'VARREDURA', COLLECTOR_LOCK_KEYS.collection, async (tally, archive) => {
     const dataFinal = sweepFinalDate(context.now(), context.config.pncp.horizonDays);
@@ -379,7 +383,7 @@ export function runSweep(context: CollectorContext, deadlineAt?: number): Promis
         throw new Error('A varredura excedeu o prazo da execução.');
       }
     }
-  }, undefined, stopAt);
+  }, undefined, stopAt, onHeartbeat);
 }
 
 export interface NoticeIncrementalOptions {

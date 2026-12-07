@@ -27,11 +27,11 @@ import {
   runIncremental,
   runManualCollect,
   runReprocessNotifications,
-  runSweep,
   type CollectorContext,
   type RunOutcome,
 } from './runs';
 import { createCollectorRuntime } from './runtime';
+import { runSupervisedSweep } from './sweepSupervisor';
 
 // Comandos do coletor (Render Cron Jobs e depuração):
 //   npm --prefix apps/tenders/api run tenders -- sweep | incremental | deadline-reminders | cleanup | status
@@ -558,7 +558,8 @@ async function runWithoutRuntime(command: CommandWithoutRuntime): Promise<void> 
 async function runCommand(context: CollectorContext, command: Exclude<CliCommand, CommandWithoutRuntime>): Promise<RunOutcome | null> {
   switch (command.name) {
     case 'sweep':
-      return runSweep(context);
+      await runSupervisedSweep(context, process.env, Infinity);
+      return null;
     case 'incremental':
       return runIncremental(context);
     case 'notices-repair':
