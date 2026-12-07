@@ -25,7 +25,7 @@ export function CompetitorScreen() {
   const active = tabs.find(({ id }) => id === params.get('aba'))?.id ?? 'resumo';
   const profile = useQuery({
     queryKey: tendersQueryKeys.cnpj(cnpj, sphere),
-    queryFn: () => fetchCnpjSummary(cnpj, sphere),
+    queryFn: ({ signal }) => fetchCnpjSummary(cnpj, sphere, signal),
     enabled: valid,
     staleTime: 5 * 60_000,
   });

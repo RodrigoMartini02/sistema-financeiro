@@ -27,7 +27,10 @@ function SummaryTile({ label, count, to }: { label: string; count: number | null
 
 export function DashboardScreen() {
   const sphere = useOutletContext<CatalogSphere>();
-  const dashboard = useQuery({ queryKey: tendersQueryKeys.dashboardView(sphere), queryFn: () => fetchDashboard(sphere) });
+  const dashboard = useQuery({
+    queryKey: tendersQueryKeys.dashboardView(sphere),
+    queryFn: ({ signal }) => fetchDashboard(sphere, signal),
+  });
   const competitors = useCompetitorSummaries(sphere, true);
   const expiring = competitors.data?.items.reduce((sum, item) => sum + (item.expiring90Days ?? 0), 0) ?? null;
   if (dashboard.isPending || (dashboard.isFetching && !dashboard.data)) return <LoadingBlock label="Carregando o início…" layout="dashboard" />;

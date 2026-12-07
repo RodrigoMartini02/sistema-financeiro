@@ -1,13 +1,13 @@
 import type { CnpjPartner, CnpjSummary, CnpjWinnerItem, Paginated } from '../types';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import type { CnpjTab } from '../utils/cnpjPage';
-import { tendersRequest } from './tendersApi';
+import { tendersRequest, tendersSummaryRequest } from './tendersApi';
 
 // Página do CNPJ: o resumo e as licitações vencidas. O CNPJ vai com os 14 dígitos, sem pontuação.
 
-export function fetchCnpjSummary(cnpj: string, sphere?: CatalogSphere): Promise<CnpjSummary> {
-  const query = sphere ? queryWithCatalogSphere('compact=1', sphere) : 'compact=1';
-  return tendersRequest<CnpjSummary>(`/cnpj/${cnpj}?${query}`);
+export function fetchCnpjSummary(cnpj: string, sphere: CatalogSphere, signal: AbortSignal): Promise<CnpjSummary> {
+  const query = queryWithCatalogSphere('compact=1', sphere);
+  return tendersSummaryRequest<CnpjSummary>(`/cnpj/${cnpj}?${query}`, signal);
 }
 
 export function fetchCnpjPartners(cnpj: string, role: CnpjTab, sphere?: CatalogSphere): Promise<CnpjPartner[]> {

@@ -190,7 +190,7 @@ export function CnpjScreen() {
 
   const summary = useQuery<CnpjSummary, TendersApiError>({
     queryKey: tendersQueryKeys.cnpj(cnpj ?? '', sphere),
-    queryFn: () => fetchCnpjSummary(cnpj ?? '', sphere),
+    queryFn: ({ signal }) => fetchCnpjSummary(cnpj ?? '', sphere, signal),
     enabled: cnpj !== null,
     staleTime: SUMMARY_STALE_MS,
   });

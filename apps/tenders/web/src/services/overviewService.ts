@@ -1,11 +1,11 @@
 import type { DashboardView, DomainLists, ExpiringContractsView } from '../types';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
-import { tendersRequest } from './tendersApi';
+import { tendersRequest, tendersSummaryRequest } from './tendersApi';
 
 // Dashboard e listas de apoio (modalidades, UFs e municípios).
 
-export function fetchDashboard(sphere: CatalogSphere): Promise<DashboardView> {
-  return tendersRequest<DashboardView>(`/dashboard?${queryWithCatalogSphere('', sphere)}`);
+export function fetchDashboard(sphere: CatalogSphere, signal: AbortSignal): Promise<DashboardView> {
+  return tendersSummaryRequest<DashboardView>(`/dashboard?${queryWithCatalogSphere('', sphere)}`, signal);
 }
 
 export interface SearchCoverage {
