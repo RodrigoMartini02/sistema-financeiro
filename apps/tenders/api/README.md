@@ -972,6 +972,7 @@ Origem histórica: migration `0080_licitacoes_assinatura.sql`. Licitações é c
 
 **Como a conta entra:**
 - cadastro pelo login do produto (`POST /api/tenders/auth/register`): exige CNPJ válido, razão social, e-mail e senha de ao menos 8 caracteres; cria usuário titular, conta `empresa` padrão e teste de 15 dias na mesma transação. Nome fantasia e data de abertura são opcionais. O cadastro não pede porte nem tipo jurídico (o antigo "enquadramento"): eles vêm da consulta do CNPJ no Perfil da empresa, e um `enquadramento` enviado por um site antigo é ignorado. Nenhuma conta ou pessoa de Finanças é copiada.
+- preenchimento do cadastro (`POST /api/tenders/auth/company-lookup` com `{ documento }`): recebe um CNPJ válido de 14 dígitos e retorna `legalName`, `tradeName` e `openingDate` a partir da BrasilAPI, a mesma fonte cadastral do Perfil. Nome fantasia e data de abertura podem vir vazios (`null`). A operação é pública e somente de leitura dos dados cadastrais. O limite é de 60 pedidos por minuto por IP visto pela instância, com bloqueio de um minuto após o excedente. Quando a aplicação recebe todos os pedidos pelo mesmo IP de proxy, o limite é compartilhado. Em caso de falha ou de limite atingido, o cadastro aceita preenchimento manual.
 - membros são criados pela equipe da própria conta. Google entra somente com e-mail já cadastrado; bloqueio e inatividade são conferidos no banco a cada requisição.
 - recuperação: código de 6 dígitos válido por 15 minutos, até 3 erros, na tabela `public.codigo_recuperacao`. O código só pode redefinir a senha uma vez.
 

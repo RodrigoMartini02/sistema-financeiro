@@ -57,12 +57,15 @@ export interface DateFieldProps {
   inputStyle?: CSSProperties;
   /** Classes da caixa, para os lugares que usam Tailwind; com elas, a caixa padrão não entra. */
   inputClassName?: string;
+  calendarButtonClassName?: string;
   /** Sem o ícone do calendário: o período tem um só, para as duas datas. */
   hideCalendarButton?: boolean;
   /** Depois de completar a data (ao sair do campo ou escolher no calendário), com o texto final. */
   onCommit?: (text: string) => void;
+  completeOnBlur?: boolean;
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
   id?: string;
+  'aria-describedby'?: string;
 }
 
 /**
@@ -77,7 +80,7 @@ export interface DateFieldProps {
 export function DateField({
   value, onChange, todayIso, label, placeholder = 'dd/mm/aaaa', title, disabled = false, invalid = false,
   emptyFallback = '', required = false, height = 28, inputStyle, inputClassName, hideCalendarButton = false,
-  onCommit, onKeyDown, id,
+  onCommit, onKeyDown, id, calendarButtonClassName, completeOnBlur = true, 'aria-describedby': describedBy,
 }: DateFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -127,7 +130,7 @@ export function DateField({
   }, [value]);
 
   const commit = () => {
-    const completed = hasEmptyDigit(value) ? value : completeBrDate(value, todayIso) || emptyFallback;
+    const completed = !completeOnBlur || hasEmptyDigit(value) ? value : completeBrDate(value, todayIso) || emptyFallback;
     if (completed !== value) onChange(completed);
     onCommit?.(completed);
   };
@@ -151,7 +154,8 @@ export function DateField({
   const iconSize = calendarButtonSize(typeof boxStyle.height === 'number' ? boxStyle.height : height);
 
   return (
-    <div style={{ position: 'relative', minWidth: 0, width: boxStyle.width ?? '100%' }}>
+    <div className={calendarButtonClassName ? 'relative min-w-0 w-full' : undefined}
+      style={calendarButtonClassName ? undefined : { position: 'relative', minWidth: 0, width: boxStyle.width ?? '100%' }}>
       <input
         ref={inputRef}
         id={id}
@@ -167,8 +171,9 @@ export function DateField({
         title={title}
         aria-label={label}
         aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
         className={inputClassName}
-        style={{ ...boxStyle, width: '100%', ...(hideCalendarButton ? {} : { paddingRight: iconSize.button + 3 }) }}
+        style={calendarButtonClassName ? undefined : { ...boxStyle, width: '100%', ...(hideCalendarButton ? {} : { paddingRight: iconSize.button + 3 }) }}
       />
       {!hideCalendarButton && (
         <button
@@ -179,9 +184,10 @@ export function DateField({
           aria-label={`Abrir o calendário: ${label}`}
           aria-haspopup="dialog"
           aria-expanded={calendarOpen}
-          style={{ ...calendarButtonStyle(iconSize.button), color: disabled ? C.placeholder : C.textFaint, cursor: disabled ? 'not-allowed' : 'pointer' }}
+          className={calendarButtonClassName}
+          style={calendarButtonClassName ? undefined : { ...calendarButtonStyle(iconSize.button), color: disabled ? C.placeholder : C.textFaint, cursor: disabled ? 'not-allowed' : 'pointer' }}
         >
-          <CalendarDays size={iconSize.icon} />
+          <CalendarDays size={calendarButtonClassName ? 16 : iconSize.icon} />
         </button>
       )}
       <FloatingPanel
@@ -200,9 +206,13 @@ export function DateField({
           label={label}
           footer={(
             <>
-              <button type="button" onClick={() => pick(isoToBrDate(todayIso))} style={calendarFooterButtonStyle}>Hoje</button>
+              <button type="button" onClick={() => pick(isoToBrDate(todayIso))}
+                className={calendarButtonClassName ? 'min-h-8 rounded px-2 text-xs font-semibold' : undefined}
+                style={calendarButtonClassName ? undefined : calendarFooterButtonStyle}>Hoje</button>
               {!required && !emptyFallback && value && (
-                <button type="button" onClick={() => pick('')} style={{ ...calendarFooterButtonStyle, color: C.textSoft }}>
+                <button type="button" onClick={() => pick('')}
+                  className={calendarButtonClassName ? 'min-h-8 rounded px-2 text-xs font-semibold' : undefined}
+                  style={calendarButtonClassName ? undefined : { ...calendarFooterButtonStyle, color: C.textSoft }}>
                   Limpar
                 </button>
               )}

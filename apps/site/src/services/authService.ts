@@ -32,6 +32,12 @@ export interface CompanyRegistrationInput {
   senha: string;
 }
 
+export interface RegistrationCompanyDetails {
+  legalName: string;
+  tradeName: string | null;
+  openingDate: string | null;
+}
+
 export function resolveAuthApiBase(solution: SiteSolution, { hostname, port }: Pick<Location, 'hostname' | 'port'>, configuredBase?: string): string {
   const base = configuredBase?.trim().replace(/\/+$/, '');
   if (base) return base;
@@ -50,12 +56,19 @@ function authApiBase(solution: SiteSolution, configuredBase?: string): string {
 }
 
 /** Login e recuperação são públicos: não enviam token nem alteram outra sessão ao receber 401. */
-async function postAuth<T>(solution: SiteSolution, action: string, body: object, configuredBase?: string): Promise<T> {
+async function postAuth<T>(
+  solution: SiteSolution,
+  action: string,
+  body: object,
+  configuredBase?: string,
+  options?: Pick<RequestInit, 'signal' | 'credentials'>,
+): Promise<T> {
   const prefix = solution === 'tenders' ? '/tenders/auth' : '/auth';
   const response = await fetch(`${authApiBase(solution, configuredBase)}${prefix}/${action}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    ...options,
   });
 
   let payload: AuthEnvelope<T>;
@@ -68,6 +81,10 @@ async function postAuth<T>(solution: SiteSolution, action: string, body: object,
     throw new Error(payload.message ?? 'Não foi possível concluir a requisição');
   }
   return (payload.data ?? payload) as T;
+}
+
+export function lookupRegistrationCompany(documento: string, signal: AbortSignal) {
+  return postAuth<RegistrationCompanyDetails>('tenders', 'company-lookup', { documento }, undefined, { signal, credentials: 'omit' });
 }
 
 /** Cada formulário usa o mesmo contrato visual com as rotas da sua solução. */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { createAuthAdapter, resolveAuthApiBase } from './authService';
+import { createAuthAdapter, lookupRegistrationCompany, resolveAuthApiBase } from './authService';
 import { saveProductSession, sessionForSolution } from './session';
 
 function memoryStorage(): Storage {
@@ -30,6 +30,24 @@ function browserForTest(context: TestContext) {
     });
   }
 }
+
+test('pré-preenchimento do cadastro envia somente o CNPJ e permite cancelar a consulta', async (context) => {
+  browserForTest(context);
+  sessionForSolution('tenders').setSession('existing-token', { id: 2 });
+  const { signal } = new AbortController();
+  const company = { legalName: 'Empresa de teste', tradeName: null, openingDate: '2020-01-01' };
+  const fetchMock = context.mock.method(globalThis, 'fetch', async (url: string, options?: RequestInit) => {
+    assert.equal(url, '/api/tenders/auth/company-lookup');
+    assert.equal(options?.method, 'POST');
+    assert.equal(options?.signal, signal);
+    assert.equal(options?.credentials, 'omit');
+    assert.equal(new Headers(options?.headers).has('Authorization'), false);
+    assert.deepEqual(JSON.parse(String(options?.body)), { documento: '11222333000181' });
+    return Response.json({ success: true, data: company });
+  });
+  assert.deepEqual(await lookupRegistrationCompany('11222333000181', signal), company);
+  assert.equal(fetchMock.mock.callCount(), 1);
+});
 
 test('login público: cada solução usa sua API sem enviar o token da outra', async (context) => {
   browserForTest(context);

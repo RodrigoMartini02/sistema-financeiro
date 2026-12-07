@@ -2,6 +2,7 @@
 export type AuthOperation =
   | 'login'
   | 'registration'
+  | 'company-lookup'
   | 'forgot-password'
   | 'verify-recovery-code'
   | 'reset-password'

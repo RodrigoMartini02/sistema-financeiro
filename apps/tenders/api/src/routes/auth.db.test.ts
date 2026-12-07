@@ -43,7 +43,7 @@ async function withAuthApi(tx: TendersDb, run: (call: ApiCall) => Promise<void>,
     now: () => new Date(),
     sendRecoveryEmail: options.sendRecoveryEmail ?? (async () => { throw new Error('Unexpected email request in test'); }),
     readGoogleProfile: options.readGoogleProfile ?? (async () => { throw new Error('Unexpected Google request in test'); }),
-  });
+  }, { lookup: async () => { throw new Error('Unexpected company lookup in auth database test'); } });
   app.use('/api/tenders/auth', auth.authRoutes);
   app.get('/api/tenders/admin/probe', auth.authenticate, auth.requireAdmin, (_req, res) => res.json({ success: true }));
   app.get('/api/tenders/probe', auth.authenticate, (req, res) => {

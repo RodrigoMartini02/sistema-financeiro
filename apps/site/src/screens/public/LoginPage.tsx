@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect, useMemo, useRef } from 'react';
+import { Fragment, useState, useEffect, useId, useMemo, useRef } from 'react';
 import { AlertCircle, ArrowLeft, Loader2, RefreshCw } from 'lucide-react';
 import { createAuthAdapter } from '../../services/authService';
 import { saveProductSession } from '../../services/session';
@@ -8,23 +8,25 @@ import { Button } from '@ui/components/button';
 import { IsoDateField } from '@ui/components/DateField';
 import { Field, Input, PasswordInput, Select, ToggleGroup, inputBase } from '@ui/components/form';
 import { TermosModal } from './TermosModal';
+import { TendersRegistrationForm } from './TendersRegistrationForm';
+import './tendersAuthControls.css';
 import { isValidCnpj } from '@ui/utils/brazilDocuments';
 import type { StoredSessionUser } from '@ui/auth/session';
 
 type Mode = 'login' | 'register' | 'forgot' | 'verify' | 'reset';
 
-function GoogleButton({ loading, onClick }: { loading: boolean; onClick: () => void }) {
+function GoogleButton({ loading, onClick, tenders }: { loading: boolean; onClick: () => void; tenders?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={loading}
-      className="site-neon-google-button flex w-full items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 active:bg-slate-100 transition disabled:opacity-50"
+      className={`site-neon-google-button flex w-full items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 active:bg-slate-100 transition disabled:opacity-50 ${tenders ? 'tenders-auth-button tenders-auth-google' : ''}`}
     >
       {loading ? (
         <Loader2 size={18} className="animate-spin text-slate-400" />
       ) : (
-        <svg width="18" height="18" viewBox="0 0 48 48" fill="none">
+        <svg width="18" height="18" viewBox="0 0 48 48" fill="none" aria-hidden="true">
           <path d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.1 7.9 3l5.7-5.7C34.5 6.5 29.5 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.2-.1-2.5-.4-3.5z" fill="#FFC107"/>
           <path d="M6.3 14.7l6.6 4.8C14.7 16.1 19 13 24 13c3.1 0 5.8 1.1 7.9 3l5.7-5.7C34.5 7.5 29.5 5 24 5 16.2 5 9.4 9 6.3 14.7z" fill="#FF3D00"/>
           <path d="M24 44c5.3 0 10.1-2 13.7-5.2l-6.3-5.4C29.5 35.2 26.9 36 24 36c-5.2 0-9.6-3.3-11.3-8H6.3C9.4 35.1 16.2 39 24 39V44z" fill="#4CAF50"/>
@@ -56,15 +58,27 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
+  const [loginFieldErrors, setLoginFieldErrors] = useState({ document: '', password: '' });
+  const [loginDocument, setLoginDocument] = useState('');
   const [success, setSuccess] = useState('');
   const [recoveryEmail, setRecoveryEmail] = useState('');
   const [resendingCode, setResendingCode] = useState(false);
   const [verifiedCode, setVerifiedCode] = useState('');
   const [termosAceitos, setTermosAceitos] = useState(false);
   const [modalTermos, setModalTermos] = useState<'termos' | 'privacidade' | null>(null);
-  const [registerTipo, setRegisterTipo] = useState<'pessoal' | 'empresa'>(isTendersLogin ? 'empresa' : 'pessoal');
+  const [registerTipo, setRegisterTipo] = useState<'pessoal' | 'empresa'>('pessoal');
   const [registerDocumento, setRegisterDocumento] = useState('');
-  const isRegisterCnpj = isTendersLogin || registerTipo === 'empresa';
+  const isRegisterCnpj = registerTipo === 'empresa';
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const id = useId();
+  const documentId = `${id}-login-document`;
+  const passwordId = `${id}-login-password`;
+
+  useEffect(() => {
+    if (isTendersLogin && (mode === 'login' || mode === 'register')) {
+      headingRef.current?.focus();
+    }
+  }, [isTendersLogin, mode]);
 
   const saveSession = (token: string, user: StoredSessionUser) => {
     window.location.href = saveProductSession(solution, token, user);
@@ -124,12 +138,20 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(''); setLoading(true);
+    setLoginFieldErrors({ document: '', password: '' });
     const fd = new FormData(e.currentTarget);
     try {
       const { token, usuario } = await auth.login(fd.get('documento') as string, fd.get('senha') as string);
       saveSession(token, usuario);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao entrar');
+      const message = err instanceof Error ? err.message : 'Erro ao entrar';
+      if (isTendersLogin && message === 'Senha incorreta') {
+        setLoginFieldErrors({ document: '', password: message });
+      } else if (isTendersLogin && (message === 'CPF, CNPJ ou e-mail não cadastrado' || message.endsWith('tem mais de um acesso. Entre com o e-mail.'))) {
+        setLoginFieldErrors({ document: message, password: '' });
+      } else {
+        setError(message);
+      }
     } finally { setLoading(false); }
   };
 
@@ -225,7 +247,12 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
     } finally { setLoading(false); }
   };
 
-  const backToLogin = () => { setMode('login'); setError(''); setSuccess(''); };
+  const backToLogin = () => {
+    setMode('login');
+    setError('');
+    setSuccess('');
+    setLoginFieldErrors({ document: '', password: '' });
+  };
 
   const documentoField = (
     <Field label={isRegisterCnpj ? 'CNPJ' : 'CPF'}>
@@ -242,6 +269,8 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
 
   const textButtonClass = tone === 'light' ? 'site-neon-light-text-button' : 'site-neon-text-button';
   const submitButtonClass = tone === 'light' ? 'site-neon-light-button' : 'site-neon-button';
+  const tendersControl = isTendersLogin && (mode === 'login' || mode === 'register');
+  const loginLinkClass = isTendersLogin ? 'tenders-auth-link' : `${textButtonClass} text-sm text-slate-500 hover:text-brand-600 dark:text-site-textMuted dark:hover:text-site-accent transition-colors`;
 
   // Show full-screen Google loading while processing OAuth callback
   if (googleLoading) {
@@ -254,11 +283,11 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
   }
 
   return (
-    <div>
+    <div className={tendersControl ? 'tenders-auth-controls' : undefined}>
       <p className="text-xs font-semibold uppercase tracking-wide text-brand-600 dark:text-site-accent">Acesso</p>
 
-      {mode === 'login'    && <h2 className="mt-1 text-2xl font-bold text-slate-950 dark:text-site-text">{isTendersLogin ? 'Entrar em Licitações' : 'Entrar no painel'}</h2>}
-      {mode === 'register' && <h2 className="mt-1 text-2xl font-bold text-slate-950 dark:text-site-text">{isTendersLogin ? 'Criar conta em Licitações' : 'Criar conta'}</h2>}
+      {mode === 'login'    && <h2 ref={headingRef} tabIndex={isTendersLogin ? -1 : undefined} className="mt-1 text-2xl font-bold text-slate-950 dark:text-site-text">{isTendersLogin ? 'Entrar em Licitações' : 'Entrar no painel'}</h2>}
+      {mode === 'register' && <h2 ref={headingRef} tabIndex={isTendersLogin ? -1 : undefined} className="mt-1 text-2xl font-bold text-slate-950 dark:text-site-text">{isTendersLogin ? 'Criar conta em Licitações' : 'Criar conta'}</h2>}
       {mode === 'register' && isTendersLogin && (
         <p className="mt-1 text-sm text-slate-500 dark:text-site-textSub">15 dias grátis, sem cartão de crédito.</p>
       )}
@@ -267,7 +296,7 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
       {mode === 'reset'    && <h2 className="mt-1 text-2xl font-bold text-slate-950 dark:text-site-text">Nova senha</h2>}
 
       {error && (
-        <div className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-900/20 dark:text-red-300">
+        <div role={isTendersLogin ? 'alert' : undefined} className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-900/20 dark:text-red-300">
           <AlertCircle size={16} className="mt-0.5 shrink-0" />
           <p>{error}</p>
         </div>
@@ -281,42 +310,73 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
       {/* LOGIN */}
       {mode === 'login' && (
         <div className="mt-4 grid gap-3">
-          <form className="grid gap-3" onSubmit={handleLogin}>
-            <Field label="CPF, CNPJ ou e-mail">
-              <Input name="documento" autoComplete="username" required />
+          <form className={isTendersLogin ? 'grid gap-4' : 'grid gap-3'} onSubmit={handleLogin}>
+            <Field label="CPF, CNPJ ou e-mail" htmlFor={isTendersLogin ? documentId : undefined} error={loginFieldErrors.document}>
+              <Input id={isTendersLogin ? documentId : undefined} name="documento" autoComplete="username" required
+                defaultValue={loginDocument}
+                className={isTendersLogin ? 'tenders-auth-input' : undefined}
+                aria-invalid={loginFieldErrors.document ? true : undefined}
+                aria-describedby={loginFieldErrors.document ? `${documentId}-error` : undefined}
+                onInvalid={isTendersLogin ? () => setLoginFieldErrors((fields) => ({ ...fields, document: 'Informe o CPF, o CNPJ ou o e-mail.' })) : undefined}
+                onChange={isTendersLogin ? () => setLoginFieldErrors((fields) => fields.document ? { ...fields, document: '' } : fields) : undefined} />
             </Field>
-            <Field label="Senha">
-              <PasswordInput name="senha" autoComplete="current-password" required />
+            <Field label="Senha" htmlFor={isTendersLogin ? passwordId : undefined} error={loginFieldErrors.password}>
+              <PasswordInput id={isTendersLogin ? passwordId : undefined} name="senha" autoComplete="current-password" required
+                className={isTendersLogin ? 'tenders-auth-input tenders-auth-input-with-icon' : undefined}
+                toggleClassName={isTendersLogin ? 'tenders-auth-input-action' : undefined}
+                aria-invalid={loginFieldErrors.password ? true : undefined}
+                aria-describedby={loginFieldErrors.password ? `${passwordId}-error` : undefined}
+                onInvalid={isTendersLogin ? () => setLoginFieldErrors((fields) => ({ ...fields, password: 'Informe a senha.' })) : undefined}
+                onChange={isTendersLogin ? () => setLoginFieldErrors((fields) => fields.password ? { ...fields, password: '' } : fields) : undefined} />
             </Field>
-            <Button type="submit" disabled={loading} className={`${submitButtonClass} w-full justify-center`}>
+            <Button type="submit" disabled={loading} className={`${submitButtonClass} w-full justify-center ${isTendersLogin ? 'tenders-auth-button' : ''}`}>
               {loading ? 'Entrando...' : 'Entrar'}
             </Button>
-            <div className="flex items-center justify-between">
-              <button type="button" onClick={() => { setMode('register'); setError(''); }} className={`${textButtonClass} text-sm text-slate-500 hover:text-brand-600 dark:text-site-textMuted dark:hover:text-site-accent transition-colors`}>
+            <div className={isTendersLogin ? 'tenders-auth-links tenders-auth-login-links' : 'flex items-center justify-between'}>
+              <button type="button" onClick={() => { setMode('register'); setError(''); }} className={loginLinkClass}>
                 Criar nova conta
               </button>
-              <button type="button" onClick={() => { setMode('forgot'); setError(''); }} className={`${textButtonClass} ml-auto text-sm text-slate-500 hover:text-brand-600 dark:text-site-textMuted dark:hover:text-site-accent transition-colors`}>
+              <button type="button" onClick={() => { setMode('forgot'); setError(''); }} className={`${loginLinkClass} ml-auto`}>
                 Esqueci minha senha
               </button>
             </div>
           </form>
           <Divider />
-          <GoogleButton loading={googleLoading} onClick={handleGoogleClick} />
+          <GoogleButton loading={googleLoading} onClick={handleGoogleClick} tenders={isTendersLogin} />
         </div>
       )}
 
       {/* REGISTER */}
-      {mode === 'register' && (
+      {mode === 'register' && isTendersLogin && (
+        <div className="mt-4 grid gap-4">
+          <TendersRegistrationForm
+            submitClassName={submitButtonClass}
+            onRegister={async (input) => {
+              const { token, usuario } = await auth.registerCompany(input);
+              saveSession(token, usuario);
+            }}
+            onLogin={(documento) => {
+              setLoginDocument(documento ?? '');
+              backToLogin();
+            }}
+            onTerms={setModalTermos}
+          />
+          <Divider />
+          <GoogleButton loading={googleLoading} onClick={handleGoogleClick} tenders />
+        </div>
+      )}
+
+      {mode === 'register' && !isTendersLogin && (
         <div className="mt-4 grid gap-3">
           <form className="grid gap-3" onSubmit={handleRegister}>
-            {!isTendersLogin && <ToggleGroup
+            <ToggleGroup
               value={registerTipo}
               onChange={(v) => handleRegisterTipoChange(v as 'pessoal' | 'empresa')}
               options={[
                 { value: 'pessoal', label: 'Pessoa Física' },
                 { value: 'empresa', label: 'Pessoa Jurídica' },
               ]}
-            />}
+            />
             {/* Chave por tipo: ao trocar PF/PJ, um campo do outro tipo que caia
                 na mesma posição não herda o que foi digitado. */}
             {isRegisterCnpj ? (
@@ -328,17 +388,14 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
                   <Input name="nome_fantasia" maxLength={150} placeholder="Ex: ABC Stores" />
                 </Field>
                 {documentoField}
-                {/* Licitações não pede o enquadramento: porte e tipo jurídico vêm da consulta do CNPJ no Perfil da empresa. */}
-                {!isTendersLogin && (
-                  <Field label="Enquadramento">
-                    <Select name="enquadramento" defaultValue="">
-                      <option value="">Selecione...</option>
-                      {COMPANY_CLASSIFICATION_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>{option.label} — {option.description}</option>
-                      ))}
-                    </Select>
-                  </Field>
-                )}
+                <Field label="Enquadramento">
+                  <Select name="enquadramento" defaultValue="">
+                    <option value="">Selecione...</option>
+                    {COMPANY_CLASSIFICATION_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label} — {option.description}</option>
+                    ))}
+                  </Select>
+                </Field>
                 <Field label="Data de abertura da empresa">
                   <IsoDateField name="data_abertura" label="Data de abertura da empresa" inputClassName={inputBase} height={32} />
                 </Field>
@@ -453,6 +510,7 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
         open={modalTermos !== null}
         tipo={modalTermos ?? 'termos'}
         onClose={() => setModalTermos(null)}
+        manageFocus={isTendersLogin}
       />
     </div>
   );

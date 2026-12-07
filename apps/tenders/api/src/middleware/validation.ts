@@ -63,10 +63,10 @@ interface AuthRateLimiterOptions {
 }
 
 /**
- * Limite de tentativas das rotas públicas de acesso (login e pedido de código): por IP e documento ou e-mail.
+ * Limite de tentativas das rotas públicas de acesso: por IP, com documento ou e-mail quando informado na configuração.
  * Mais de `maxAttempts` na janela bloqueia por `blockMs`. Em memória: vale por instância do servidor.
  */
-export function authRateLimiter(field: RateLimitField, options: AuthRateLimiterOptions = {}) {
+export function authRateLimiter(field: RateLimitField | null, options: AuthRateLimiterOptions = {}) {
   const loginAttempts = new Map<string, AttemptData>();
   const WINDOW_MS = options.windowMs ?? 15 * 60 * 1000;
   const MAX_ATTEMPTS = options.maxAttempts ?? 5;
@@ -82,7 +82,7 @@ export function authRateLimiter(field: RateLimitField, options: AuthRateLimiterO
 
   return (req: Request, res: Response, next: NextFunction): void => {
     const ip = req.ip ?? req.socket.remoteAddress ?? 'unknown';
-    const key = `${ip}:${rateLimitIdentity(req, field)}`;
+    const key = field ? `${ip}:${rateLimitIdentity(req, field)}` : ip;
     const now = clock();
 
     if (!loginAttempts.has(key)) {

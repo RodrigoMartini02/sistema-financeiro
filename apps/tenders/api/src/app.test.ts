@@ -7,6 +7,7 @@ import { createTendersApp, type TendersAppDependencies } from './app';
 import type { TendersDb } from './collector/database';
 import type { ContractStoreAccess } from './contractStore/reader';
 import { signTendersToken } from './services/authTokens';
+import { CompanyLookupUnavailableError, CompanyNotFoundError, type CompanyLookup } from './services/companyLookup';
 
 const AUTH_CONFIG = { jwtSecret: 'independent-tenders-api-test-secret-over-32-characters', jwtExpiresIn: '7d' };
 
@@ -117,5 +118,59 @@ test('API própria: JSON inválido recebe erro de entrada sem expor o corpo', as
     });
     assert.equal(response.status, 400);
     assert.deepEqual(await response.json(), { success: false, message: 'JSON inválido.' });
+  });
+});
+
+test('consulta do cadastro valida o CNPJ antes da fonte e projeta três campos públicos', async () => {
+  const deps = dependencies();
+  const documents: string[] = [];
+  const cadastral = { legalName: 'Empresa de teste', tradeName: null, openingDate: '2020-01-01' };
+  deps.api.companyLookup = {
+    async lookup(document) {
+      documents.push(document);
+      return { ...cadastral, zipCode: '01000000', legalNature: 'Privada' } as CompanyLookup;
+    },
+  };
+  await withApi(deps, async (url) => {
+    const lookup = (documento: unknown) => fetch(`${url}/api/tenders/auth/company-lookup`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ documento }),
+    });
+    for (const invalid of ['11222333000180', '11.222.333/0001-81', 11222333000181, null]) {
+      assert.equal((await lookup(invalid)).status, 400);
+    }
+    assert.deepEqual(documents, []);
+    const response = await lookup('11222333000181');
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { success: true, data: cadastral });
+    assert.deepEqual(documents, ['11222333000181']);
+  });
+});
+
+test('consulta do cadastro limita pedidos por origem e trata indisponibilidade e CNPJ ausente', async () => {
+  const deps = dependencies();
+  let calls = 0;
+  deps.api.companyLookup = {
+    async lookup() {
+      calls += 1;
+      if (calls === 1) throw new CompanyNotFoundError();
+      throw new CompanyLookupUnavailableError('Detalhe privado da fonte');
+    },
+  };
+  await withApi(deps, async (url) => {
+    const lookup = (documento: string) => fetch(`${url}/api/tenders/auth/company-lookup`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ documento }),
+    });
+    const missing = await lookup('11222333000181');
+    const unavailable = await lookup('11222333000181');
+    assert.equal(missing.status, 404);
+    assert.equal(unavailable.status, 503);
+    assert.deepEqual(await unavailable.json(), { success: false, message: 'A consulta cadastral está indisponível.' });
+    for (let i = 0; i < 58; i++) {
+      const invalid = await lookup(String(i));
+      assert.equal(invalid.status, 400);
+      await invalid.json();
+    }
+    assert.equal((await lookup('11222333000181')).status, 429);
+    assert.equal(calls, 2);
   });
 });

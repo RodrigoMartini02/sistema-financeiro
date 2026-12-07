@@ -23,8 +23,12 @@ Input.displayName = 'Input';
  * no Input: o olhinho só faz sentido em senha, e pôr a lógica no Input
  * genérico obrigaria todo campo de texto a carregar estado que não usa.
  */
-export const PasswordInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
-  ({ className = '', ...props }, ref) => {
+interface PasswordInputProps extends InputHTMLAttributes<HTMLInputElement> {
+  toggleClassName?: string;
+}
+
+export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
+  ({ className = '', toggleClassName, disabled, ...props }, ref) => {
     const [visivel, setVisivel] = useState(false);
     return (
       <div className="relative">
@@ -32,17 +36,18 @@ export const PasswordInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HT
           ref={ref}
           type={visivel ? 'text' : 'password'}
           className={[inputBase, 'pr-9', className].join(' ')}
+          disabled={disabled}
           {...props}
         />
         <button
           type="button"
           onClick={() => setVisivel((v) => !v)}
-          // Fora da ordem de tabulacao: o Tab vai do campo direto para o botao
-          // de enviar, sem parar num controle que so ajuda quem usa o mouse.
-          tabIndex={-1}
+          disabled={disabled}
+          tabIndex={toggleClassName ? undefined : -1}
           aria-label={visivel ? 'Ocultar senha' : 'Mostrar senha'}
+          aria-pressed={visivel}
           title={visivel ? 'Ocultar senha' : 'Mostrar senha'}
-          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 transition-colors hover:text-slate-600 dark:hover:text-slate-300"
+          className={toggleClassName ?? 'absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 transition-colors hover:text-slate-600 dark:hover:text-slate-300'}
         >
           {visivel ? <EyeOff size={15} /> : <Eye size={15} />}
         </button>
@@ -86,17 +91,25 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
 );
 Textarea.displayName = 'Textarea';
 
-interface FieldProps { label: string; error?: string; hint?: string; required?: boolean; children: ReactNode; }
+interface FieldProps {
+  label: string;
+  htmlFor?: string;
+  error?: ReactNode;
+  hint?: string;
+  required?: boolean;
+  children: ReactNode;
+}
 
-export function Field({ label, error, hint, required, children }: FieldProps) {
+export function Field({ label, htmlFor, error, hint, required, children }: FieldProps) {
   return (
     <div className="grid gap-[5px]">
-      <label className="text-[11px] font-semibold text-[#64748b] dark:text-slate-400">
-        {label}{required && <span className="ml-0.5 text-[#dc2626]">*</span>}
+      <label htmlFor={htmlFor} onMouseDown={htmlFor ? (event) => event.preventDefault() : undefined}
+        className="text-[11px] font-semibold text-[#64748b] dark:text-slate-400">
+        {label}{required && <span aria-hidden="true" className="ml-0.5 text-[#dc2626]">*</span>}
       </label>
       {children}
       {hint && !error && <p className="text-[11px] text-[#64748b] dark:text-slate-500">{hint}</p>}
-      {error && <p className="text-[11px] font-medium text-[#dc2626]">{error}</p>}
+      {error && <p id={htmlFor ? `${htmlFor}-error` : undefined} role={htmlFor ? 'alert' : undefined} className="text-[11px] font-medium text-[#dc2626] dark:text-red-300">{error}</p>}
     </div>
   );
 }

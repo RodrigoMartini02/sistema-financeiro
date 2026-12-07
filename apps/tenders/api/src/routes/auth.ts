@@ -3,9 +3,10 @@ import { body } from 'express-validator';
 import { eq } from 'drizzle-orm';
 import { users } from '../db/identity';
 import { createTendersAuthenticate, requireTendersAdmin } from '../middleware/authenticate';
-import { authRateLimiter, validate } from '../middleware/validation';
+import { authRateLimiter, isValidCnpj, validate } from '../middleware/validation';
 import { signTendersToken } from '../services/authTokens';
 import { readCompanyAccountInput } from '../services/companyAccountInput';
+import { CompanyLookupUnavailableError, CompanyNotFoundError, type CompanyLookupSource } from '../services/companyLookup';
 import { signInWithGoogle, signInWithPassword, type SignedInUser } from '../services/login';
 import { issueRecoveryCode, resetPasswordWithCode, verifyRecoveryCode } from '../services/passwordRecovery';
 import { registerCompany } from '../services/registration';
@@ -37,12 +38,35 @@ function sessionBody(user: SignedInUser, token: string) {
  * - `authRoutes` em /api/tenders/auth, público: login, cadastro da empresa, recuperação de senha e Google;
  * - `authenticate` e `requireAdmin` na frente das demais rotas do módulo.
  */
-export function createTendersAuth(deps: TendersAuthDeps): {
+export function createTendersAuth(deps: TendersAuthDeps, companyLookup: CompanyLookupSource): {
   authRoutes: Router;
   authenticate: RequestHandler;
   requireAdmin: RequestHandler;
 } {
   const authRoutes = Router();
+
+  authRoutes.post(
+    '/company-lookup',
+    authRateLimiter(null, { windowMs: 60_000, maxAttempts: 60, blockMs: 60_000 }),
+    authRoute('company-lookup', 'Não foi possível consultar o CNPJ agora.', async (req, res) => {
+      const { documento } = readRecord(req.body, 'Informe um CNPJ válido.');
+      if (typeof documento !== 'string' || !/^\d{14}$/.test(documento) || !isValidCnpj(documento)) {
+        throw new RequestInputError('Informe um CNPJ válido.');
+      }
+      try {
+        const { legalName, tradeName, openingDate } = await companyLookup.lookup(documento);
+        res.json({ success: true, data: { legalName, tradeName, openingDate } });
+      } catch (error) {
+        if (error instanceof CompanyNotFoundError) {
+          throw new RequestInputError('CNPJ não encontrado na fonte cadastral.', 404);
+        }
+        if (error instanceof CompanyLookupUnavailableError) {
+          throw new RequestInputError('A consulta cadastral está indisponível.', 503);
+        }
+        throw error;
+      }
+    }),
+  );
 
   // POST /api/tenders/auth/login { documento (CNPJ, CPF ou e-mail), senha }
   authRoutes.post(

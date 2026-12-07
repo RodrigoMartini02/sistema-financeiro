@@ -9,10 +9,8 @@ import {
 } from '../domains';
 import { isValidIsoDate } from '../utils/requestInput';
 
-// Consulta cadastral do CNPJ para o perfil da empresa (item 1C): busca os dados públicos da Receita na BrasilAPI e os
-// traz nos campos e nas listas do módulo. Só o CNPJ da própria conta é consultado (quem chama passa os 14 dígitos
-// gravados na conta, nunca texto do cliente), e nada do que a fonte devolve fora dos campos abaixo é guardado: o
-// quadro societário (nomes de pessoas), por exemplo, é descartado já na leitura da resposta.
+// Consulta os dados públicos da Receita na BrasilAPI para o Perfil e o cadastro de empresa. A fonte recebe apenas
+// o CNPJ validado. Campos fora do contrato, como o quadro societário, são descartados na leitura da resposta.
 
 /** Endereço da fonte, sem chave. O servidor não precisa de variável de ambiente para usá-la. */
 export const BRASILAPI_CNPJ_URL = 'https://brasilapi.com.br/api/cnpj/v1';
