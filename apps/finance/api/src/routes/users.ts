@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
-import { eq, and, ne, or, ilike } from 'drizzle-orm';
+import { eq, and, ne } from 'drizzle-orm';
 import { db, pool } from '../db/client';
 import { users } from '../db/schema';
 import { authenticate, requireAdmin } from '../middleware/auth';

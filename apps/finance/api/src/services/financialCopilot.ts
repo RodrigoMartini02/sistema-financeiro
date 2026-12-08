@@ -6,7 +6,7 @@ import { db } from '../db/client';
 import { categories, copilotConversations, copilotMessages, expenses, incomes } from '../db/schema';
 import { getTodayIsoInTimezone } from '../utils/date';
 import { effectiveExpenseAmount } from '../utils/expenseAmount';
-import { classifyCopilotMessage, type CopilotIntent } from './aiProvider';
+import type { CopilotIntent } from './aiProvider';
 import { inferDeterministicCopilotIntent, type CopilotIntentHint } from './copilotIntent';
 import { AiUsageLimitError, assertAiUsageWithinLimits, assertVoiceUsageWithinLimits, getActiveAiProvider, recordAiUsage } from './aiIntegrations';
 import { getBudgetOverview, resolveFinancialAccount, type FinancialAccount } from './budgetService';
@@ -14,7 +14,6 @@ import {
   createFinancialAssistantDraft,
   extractAmountFromText,
   extractDateFromText,
-  inferKind,
   inferKindWithOrigin,
   type AssistantAttachmentInput,
   type AssistantDraftContext,

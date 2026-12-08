@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { classifyCategory } from './categoryAI';
 import { extractFinancialInfo, extractTextFromImage, extractTextFromPDF, type FinancialInfo } from './ocrService';
-import { extractPixInfo, readPixQRFromImage, type PixInfo } from './pixReader';
+import { readPixQRFromImage, type PixInfo } from './pixReader';
 import { addDaysToIsoDate, getTodayIsoInTimezone } from '../utils/date';
 
 const MAX_ATTACHMENTS = 3;

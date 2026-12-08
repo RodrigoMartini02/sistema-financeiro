@@ -5,11 +5,8 @@ import { tenderNotices } from '../db/schema';
 import {
   buildNoticeRow,
   closeLocalTestDatabase,
-  createTestAccount,
   databaseTestsSkipReason,
-  insertTestNotice,
   localTestPool,
-  trackNotice,
   withRollback,
 } from './dbTestSupport';
 import { COLLECTOR_LOCK_KEYS, tryAcquireCollectorLock, upsertNoticePage } from './repository';

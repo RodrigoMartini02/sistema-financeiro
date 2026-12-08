@@ -3,7 +3,7 @@
 ## Origem
 
 - Arquivo de especificação: nenhum. A origem é o pedido do usuário na conversa de 26/10/2026 (dashboard de números e gráficos de quantidade, um card por modalidade, exclusão da tela Notificações, renomeações).
-- Substitui a parte do Início do plano `.plans/licitacoes-inicio-painel.md` (já entregue na `main`, commit `b57ab577`): o Início daquele plano é apagado e refeito.
+- Substitui o painel inicial entregue na `main` no commit `b57ab577`.
 - Data do planejamento: `2026-10-26`
 - Classificação: `frontend + backend` (mais documentação). Sem banco de dados e sem infra/deploy.
 

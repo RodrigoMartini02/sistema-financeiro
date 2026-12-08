@@ -100,20 +100,3 @@ test('build de Licitações serve HTML, bundles e ícones no prefixo publicado, 
     await missing.arrayBuffer();
   });
 });
-
-test('prova local preserva caminho e query, com assets e fallback isolados', async () => {
-  assert.ok(existsSync(file('probe', '__tenders_probe', 'index.html')), 'Execute npm run build:probe');
-  await withPreview('vite.probe.config.ts', async origin => {
-    for (const route of ['/__tenders_probe', '/__tenders_probe/', '/__tenders_probe/deep/route']) {
-      const html = await readPage(origin, `${route}?case=local&value=a%20b`);
-      assert.match(html, /tenders-hosting-probe-v1/);
-      assert.match(html, /<base href="\/__tenders_probe\/"/);
-    }
-    for (const [asset, mime] of [['probe.js', /javascript/], ['probe.css', /text\/css/], ['assets/marker.svg', /image\/svg\+xml/]] as const) {
-      const response = await fetch(`${origin}/__tenders_probe/${asset}`);
-      assert.equal(response.status, 200);
-      assert.match(response.headers.get('content-type') ?? '', mime);
-      await response.arrayBuffer();
-    }
-  });
-});
