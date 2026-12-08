@@ -3,7 +3,7 @@ import { History } from 'lucide-react';
 import { EmptyState } from '@ui/components/EmptyState';
 import { getLocalTodayIso } from '@ui/utils/date';
 import { useInfiniteList } from '../hooks/useInfiniteList';
-import { fetchCollectionRuns, fetchCollectionStatus } from '../services/settingsService';
+import { fetchCollectionAlert, fetchCollectionRuns, fetchCollectionStatus } from '../services/settingsService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import type { TendersApiError } from '../services/tendersApiError';
 import type { CollectionRun, CollectionRunStatus, CollectionStatus, Paginated } from '../types';
@@ -25,7 +25,7 @@ import { LoadError, LoadingBlock } from './LoadStates';
 import { Pill, type PillTone } from './Pill';
 import { VirtualCardList } from './VirtualCardList';
 
-// Coleta (titular ou admin): última varredura, últimos lembretes de prazo, os
+// Coleta (superadmin): última varredura, últimos lembretes de prazo, os
 // contratos, os vencedores e os contratos federais (coleta diária ou ciclo e
 // andamento da carga inicial de cada um), todos da rotina diária das 06:00, com o arquivo bruto de cada coleta,
 // próxima execução prevista e o histórico das execuções, com totais e erros.
@@ -396,14 +396,24 @@ export function CollectionPanel() {
   const status = useQuery<CollectionStatus, TendersApiError>({
     queryKey: tendersQueryKeys.collectionStatus, queryFn: fetchCollectionStatus, refetchInterval: 60_000,
   });
-  const failedSweep = status.data?.latestRuns.find((run) => run.type === 'VARREDURA' && run.status === 'FALHA');
+  const alert = useQuery({
+    queryKey: tendersQueryKeys.collectionAlert, queryFn: fetchCollectionAlert, refetchInterval: 60_000, retry: false,
+  });
+  const latestSweep = status.data?.latestRuns.find((run) => run.type === 'VARREDURA');
+  const failedSweepId = alert.isSuccess
+    ? alert.data?.runId
+    : latestSweep?.status === 'FALHA' ? latestSweep.id : undefined;
+  const dailyDelay = alert.data?.dailyDelay;
 
   return (
     <div className="grid grid-cols-1 gap-6">
       <section aria-label="Status da coleta" className="grid grid-cols-1 gap-3">
-        {failedSweep && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/50 dark:bg-amber-900/30 dark:text-amber-100">
-          A última varredura falhou. Consulte a execução {failedSweep.id} no histórico.
-        </p>}
+        {(failedSweepId != null || dailyDelay) && (
+          <div role="alert" className="grid gap-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/50 dark:bg-amber-900/30 dark:text-amber-100">
+            {failedSweepId != null && <p>A última varredura falhou. Consulte a execução {failedSweepId} no histórico.</p>}
+            {dailyDelay && <p>A coleta diária de {formatIsoDateTime(dailyDelay.scheduledAt)} está atrasada.</p>}
+          </div>
+        )}
         {status.isPending ? (
           <LoadingBlock label="Carregando o status da coleta…" />
         ) : status.isError ? (

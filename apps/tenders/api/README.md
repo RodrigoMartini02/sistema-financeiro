@@ -14,7 +14,7 @@ As seções técnicas preservam o histórico da construção do módulo. As migr
 
 ## Operação do Rastreador
 
-- A API verifica as varreduras uma vez por minuto. O coletor registra um sinal a cada 30 segundos durante a varredura. A API marca como falha uma execução que ficou cinco minutos sem sinal ou passou do prazo com um minuto de tolerância. Na transição de versões, a trava da coleta protege varreduras antigas sem heartbeat. O superadmin recebe um aviso na entrada do Rastreador e pode abrir **Configurações → Admin → Coleta** para ver o histórico.
+- A API verifica as varreduras uma vez por minuto. O coletor registra um sinal a cada 30 segundos durante a varredura. A API marca como falha uma execução que ficou cinco minutos sem sinal ou passou do prazo com um minuto de tolerância. Na transição de versões, a trava da coleta protege varreduras antigas sem heartbeat. O superadmin consulta o aviso de falha e o histórico em **Configurações → Admin → Coleta**.
 - A varredura tem até uma hora, respeitando o prazo menor quando chamado pela rotina diária. O timeout das consultas e as travas existentes continuam valendo. O `Server-Timing` informa a duração de dashboard e CNPJ. Os logs medem a inicialização da API, a preparação do acervo e o tempo de espera e execução nas consultas mais lentas ao DuckDB.
 - A coleta continua diária no PC dedicado. `PNCP_INCREMENTAL_CONCURRENCY=2` habilita o piloto de duas páginas simultâneas no incremental de editais. O padrão é sequencial. Nenhum marco de cobertura avança sem paginação verificada e arquivo bruto publicado. Compare duração, janelas completas e avisos de HTTP 429 entre rodadas equivalentes. O cliente espaça o início dos pedidos e respeita `Retry-After` quando a fonte limita o acesso.
 - As migrations `0009_tracker_pipeline.sql` e `0010_tracker_notifications.sql` precedem a publicação de código que usa as novas etapas, preferências e métricas. A API web lê preferências e envia e-mail. O coletor grava as notificações e seus dados de contexto nas tabelas que ele já usa.
@@ -411,7 +411,7 @@ Depois da carga, o Agendador de Tarefas do Windows chama o modo `daily` (por exe
 
 ### Painel local da coleta (Windows)
 
-A tarefa diária criada pelo painel repassa `-ScheduledAt HH:mm` e inclui um disparo no logon. O coletor guarda o horário da rodada e as etapas concluídas no histórico existente. Quando a trava estiver ocupada, espera e tenta novamente dentro do orçamento da rodada. Ao retomar, aproveita os checkpoints e executa as etapas pendentes. Uma rodada concluída do mesmo horário é ignorada. O aviso de atraso fica disponível para o superadmin após o primeiro registro de uma rodada agendada.
+A tarefa diária criada pelo painel repassa `-ScheduledAt HH:mm` e inclui um disparo no logon. O coletor guarda o horário da rodada e as etapas concluídas no histórico existente. Quando a trava estiver ocupada, espera e tenta novamente dentro do orçamento da rodada. Ao retomar, aproveita os checkpoints e executa as etapas pendentes. Uma rodada concluída do mesmo horário é ignorada. Após o primeiro registro de uma rodada agendada, o superadmin pode consultar o aviso de atraso em **Configurações → Admin → Coleta**.
 
 Para atualizar uma tarefa já existente, numa janela autorizada entre rodadas, salve o horário pelo painel atualizado ou acrescente `-ScheduledAt 19:00` (com o horário real de Brasília) e o disparo no logon à tarefa. Preserve os demais argumentos e a exclusão de instâncias simultâneas. A ação manual continua independente da rodada agendada.
 
