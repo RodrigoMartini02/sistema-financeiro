@@ -465,6 +465,12 @@ export interface DashboardView {
   lastRunFailed: boolean;
 }
 
+/** Dados usados na tela inicial de Licitações. */
+export type DashboardMainView = Pick<DashboardView, 'publications' | 'funnel' | 'lastUpdateAt' | 'lastRunFailed'> & {
+  cards: Pick<DashboardView['cards'], 'publishedYesterday' | 'openNow' | 'newToday' | 'closingIn7Days'>;
+  modalities: Array<Pick<ModalityCard, 'id' | 'name' | 'published30Days'>>;
+};
+
 /** Contratos que vencem em 30, 60 e 90 dias (janelas acumuladas), das buscas de contratos ativas e dos favoritos. */
 export interface ExpiringContractsView {
   within30Days: number;

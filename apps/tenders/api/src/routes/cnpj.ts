@@ -3,6 +3,7 @@ import { validate } from '../middleware/validation';
 import { userRateLimiter } from '../middleware/userRateLimiter';
 import { getCnpjSummary, listCnpjPartners, listCnpjWinners } from '../services/cnpjPage';
 import { RequestInputError } from '../utils/requestInput';
+import { createServerTiming } from '../utils/serverTiming';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 import { readCatalogSphere, readPagination } from './requestReaders';
@@ -25,10 +26,10 @@ export function cnpjRoutes(deps: TendersApiDeps): Router {
     '/:cnpj',
     [cnpjParam(), validate],
     tenderRoute('Tender CNPJ summary failed:', 'Não foi possível carregar o CNPJ agora.', async (req, res) => {
-      const start = performance.now();
+      const timing = createServerTiming();
       const coverage = readCatalogSphere(req.query) ?? deps.coverage;
-      const data = await getCnpjSummary({ ...deps, coverage }, String(req.params['cnpj']), req.query['compact'] !== '1');
-      res.set('Server-Timing', `cnpj;dur=${Math.round(performance.now() - start)}`).json({ success: true, data });
+      const data = await getCnpjSummary({ ...deps, coverage }, String(req.params['cnpj']), req.query['compact'] !== '1', timing.measure);
+      res.set('Server-Timing', timing.header('cnpj')).json({ success: true, data });
     }),
   );
 

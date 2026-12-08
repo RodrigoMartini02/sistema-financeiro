@@ -5,12 +5,12 @@ import { tendersRequest, tendersSummaryRequest } from './tendersApi';
 // Concorrentes monitorados da pessoa na conta (plano .plans/licitacoes-4-concorrentes-monitorados.md). A lista é só do
 // Postgres; os números de cada concorrente vêm do armazém de contratos e podem responder "atualizando" (503).
 
-export function fetchCompetitors(): Promise<CompetitorList> {
-  return tendersRequest<CompetitorList>('/competitors');
+export function fetchCompetitors(signal?: AbortSignal): Promise<CompetitorList> {
+  return tendersRequest<CompetitorList>('/competitors', { signal });
 }
 
-export function fetchCompetitorSummaries(sphere: CatalogSphere): Promise<CompetitorSummaryList> {
-  return tendersRequest<CompetitorSummaryList>(`/competitors/summary?${queryWithCatalogSphere('', sphere)}`);
+export function fetchCompetitorSummaries(sphere: CatalogSphere, signal?: AbortSignal): Promise<CompetitorSummaryList> {
+  return tendersRequest<CompetitorSummaryList>(`/competitors/summary?${queryWithCatalogSphere('', sphere)}`, { signal });
 }
 
 /** Idempotente: quem já acompanha o CNPJ continua como está. */

@@ -13,7 +13,9 @@ import {
   type StoreCoverage,
 } from '../contractStore/cnpjQueries';
 import type { ContractStoreAccess } from '../contractStore/reader';
+import { createStoreRevisionCache } from '../contractStore/revisionCache';
 import { queryWinnerCount, queryWinnerList, queryWinnerSummary, type WinnerSummary } from '../contractStore/winnerQueries';
+import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 import { toBrasiliaIso } from './dates';
 import { openCondition, searchedNotice, type Paginated } from './noticeSearch';
 import { findNotices, purchaseLink } from './winnerLinks';
@@ -105,8 +107,23 @@ function winnersBlock(summary: WinnerSummary): CnpjWinners {
 
 const partnerItems = (partners: ContractPartner[]): CnpjPartner[] => partners.map((partner) => ({ ...partner, totalValue: toNumber(partner.totalValue) }));
 
-/** A cobertura só muda quando o armazém publica; fica guardada por armazém e por publicação (a conta varre uma coluna). */
-const coverageCache = new WeakMap<ContractStoreAccess, { revision: string; scope?: TenderReadScope; coverage: StoreCoverage }>();
+const coverageCache = createStoreRevisionCache<StoreCoverage>();
+const contractProfileCache = createStoreRevisionCache<Awaited<ReturnType<typeof readContractProfile>>>();
+
+function readContractProfile(deps: CnpjPageDeps, cnpj: string, today: string, includePartners: boolean) {
+  return deps.contractStore.query(async (connection) => {
+    const supplierContracts = await queryContractsAsSupplier(connection, cnpj, today, deps.coverage);
+    const winners = await queryWinnerSummary(connection, cnpj);
+    const topAgencies = includePartners && supplierContracts.total > 0
+      ? await queryTopAgenciesByContracts(connection, cnpj, undefined, deps.coverage) : [];
+    const agencyContracts = await queryContractsAsAgency(connection, cnpj, today, deps.coverage);
+    const topSuppliers = includePartners && agencyContracts.total > 0
+      ? await queryTopSuppliersOfAgency(connection, cnpj, undefined, deps.coverage) : [];
+    const coverage = await coverageCache(deps.contractStore, deps.coverage ?? 'national',
+      () => queryStoreCoverage(connection, deps.coverage));
+    return { supplierContracts, winners, topAgencies, agencyContracts, topSuppliers, coverage };
+  });
+}
 
 /** Editais abertos do órgão e o nome dele no edital mais recente, no Postgres. */
 async function readNotices(db: TendersDb, cnpj: string, coverage?: TenderReadScope): Promise<{ openNotices: number; name: string | null }> {
@@ -124,26 +141,14 @@ async function readNotices(db: TendersDb, cnpj: string, coverage?: TenderReadSco
  * O resumo de um CNPJ válido (a rota confere os dígitos). CNPJ sem nenhum dado volta com os dois blocos nulos e a
  * cobertura, para a tela dizer "sem registros" e até quando os dados vão.
  */
-export async function getCnpjSummary(deps: CnpjPageDeps, cnpj: string, includePartners = true): Promise<CnpjSummary> {
+export async function getCnpjSummary(
+  deps: CnpjPageDeps, cnpj: string, includePartners = true, measure: MeasureRead = untimedRead,
+): Promise<CnpjSummary> {
   const today = brasiliaDate(deps.now());
+  const key = JSON.stringify([cnpj, deps.coverage, today, includePartners]);
   const [store, notices] = await Promise.all([
-    deps.contractStore.query(async (connection) => {
-      // Em sequência, numa vaga só da fila do leitor (o limite de tempo vale para o conjunto).
-      const supplierContracts = await queryContractsAsSupplier(connection, cnpj, today, deps.coverage);
-      const winners = await queryWinnerSummary(connection, cnpj);
-      const topAgencies = includePartners && supplierContracts.total > 0 ? await queryTopAgenciesByContracts(connection, cnpj, undefined, deps.coverage) : [];
-      const agencyContracts = await queryContractsAsAgency(connection, cnpj, today, deps.coverage);
-      const topSuppliers = includePartners && agencyContracts.total > 0 ? await queryTopSuppliersOfAgency(connection, cnpj, undefined, deps.coverage) : [];
-      const revision = deps.contractStore.status().revision;
-      const cached = coverageCache.get(deps.contractStore);
-      const coverage = cached && revision !== null && cached.revision === revision && cached.scope === deps.coverage
-        ? cached.coverage : await queryStoreCoverage(connection, deps.coverage);
-      if (revision !== null) {
-        coverageCache.set(deps.contractStore, { revision, scope: deps.coverage, coverage });
-      }
-      return { supplierContracts, winners, topAgencies, agencyContracts, topSuppliers, coverage };
-    }),
-    readNotices(deps.db, cnpj, deps.coverage),
+    measure('archive', () => contractProfileCache(deps.contractStore, key, () => readContractProfile(deps, cnpj, today, includePartners))),
+    measure('notices', () => readNotices(deps.db, cnpj, deps.coverage)),
   ]);
 
   const { supplierContracts, winners, agencyContracts } = store;

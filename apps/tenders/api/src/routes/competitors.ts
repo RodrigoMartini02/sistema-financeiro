@@ -5,6 +5,7 @@ import { userRateLimiter } from '../middleware/userRateLimiter';
 import { addCompetitor, listCompetitors, listSuggestedCompetitors, readCompetitorSummaries, readCompetitorTrends,
   removeCompetitor, searchCompetitorSuppliers, updateCompetitor } from '../services/competitors';
 import { RequestInputError } from '../utils/requestInput';
+import { createServerTiming } from '../utils/serverTiming';
 import { CNPJ_RATE_LIMIT } from './cnpj';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
@@ -29,7 +30,9 @@ export function competitorRoutes(deps: TendersApiDeps): Router {
   router.get(
     '/',
     tenderRoute('Tender competitors list failed:', 'Não foi possível carregar os concorrentes agora.', async (req, res) => {
-      res.json({ success: true, data: await listCompetitors(deps.db, requesterOf(req)) });
+      const timing = createServerTiming();
+      const data = await listCompetitors(deps.db, requesterOf(req));
+      res.set('Server-Timing', timing.header('competitors')).json({ success: true, data });
     }),
   );
 
@@ -39,7 +42,9 @@ export function competitorRoutes(deps: TendersApiDeps): Router {
     summaryLimiter,
     tenderRoute('Tender competitors summary failed:', 'Não foi possível carregar os números dos concorrentes agora.', async (req, res) => {
       const coverage = readCatalogSphere(req.query) ?? deps.coverage;
-      res.json({ success: true, data: await readCompetitorSummaries({ ...deps, coverage }, requesterOf(req)) });
+      const timing = createServerTiming();
+      const data = await readCompetitorSummaries({ ...deps, coverage }, requesterOf(req), timing.measure);
+      res.set('Server-Timing', timing.header('competitor-summary')).json({ success: true, data });
     }),
   );
 
@@ -63,8 +68,9 @@ export function competitorRoutes(deps: TendersApiDeps): Router {
   router.get('/:cnpj/trends', summaryLimiter, [cnpjParam(), validate],
     tenderRoute('Competitor trends failed:', 'Não foi possível carregar a evolução do concorrente.', async (req, res) => {
       const coverage = readCatalogSphere(req.query) ?? deps.coverage;
+      const timing = createServerTiming();
       const data = await readCompetitorTrends({ ...deps, coverage }, String(req.params['cnpj']));
-      res.json({ success: true, data });
+      res.set('Server-Timing', timing.header('competitor-trends')).json({ success: true, data });
     }));
 
   router.post(

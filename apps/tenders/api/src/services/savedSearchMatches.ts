@@ -77,21 +77,35 @@ export interface OpenMatchesSummary {
   openByState: Array<{ state: string; count: number }>;
 }
 
-/** Resumo do painel pelas buscas salvas ativas do usuário na conta. */
-export async function summarizeOpenMatches(db: TendersDb, accountId: number, userId: number, coverage?: TenderReadScope): Promise<OpenMatchesSummary> {
-  const result = await db.execute<{ new_today: string; open_by_state: Array<{ state: string; count: number }> }>(sql`
+function matchedOpenNotices(accountId: number, userId: number, condition: SQL): SQL {
+  return sql`
     WITH buscas AS MATERIALIZED (${searchesWithQueries({ accountId, userId, onlyActive: true })}),
     casados AS (
       SELECT DISTINCT m.id, m.uf, m.primeira_coleta_em
         FROM buscas bs
         CROSS JOIN LATERAL (
           SELECT e.id, e.uf, e.primeira_coleta_em FROM licitacoes.edital e
-           WHERE bs.consulta IS NOT NULL AND e.busca_tsv @@ bs.consulta AND ${matchesSearch(coverage)}
+           WHERE bs.consulta IS NOT NULL AND e.busca_tsv @@ bs.consulta AND ${condition}
           UNION ALL
           SELECT e.id, e.uf, e.primeira_coleta_em FROM licitacoes.edital e
-           WHERE bs.consulta IS NULL AND ${matchesSearch(coverage)}
+           WHERE bs.consulta IS NULL AND ${condition}
         ) m
-    )
+    )`;
+}
+
+/** A contagem exibida no Início só precisa comparar editais coletados hoje com as buscas. */
+export async function countNewOpenMatches(db: TendersDb, accountId: number, userId: number, coverage?: TenderReadScope): Promise<number> {
+  const condition = sql`${FIRST_COLLECTION_TODAY} AND ${matchesSearch(coverage)}`;
+  const result = await db.execute<{ total: string }>(sql`
+    ${matchedOpenNotices(accountId, userId, condition)}
+    SELECT count(*) AS total FROM casados`);
+  return Number(result.rows[0]?.total ?? 0);
+}
+
+/** Resumo do painel pelas buscas salvas ativas do usuário na conta. */
+export async function summarizeOpenMatches(db: TendersDb, accountId: number, userId: number, coverage?: TenderReadScope): Promise<OpenMatchesSummary> {
+  const result = await db.execute<{ new_today: string; open_by_state: Array<{ state: string; count: number }> }>(sql`
+    ${matchedOpenNotices(accountId, userId, matchesSearch(coverage))}
     SELECT
       (SELECT count(*) FROM casados
         WHERE primeira_coleta_em >= date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo'

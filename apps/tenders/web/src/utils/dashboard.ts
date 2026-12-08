@@ -1,4 +1,4 @@
-import type { DashboardView, ExpiringContractsView, ModalityCard } from '../types';
+import type { DashboardMainView, DashboardView, ExpiringContractsView, ModalityCard } from '../types';
 import { cnpjLinkPath } from './cnpj';
 import { addDaysToIsoDate, formatIsoDate } from './dates';
 import { formatCnpj } from './labels';
@@ -98,7 +98,7 @@ export function coverageNote(coverageSince: string | null, firstDay: string): st
 
 /** As barras de publicações por dia (30 dias até ontem) ou por mês (12 meses até o corrente), empilhadas por modalidade. */
 export function buildPublicationChart(
-  view: Pick<DashboardView, 'modalities' | 'publications'>,
+  view: Pick<DashboardMainView, 'modalities' | 'publications'>,
   period: PublicationPeriod,
 ): PublicationChart {
   const points =

@@ -2,8 +2,8 @@ import type { DuckDBConnection } from '@duckdb/node-api';
 import { requireCnpjFormat } from '../cnpj';
 import { SqlParameters, activeContractCondition, contractCriteriaCondition, type PhrasedContractCriteria } from './criteria';
 import { addCalendarDays } from '../collector/dates';
-import { MUNICIPAL_SPHERE, sphereForScope, type TenderReadScope } from '../config/coverage';
-import { contractCoverageCondition, integerOf, sqlLiteral, textOrNull } from './duckdb';
+import type { TenderReadScope } from '../config/coverage';
+import { contractCoverageCondition, integerOf, sqlLiteral, supplierContractDataset, textOrNull } from './duckdb';
 import { isContractKey } from './layout';
 
 // Consultas do armazém para os concorrentes monitorados (plano .plans/licitacoes-4-concorrentes-monitorados.md): o
@@ -63,7 +63,7 @@ export async function queryCompetitorSummaries(
             count(*) FILTER (WHERE ${recent})::INTEGER AS recentes,
             max(data_publicacao_pncp) AS ultima,
             arg_max(fornecedor_nome, data_publicacao_pncp) AS nome
-       FROM ${sphereForScope(coverage) === MUNICIPAL_SPHERE ? 'contratos' : 'fornecedor'}
+       FROM ${supplierContractDataset(coverage)}
       WHERE fornecedor_documento IN (${cnpjLiterals(cnpjs)}) AND ${contractCoverageCondition(coverage)}
       GROUP BY fornecedor_documento`,
     params.values,
@@ -105,7 +105,7 @@ export async function querySuppliers(
 export async function queryCompetitorTrends(connection: DuckDBConnection, cnpj: string, since: string, coverage?: TenderReadScope) {
   const result = await connection.runAndReadAll(
     `SELECT grouping(uf) = 0 AS por_uf, uf, substr(data_publicacao_pncp, 1, 7) AS mes, count(*)::INTEGER AS contratos
-       FROM ${sphereForScope(coverage) === MUNICIPAL_SPHERE ? 'contratos' : 'fornecedor'}
+       FROM ${supplierContractDataset(coverage)}
       WHERE fornecedor_documento IN (${cnpjLiterals([cnpj])}) AND ${contractCoverageCondition(coverage)}
       GROUP BY GROUPING SETS ((uf), (substr(data_publicacao_pncp, 1, 7)))`,
   );
@@ -151,7 +151,7 @@ export async function queryContractsPublishedSince(
   const result = await connection.runAndReadAll(
     `SELECT numero_controle_pncp AS chave, objeto, fornecedor_documento AS cnpj, fornecedor_nome AS nome,
             orgao_razao_social AS orgao, uf, valor_global, substr(data_publicacao_pncp, 1, 10) AS dia
-       FROM ${sphereForScope(coverage) === MUNICIPAL_SPHERE ? 'contratos' : 'fornecedor'}
+       FROM ${supplierContractDataset(coverage)}
       WHERE fornecedor_documento IN (${cnpjLiterals(cnpjs)}) AND data_publicacao_pncp >= ${since}
         AND ${contractCoverageCondition(coverage)}
       ORDER BY fornecedor_documento, data_publicacao_pncp, numero_controle_pncp`,

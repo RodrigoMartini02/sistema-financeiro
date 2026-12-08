@@ -4,10 +4,11 @@ import type { TendersDb } from '../collector/database';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import { tenderFavorites, tenderTrackingHistory, tenderTrackings } from '../db/schema';
 import { TENDER_MODALITIES } from '../domains';
+import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 import { readLastDataUpdate } from './collectionOverview';
-import { DAILY_DAYS, readMarket, type CountsByModality, type MarketView } from './dashboardMarket';
+import { DAILY_DAYS, readMarket, readMarketCore, type CountsByModality, type MarketCoreView, type MarketView } from './dashboardMarket';
 import { openCondition, searchedNotice, startOfBrasiliaDay } from './noticeSearch';
-import { summarizeOpenMatches } from './savedSearchMatches';
+import { countNewOpenMatches, summarizeOpenMatches } from './savedSearchMatches';
 
 // Dashboard do módulo (escopo, seção 9.4, e plano .plans/licitacoes-dashboard-gestao.md): só quantidades.
 // - da base de editais inteira (dashboardMarket.ts): publicações por dia, mês e modalidade, abertos, esfera e órgãos;
@@ -65,6 +66,11 @@ export interface DashboardView {
   lastUpdateAt: string | null;
   lastRunFailed: boolean;
 }
+
+export type DashboardMainView = Pick<DashboardView, 'publications' | 'funnel' | 'lastUpdateAt' | 'lastRunFailed'> & {
+  cards: Pick<DashboardView['cards'], 'publishedYesterday' | 'openNow' | 'newToday' | 'closingIn7Days'>;
+  modalities: Array<Pick<ModalityCard, 'id' | 'name' | 'published30Days'>>;
+};
 
 interface TrackingByModality {
   modalityId: number | null;
@@ -168,7 +174,7 @@ function countOf(counts: CountsByModality, modalityId: number): number {
 }
 
 /** Um card por modalidade que a base tem: com publicação nos últimos 12 meses, edital aberto ou acompanhamento da conta. */
-export function buildModalityCards(market: MarketView, trackings: readonly TrackingByModality[]): ModalityCard[] {
+export function buildModalityCards(market: MarketCoreView, trackings: readonly TrackingByModality[]): ModalityCard[] {
   const ids = new Set<number>();
   for (const point of [...market.publications.daily, ...market.publications.monthly]) {
     Object.keys(point.byModality).forEach((id) => ids.add(Number(id)));
@@ -194,6 +200,32 @@ export function buildModalityCards(market: MarketView, trackings: readonly Track
         daily,
       };
     });
+}
+
+export async function readDashboardMain(
+  db: TendersDb, requester: Requester, now: Date, coverage?: TenderReadScope, measure: MeasureRead = untimedRead,
+): Promise<DashboardMainView> {
+  const today = brasiliaDate(now);
+  const [market, funnel, newToday, lastUpdate, closingIn7Days] = await Promise.all([
+    measure('market', () => readMarketCore(db, now, coverage)),
+    measure('funnel', () => readFunnel(db, requester.accountId, coverage)),
+    measure('saved-searches', () => countNewOpenMatches(db, requester.accountId, requester.userId, coverage)),
+    measure('last-update', () => readLastDataUpdate(db, coverage)),
+    measure('deadlines', () => readUpcomingPipelineCount(db, requester, today, coverage)),
+  ]);
+  return {
+    cards: {
+      publishedYesterday: sum(Object.values(market.publications.daily.at(-1)?.byModality ?? {})),
+      openNow: market.open.total,
+      newToday,
+      closingIn7Days,
+    },
+    modalities: buildModalityCards(market, []).map(({ id, name, published30Days }) => ({ id, name, published30Days })),
+    publications: market.publications,
+    funnel,
+    lastUpdateAt: lastUpdate.lastUpdateAt,
+    lastRunFailed: lastUpdate.lastRunFailed,
+  };
 }
 
 export async function readDashboard(db: TendersDb, requester: Requester, now: Date, coverage?: TenderReadScope): Promise<DashboardView> {

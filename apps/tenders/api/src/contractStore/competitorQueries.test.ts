@@ -69,6 +69,19 @@ test('resumo municipal aplica ao fornecedor o mesmo recorte usado nos avisos', a
   assert.equal(summary?.lastPublishedAt, '2026-10-18T09:00:00');
 });
 
+test('indicadores, tendências e publicações dos concorrentes respeitam as esferas federal e estadual', async () => {
+  await store.reader.query(async (connection) => {
+    const federal = await queryCompetitorSummaries(connection, [ALFA, BETA], TODAY, day(-30), 'F');
+    assert.deepEqual(federal.map(({ cnpj, total }) => [cnpj, total]), [[ALFA, 1]]);
+    assert.deepEqual(await queryCompetitorSummaries(connection, [ALFA, BETA], TODAY, day(-30), 'E'), []);
+    const trends = await queryCompetitorTrends(connection, ALFA, '2026-09', 'F');
+    assert.deepEqual(trends.byMonth, [{ label: '2026-10', count: 1 }]);
+    assert.deepEqual(await queryCompetitorTrends(connection, ALFA, '2026-09', 'E'), { byState: [], byMonth: [] });
+    const recent = await queryContractsPublishedSince(connection, [ALFA], '2026-10-18', 'F');
+    assert.deepEqual(recent.map(({ controlNumber }) => controlNumber), [FEDERAL_KEY]);
+  });
+});
+
 test('resumo: a janela dos recentes é de `recentSince` em diante, o dia inteiro', async () => {
   const recent = async (since: string) => (await summaries([ALFA], since))[0]?.recent;
   assert.equal(await recent('2026-10-19'), 1, 'só o federal, de 12:00 do dia 19');

@@ -25,7 +25,7 @@ import type { ContractDetail } from '../services/contractDetail';
 import type { ContractSavedSearchView } from '../services/contractSavedSearches';
 import type { ContractListItem } from '../services/contractSearch';
 import { addAccountMember, testCnpj, testCpf, uniqueToken } from '../services/apiTestSupport';
-import type { DashboardView } from '../services/dashboard';
+import type { DashboardMainView, DashboardView } from '../services/dashboard';
 import type { ExpiringContractsView } from '../services/dashboardContracts';
 import type { DomainLists } from '../services/domainLists';
 import type { NoticeDetail, TrackingHistoryEntry } from '../services/noticeDetail';
@@ -388,6 +388,14 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         const dashboard = await call<DashboardView>('GET', '/api/tenders/dashboard', { as });
         assert.equal(dashboard.status, 200);
         assert.equal(dashboard.body.data.cards.participating, 1);
+        const compact = await call<DashboardMainView>('GET', '/api/tenders/dashboard?compact=1', { as });
+        assert.equal(compact.status, 200);
+        for (const card of ['publishedYesterday', 'openNow', 'newToday', 'closingIn7Days'] as const) {
+          assert.equal(compact.body.data.cards[card], dashboard.body.data.cards[card]);
+        }
+        assert.deepEqual(compact.body.data.publications, dashboard.body.data.publications);
+        assert.deepEqual(compact.body.data.funnel, dashboard.body.data.funnel);
+        assert.equal('deadlineLoad' in compact.body.data, false);
 
         const domains = await call<DomainLists>('GET', '/api/tenders/domains', { as });
         assert.equal(domains.status, 200);

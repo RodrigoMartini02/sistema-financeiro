@@ -8,11 +8,12 @@ import { validate } from '../middleware/validation';
 import { userRateLimiter } from '../middleware/userRateLimiter';
 import { requireTenderPlatformAdmin, tenderAccessOf } from '../middleware/tenderAccess';
 import { listCollectionRuns, readCollectionOverview } from '../services/collectionOverview';
-import { readDashboard } from '../services/dashboard';
+import { readDashboard, readDashboardMain } from '../services/dashboard';
 import { readExpiringContracts } from '../services/dashboardContracts';
 import { readDomainLists } from '../services/domainLists';
 import { readSearchCoverage } from '../services/searchCoverage';
 import { readSubscription } from '../services/subscription';
+import { createServerTiming } from '../utils/serverTiming';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 import { readCatalogSphere, readPagination } from './requestReaders';
@@ -46,9 +47,12 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
     tenderRoute('Tender dashboard failed:', 'Não foi possível carregar o painel agora.', async (req, res) => {
       const access = tenderAccessOf(req);
       const scope = readCatalogSphere(req.query) ?? deps.coverage;
-      const start = performance.now();
-      const data = await readDashboard(deps.db, { accountId: access.account.id, userId: access.userId }, deps.now(), scope);
-      res.set('Server-Timing', `dashboard;dur=${Math.round(performance.now() - start)}`).json({ success: true, data });
+      const timing = createServerTiming();
+      const requester = { accountId: access.account.id, userId: access.userId };
+      const data = req.query['compact'] === '1'
+        ? await readDashboardMain(deps.db, requester, deps.now(), scope, timing.measure)
+        : await readDashboard(deps.db, requester, deps.now(), scope);
+      res.set('Server-Timing', timing.header('dashboard')).json({ success: true, data });
     }),
   );
 

@@ -86,7 +86,7 @@ export function CompetitorsScreen() {
   const list = useCompetitors();
   const items = list.data?.items ?? [];
   const limit = list.data?.limit ?? 30;
-  const summaries = useCompetitorSummaries(sphere, items.length > 0);
+  const summaries = useCompetitorSummaries(sphere, list.data?.items.length !== 0);
   const confirm = useConfirm();
   const remove = useRemoveCompetitor();
   const patch = usePatchCompetitor();

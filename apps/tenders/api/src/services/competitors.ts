@@ -6,8 +6,10 @@ import { queryCompetitorSummaries, queryCompetitorTrends, querySuppliers } from 
 import { phraseContractCriteria } from '../contractStore/criteria';
 import { postgresSearchPhrases } from '../contractStore/textSearch';
 import type { ContractStoreAccess } from '../contractStore/reader';
+import { createStoreRevisionCache } from '../contractStore/revisionCache';
 import { tenderCompetitors } from '../db/schema';
 import { RequestInputError } from '../utils/requestInput';
+import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 import { toBrasiliaIso } from './dates';
 import type { SearchRequester } from './noticeSearch';
 import { listDefaultContractTerms } from './contractSavedSearches';
@@ -63,6 +65,9 @@ export interface CompetitorSummaryDeps {
   now: () => Date;
   coverage?: TenderReadScope;
 }
+
+const summaryCache = createStoreRevisionCache<Awaited<ReturnType<typeof queryCompetitorSummaries>>>();
+const trendsCache = createStoreRevisionCache<Awaited<ReturnType<typeof queryCompetitorTrends>>>();
 
 type CompetitorRow = typeof tenderCompetitors.$inferSelect;
 
@@ -177,19 +182,22 @@ export async function removeCompetitor(db: TendersDb, requester: SearchRequester
 export async function readCompetitorSummaries(
   deps: CompetitorSummaryDeps,
   requester: SearchRequester,
+  measure: MeasureRead = untimedRead,
 ): Promise<{ items: CompetitorSummaryView[] }> {
-  const rows = await deps.db
+  const rows = await measure('followed', async () => deps.db
     .select({ cnpj: tenderCompetitors.cnpj })
     .from(tenderCompetitors)
     .where(ownedBy(requester))
-    .orderBy(asc(tenderCompetitors.nickname), asc(tenderCompetitors.cnpj));
+    .orderBy(asc(tenderCompetitors.nickname), asc(tenderCompetitors.cnpj)));
   const cnpjs = rows.map((row) => row.cnpj);
   if (cnpjs.length === 0) {
     return { items: [] };
   }
   const today = brasiliaDate(deps.now());
   const recentSince = addCalendarDays(today, -COMPETITOR_RECENT_DAYS);
-  const found = await deps.contractStore.query((connection) => queryCompetitorSummaries(connection, cnpjs, today, recentSince, deps.coverage));
+  const key = JSON.stringify([requester.accountId, requester.userId, deps.coverage, today, [...cnpjs].sort()]);
+  const found = await measure('archive', () => summaryCache(deps.contractStore, key,
+    () => deps.contractStore.query((connection) => queryCompetitorSummaries(connection, cnpjs, today, recentSince, deps.coverage))));
   const byCnpj = new Map(found.map((summary) => [summary.cnpj, summary]));
   return {
     items: cnpjs.map((cnpj) => {
@@ -227,5 +235,7 @@ export async function readCompetitorTrends(deps: CompetitorSummaryDeps, cnpj: st
   const today = brasiliaDate(deps.now());
   const [year, month] = today.split('-').map(Number);
   const since = new Date(Date.UTC(year!, month! - 12, 1)).toISOString().slice(0, 7);
-  return deps.contractStore.query((connection) => queryCompetitorTrends(connection, cnpj, since, deps.coverage));
+  const key = JSON.stringify([cnpj, deps.coverage, since]);
+  return trendsCache(deps.contractStore, key,
+    () => deps.contractStore.query((connection) => queryCompetitorTrends(connection, cnpj, since, deps.coverage)));
 }

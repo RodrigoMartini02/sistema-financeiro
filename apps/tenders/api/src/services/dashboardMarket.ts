@@ -54,7 +54,7 @@ export interface TopAgency {
   count: number;
 }
 
-export interface MarketView {
+export interface MarketCoreView {
   publications: {
     /** Os últimos 30 dias, até ontem, do mais antigo ao mais novo, sem dia faltando. */
     daily: DailyPublications[];
@@ -64,6 +64,9 @@ export interface MarketView {
     coverageSince: string | null;
   };
   open: { total: number; byModality: CountsByModality; bySphere: OpenBySphere[] };
+}
+
+export interface MarketView extends MarketCoreView {
   /** Órgãos com mais editais publicados nos últimos 30 dias. */
   topAgencies: TopAgency[];
 }
@@ -128,7 +131,7 @@ async function readPublicationRows(db: TendersDb, today: string, coverage?: Tend
   return rows.flatMap((row) => (row.modalityId === null ? [] : [{ day: row.day, modalityId: row.modalityId, total: row.total }]));
 }
 
-async function readOpen(db: TendersDb, coverage?: TenderReadScope): Promise<MarketView['open']> {
+async function readOpen(db: TendersDb, coverage?: TenderReadScope): Promise<MarketCoreView['open']> {
   const rows = await db
     .select({ modalityId: searchedNotice.modalityId, sphere: searchedNotice.governmentSphere, total: count() })
     .from(searchedNotice)
@@ -181,13 +184,15 @@ async function readCoverageSince(db: TendersDb, coverage?: TenderReadScope): Pro
 }
 
 const MARKET_TTL_MS = 5 * 60_000;
-const marketCache = new WeakMap<TendersDb, Map<TenderReadScope | undefined, {
+interface MarketCacheEntry {
   day: string;
   expiresAt: number;
-  value: Promise<MarketView>;
-}>>();
+  core: Promise<MarketCoreView>;
+  topAgencies?: Promise<TopAgency[]>;
+}
+const marketCache = new WeakMap<TendersDb, Map<TenderReadScope | undefined, MarketCacheEntry>>();
 
-export function readMarket(db: TendersDb, now: Date, coverage?: TenderReadScope): Promise<MarketView> {
+function marketEntry(db: TendersDb, now: Date, coverage?: TenderReadScope): MarketCacheEntry {
   const day = brasiliaDate(now);
   let entries = marketCache.get(db);
   if (!entries) {
@@ -195,27 +200,40 @@ export function readMarket(db: TendersDb, now: Date, coverage?: TenderReadScope)
     marketCache.set(db, entries);
   }
   const cached = entries.get(coverage);
-  if (cached?.day === day && cached.expiresAt > now.getTime()) return cached.value;
-  const value = loadMarket(db, day, coverage);
-  const entry = { day, expiresAt: now.getTime() + MARKET_TTL_MS, value };
+  if (cached?.day === day && cached.expiresAt > now.getTime()) return cached;
+  const core = loadMarketCore(db, day, coverage);
+  const entry = { day, expiresAt: now.getTime() + MARKET_TTL_MS, core };
   entries.set(coverage, entry);
   const cache = entries;
-  void value.catch(() => {
+  void core.catch(() => {
     if (cache.get(coverage) === entry) cache.delete(coverage);
   });
-  return value;
+  return entry;
 }
 
-async function loadMarket(db: TendersDb, today: string, coverage?: TenderReadScope): Promise<MarketView> {
-  const [rows, open, topAgencies, coverageSince] = await Promise.all([
+export function readMarketCore(db: TendersDb, now: Date, coverage?: TenderReadScope): Promise<MarketCoreView> {
+  return marketEntry(db, now, coverage).core;
+}
+
+export async function readMarket(db: TendersDb, now: Date, coverage?: TenderReadScope): Promise<MarketView> {
+  const entry = marketEntry(db, now, coverage);
+  if (!entry.topAgencies) {
+    const topAgencies = readTopAgencies(db, entry.day, coverage);
+    entry.topAgencies = topAgencies;
+    void topAgencies.catch(() => { delete entry.topAgencies; });
+  }
+  const [core, topAgencies] = await Promise.all([entry.core, entry.topAgencies]);
+  return { ...core, topAgencies };
+}
+
+async function loadMarketCore(db: TendersDb, today: string, coverage?: TenderReadScope): Promise<MarketCoreView> {
+  const [rows, open, coverageSince] = await Promise.all([
     readPublicationRows(db, today, coverage),
     readOpen(db, coverage),
-    readTopAgencies(db, today, coverage),
     readCoverageSince(db, coverage),
   ]);
   return {
     publications: { daily: buildDailySeries(rows, today), monthly: buildMonthlySeries(rows, today), coverageSince },
     open,
-    topAgencies,
   };
 }

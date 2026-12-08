@@ -3,7 +3,7 @@ import { corDaPaleta, useCoresGrafico } from '@ui/charts/coresGrafico';
 import { Legenda, Vazio } from '@ui/charts/graficoBase';
 import { Barras, type PontoBarras, type SerieBarras } from '@ui/charts/Barras';
 import { ToggleGroup } from '@ui/components/form';
-import type { DashboardView } from '../types';
+import type { DashboardMainView } from '../types';
 import { buildPublicationChart, type PublicationPeriod } from '../utils/dashboard';
 import { DashboardCard } from './DashboardCard';
 
@@ -24,7 +24,7 @@ const formatCount = (value: number) => value.toLocaleString('pt-BR');
  * Publicações no tempo, por dia ou por mês, em barras empilhadas por modalidade: a cor é sempre a da modalidade (a mesma
  * dos cards). A mesma informação vai numa tabela escondida, para leitor de tela.
  */
-export function DashboardPublications({ view }: { view: Pick<DashboardView, 'modalities' | 'publications'> }) {
+export function DashboardPublications({ view }: { view: Pick<DashboardMainView, 'modalities' | 'publications'> }) {
   const [period, setPeriod] = useState<PublicationPeriod>('daily');
   const colors = useCoresGrafico();
   const chart = buildPublicationChart(view, period);

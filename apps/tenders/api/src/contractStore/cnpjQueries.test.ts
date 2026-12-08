@@ -73,6 +73,24 @@ test('fornecedor sem contratos, ou pessoa física: zeros e nome nulo', async () 
   assert.deepEqual(await withWinners.reader.query((connection) => queryContractsAsSupplier(connection, '11222333000180', TODAY)), empty, 'o CNPJ vizinho não pega o ALFA');
 });
 
+test('resumo, parceiros e cobertura do CNPJ filtram pela esfera no conjunto com a coluna', async () => {
+  await withWinners.reader.query(async (connection) => {
+    for (const [scope, total, partners, from] of [
+      ['M', 3, 2, '2026-01-10'],
+      ['E', 0, 0, null],
+      ['F', 0, 0, null],
+    ] as const) {
+      assert.equal((await queryContractsAsSupplier(connection, ALFA, TODAY, scope)).total, total);
+      assert.equal((await queryTopAgenciesByContracts(connection, ALFA, undefined, scope)).length, partners);
+      assert.deepEqual(await queryStoreCoverage(connection, scope), {
+        contractsFrom: from,
+        winnersFrom: '2026-09-10',
+        winnersTo: '2026-09-20',
+      });
+    }
+  });
+});
+
 test('contratos como órgão: o AG0 e o AG1, com o nome mais recente do órgão', async () => {
   assert.deepEqual(await withWinners.reader.query((connection) => queryContractsAsAgency(connection, AG0, TODAY)), {
     name: 'Prefeitura A',

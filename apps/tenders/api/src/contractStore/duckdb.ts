@@ -60,6 +60,11 @@ export function contractCoverageCondition(coverage?: TenderReadScope): string {
   return sphere ? `upper(trim(esfera)) = ${sqlLiteral(sphere)}` : 'true';
 }
 
+/** O conjunto ordenado por fornecedor não tem a coluna esfera. */
+export function supplierContractDataset(coverage?: TenderReadScope): 'contratos' | 'fornecedor' {
+  return sphereForScope(coverage) ? 'contratos' : 'fornecedor';
+}
+
 /** Número de uma linha lida do DuckDB (contagens saem com `::INTEGER`, nunca BigInt); vazio vira 0. */
 export const integerOf = (value: unknown): number => Number(value ?? 0);
 

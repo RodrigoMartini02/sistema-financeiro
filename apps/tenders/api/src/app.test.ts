@@ -91,10 +91,14 @@ test('API própria: CORS aceita o site e preflight, recusa origem externa e loca
     assert.equal(preflight.status, 204);
     assert.equal(preflight.headers.get('access-control-allow-origin'), origin);
     assert.equal(preflight.headers.get('access-control-allow-credentials'), 'true');
+    const health = await fetch(`${url}/health`, { headers: { Origin: origin } });
+    assert.equal(health.headers.get('timing-allow-origin'), origin);
+    assert.equal(health.headers.get('access-control-expose-headers'), 'Server-Timing');
     for (const blocked of ['https://externo.example', 'http://localhost:5173']) {
       const response = await fetch(`${url}/health`, { headers: { Origin: blocked } });
       assert.equal(response.status, 403);
       assert.equal(response.headers.get('access-control-allow-origin'), null);
+      assert.equal(response.headers.get('timing-allow-origin'), null);
     }
   });
 });

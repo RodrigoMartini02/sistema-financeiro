@@ -13,14 +13,17 @@ const SUMMARY_STALE_MS = 5 * 60_000;
 const UPDATING_RETRY_MS = 15_000;
 
 export function useCompetitors() {
-  return useQuery<CompetitorList, TendersApiError>({ queryKey: tendersQueryKeys.competitorList, queryFn: fetchCompetitors });
+  return useQuery<CompetitorList, TendersApiError>({
+    queryKey: tendersQueryKeys.competitorList,
+    queryFn: ({ signal }) => fetchCompetitors(signal),
+  });
 }
 
-/** Os números do armazém; `enabled` fica falso sem concorrentes, para não consultar à toa. */
+/** A API devolve uma lista vazia sem consultar o armazém quando a pessoa não acompanha concorrentes. */
 export function useCompetitorSummaries(sphere: CatalogSphere, enabled: boolean) {
   return useQuery<CompetitorSummaryList, TendersApiError>({
     queryKey: tendersQueryKeys.competitorSummary(sphere),
-    queryFn: () => fetchCompetitorSummaries(sphere),
+    queryFn: ({ signal }) => fetchCompetitorSummaries(sphere, signal),
     enabled,
     staleTime: SUMMARY_STALE_MS,
     refetchInterval: (query) => (isContractStoreUpdating(query.state.error) ? UPDATING_RETRY_MS : false),
@@ -29,7 +32,10 @@ export function useCompetitorSummaries(sphere: CatalogSphere, enabled: boolean) 
 
 function useInvalidateCompetitors() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: tendersQueryKeys.competitors });
+  return async () => {
+    await queryClient.cancelQueries({ queryKey: tendersQueryKeys.competitors });
+    await queryClient.invalidateQueries({ queryKey: tendersQueryKeys.competitors });
+  };
 }
 
 /** Acompanhar um CNPJ (com apelido opcional). */
