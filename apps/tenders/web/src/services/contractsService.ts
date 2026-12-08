@@ -4,8 +4,8 @@ import { tendersRequest } from './tendersApi';
 // Contratos a vencer: busca, detalhe e favoritos da pessoa logada.
 
 /** `apiQuery`: parâmetros da API já montados (utils/contractFilters → `toContractApiQuery`). */
-export function fetchContracts(apiQuery: string): Promise<ContractSearchResult> {
-  return tendersRequest<ContractSearchResult>(apiQuery ? `/contracts?${apiQuery}` : '/contracts');
+export function fetchContracts(apiQuery: string, signal?: AbortSignal): Promise<ContractSearchResult> {
+  return tendersRequest<ContractSearchResult>(apiQuery ? `/contracts?${apiQuery}` : '/contracts', { signal });
 }
 
 /** `key`: a chave do contrato (número de controle do PNCP), com a barra codificada no caminho. */

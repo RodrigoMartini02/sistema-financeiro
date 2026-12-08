@@ -51,12 +51,10 @@ function PanelNotification({ notification, onOpen }: { notification: TenderNotif
     ? [notification.context.agencyName, notification.context.state, notification.context.value === null ? null : formatMoneyValue(notification.context.value)].filter(Boolean).join(' · ')
     : notification.message;
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(notification)}
+    <div
       className={[
-        'flex w-full items-start gap-3 rounded-2xl border px-4 py-3 text-left shadow-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600',
-        'border-slate-100 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-600',
+        'flex w-full items-start gap-3 rounded-2xl border px-4 py-3 text-left shadow-sm',
+        'border-slate-100 bg-white dark:border-slate-800 dark:bg-slate-900',
       ].join(' ')}
     >
       <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ring-1 ${circle}`} aria-hidden="true">
@@ -64,7 +62,7 @@ function PanelNotification({ notification, onOpen }: { notification: TenderNotif
       </span>
       <span className="min-w-0 flex-1">
         <span className={`line-clamp-2 text-sm text-slate-900 dark:text-white ${unread ? 'font-bold' : 'font-medium'}`}>
-          {grouped ? `${name} publicou ${notification.groupCount} contratos novos · Ver` : notification.title}
+          {grouped ? `${name} publicou ${notification.groupCount} contratos novos` : notification.title}
         </span>
         {secondary && (
           <span className="mt-0.5 line-clamp-2 text-xs text-slate-600 dark:text-slate-300">{secondary}</span>
@@ -75,7 +73,9 @@ function PanelNotification({ notification, onOpen }: { notification: TenderNotif
         </span>
       </span>
       {unread && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-cyan-500" aria-hidden="true" />}
-    </button>
+      <button type="button" onClick={() => onOpen(notification)} aria-label={`Ver notificação: ${notification.title}`}
+        className={`tenders-control-chip shrink-0 px-2 ${linkClass}`}>Ver</button>
+    </div>
   );
 }
 
@@ -224,7 +224,7 @@ export function NotificationsBell({ unreadCount, buttonClassName }: Notification
               role="dialog"
               aria-modal="true"
               aria-labelledby={titleId}
-              className={`fixed inset-y-0 right-0 flex w-[min(100vw,410px)] flex-col border-l border-slate-200 bg-white shadow-2xl shadow-slate-900/25 dark:border-slate-800 dark:bg-slate-950 ${Z_SYSTEM_OVERLAY}`}
+              className={`tenders-controls fixed inset-y-0 right-0 flex w-[min(100vw,410px)] flex-col border-l border-slate-200 bg-white shadow-2xl shadow-slate-900/25 dark:border-slate-800 dark:bg-slate-950 ${Z_SYSTEM_OVERLAY}`}
             >
               <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-5 dark:border-slate-800">
                 <div>

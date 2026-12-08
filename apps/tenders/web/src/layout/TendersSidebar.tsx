@@ -1,5 +1,6 @@
 import { Bookmark, Building2, CalendarClock, ClipboardList, FolderLock, Heart, LayoutDashboard, Radar, Search, Settings, type LucideIcon } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
+import { Fragment } from 'react';
 import type { TendersRoute, TendersRouteKey } from '../utils/navigation';
 
 // Menu lateral do módulo, no estilo do app de finanças (AppShell). No modo
@@ -55,34 +56,35 @@ export function TendersSidebar({ routes, labels, onNavigate, onOpenSettings }: T
         {routes.map((route) => {
           const Icon = ICONS[route.key];
           return (
-            <NavLink
-              key={route.key}
-              to={route.path}
-              end={route.path === '/'}
-              onClick={onNavigate}
-              title={route.title}
-              aria-label={labels === 'always' ? undefined : route.title}
-              className={({ isActive }) =>
-                [
-                  'relative flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0EC4D8]',
-                  'shrink-0 whitespace-nowrap',
-                  isActive
-                    ? 'bg-[rgba(14,196,216,0.10)] font-semibold text-[#0EC4D8]'
-                    : 'text-[#E8F4F5] hover:bg-[rgba(14,196,216,0.06)]',
-                ].join(' ')
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  {isActive && <span className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-r-full bg-[#0EC4D8]" />}
-                  <Icon size={17} className="shrink-0" aria-hidden="true" />
-                  <span className={labelClass}>{route.title}</span>
-                </>
-              )}
-            </NavLink>
+            <Fragment key={route.key}>
+              {route.key === 'documentacao' && <p className={`${labelClass} mb-2 mt-5 px-3 text-xs font-semibold text-slate-300`}>Licitação</p>}
+              <NavLink
+                to={route.path}
+                end={route.path === '/'}
+                onClick={onNavigate}
+                title={route.title}
+                aria-label={labels === 'always' ? undefined : route.title}
+                className={({ isActive }) =>
+                  [
+                    'relative flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0EC4D8]',
+                    'shrink-0 whitespace-nowrap',
+                    isActive
+                      ? 'bg-[rgba(14,196,216,0.10)] font-semibold text-[#0EC4D8]'
+                      : 'text-[#E8F4F5] hover:bg-[rgba(14,196,216,0.06)]',
+                  ].join(' ')
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    {isActive && <span className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-r-full bg-[#0EC4D8]" />}
+                    <Icon size={17} className="shrink-0" aria-hidden="true" />
+                    <span className={labelClass}>{route.title}</span>
+                  </>
+                )}
+              </NavLink>
+            </Fragment>
           );
         })}
-        <p className={`${labelClass} mt-5 px-3 text-xs font-semibold text-slate-300`}>Licitação</p>
       </nav>
 
       {onOpenSettings && (

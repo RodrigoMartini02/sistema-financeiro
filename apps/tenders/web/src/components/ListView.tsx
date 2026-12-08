@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { LayoutGrid, Table2 } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Tabs } from './Tabs';
 
@@ -17,6 +18,7 @@ interface ListColumn<Item> {
   render: (item: Item) => ReactNode;
   onSort?: () => void;
   sort?: 'ascending' | 'descending';
+  className?: string;
 }
 
 export function CompactTable<Item>({ items, getKey, columns, label }: {
@@ -29,7 +31,7 @@ export function CompactTable<Item>({ items, getKey, columns, label }: {
     <div className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
       <table aria-label={label} className="w-full border-collapse text-left text-sm text-slate-700 dark:text-slate-200">
         <thead className="bg-slate-50 dark:bg-slate-900">
-          <tr>{columns.map((column) => <th key={column.key} scope="col" aria-sort={column.sort} className="whitespace-nowrap px-3 py-2 text-xs font-semibold">
+          <tr>{columns.map((column) => <th key={column.key} scope="col" aria-sort={column.sort} className={`whitespace-nowrap px-3 py-2 text-xs font-semibold ${column.className ?? ''}`}>
             {column.onSort ? <button type="button" onClick={column.onSort} className="rounded hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600">
               {column.label} {column.sort === 'ascending' ? '↑' : column.sort === 'descending' ? '↓' : '↕'}
             </button> : column.label}
@@ -43,7 +45,7 @@ export function CompactTable<Item>({ items, getKey, columns, label }: {
   );
 }
 
-export function ListView<Item>({ screen, cards, items, getKey, columns, label, more, busy, cardLabel = 'Cards' }: {
+export function ListView<Item>({ screen, cards, items, getKey, columns, label, more, busy, toolbar, cardLabel = 'Cards' }: {
   screen: string;
   cards: ReactNode;
   items: Item[];
@@ -53,12 +55,23 @@ export function ListView<Item>({ screen, cards, items, getKey, columns, label, m
   more?: () => void;
   busy?: boolean;
   cardLabel?: string;
+  toolbar?: ReactNode;
 }) {
   const { mode, setMode } = useListMode(screen);
   return (
     <div className="grid min-w-0 gap-3">
-      <Tabs idPrefix={`${screen}-mode`} label="Visualização" tabs={[{ id: 'cards', label: cardLabel }, { id: 'table', label: 'Tabela' }]} active={mode} onChange={setMode} />
-      <div role="tabpanel" id={`${screen}-mode-panel-${mode}`} className="min-w-0">
+      {toolbar ? (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {toolbar}
+          <div className="flex gap-1" role="group" aria-label="Visualização">
+            <Button type="button" size="sm" variant={mode === 'cards' ? 'primary' : 'secondary'} aria-label={cardLabel} title={cardLabel}
+              aria-pressed={mode === 'cards'} onClick={() => setMode('cards')} icon={<LayoutGrid size={16} aria-hidden="true" />} />
+            <Button type="button" size="sm" variant={mode === 'table' ? 'primary' : 'secondary'} aria-label="Tabela" title="Tabela"
+              aria-pressed={mode === 'table'} onClick={() => setMode('table')} icon={<Table2 size={16} aria-hidden="true" />} />
+          </div>
+        </div>
+      ) : <Tabs idPrefix={`${screen}-mode`} label="Visualização" tabs={[{ id: 'cards', label: cardLabel }, { id: 'table', label: 'Tabela' }]} active={mode} onChange={setMode} />}
+      <div role={toolbar ? undefined : 'tabpanel'} id={`${screen}-mode-panel-${mode}`} className="min-w-0">
         {mode === 'cards' ? cards : <>
           <CompactTable items={items} getKey={getKey} columns={columns} label={label} />
           {more && <Button type="button" variant="secondary" size="sm" className="mt-3" onClick={more} disabled={busy}>{busy ? 'Carregando…' : 'Carregar mais'}</Button>}

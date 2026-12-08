@@ -10,9 +10,9 @@ export function fetchCnpjSummary(cnpj: string, sphere: CatalogSphere, signal: Ab
   return tendersSummaryRequest<CnpjSummary>(`/cnpj/${cnpj}?${query}`, signal);
 }
 
-export function fetchCnpjPartners(cnpj: string, role: CnpjTab, sphere?: CatalogSphere): Promise<CnpjPartner[]> {
+export function fetchCnpjPartners(cnpj: string, role: CnpjTab, sphere: CatalogSphere, signal: AbortSignal): Promise<CnpjPartner[]> {
   const query = `role=${role}`;
-  return tendersRequest<CnpjPartner[]>(`/cnpj/${cnpj}/partners?${sphere ? queryWithCatalogSphere(query, sphere) : query}`);
+  return tendersSummaryRequest<CnpjPartner[]>(`/cnpj/${cnpj}/partners?${queryWithCatalogSphere(query, sphere)}`, signal);
 }
 
 export function fetchCnpjWinners(cnpj: string, page: number, perPage: number): Promise<Paginated<CnpjWinnerItem>> {

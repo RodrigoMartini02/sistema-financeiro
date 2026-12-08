@@ -1,6 +1,6 @@
 import type { Competitor, CompetitorList, CompetitorSummaryList } from '../types';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
-import { tendersRequest } from './tendersApi';
+import { tendersRequest, tendersSummaryRequest } from './tendersApi';
 
 // Concorrentes monitorados da pessoa na conta (plano .plans/licitacoes-4-concorrentes-monitorados.md). A lista é só do
 // Postgres; os números de cada concorrente vêm do armazém de contratos e podem responder "atualizando" (503).
@@ -41,7 +41,7 @@ export function fetchCompetitorSuggestions(sphere: CatalogSphere) {
   return tendersRequest<SupplierSuggestion[]>(`/competitors/suggestions?${queryWithCatalogSphere('', sphere)}`);
 }
 
-export function fetchCompetitorTrends(cnpj: string, sphere: CatalogSphere) {
-  return tendersRequest<{ byState: Array<{ label: string; count: number }>; byMonth: Array<{ label: string; count: number }> }>(
-    `/competitors/${cnpj}/trends?${queryWithCatalogSphere('', sphere)}`);
+export function fetchCompetitorTrends(cnpj: string, sphere: CatalogSphere, signal: AbortSignal) {
+  return tendersSummaryRequest<{ byState: Array<{ label: string; count: number }>; byMonth: Array<{ label: string; count: number }> }>(
+    `/competitors/${cnpj}/trends?${queryWithCatalogSphere('', sphere)}`, signal);
 }

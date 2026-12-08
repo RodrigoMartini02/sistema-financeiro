@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useId, useState, type KeyboardEvent } from 'react';
 import { ArrowUpRight, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
@@ -25,6 +25,7 @@ interface TagInputProps {
   commaSeparates?: boolean;
   invalid?: boolean;
   disabled?: boolean;
+  inputMode?: 'numeric';
 }
 
 /**
@@ -47,7 +48,9 @@ export function TagInput({
   commaSeparates = false,
   invalid = false,
   disabled = false,
+  inputMode,
 }: TagInputProps) {
+  const generatedId = useId();
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -82,12 +85,12 @@ export function TagInput({
     }
   };
 
-  const errorId = id ? `${id}-erro` : undefined;
+  const errorId = `${id ?? generatedId}-error`;
   return (
     <div>
       <div
         className={[
-          'flex min-h-8 flex-wrap items-center gap-1 rounded-[10px] border bg-white px-1.5 py-1 transition',
+          'tenders-tag-field flex min-h-8 flex-wrap items-center gap-1 rounded-[10px] border bg-white px-1.5 py-1 transition',
           'focus-within:border-[#0891b2] focus-within:ring-[3px] focus-within:ring-[rgba(8,145,178,0.12)]',
           'dark:bg-slate-700 dark:focus-within:border-brand-400',
           invalid || error ? 'border-red-400' : 'border-[#d8e0e8] dark:border-slate-600',
@@ -127,6 +130,7 @@ export function TagInput({
         <input
           id={id}
           type="text"
+          inputMode={inputMode}
           value={text}
           disabled={disabled}
           onChange={(event) => {
@@ -141,7 +145,7 @@ export function TagInput({
           aria-invalid={invalid || Boolean(error) || undefined}
           aria-describedby={error ? errorId : undefined}
           placeholder={values.length === 0 ? placeholder : undefined}
-          className="h-6 min-w-[8rem] flex-1 bg-transparent px-1 text-[13px] font-medium text-[#0f172a] placeholder-[#9db0bb] outline-none dark:text-slate-100 dark:placeholder-slate-500"
+          className="h-6 min-w-0 flex-1 bg-transparent px-1 text-[13px] font-medium text-[#0f172a] placeholder-[#9db0bb] outline-none dark:text-slate-100 dark:placeholder-slate-500"
         />
       </div>
       {error && (

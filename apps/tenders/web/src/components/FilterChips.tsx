@@ -22,7 +22,7 @@ export function FilterChips<State>({ chips, onRemove, onClearAll }: FilterChipsP
         {chips.map((chip) => (
           <li
             key={chip.key}
-            className="inline-flex max-w-full items-center gap-0.5 rounded-full border border-brand-200 bg-brand-50 py-0.5 pl-2.5 pr-0.5 text-xs font-semibold text-brand-800 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-200"
+            className="tenders-control-chip inline-flex max-w-full items-center gap-0.5 rounded-full border border-brand-200 bg-brand-50 pl-2.5 pr-0.5 text-xs font-semibold text-brand-800 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-200"
           >
             <span className="truncate">{chip.label}</span>
             <button
@@ -39,7 +39,7 @@ export function FilterChips<State>({ chips, onRemove, onClearAll }: FilterChipsP
       <button
         type="button"
         onClick={onClearAll}
-        className="ml-1 rounded px-1 text-xs font-semibold text-slate-700 underline-offset-2 hover:text-slate-900 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-slate-200 dark:hover:text-white"
+        className="tenders-control-chip ml-1 rounded px-1 text-xs font-semibold text-slate-700 underline-offset-2 hover:text-slate-900 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-slate-200 dark:hover:text-white"
       >
         Limpar tudo
       </button>
@@ -56,7 +56,7 @@ export function QuickFilterChips({ label, choices, onChange }: {
     <div role="group" aria-label={label} className="flex flex-wrap gap-2">
       {choices.map((item) => (
         <button key={item.id} type="button" aria-pressed={item.active} onClick={() => onChange(item.id)}
-          className="rounded-full border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 aria-pressed:border-brand-600 aria-pressed:bg-brand-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:aria-pressed:bg-brand-500/20">
+          className="tenders-control-chip rounded-full border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 aria-pressed:border-brand-600 aria-pressed:bg-brand-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:aria-pressed:bg-brand-500/20">
           {item.label}{item.count === undefined ? '' : ` · ${item.count.toLocaleString('pt-BR')}`}
         </button>
       ))}

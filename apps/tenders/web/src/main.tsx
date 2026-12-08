@@ -9,6 +9,7 @@ import { TENDERS_APP_BASE } from './utils/modulePaths';
 import { tenderReadRetry } from './services/tendersApiError';
 import './services/paymentApi';
 import '@ui/styles/globals.css';
+import './controls.css';
 
 // Entrada do app de Licitações (tenders.html), servida só em /licitacoes/app/*.
 

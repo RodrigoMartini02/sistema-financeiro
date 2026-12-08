@@ -509,7 +509,7 @@ export function filterChips(state: SearchState, lookups: ChipLookups = {}): Filt
   const allPipelineStages = state.trackingStatuses.length === pipelineStages.length &&
     pipelineStages.every((status) => state.trackingStatuses.includes(status));
   if (allPipelineStages) {
-    add('pipeline', 'No Pipeline', { trackingStatuses: [] });
+    add('pipeline', 'Em Meus editais', { trackingStatuses: [] });
   } else {
     state.trackingStatuses.forEach((status) =>
       add(`tracking:${status}`, `Acompanhamento: ${TRACKING_FILTER_LABELS[status]}`, {

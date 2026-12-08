@@ -205,7 +205,9 @@ function DocumentForm({ target, types, people, storageAvailable, onClose }: Docu
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Emitido em" error={errors.issuedOn}>
-              <IsoDateField label="Emitido em" value={values.issuedOn} onChange={(iso) => setField('issuedOn', iso)} inputClassName={inputBase} height={32} />
+              <IsoDateField label="Emitido em" value={values.issuedOn} onChange={(iso) => setField('issuedOn', iso)}
+                inputClassName={`${inputBase} ui-field-with-action`}
+                calendarButtonClassName="tenders-date-action text-slate-600 dark:text-slate-300" />
             </Field>
             <Field
               label="Válido até"
@@ -226,8 +228,8 @@ function DocumentForm({ target, types, people, storageAvailable, onClose }: Docu
                   setValidityTyped(true);
                   setField('validUntil', iso);
                 }}
-                inputClassName={inputBase}
-                height={32}
+                inputClassName={`${inputBase} ui-field-with-action`}
+                calendarButtonClassName="tenders-date-action text-slate-600 dark:text-slate-300"
               />
             </Field>
           </div>

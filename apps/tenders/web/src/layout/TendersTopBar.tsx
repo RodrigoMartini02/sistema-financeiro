@@ -26,7 +26,7 @@ interface TendersTopBarProps {
 }
 
 const iconButton =
-  'flex h-11 w-11 items-center justify-center rounded-lg text-[rgba(14,196,216,0.55)] transition hover:bg-[rgba(14,196,216,0.08)] hover:text-[#0EC4D8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0EC4D8] lg:h-9 lg:w-9';
+  'flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[rgba(14,196,216,0.55)] transition hover:bg-[rgba(14,196,216,0.08)] hover:text-[#0EC4D8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0EC4D8]';
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -81,11 +81,12 @@ export function TendersTopBar({ title, unreadCount, userName, access, sphere, sp
 
   return (
     <header className="sticky top-0 z-30 border-b border-[rgba(14,196,216,0.18)] bg-[#0D2E3C]/95 backdrop-blur">
-      <div className="flex h-16 items-center gap-2 px-3 sm:gap-3 sm:px-6">
+      <div className="flex h-16 items-center gap-1 px-2 sm:gap-3 sm:px-6">
         <button type="button" onClick={onOpenMenu} aria-label="Abrir menu" className={`${iconButton} md:hidden`}>
           <Menu size={18} aria-hidden="true" />
         </button>
-        <button type="button" onClick={onTogglePin} aria-label={pinned ? 'Recolher menu' : 'Fixar menu aberto'} aria-pressed={pinned} className={`${iconButton} hidden shrink-0 md:flex`}>
+        <button type="button" onClick={onTogglePin} onMouseDown={(event) => event.preventDefault()}
+          aria-label={pinned ? 'Recolher menu' : 'Fixar menu aberto'} aria-pressed={pinned} className={`${iconButton} hidden md:flex`}>
           {pinned ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
         </button>
 
@@ -108,7 +109,7 @@ export function TendersTopBar({ title, unreadCount, userName, access, sphere, sp
               onChange={(event) => { setQuery(event.target.value); setSearchOpen(true); }}
               placeholder="Buscar no Rastreador"
               aria-keyshortcuts="/"
-              className="h-9 w-full rounded-lg border border-[rgba(14,196,216,0.25)] bg-[rgba(4,14,18,0.35)] pl-9 pr-8 text-sm text-[#E8F4F5] placeholder:text-[rgba(232,244,245,0.45)] focus:border-[#0EC4D8] focus:outline-none"
+              className="ui-field ui-field-with-prefix ui-field-with-action h-9 w-full rounded-lg border border-[rgba(14,196,216,0.25)] bg-[rgba(4,14,18,0.35)] pl-9 pr-8 text-sm text-[#E8F4F5] placeholder:text-[rgba(232,244,245,0.45)] focus:border-[#0EC4D8] focus:outline-none"
             />
             <kbd className="pointer-events-none absolute right-2 rounded border border-[rgba(14,196,216,0.3)] px-1.5 text-[10px] text-[rgba(14,196,216,0.6)]">
               /
@@ -149,7 +150,7 @@ export function TendersTopBar({ title, unreadCount, userName, access, sphere, sp
 
         <NotificationsBell unreadCount={unreadCount} buttonClassName={iconButton} />
 
-        <span className="h-6 w-px shrink-0 bg-[rgba(14,196,216,0.15)]" aria-hidden="true" />
+        <span className="hidden h-6 w-px shrink-0 bg-[rgba(14,196,216,0.15)] sm:block" aria-hidden="true" />
 
         <TendersUserMenu userName={userName} access={access} openSettings={openSettings} />
       </div>

@@ -1,0 +1,160 @@
+.tenders-controls {
+  --control-h: 36px;
+  --control-h-lg: 40px;
+  --control-h-chip: 28px;
+  --control-font: 14px;
+  --control-font-chip: 12px;
+  --control-radius: 10px;
+  --control-px: 12px;
+  --control-border: #b6c2cf;
+  --control-border-hover: #94a3b8;
+  --control-placeholder: #7b8a99;
+  --control-focus: #087987;
+  --control-focus-ring: 0 0 0 3px rgb(8 121 135 / 25%);
+  --control-error: #b91c1c;
+}
+
+.dark .tenders-controls {
+  --control-border: #718096;
+  --control-border-hover: #94a3b8;
+  --control-placeholder: #a8b7c7;
+  --control-focus: #58d5e5;
+  --control-focus-ring: 0 0 0 3px rgb(88 213 229 / 30%);
+  --control-error: #fca5a5;
+}
+
+@media (max-width: 768px) {
+  .tenders-controls {
+    --control-h: 40px;
+    --control-h-lg: 44px;
+    --control-font: 16px;
+  }
+}
+
+.tenders-controls :is(.ui-field, .ui-button, .tenders-primary-search, .tenders-tag-field, .tenders-tag-field input) {
+  min-height: var(--control-h);
+  border-radius: var(--control-radius);
+  font-size: var(--control-font);
+}
+
+.tenders-controls :is(input, select).ui-field {
+  height: var(--control-h);
+  padding-inline: var(--control-px);
+}
+
+.tenders-controls :is(input, select).ui-field-with-action {
+  padding-inline-end: 40px;
+}
+
+.tenders-controls input.ui-field-with-prefix {
+  padding-inline-start: 32px;
+}
+
+@media (max-width: 639px) {
+  .tenders-controls select.tenders-sphere {
+    padding-inline: 8px 28px;
+  }
+}
+
+.tenders-controls .ui-button {
+  padding-block: 0;
+  padding-inline: var(--control-px);
+}
+
+.tenders-controls .ui-button:not(.border) {
+  border: 1px solid transparent;
+}
+
+.tenders-controls :is(input, button).tenders-primary-search {
+  height: var(--control-h-lg);
+}
+
+.tenders-controls :is(input, select, textarea).ui-field,
+.tenders-controls input.tenders-primary-search,
+.tenders-controls div.tenders-tag-field,
+.tenders-controls button.ui-button.border {
+  border-color: var(--control-border);
+}
+
+.tenders-controls :is(input, select, textarea).ui-field:hover:not(:disabled, :focus-visible, [aria-invalid="true"]),
+.tenders-controls input.tenders-primary-search:hover:not(:disabled, :focus-visible),
+.tenders-controls div.tenders-tag-field:hover:not(:focus-within, :has(input:disabled, input[aria-invalid="true"])),
+.tenders-controls .ui-button:hover:not(:disabled, :focus-visible) {
+  border-color: var(--control-border-hover);
+}
+
+.tenders-controls :is(input, textarea).ui-field::placeholder,
+.tenders-controls input.tenders-primary-search::placeholder,
+.tenders-controls .tenders-tag-field input::placeholder {
+  color: var(--control-placeholder);
+  opacity: 1;
+}
+
+.tenders-controls :is(input, select, textarea, button, a, summary):not(:disabled):focus-visible {
+  outline: 1px solid var(--control-focus);
+  outline-offset: 1px;
+  box-shadow: var(--control-focus-ring);
+}
+
+.tenders-controls :is(input, select, textarea).ui-field:focus-visible,
+.tenders-controls input.tenders-primary-search:focus-visible,
+.tenders-controls .ui-button:focus-visible,
+.tenders-controls div.tenders-tag-field:focus-within {
+  border-color: var(--control-focus);
+  box-shadow: var(--control-focus-ring);
+}
+
+.tenders-controls :is(input, select, textarea).ui-field[aria-invalid="true"],
+.tenders-controls div.tenders-tag-field:has(input[aria-invalid="true"]) {
+  border-color: var(--control-error);
+}
+
+.tenders-controls :is(input, select, textarea, button):disabled {
+  cursor: not-allowed;
+  opacity: .5;
+  pointer-events: auto;
+}
+
+.tenders-controls .tenders-tag-field input {
+  min-height: calc(var(--control-h) - 2px);
+}
+
+.tenders-controls .tenders-tag-field input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.tenders-controls div.tenders-tag-field {
+  padding-block: 0;
+}
+
+.tenders-controls :is(.tenders-date-action, .ui-password-action) {
+  position: absolute;
+  inset-inline-end: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 7px;
+}
+
+.tenders-controls :is(.tenders-control-chip, .ui-toggle-option) {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h-chip);
+  font-size: var(--control-font-chip);
+}
+
+.tenders-search-filters {
+  position: sticky;
+  top: 5rem;
+  max-height: calc(100dvh - 6rem);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.tenders-date-range {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}

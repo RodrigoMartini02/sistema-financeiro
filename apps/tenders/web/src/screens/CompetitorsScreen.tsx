@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Bell, BellOff, MoreVertical, Plus, Radar } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { EmptyState } from '@ui/components/EmptyState';
@@ -10,10 +11,14 @@ import { DetailDrawer } from '../components/DetailDrawer';
 import { LoadError, LoadingBlock } from '../components/LoadStates';
 import { PageHeader } from '../components/PageHeader';
 import { useCompetitorSummaries, useCompetitors, usePatchCompetitor, useRemoveCompetitor } from '../hooks/useCompetitors';
-import type { CatalogSphere } from '../utils/catalogSphere';
-import type { Competitor } from '../types';
+import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
+import type { Competitor, CompetitorSummary } from '../types';
+import { getLocalTodayIso } from '@ui/utils/date';
+import { fetchContracts } from '../services/contractsService';
+import { tendersQueryKeys } from '../services/queryKeys';
+import { contractPath } from '../utils/contractKey';
 import { competitorLimitText, competitorTitle } from '../utils/competitors';
-import { formatIsoDateTime } from '../utils/dates';
+import { formatIsoDate, formatIsoDateTime } from '../utils/dates';
 import { formatCnpj } from '../utils/labels';
 import { formatMoneyValue } from '../utils/money';
 import { cnpjFromSearchText } from '../utils/cnpj';
@@ -22,10 +27,62 @@ type SortKey = 'name' | 'total' | 'active' | 'last30Days' | 'expiring90Days' | '
 const number = (value: number | undefined) => value === undefined ? '—' : value.toLocaleString('pt-BR');
 const detailPath = (cnpj: string) => '/concorrentes/' + cnpj;
 
+function CompetitorPreview({ competitor, summary, sphere }: {
+  competitor: Competitor;
+  summary: CompetitorSummary | undefined;
+  sphere: CatalogSphere;
+}) {
+  const params = new URLSearchParams({
+    supplierCnpj: competitor.cnpj,
+    expiryFrom: getLocalTodayIso(),
+    sort: 'expiryAsc',
+    page: '1',
+    perPage: '5',
+  });
+  const query = queryWithCatalogSphere(params.toString(), sphere);
+  const upcoming = useQuery({
+    queryKey: tendersQueryKeys.contractSearch(query),
+    queryFn: ({ signal }) => fetchContracts(query, signal),
+    staleTime: 60_000,
+  });
+  const metrics = [
+    ['Contratos', number(summary?.total)],
+    ['Vigentes', number(summary?.active)],
+    ['Vencendo em 90 dias', number(summary?.expiring90Days)],
+    ['Valor vigente', formatMoneyValue(summary?.activeValue ?? null)],
+  ];
+  return (
+    <div className="grid gap-4">
+      <div><h2 className="text-lg font-bold">{competitorTitle(competitor, summary)}</h2><p>{formatCnpj(competitor.cnpj)}</p></div>
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {metrics.map(([label, value]) => <div key={label} className="rounded-lg border border-slate-200 p-2 dark:border-slate-700">
+          <dt className="text-xs">{label}</dt><dd className="font-semibold tabular-nums">{value}</dd>
+        </div>)}
+      </dl>
+      <section aria-label="Próximos vencimentos">
+        <h3 className="mb-2 font-semibold">Próximos vencimentos</h3>
+        {upcoming.isPending ? <LoadingBlock label="Carregando vencimentos…" /> : upcoming.isError ? (
+          <LoadError message={upcoming.error.message} onRetry={() => void upcoming.refetch()} retrying={upcoming.isFetching} />
+        ) : upcoming.data.items.length ? (
+          <ul className="divide-y divide-slate-200 dark:divide-slate-700">
+            {upcoming.data.items.slice(0, 5).map((contract) => (
+              <li key={contract.pncpControlNumber} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <Link to={contractPath(contract.pncpControlNumber)} className="line-clamp-2 font-medium hover:underline">{contract.contractObject}</Link>
+                <span className="shrink-0 tabular-nums">{formatIsoDate(contract.expiresOn ?? '')}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-sm text-slate-600 dark:text-slate-300">Nenhum vencimento futuro neste recorte.</p>}
+      </section>
+    </div>
+  );
+}
+
 export function CompetitorsScreen() {
   const sphere = useOutletContext<CatalogSphere>();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const list = useCompetitors();
   const items = list.data?.items ?? [];
   const limit = list.data?.limit ?? 30;
@@ -80,7 +137,7 @@ export function CompetitorsScreen() {
             key, label: ['Contratos', 'Vigentes', 'Novos 30d', 'Vencendo 90d'][index]!, ...sortColumn(key),
             render: (item: Competitor) => number(byCnpj.get(item.cnpj)?.[key]),
           })),
-          { key: 'activeValue', label: 'Valor vigente', ...sortColumn('activeValue'), render: (item) => <span className="whitespace-nowrap">{formatMoneyValue(byCnpj.get(item.cnpj)?.activeValue ?? null)}</span> },
+          { key: 'activeValue', label: 'Valor vigente', className: 'min-w-36', ...sortColumn('activeValue'), render: (item) => <span className="whitespace-nowrap">{formatMoneyValue(byCnpj.get(item.cnpj)?.activeValue ?? null)}</span> },
           { key: 'lastPublishedAt', label: 'Último publicado', ...sortColumn('lastPublishedAt'), render: (item) => <span className="whitespace-nowrap">{formatIsoDateTime(byCnpj.get(item.cnpj)?.lastPublishedAt ?? null)}</span> },
           { key: 'notify', label: 'Aviso', render: (item) => <button type="button" disabled={patch.isPending} aria-pressed={item.notify} aria-label={'Avisos de ' + competitorTitle(item, byCnpj.get(item.cnpj))}
             onClick={() => patch.mutate({ cnpj: item.cnpj, changes: { notify: !item.notify } })} className="rounded p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700">{item.notify ? <Bell size={16} /> : <BellOff size={16} />}</button> },
@@ -94,18 +151,14 @@ export function CompetitorsScreen() {
         ]} />
       </>}
       <DetailDrawer id={current} ids={rows.map(({ cnpj }) => cnpj)} title="Concorrente" pageFor={detailPath}
-        onStep={(cnpj) => navigate(detailLink(cnpj), { replace: true, state: { competitorDrawer: true } })}
+        onStep={(cnpj) => navigate(detailLink(cnpj), { replace: true, state: location.state })}
         onClose={() => {
+          if (location.state?.competitorDrawer) { navigate(-1); return; }
           const next = new URLSearchParams(params);
           next.delete('cnpj');
           setParams(next, { replace: true });
         }}>
-        {selected && <div className="space-y-3">
-          <h2 className="text-lg font-bold">{competitorTitle(selected, byCnpj.get(selected.cnpj))}</h2>
-          <p>{formatCnpj(selected.cnpj)}</p>
-          <p>{number(byCnpj.get(selected.cnpj)?.active)} vigentes · {number(byCnpj.get(selected.cnpj)?.expiring90Days)} vencendo em 90 dias</p>
-          <p>{formatMoneyValue(byCnpj.get(selected.cnpj)?.activeValue ?? null)} em contratos vigentes</p>
-        </div>}
+        {selected && <CompetitorPreview competitor={selected} summary={byCnpj.get(selected.cnpj)} sphere={sphere} />}
       </DetailDrawer>
       <CompetitorFormDialog target={formTarget} onClose={() => setFormTarget(null)} />
     </section>

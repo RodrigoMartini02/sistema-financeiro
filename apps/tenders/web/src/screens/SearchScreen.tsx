@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CircleCheck, Clock, Loader2, Search, SearchX, SlidersHorizontal, X } from 'lucide-react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Button } from '@ui/components/button';
-import { Drawer } from '@ui/components/drawer';
+import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
 import { DetailDrawer } from '../components/DetailDrawer';
 import { ListView } from '../components/ListView';
 import { MySearches } from '../components/MySearches';
@@ -180,6 +180,26 @@ export function SearchScreen() {
     />
   );
 
+  const sortControl = (
+    <label className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+      Ordenar
+      <Select
+        value={state.sort}
+        onChange={(event) => {
+          const sort = NOTICE_SORTS.find((option) => option === event.target.value);
+          if (sort) applyState(withFilters(state, { sort }));
+        }}
+        className="w-[188px]"
+      >
+        {sortOptions.map((sort) => (
+          <option key={sort} value={sort}>
+            {NOTICE_SORT_LABELS[sort]}
+          </option>
+        ))}
+      </Select>
+    </label>
+  );
+
   let content;
   if (results.isPending) {
     content = <LoadingBlock label="Buscando editais…" />;
@@ -224,8 +244,9 @@ export function SearchScreen() {
             { key: 'agency', label: 'Órgão / UF', render: (notice) => [notice.agencyName, notice.state].filter(Boolean).join(' · ') },
             { key: 'deadline', label: 'Encerramento', render: (notice) => formatIsoDate(notice.proposalClosesAt?.slice(0, 10) ?? ''), onSort: () => applyState(withFilters(state, { sort: 'closingAsc' })), sort: state.sort === 'closingAsc' ? 'ascending' : undefined },
             { key: 'value', label: 'Valor', render: (notice) => formatMoneyValue(notice.estimatedTotalValue), onSort: () => applyState(withFilters(state, { sort: state.sort === 'valueDesc' ? 'valueAsc' : 'valueDesc' })), sort: state.sort === 'valueDesc' ? 'descending' : state.sort === 'valueAsc' ? 'ascending' : undefined },
-            { key: 'tracking', label: 'Pipeline', render: (notice) => <TrackAction notice={notice} external /> },
+            { key: 'tracking', label: 'Meus editais', className: 'min-w-[150px]', render: (notice) => <TrackAction notice={notice} external /> },
           ]}
+          toolbar={sortControl}
           more={results.hasNextPage ? results.loadMore : undefined} busy={results.isFetchingNextPage}
           cards={<VirtualCardList
           items={results.items}
@@ -246,7 +267,7 @@ export function SearchScreen() {
 
   return (
     <section className="flex flex-col">
-      <PageHeader title="Editais" subtitle={newInMySearches ? 'Editais novos nas suas buscas salvas.' : 'Encontre oportunidades e acompanhe os editais no Pipeline.'}
+      <PageHeader title="Editais" subtitle={newInMySearches ? 'Editais novos nas suas buscas salvas.' : 'Encontre oportunidades e acompanhe as etapas em Meus editais.'}
         action={newInMySearches ? <Link to="/buscar" className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver todos os editais</Link> : undefined} />
       <div className="mb-3"><Tabs tabs={[{ id: 'open', label: 'Abertos' }, { id: 'history', label: 'Histórico' }]}
         active={state.openOnly ? 'open' : 'history'} label="Período dos editais" idPrefix="notices"
@@ -261,10 +282,10 @@ export function SearchScreen() {
             value={text}
             onChange={(event) => setText(event.target.value)}
             placeholder='Ex.: software "licença de uso" -obra'
-            className="h-12 w-full rounded-xl border border-slate-200 bg-white pl-11 pr-3 text-[15px] text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-brand-600 focus:outline-none focus:ring-[3px] focus:ring-[rgba(8,145,178,0.12)] dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+            className="tenders-primary-search w-full border bg-white pl-11 pr-3 text-slate-900 shadow-sm dark:bg-slate-800 dark:text-slate-100"
           />
         </label>
-        <Button type="submit" className="h-12">
+        <Button type="submit" className="tenders-primary-search">
           Buscar
         </Button>
       </form>
@@ -314,15 +335,9 @@ export function SearchScreen() {
       )}
 
       <div className="mt-5 flex flex-1 items-start gap-6">
-        {/* Altura máxima: a tela menos o que fica acima do painel (barra, busca e
-            opções, cerca de 197 px) e o espaço de baixo. Assim o painel nunca passa
-            da tela e rola por dentro. */}
-        <aside
-          aria-label="Filtros"
-          className="hidden w-64 shrink-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800 lg:block"
-        >
+        <ResponsiveSearchFilters open={filtersOpen} onClose={closeFilters} subtitle={totalLabel} action="Ver os editais">
           {filtersPanel}
-        </aside>
+        </ResponsiveSearchFilters>
 
         <div className="flex min-w-0 flex-1 flex-col gap-3 self-stretch">
           <MySearches items={(savedSearches.data ?? []).map((item) => ({ ...item, count: item.openCount }))}
@@ -338,25 +353,7 @@ export function SearchScreen() {
                 <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />
               )}
             </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                Ordenar
-                <Select
-                  value={state.sort}
-                  onChange={(event) => {
-                    const sort = NOTICE_SORTS.find((option) => option === event.target.value);
-                    if (sort) applyState(withFilters(state, { sort }));
-                  }}
-                  className="w-[188px]"
-                >
-                  {sortOptions.map((sort) => (
-                    <option key={sort} value={sort}>
-                      {NOTICE_SORT_LABELS[sort]}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-            </div>
+            {total === 0 && sortControl}
           </div>
 
           {hiddenClosingSoon > 0 && (
@@ -370,7 +367,7 @@ export function SearchScreen() {
               <button
                 type="button"
                 onClick={() => applyState(withFilters(state, { includeClosingSoon: true }))}
-                className="rounded font-semibold underline underline-offset-2 hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600"
+                className="tenders-control-chip rounded font-semibold underline underline-offset-2 hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600"
               >
                 Mostrar
               </button>
@@ -380,21 +377,6 @@ export function SearchScreen() {
           {content}
         </div>
       </div>
-
-      <Drawer
-        open={filtersOpen}
-        title="Filtros"
-        subtitle={totalLabel}
-        onClose={closeFilters}
-        size="sm"
-        footer={
-          <Button type="button" className="w-full" onClick={closeFilters}>
-            Ver os editais
-          </Button>
-        }
-      >
-        {filtersPanel}
-      </Drawer>
 
       <DetailDrawer id={noticeId} ids={results.items.map(noticeKey)} title="Detalhe do edital" onClose={closeNotice}
         onStep={(id) => navigate(detailLinkFor(id), { replace: true, state: location.state })} pageFor={(id) => `/editais/${id}`}>

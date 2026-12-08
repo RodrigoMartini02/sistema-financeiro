@@ -32,9 +32,10 @@ test('assinatura vencida (402): papel e conta vêm em data; resposta incompleta 
 test('menu: as páginas do módulo; Configurações abre em modal e não é item de menu', () => {
   const titular = { manageTeam: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: true, manageEnabledAccounts: false };
   const colaborador = { manageTeam: false, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: false, manageEnabledAccounts: false };
-  const pages = ['dashboard', 'buscar', 'contratos', 'concorrentes', 'acompanhamento'];
+  const pages = ['dashboard', 'buscar', 'contratos', 'concorrentes', 'acompanhamento', 'documentacao'];
   assert.deepEqual(menuRoutes(titular).map((route) => route.key), pages);
-  assert.deepEqual(menuRoutes(colaborador).map((route) => route.key), pages, 'os cinco itens têm a mesma ordem para o colaborador');
+  assert.deepEqual(menuRoutes(colaborador).map((route) => route.key), pages, 'os itens têm a mesma ordem para o colaborador');
+  assert.equal(routeForPath('/acompanhamento')?.title, 'Meus editais');
   assert.equal(menuRoutes(titular).some((route) => route.key === 'configuracoes'), false);
   assert.equal(routeForPath('/configuracoes')?.title, 'Configurações', 'a rota fica para o retorno da cobrança do Mercado Pago');
   assert.equal(menuRoutes(colaborador).some((route) => route.key === 'edital'), false, 'o edital abre pela lista');

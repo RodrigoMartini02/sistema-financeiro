@@ -42,14 +42,14 @@ export function TrackAction({ notice, external = false }: {
 
   return (
     <div className="grid gap-1">
-      <div className="flex flex-wrap items-center gap-2">
-        <Select value={current} onChange={(event) => void select(event.target.value)} disabled={busy} aria-label="Acompanhar edital no Pipeline" className="w-auto text-xs">
+      <div className="flex items-center gap-2 [&>div]:min-w-0">
+        <Select value={current} onChange={(event) => void select(event.target.value)} disabled={busy} aria-label="Acompanhar edital em Meus editais" className="max-w-full text-xs">
           <option value="">{notice.tracking ? 'Remover etapa compartilhada' : current ? 'Remover interesse' : 'Acompanhar'}</option>
           {TRACKING_STATUSES.map((status) => <option key={status} value={status}>{TRACKING_STATUS_LABELS[status]}</option>)}
         </Select>
         {external && notice.pncpLink && (
           <a href={notice.pncpLink} target="_blank" rel="noopener noreferrer" aria-label="Abrir edital original em nova aba"
-            className="rounded-md p-2 text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-slate-300 dark:hover:bg-slate-700">
+            className="shrink-0 rounded-md p-2 text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-slate-300 dark:hover:bg-slate-700">
             <ExternalLink size={16} aria-hidden="true" />
           </a>
         )}

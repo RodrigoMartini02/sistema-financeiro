@@ -38,7 +38,7 @@ export function MoneyField({ id, label, value, onChange, onBlur, invalid = false
           if (event.key === 'Enter') event.currentTarget.blur();
         }}
         placeholder="0,00"
-        className={`${inputBase} pl-8 tabular-nums disabled:cursor-not-allowed disabled:opacity-50 ${invalid ? '!border-red-400' : ''}`}
+        className={`${inputBase} ui-field-with-prefix pl-8 tabular-nums disabled:cursor-not-allowed disabled:opacity-50 ${invalid ? '!border-red-400' : ''}`}
       />
     </div>
   );

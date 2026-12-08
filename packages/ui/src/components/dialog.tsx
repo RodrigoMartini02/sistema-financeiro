@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useId } from 'react';
 import { X } from 'lucide-react';
 import { Z_MODAL } from './zIndex';
 import { GUIDE_LAYER_MODAL, useFirstAccessGuideSurface } from '../context/FirstAccessGuideContext';
@@ -28,6 +28,7 @@ const maxWSize: Record<NonNullable<DialogProps['size']>, string> = {
 
 export function Dialog({ open, title, description, onClose, children, size = 'md', scrollBody = true, fullHeight = false }: DialogProps) {
   useFirstAccessGuideSurface(GUIDE_LAYER_MODAL, open);
+  const titleId = useId();
 
   useEffect(() => {
     if (!open) return;
@@ -46,6 +47,10 @@ export function Dialog({ open, title, description, onClose, children, size = 'md
         onClick={onClose}
       />
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={description ? `${titleId}-description` : undefined}
         className={[
           'dialog-panel relative z-10 w-full flex flex-col',
           fullHeight ? 'h-[85vh]' : 'max-h-[85vh]',
@@ -60,9 +65,9 @@ export function Dialog({ open, title, description, onClose, children, size = 'md
         {/* Header */}
         <div className="flex shrink-0 items-start justify-between gap-6 border-b border-[#eef2f6] px-[var(--dialog-px)] pb-[11px] pt-[12px] dark:border-slate-700">
           <div className="flex flex-col gap-[2px]">
-            <p className="text-[13.5px] font-bold tracking-[-0.01em] text-[#0f172a] dark:text-white">{title}</p>
+            <p id={titleId} className="text-[13.5px] font-bold tracking-[-0.01em] text-[#0f172a] dark:text-white">{title}</p>
             {description && (
-              <p className="text-[11.5px] font-medium text-[#64748b] dark:text-slate-400">{description}</p>
+              <p id={`${titleId}-description`} className="text-[11.5px] font-medium text-[#64748b] dark:text-slate-400">{description}</p>
             )}
           </div>
           <button

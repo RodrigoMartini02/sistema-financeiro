@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CircleCheck, Loader2, Search, SearchX, SlidersHorizontal, X } from 'lucide-react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Button } from '@ui/components/button';
-import { Drawer } from '@ui/components/drawer';
+import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
 import { EmptyState } from '@ui/components/EmptyState';
 import { Select, ToggleGroup } from '@ui/components/form';
 import { getLocalTodayIso } from '@ui/utils/date';
@@ -141,7 +141,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     setParams(next, { replace: true });
   }, [location.state, navigate, params, setParams]);
 
-  const chips = contractFilterChips(state, {
+  const chips = contractFilterChips(supplierCnpj ? { ...state, supplierCnpjs: [] } : state, {
     ...lookups,
     savedSearchName: (id) => savedSearches.data?.find((search) => search.id === id)?.name,
   });
@@ -175,6 +175,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   const filtersPanel = (
     <ContractFiltersPanel
       state={state}
+      supplierLocked={Boolean(supplierCnpj)}
       onChange={applyState}
       domains={{
         data: domains.data,
@@ -185,6 +186,26 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
       lookups={lookups}
       todayIso={todayIso}
     />
+  );
+
+  const sortControl = (
+    <label className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+      Ordenar
+      <Select
+        value={state.sort}
+        onChange={(event) => {
+          const sort = CONTRACT_SORTS.find((option) => option === event.target.value);
+          if (sort) applyState(withContractFilters(state, { sort }));
+        }}
+        className="w-[200px]"
+      >
+        {sortOptions.map((sort) => (
+          <option key={sort} value={sort}>
+            {CONTRACT_SORT_LABELS[sort]}
+          </option>
+        ))}
+      </Select>
+    </label>
   );
 
   let content;
@@ -241,6 +262,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
             { key: 'value', label: 'Valor', render: (contract) => formatMoneyValue(contract.globalValue), onSort: () => applyState(withContractFilters(state, { sort: state.sort === 'valueDesc' ? 'valueAsc' : 'valueDesc' })), sort: state.sort === 'valueDesc' ? 'descending' : state.sort === 'valueAsc' ? 'ascending' : undefined },
             { key: 'track', label: 'Monitorar', render: (contract) => <ContractFavoriteButton contract={contract} /> },
           ]}
+          toolbar={sortControl}
           more={results.hasNextPage ? results.loadMore : undefined} busy={results.isFetchingNextPage}
           cards={<VirtualCardList
           items={results.items}
@@ -284,10 +306,10 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
             value={text}
             onChange={(event) => setText(event.target.value)}
             placeholder='Ex.: limpeza "coleta de lixo" -hospitalar'
-            className="h-12 w-full rounded-xl border border-slate-200 bg-white pl-11 pr-3 text-[15px] text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-brand-600 focus:outline-none focus:ring-[3px] focus:ring-[rgba(8,145,178,0.12)] dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+            className="tenders-primary-search w-full border bg-white pl-11 pr-3 text-slate-900 shadow-sm dark:bg-slate-800 dark:text-slate-100"
           />
         </label>
-        <Button type="submit" className="h-12">
+        <Button type="submit" className="tenders-primary-search">
           Buscar
         </Button>
       </form>
@@ -337,12 +359,9 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
       )}
 
       <div className="mt-5 flex flex-1 items-start gap-6">
-        <aside
-          aria-label="Filtros"
-          className="hidden w-64 shrink-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800 lg:block"
-        >
+        <ResponsiveSearchFilters open={filtersOpen} onClose={closeFilters} subtitle={totalLabel} action="Ver os contratos">
           {filtersPanel}
-        </aside>
+        </ResponsiveSearchFilters>
 
         <div className="flex min-w-0 flex-1 flex-col gap-3 self-stretch">
           {!supplierCnpj && <MySearches items={(savedSearches.data ?? []).map((item) => ({ ...item, count: item.activeCount ?? 0 }))}
@@ -369,47 +388,12 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
               {totalLabel ?? 'Contratos'}
               {results.isFetching && !results.isPending && <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />}
             </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                Ordenar
-                <Select
-                  value={state.sort}
-                  onChange={(event) => {
-                    const sort = CONTRACT_SORTS.find((option) => option === event.target.value);
-                    if (sort) applyState(withContractFilters(state, { sort }));
-                  }}
-                  className="w-[200px]"
-                >
-                  {sortOptions.map((sort) => (
-                    <option key={sort} value={sort}>
-                      {CONTRACT_SORT_LABELS[sort]}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-            </div>
+            {total === 0 && sortControl}
           </div>
 
           {content}
-
-
         </div>
       </div>
-
-      <Drawer
-        open={filtersOpen}
-        title="Filtros"
-        subtitle={totalLabel}
-        onClose={closeFilters}
-        size="sm"
-        footer={
-          <Button type="button" className="w-full" onClick={closeFilters}>
-            Ver os contratos
-          </Button>
-        }
-      >
-        {filtersPanel}
-      </Drawer>
 
       <DetailDrawer id={contractKey} ids={results.items.map(contractListKey)} title="Detalhe do contrato" onClose={closeContract}
         onStep={(key) => navigate(detailLinkFor(key), { replace: true, state: location.state })} pageFor={(key) => `/contratos/${encodeURIComponent(key)}`}>

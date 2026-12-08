@@ -4,7 +4,7 @@ import { ChevronDown, Check, Eye, EyeOff } from 'lucide-react';
 // Mesma escala de `fieldInputStyle` (dialogFormTokens): 32px, raio 10, 13px.
 /** Classes da caixa do Input, para campos próprios com o mesmo desenho (data). */
 export const inputBase = [
-  'h-8 w-full rounded-[10px] border border-[#d8e0e8] bg-white px-2.5 text-[13px] font-medium text-[#0f172a]',
+  'ui-field h-8 w-full rounded-[10px] border border-[#d8e0e8] bg-white px-2.5 text-[13px] font-medium text-[#0f172a]',
   'placeholder-[#9db0bb] transition-all',
   'focus:outline-none focus:ring-[3px] focus:ring-[rgba(8,145,178,0.12)] focus:border-[#0891b2]',
   'dark:border-slate-600 dark:bg-slate-700 dark:text-slate-100 dark:placeholder-slate-500',
@@ -35,7 +35,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
         <input
           ref={ref}
           type={visivel ? 'text' : 'password'}
-          className={[inputBase, 'pr-9', className].join(' ')}
+          className={[inputBase, 'ui-field-with-action pr-9', className].join(' ')}
           disabled={disabled}
           {...props}
         />
@@ -47,7 +47,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
           aria-label={visivel ? 'Ocultar senha' : 'Mostrar senha'}
           aria-pressed={visivel}
           title={visivel ? 'Ocultar senha' : 'Mostrar senha'}
-          className={toggleClassName ?? 'absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 transition-colors hover:text-slate-600 dark:hover:text-slate-300'}
+          className={toggleClassName ?? 'ui-password-action absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 transition-colors hover:text-slate-600 dark:hover:text-slate-300'}
         >
           {visivel ? <EyeOff size={15} /> : <Eye size={15} />}
         </button>
@@ -62,7 +62,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
     <div className="relative">
       <select
         ref={ref}
-        className={[inputBase, 'appearance-none pr-9 cursor-pointer', className].join(' ')}
+        className={[inputBase, 'ui-field-with-action appearance-none pr-9 cursor-pointer', className].join(' ')}
         {...props}
       >
         {children}
@@ -79,7 +79,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
       ref={ref}
       rows={3}
       className={[
-        'w-full rounded-[10px] border border-[#d8e0e8] bg-white px-2.5 py-2 text-[13px] font-medium text-[#0f172a]',
+        'ui-field w-full rounded-[10px] border border-[#d8e0e8] bg-white px-2.5 py-2 text-[13px] font-medium text-[#0f172a]',
         'placeholder-[#9db0bb] transition-all resize-none',
         'focus:outline-none focus:ring-[3px] focus:ring-[rgba(8,145,178,0.12)] focus:border-[#0891b2]',
         'dark:border-slate-600 dark:bg-slate-700 dark:text-slate-100 dark:placeholder-slate-500',
@@ -223,9 +223,10 @@ export function ToggleGroup({ value, options, onChange, className = '' }: Toggle
           <button
             key={opt.value}
             type="button"
+            aria-pressed={active}
             onClick={() => onChange(opt.value)}
             className={[
-              'inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border-0 px-[11px] h-[26px] text-[11.5px] font-semibold leading-none transition-all whitespace-nowrap',
+              'ui-toggle-option inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border-0 px-[11px] h-[26px] text-[11.5px] font-semibold leading-none transition-all whitespace-nowrap',
               active
                 ? 'bg-[#0891b2] text-white'
                 : 'bg-transparent text-[#475569] hover:text-[#0f172a] dark:text-slate-300',

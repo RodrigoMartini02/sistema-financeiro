@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { DateField } from '@ui/components/DateField';
 import { inputBase } from '@ui/components/form';
 import { brDateToIso, getLocalTodayIso, isoToBrDate } from '@ui/utils/date';
 
 interface FilterDateFieldProps {
   label: string;
+  caption: string;
   /** AAAA-MM-DD; sem data, null. */
   value: string | null;
   onCommit: (iso: string | null) => void;
@@ -16,7 +17,8 @@ interface FilterDateFieldProps {
  * escolher no calendário, para a busca não rodar a cada tecla; vazio tira o
  * filtro e data incompleta não muda nada.
  */
-export function FilterDateField({ label, value, onCommit, disabled = false }: FilterDateFieldProps) {
+export function FilterDateField({ label, caption, value, onCommit, disabled = false }: FilterDateFieldProps) {
+  const id = useId();
   const [text, setText] = useState(() => isoToBrDate(value ?? ''));
   const [invalid, setInvalid] = useState(false);
 
@@ -38,15 +40,22 @@ export function FilterDateField({ label, value, onCommit, disabled = false }: Fi
   };
 
   return (
-    <DateField
-      label={label}
-      value={text}
-      onChange={setText}
-      onCommit={commit}
-      todayIso={getLocalTodayIso()}
-      invalid={invalid}
-      disabled={disabled}
-      inputClassName={`${inputBase} disabled:cursor-not-allowed disabled:opacity-50`}
-    />
+    <div className="grid gap-1">
+      <label htmlFor={id} className="text-xs font-medium text-slate-600 dark:text-slate-300">{caption}</label>
+      <DateField
+        id={id}
+        label={label}
+        value={text}
+        onChange={setText}
+        onCommit={commit}
+        todayIso={getLocalTodayIso()}
+        invalid={invalid}
+        disabled={disabled}
+        inputClassName={`${inputBase} ui-field-with-action`}
+        calendarButtonClassName="tenders-date-action text-slate-600 dark:text-slate-300"
+        aria-describedby={invalid ? `${id}-error` : undefined}
+      />
+      {invalid && <p id={`${id}-error`} role="alert" className="text-xs text-red-700 dark:text-red-300">Informe uma data válida.</p>}
+    </div>
   );
 }

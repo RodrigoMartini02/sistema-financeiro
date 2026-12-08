@@ -174,7 +174,7 @@ function CompanyProfileBody({
 
       <form className="grid gap-3.5" onSubmit={handleSubmit} noValidate>
         <SectionDivider label="Dados da empresa" />
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
           <Field label="Razão social" required error={errors.legalName}>
             <Input
               aria-label="Razão social"
@@ -212,8 +212,8 @@ function CompanyProfileBody({
               label="Data de abertura"
               value={values.openingDate}
               onChange={(iso) => setField('openingDate', iso)}
-              inputClassName={inputBase}
-              height={32}
+              inputClassName={`${inputBase} ui-field-with-action`}
+              calendarButtonClassName="tenders-date-action text-slate-600 dark:text-slate-300"
             />
           </Field>
         </div>

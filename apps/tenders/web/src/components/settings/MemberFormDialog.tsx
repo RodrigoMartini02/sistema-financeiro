@@ -154,8 +154,8 @@ function MemberForm({ member, lists, onClose, onWarning }: MemberFormProps) {
             label="Data de admissão"
             value={values.admissionDate}
             onChange={(iso) => setField('admissionDate', iso)}
-            inputClassName={inputBase}
-            height={32}
+            inputClassName={`${inputBase} ui-field-with-action`}
+            calendarButtonClassName="tenders-date-action text-slate-600 dark:text-slate-300"
           />
         </Field>
         <Field label="Cargo">
@@ -187,6 +187,7 @@ function MemberForm({ member, lists, onClose, onWarning }: MemberFormProps) {
         }
       >
         <PasswordInput
+          toggleClassName="ui-password-action text-slate-600 dark:text-slate-300"
           aria-label={mode === 'create' ? 'Senha' : 'Nova senha'}
           value={values.password}
           onChange={(event) => setField('password', event.target.value)}

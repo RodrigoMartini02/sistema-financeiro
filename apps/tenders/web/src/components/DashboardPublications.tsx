@@ -52,31 +52,33 @@ export function DashboardPublications({ view }: { view: Pick<DashboardView, 'mod
           </p>
           <Barras pontos={points} series={series} altura={CHART_HEIGHT} empilhar mostrarParte formatar={formatCount} />
           {series.length >= 2 && <Legenda itens={series.map((item) => ({ cor: typeof item.cor === 'string' ? item.cor : colors.neutro, nome: item.rotulo }))} />}
-          <table className="sr-only">
-            <caption>Publicações por {period === 'daily' ? 'dia' : 'mês'} e modalidade</caption>
-            <thead>
-              <tr>
-                <th scope="col">Período</th>
-                {chart.series.map((item) => (
-                  <th key={item.key} scope="col">
-                    {item.label}
-                  </th>
-                ))}
-                <th scope="col">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {chart.bars.map((bar) => (
-                <tr key={bar.key}>
-                  <th scope="row">{bar.title}</th>
+          <div className="relative min-w-0 overflow-hidden">
+            <table className="sr-only">
+              <caption>Publicações por {period === 'daily' ? 'dia' : 'mês'} e modalidade</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Período</th>
                   {chart.series.map((item) => (
-                    <td key={item.key}>{bar.values[item.key] ?? 0}</td>
+                    <th key={item.key} scope="col">
+                      {item.label}
+                    </th>
                   ))}
-                  <td>{bar.total}</td>
+                  <th scope="col">Total</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {chart.bars.map((bar) => (
+                  <tr key={bar.key}>
+                    <th scope="row">{bar.title}</th>
+                    {chart.series.map((item) => (
+                      <td key={item.key}>{bar.values[item.key] ?? 0}</td>
+                    ))}
+                    <td>{bar.total}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
       {chart.note && <p className="mt-3 text-[11px] text-slate-500 dark:text-slate-400">{chart.note}</p>}

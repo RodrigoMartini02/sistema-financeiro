@@ -46,7 +46,7 @@ export function CnpjPartners({ cnpj, role }: { cnpj: string; role: CnpjTab }) {
   const title = role === 'fornecedor' ? 'Órgãos que mais contrataram' : 'Fornecedores mais contratados';
   const query = useQuery({
     queryKey: tendersQueryKeys.cnpjPartners(cnpj, role, sphere),
-    queryFn: () => fetchCnpjPartners(cnpj, role, sphere),
+    queryFn: ({ signal }) => fetchCnpjPartners(cnpj, role, sphere, signal),
     staleTime: SUMMARY_STALE_MS,
   });
   if (query.data?.length === 0) return null;

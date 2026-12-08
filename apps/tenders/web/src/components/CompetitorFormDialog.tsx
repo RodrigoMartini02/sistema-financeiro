@@ -1,5 +1,5 @@
 import { useForm } from 'react-hook-form';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useOutletContext } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -42,6 +42,7 @@ function serverFieldError(error: TendersApiError): { field: keyof CompetitorForm
 
 function AddForm({ onClose }: { onClose: () => void }) {
   const sphere = useOutletContext<CatalogSphere>();
+  const fieldId = useId();
   const [name, setName] = useState('');
   const term = useDebouncedValue(name.trim(), 400);
   const hasQuery = term.length >= 3;
@@ -77,8 +78,8 @@ function AddForm({ onClose }: { onClose: () => void }) {
   return (
     <form onSubmit={(event) => void onSubmit(event)} noValidate className="flex min-h-0 flex-1 flex-col">
       <div className="grid grid-cols-1 gap-4 px-[var(--dialog-px)] py-4">
-        <Field label="Buscar pelo nome">
-          <Input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} placeholder="Nome do fornecedor" />
+        <Field label="Buscar pelo nome" htmlFor={`${fieldId}-name`}>
+          <Input id={`${fieldId}-name`} value={name} onChange={(event) => setName(event.target.value)} maxLength={100} placeholder="Nome do fornecedor" />
         </Field>
         {(!name.trim() || hasQuery) && (
           <section aria-label={hasQuery ? 'Resultados da busca' : 'Sugeridos'}>
@@ -96,14 +97,16 @@ function AddForm({ onClose }: { onClose: () => void }) {
             </ul>
           </section>
         )}
-        <Field label="CNPJ do concorrente" required error={errors.cnpj?.message} hint="Com ou sem pontuação.">
+        <Field label="CNPJ do concorrente" htmlFor={`${fieldId}-cnpj`} required error={errors.cnpj?.message} hint="Com ou sem pontuação.">
           <Input
             {...cnpj}
+            id={`${fieldId}-cnpj`}
             inputMode="numeric"
             autoComplete="off"
             autoFocus
             placeholder="00.000.000/0000-00"
-            aria-label="CNPJ do concorrente"
+            aria-invalid={Boolean(errors.cnpj) || undefined}
+            aria-describedby={errors.cnpj ? `${fieldId}-cnpj-error` : undefined}
             onChange={(event) => {
               // A máscara acompanha a digitação.
               event.target.value = maskCnpj(event.target.value);
@@ -111,8 +114,10 @@ function AddForm({ onClose }: { onClose: () => void }) {
             }}
           />
         </Field>
-        <Field label="Apelido" error={errors.nickname?.message} hint={`Opcional, até ${MAX_COMPETITOR_NICKNAME_LENGTH} caracteres. Sem apelido, o card mostra o nome da empresa.`}>
-          <Input {...form.register('nickname')} aria-label="Apelido do concorrente" placeholder="Ex.: Concorrente do Sul" />
+        <Field label="Apelido" htmlFor={`${fieldId}-nickname`} error={errors.nickname?.message} hint={`Opcional, até ${MAX_COMPETITOR_NICKNAME_LENGTH} caracteres. Sem apelido, o card mostra o nome da empresa.`}>
+          <Input {...form.register('nickname')} id={`${fieldId}-nickname`} placeholder="Ex.: Concorrente do Sul"
+            aria-invalid={Boolean(errors.nickname) || undefined}
+            aria-describedby={errors.nickname ? `${fieldId}-nickname-error` : undefined} />
         </Field>
       </div>
       <Footer pending={add.isPending} error={add.error && !serverFieldError(add.error) ? add.error.message : null} submitLabel="Adicionar" onClose={onClose} />
@@ -122,6 +127,7 @@ function AddForm({ onClose }: { onClose: () => void }) {
 
 function EditForm({ competitor, onClose }: { competitor: Competitor; onClose: () => void }) {
   const patch = usePatchCompetitor();
+  const nicknameId = useId();
   const form = useForm<{ nickname: string }>({ resolver: zodResolver(competitorNicknameSchema), defaultValues: { nickname: competitor.nickname ?? '' } });
   const { errors } = form.formState;
 
@@ -133,8 +139,10 @@ function EditForm({ competitor, onClose }: { competitor: Competitor; onClose: ()
     <form onSubmit={(event) => void onSubmit(event)} noValidate className="flex min-h-0 flex-1 flex-col">
       <div className="grid grid-cols-1 gap-4 px-[var(--dialog-px)] py-4">
         <p className="text-xs text-slate-500 dark:text-slate-400">CNPJ {formatCnpj(competitor.cnpj)}</p>
-        <Field label="Apelido" error={errors.nickname?.message} hint={`Em branco, o card volta a mostrar o nome da empresa. Até ${MAX_COMPETITOR_NICKNAME_LENGTH} caracteres.`}>
-          <Input {...form.register('nickname')} aria-label="Apelido do concorrente" placeholder="Ex.: Concorrente do Sul" autoFocus />
+        <Field label="Apelido" htmlFor={nicknameId} error={errors.nickname?.message} hint={`Em branco, o card volta a mostrar o nome da empresa. Até ${MAX_COMPETITOR_NICKNAME_LENGTH} caracteres.`}>
+          <Input {...form.register('nickname')} id={nicknameId} placeholder="Ex.: Concorrente do Sul" autoFocus
+            aria-invalid={Boolean(errors.nickname) || undefined}
+            aria-describedby={errors.nickname ? `${nicknameId}-error` : undefined} />
         </Field>
       </div>
       <Footer pending={patch.isPending} error={patch.error?.message ?? null} submitLabel="Salvar" onClose={onClose} />

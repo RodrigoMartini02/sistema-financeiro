@@ -14,7 +14,7 @@ interface BulkActionsProps {
 
 function BulkActions({ label, allSelected, noneSelected, disabled, onSelectAll, onClear }: BulkActionsProps) {
   const buttonClass =
-    'rounded px-1 text-[11px] font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 disabled:pointer-events-none disabled:opacity-40 dark:text-brand-300';
+    'tenders-control-chip rounded px-1 font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 disabled:pointer-events-none disabled:opacity-40 dark:text-brand-200';
   return (
     <div className="mb-1 flex justify-end gap-2">
       <button type="button" onClick={onSelectAll} disabled={disabled || allSelected} aria-label={`Selecionar todas as opções de ${label}`} className={buttonClass}>
@@ -104,7 +104,7 @@ export function CheckList<T extends string | number>({ label, options, selected,
       {options.map((option) => (
         <label
           key={option.value}
-          className="flex min-h-8 cursor-pointer items-center gap-2 rounded-lg px-1.5 text-[13px] text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700/50"
+          className="flex min-h-[var(--control-h,36px)] cursor-pointer items-center gap-2 rounded-lg px-1.5 text-[13px] text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700/50"
         >
           <input
             type="checkbox"

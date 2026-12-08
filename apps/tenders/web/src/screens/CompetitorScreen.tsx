@@ -1,8 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { isValidCnpj } from '@ui/utils/brazilDocuments';
+import { Barras } from '@ui/charts/Barras';
+import { corDaPaleta, useCoresGrafico } from '@ui/charts/coresGrafico';
 import { CompetitorButton } from '../components/CompetitorButton';
 import { CountBars } from '../components/CountBars';
+import { useCompetitors } from '../hooks/useCompetitors';
 import { LoadError, LoadingBlock } from '../components/LoadStates';
 import { PageHeader } from '../components/PageHeader';
 import { TabPanel, Tabs } from '../components/Tabs';
@@ -16,11 +19,19 @@ import { CnpjPartners } from './CnpjScreen';
 import { ContractsScreen } from './ContractsScreen';
 
 const tabs = [{ id: 'resumo', label: 'Visão geral' }, { id: 'contratos', label: 'Contratos' }, { id: 'orgaos', label: 'Órgãos clientes' }] as const;
+const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+function monthLabel(isoMonth: string): string {
+  const month = MONTHS[Number(isoMonth.slice(5, 7)) - 1];
+  return month ? `${month}/${isoMonth.slice(2, 4)}` : isoMonth;
+}
 
 export function CompetitorScreen() {
   const { cnpj = '' } = useParams();
   const [params, setParams] = useSearchParams();
   const sphere = useOutletContext<CatalogSphere>();
+  const colors = useCoresGrafico();
+  const monitored = useCompetitors();
   const valid = isValidCnpj(cnpj);
   const active = tabs.find(({ id }) => id === params.get('aba'))?.id ?? 'resumo';
   const profile = useQuery({
@@ -31,16 +42,17 @@ export function CompetitorScreen() {
   });
   const trends = useQuery({
     queryKey: tendersQueryKeys.competitorTrends(cnpj, sphere),
-    queryFn: () => fetchCompetitorTrends(cnpj, sphere),
+    queryFn: ({ signal }) => fetchCompetitorTrends(cnpj, sphere, signal),
     enabled: valid && active === 'resumo',
     staleTime: 5 * 60_000,
   });
   if (!valid) return <LoadError title="CNPJ inválido" message="Confira o número do CNPJ do concorrente." />;
   const totals = profile.data?.supplier?.contracts;
+  const nickname = monitored.data?.items.find((item) => item.cnpj === cnpj)?.nickname;
   return (
     <section className="min-w-0">
       <Link to="/concorrentes" className="mb-3 inline-block text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">← Concorrentes</Link>
-      <PageHeader title={profile.data?.name ?? formatCnpj(cnpj)} subtitle={`CNPJ ${formatCnpj(cnpj)}`} action={<CompetitorButton cnpj={cnpj} />} />
+      <PageHeader title={nickname || profile.data?.name || 'Concorrente'} subtitle={`CNPJ ${formatCnpj(cnpj)}`} action={<CompetitorButton cnpj={cnpj} />} />
       <Tabs tabs={tabs} active={active} onChange={(tab) => {
         const next = new URLSearchParams(params);
         next.set('aba', tab);
@@ -61,12 +73,17 @@ export function CompetitorScreen() {
           {trends.isPending && <LoadingBlock layout="detail" />}
           {trends.isError && <LoadError message={trends.error.message} onRetry={() => void trends.refetch()} />}
           {trends.data && <div className="grid gap-3 lg:grid-cols-2">
-            {[{ title: 'Contratos por UF', data: trends.data.byState }, { title: 'Evolução mensal', data: trends.data.byMonth }].map(({ title, data }) => (
-              <section key={title} className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
-                <h2 className="mb-3 font-semibold">{title}</h2>
-                <CountBars label={title} labelSize="wide" items={data.map(({ label, count }) => ({ key: label, label, count }))} />
-              </section>
-            ))}
+            <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
+              <h2 className="mb-3 font-semibold">Contratos por UF</h2>
+              <CountBars label="Contratos por UF" labelSize="wide" items={trends.data.byState.map(({ label, count }) => ({ key: label, label, count }))} />
+            </section>
+            <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
+              <h2 className="mb-3 font-semibold">Evolução mensal</h2>
+              {trends.data.byMonth.length ? (
+                <Barras altura={210} series={[{ chave: 'contracts', rotulo: 'Contratos', cor: corDaPaleta(0, colors) }]}
+                  pontos={trends.data.byMonth.map(({ label, count }) => ({ rotulo: monthLabel(label), valores: { contracts: count } }))} />
+              ) : <p className="text-sm text-slate-600 dark:text-slate-300">Nenhum contrato no período.</p>}
+            </section>
           </div>}
         </div>}
       </TabPanel>

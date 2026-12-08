@@ -34,6 +34,7 @@ interface ContractFiltersPanelProps {
   };
   lookups: DomainLookups;
   todayIso: string;
+  supplierLocked?: boolean;
 }
 
 /**
@@ -42,7 +43,7 @@ interface ContractFiltersPanelProps {
  * dela e ficam travados aqui; o tipo e os encerrados são só da tela e valem
  * também com ela.
  */
-export function ContractFiltersPanel({ state, onChange, domains, lookups, todayIso }: ContractFiltersPanelProps) {
+export function ContractFiltersPanel({ state, onChange, domains, lookups, todayIso, supplierLocked = false }: ContractFiltersPanelProps) {
   const update = (changes: Partial<ContractSearchState>) => onChange(withContractFilters(state, changes));
   const locked = state.savedSearchId !== null;
 
@@ -143,14 +144,15 @@ export function ContractFiltersPanel({ state, onChange, domains, lookups, todayI
         </Select>
       </FilterSection>
       <FilterSection title="Publicação" error={publishedError}>
-        <div className="grid grid-cols-2 gap-2">
-          <FilterDateField label="Publicação: de" value={state.publishedFrom} onCommit={(iso) => commitPublished(iso, state.publishedTo)} />
-          <FilterDateField label="Publicação: até" value={state.publishedTo} onCommit={(iso) => commitPublished(state.publishedFrom, iso)} />
+        <div className="tenders-date-range grid gap-2">
+          <FilterDateField label="Publicação: de" caption="De" value={state.publishedFrom} onCommit={(iso) => commitPublished(iso, state.publishedTo)} />
+          <FilterDateField label="Publicação: até" caption="Até" value={state.publishedTo} onCommit={(iso) => commitPublished(state.publishedFrom, iso)} />
         </div>
       </FilterSection>
       <FilterSection title="Órgão (CNPJ)">
         <TagInput
           label="CNPJ do órgão"
+          inputMode="numeric"
           values={state.agencyCnpjs}
           onChange={(agencyCnpjs) => update({ agencyCnpjs })}
           parse={parseCnpj}
@@ -166,6 +168,7 @@ export function ContractFiltersPanel({ state, onChange, domains, lookups, todayI
       <FilterSection title="Fornecedor (CNPJ)">
         <TagInput
           label="CNPJ do fornecedor"
+          inputMode="numeric"
           values={state.supplierCnpjs}
           onChange={(supplierCnpjs) => update({ supplierCnpjs })}
           parse={parseCnpj}
@@ -175,16 +178,15 @@ export function ContractFiltersPanel({ state, onChange, domains, lookups, todayI
           placeholder="00.000.000/0000-00 e Enter"
           maxItems={MAX_SUPPLIERS}
           maxItemsMessage={`Até ${MAX_SUPPLIERS} fornecedores.`}
-          disabled={locked}
+          disabled={locked || supplierLocked}
         />
       </FilterSection>
     </>}>
 
       <FilterSection title="Vencimento" error={expiryError}>
-
-        <div className="grid grid-cols-2 gap-2">
-          <FilterDateField label="Vencimento: de" value={state.expiryFrom} onCommit={(iso) => commitExpiry(iso, state.expiryTo)} />
-          <FilterDateField label="Vencimento: até" value={state.expiryTo} onCommit={(iso) => commitExpiry(state.expiryFrom, iso)} />
+        <div className="tenders-date-range grid gap-2">
+          <FilterDateField label="Vencimento: de" caption="De" value={state.expiryFrom} onCommit={(iso) => commitExpiry(iso, state.expiryTo)} />
+          <FilterDateField label="Vencimento: até" caption="Até" value={state.expiryTo} onCommit={(iso) => commitExpiry(state.expiryFrom, iso)} />
         </div>
         <ToggleRow
           label="Monitorados"

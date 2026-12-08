@@ -157,14 +157,15 @@ export function SearchFiltersPanel({ state, onChange, domains, lookups, todayIso
         </Select>
       </FilterSection>
       <FilterSection title="Publicação" error={publishedError}>
-        <div className="grid grid-cols-2 gap-2">
-          <FilterDateField label="Publicação: de" value={state.publishedFrom} onCommit={(iso) => commitPublished(iso, state.publishedTo)} />
-          <FilterDateField label="Publicação: até" value={state.publishedTo} onCommit={(iso) => commitPublished(state.publishedFrom, iso)} />
+        <div className="tenders-date-range grid gap-2">
+          <FilterDateField label="Publicação: de" caption="De" value={state.publishedFrom} onCommit={(iso) => commitPublished(iso, state.publishedTo)} />
+          <FilterDateField label="Publicação: até" caption="Até" value={state.publishedTo} onCommit={(iso) => commitPublished(state.publishedFrom, iso)} />
         </div>
       </FilterSection>
       <FilterSection title="Órgão (CNPJ)">
         <TagInput
           label="CNPJ do órgão"
+          inputMode="numeric"
           values={state.agencyCnpjs}
           onChange={(agencyCnpjs) => update({ agencyCnpjs })}
           parse={parseCnpj}
@@ -189,7 +190,7 @@ export function SearchFiltersPanel({ state, onChange, domains, lookups, todayIso
 
         </FilterSection>
       )}
-      <ToggleRow label="No Pipeline" checked={state.trackingStatuses.length > 0 || state.favoritesOnly}
+      <ToggleRow label="Em Meus editais" checked={state.trackingStatuses.length > 0 || state.favoritesOnly}
         onChange={() => update({ trackingStatuses: state.trackingStatuses.length || state.favoritesOnly ? [] : [...TRACKING_STATUSES], favoritesOnly: false })} />
     </>}>
 
@@ -253,9 +254,9 @@ export function SearchFiltersPanel({ state, onChange, domains, lookups, todayIso
       </FilterSection>
 
       <FilterSection title="Encerramento" error={closingError}>
-        <div className="grid grid-cols-2 gap-2">
-          <FilterDateField label="Encerramento: de" value={state.closingFrom} onCommit={(iso) => commitClosing(iso, state.closingTo)} />
-          <FilterDateField label="Encerramento: até" value={state.closingTo} onCommit={(iso) => commitClosing(state.closingFrom, iso)} />
+        <div className="tenders-date-range grid gap-2">
+          <FilterDateField label="Encerramento: de" caption="De" value={state.closingFrom} onCommit={(iso) => commitClosing(iso, state.closingTo)} />
+          <FilterDateField label="Encerramento: até" caption="Até" value={state.closingTo} onCommit={(iso) => commitClosing(state.closingFrom, iso)} />
         </div>
         <div role="group" aria-label="Encerramento nos próximos dias" className="flex flex-wrap gap-1.5">
           {CLOSING_SHORTCUT_DAYS.map((days) => {

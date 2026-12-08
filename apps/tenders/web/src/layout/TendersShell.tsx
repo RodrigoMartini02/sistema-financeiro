@@ -69,8 +69,8 @@ export function TendersShell({ access }: { access: TenderAccess }) {
   }, [drawerOpen]);
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-900">
-      <aside className={`group/sidebar fixed inset-y-0 left-0 z-40 hidden border-r border-[rgba(14,196,216,0.18)] shadow-sm md:flex md:flex-col ${pinned ? 'w-60' : 'w-16 hover:w-60 focus-within:w-60'}`}>
+    <div className="tenders-controls min-h-screen bg-slate-50 dark:bg-slate-900 md:flex">
+      <aside className={`group/sidebar sticky top-0 z-40 hidden h-dvh shrink-0 self-start border-r border-[rgba(14,196,216,0.18)] shadow-sm md:flex md:flex-col ${pinned ? 'w-60' : 'w-16 hover:w-60 focus-within:w-60'}`}>
         <TendersSidebar routes={routes} labels={pinned ? 'always' : 'responsive'} onOpenSettings={openSettings} onNavigate={navigateFromMenu} />
       </aside>
 
@@ -83,7 +83,7 @@ export function TendersShell({ access }: { access: TenderAccess }) {
         </div>
       )}
 
-      <div className={pinned ? 'md:pl-60' : 'md:pl-16'}>
+      <div className="min-w-0 flex-1">
         <TendersTopBar
           title={title}
           unreadCount={unreadCount.data ?? 0}
@@ -100,7 +100,7 @@ export function TendersShell({ access }: { access: TenderAccess }) {
             <Select aria-label="Esfera" value={sphere} onChange={(event) => {
               const next = parseCatalogSphere(event.target.value);
               if (next) selectSphere(next);
-            }} className="max-w-28 text-xs sm:max-w-none">
+            }} className="tenders-sphere max-w-28 text-xs sm:max-w-none">
               {CATALOG_SPHERES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
             </Select>
           }

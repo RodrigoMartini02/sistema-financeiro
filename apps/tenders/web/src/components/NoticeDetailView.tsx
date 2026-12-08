@@ -187,9 +187,11 @@ export function NoticeDetailContent({ notice, inDrawer }: NoticeDetailContentPro
         )}
       </section>
 
-      {items.data && items.data.records.length > 0 && <p className="text-sm text-slate-700 dark:text-slate-200">
-        {items.data.records.length}{items.data.hasMore ? '+' : ''} itens
-        {largestItem && <> · Maior valor estimado: {largestItem.description ?? `Item ${largestItem.number}`} ({formatMoneyValue(largestItem.estimatedTotalValue)})</>}
+      {items.data && items.data.records.length > 0 && <p className="flex min-w-0 gap-1 text-sm text-slate-700 dark:text-slate-200">
+        <span className="shrink-0">{items.data.records.length}{items.data.hasMore ? '+' : ''} itens</span>
+        {largestItem && <span className="min-w-0 truncate" title={largestItem.description ?? `Item ${largestItem.number}`}>
+          · Maior valor estimado: {largestItem.description ?? `Item ${largestItem.number}`} ({formatMoneyValue(largestItem.estimatedTotalValue)})
+        </span>}
       </p>}
 
       <div>

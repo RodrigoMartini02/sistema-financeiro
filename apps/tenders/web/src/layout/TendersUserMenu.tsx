@@ -70,7 +70,7 @@ export function TendersUserMenu({ userName, access, openSettings }: TendersUserM
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Menu de ${userName}`}
-        className="flex h-11 items-center gap-2.5 rounded-xl px-2 transition hover:bg-[rgba(14,196,216,0.08)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0EC4D8]"
+        className="flex h-11 min-w-11 items-center justify-center gap-2.5 rounded-xl px-1 transition hover:bg-[rgba(14,196,216,0.08)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0EC4D8] sm:px-2"
       >
         <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[9px] bg-[#0EC4D8] text-[12px] font-bold text-[#04222b]">
           {initials(userName)}
@@ -79,7 +79,7 @@ export function TendersUserMenu({ userName, access, openSettings }: TendersUserM
           <span className="max-w-[180px] truncate text-[12.5px] font-bold text-[#E8F4F5]">{userName}</span>
           <span className="max-w-[180px] truncate text-[10.5px] font-medium text-[rgba(14,196,216,0.68)]">{access.account.name}</span>
         </span>
-        <ChevronDown size={14} className="text-[rgba(14,196,216,0.4)]" aria-hidden="true" />
+        <ChevronDown size={14} className="hidden text-[rgba(14,196,216,0.4)] sm:block" aria-hidden="true" />
       </button>
 
       {open && (

@@ -24,7 +24,7 @@ export function Button({ variant = 'primary', size = 'md', icon, children, class
       {...props}
       disabled={disabled}
       className={[
-        'inline-flex items-center justify-center gap-2 font-semibold transition-all',
+        'ui-button inline-flex items-center justify-center gap-2 font-semibold transition-all',
         'focus:outline-none focus:ring-2 focus:ring-offset-1',
         'disabled:opacity-50 disabled:pointer-events-none',
         sizes[size],
