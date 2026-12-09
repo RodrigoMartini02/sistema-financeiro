@@ -7,6 +7,7 @@ import { firstName } from '../memberColors';
 const ROTULO_FORMA: Record<string, string> = {
   credito: 'Crédito',
   debito: 'Débito',
+  debito_bancario: 'Débito bancário',
   pix: 'Pix',
   dinheiro: 'Dinheiro',
   transferencia: 'Transferência',

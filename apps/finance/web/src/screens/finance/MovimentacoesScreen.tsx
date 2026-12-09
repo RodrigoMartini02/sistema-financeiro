@@ -6,6 +6,7 @@ import { FirstAccessGuideCard } from '../../components/FirstAccessGuideCard';
 import { firstAccessGuideMessages } from '../../components/firstAccessGuideMessages';
 import { useAppContext } from '@ui/context/AppContext';
 import { useFirstAccessGuide } from '../../hooks/useFirstAccessGuide';
+import { useAuthSession } from '../../hooks/useAuthSession';
 import { useFinanceDashboard } from '../../hooks/useFinanceDashboard';
 import { useOwnPermissions } from '../../hooks/useOwnPermissions';
 import { fetchCardLimits } from '../../services/cardLimitsService';
@@ -30,6 +31,7 @@ import { OverdueInvoicesDialog } from './OverdueInvoicesDialog';
 import { formatCurrency } from '@ui/utils/formatters';
 import { useEntryFilters } from './useEntryFilters';
 import { BudgetPanel } from './BudgetPanel';
+import { BankStatementButton } from './BankStatementDialog';
 import {
   LancamentosTable, OrdenarChip, type Ordenar,
 } from './LancamentosTable';
@@ -124,6 +126,8 @@ export function MovimentacoesScreen() {
   const { meId: meIdStr, familyScope: escopoFamilia, visibleNames: nomesVisiveis } = filters;
 
   const activeAccountId = getActiveAccountId();
+  const { user } = useAuthSession();
+  const isAccountOwner = user?.tipo === 'titular' || user?.tipo === 'admin';
   const cardLimits = useQuery({
     queryKey: queryKeys.cardLimits(activeAccountId, escopoFamilia ? 'familia' : undefined),
     queryFn: () => fetchCardLimits(escopoFamilia ? 'familia' : undefined),
@@ -171,6 +175,9 @@ export function MovimentacoesScreen() {
             <MonthYearPicker month={month} year={year} onChange={(m, y) => { setMonth(m); setYear(y); }} />
 
             <div className="flex flex-wrap items-center gap-2">
+              {!isEmpresa && isAccountOwner && activeAccountId !== null && (
+                <BankStatementButton key={activeAccountId} accountId={activeAccountId} />
+              )}
               {controls.newIncome && (
                 <div className="relative">
                   <button type="button" style={successOutlineButtonStyle} onClick={() => setQuickAction('nova-receita')}>

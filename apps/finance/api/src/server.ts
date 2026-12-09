@@ -2,6 +2,8 @@ import './config/loadEnvironment';
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import { testConnection } from './db/client';
+import bankingRoutes, { pluggyWebhook } from './routes/banking';
+import { startBankSync } from './services/bankSync';
 import { createTendersProxy } from './services/tendersProxy';
 
 const app = express();
@@ -52,6 +54,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 
 app.post(/^\/api\/tenders\/billing\/webhook$/, createTendersProxy(process.env.TENDERS_API_URL));
 
+app.post('/api/pluggy/webhook', express.raw({ type: 'application/json', limit: '512kb' }), pluggyWebhook);
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
@@ -124,6 +127,7 @@ app.use('/api/anos', authenticate, requireActivePlan, yearRoutes);              
 app.use('/api/appointments', authenticate, requireActivePlan, requireScreenAccess('accessCalendar'), appointmentRoutes);
 app.use('/api/compromissos', authenticate, requireActivePlan, requireScreenAccess('accessCalendar'), appointmentRoutes); // PT alias
 app.use('/api/financial', financialRoutes);
+app.use('/api/banking', authenticate, requireActivePlan, requireTitular, bankingRoutes);
 app.use('/api/financeiro', financialRoutes);    // PT alias
 app.use('/api/plans', planRoutes);
 app.use('/api/planos', planRoutes);             // PT alias
@@ -205,6 +209,7 @@ async function bootstrap(): Promise<void> {
   }
 
   app.listen(PORT, () => {
+    startBankSync();
     console.log('================================================');
     console.log('SERVER STARTED');
     console.log(`Port: ${PORT}`);

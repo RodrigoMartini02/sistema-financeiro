@@ -11,6 +11,7 @@ export const DASH = <span className="text-slate-300 dark:text-slate-600">—</sp
 const PAYMENT_METHOD_LABELS: Record<string, string> = {
   dinheiro: 'Dinheiro', pix: 'Pix',
   debito: 'Débito', débito: 'Débito',
+  debito_bancario: 'Débito bancário',
   credito: 'Crédito', crédito: 'Crédito',
   transferencia: 'Transferência',
 };

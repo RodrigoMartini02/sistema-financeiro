@@ -14,6 +14,7 @@ export const PAYMENT_OPTIONS: ReadonlyArray<{ method: PaymentMethod; label: stri
   { method: 'dinheiro', label: 'Dinheiro', dot: '#4a9a52' },
   { method: 'debito', label: 'Débito', dot: '#c7851d' },
   { method: 'credito', label: 'Crédito', dot: C.primary },
+  { method: 'debito_bancario', label: 'Débito bancário', dot: C.primary },
 ];
 
 function optionOf(method: PaymentMethod) {

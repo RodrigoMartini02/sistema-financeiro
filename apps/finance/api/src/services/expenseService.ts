@@ -125,10 +125,12 @@ function buildRows(userId: number, input: CreateExpenseInput, today: string, car
  * ocorrências), ou nenhuma. As demais linhas apontam para a primeira como grupo, e
  * a primeira aponta para si mesma — o mesmo agrupamento que a exclusão usa.
  */
-export async function createExpense(userId: number, input: CreateExpenseInput, today: string): Promise<Expense> {
-  const card = input.billingType === 'monthly' ? await invoiceCardDays(db, input) : null;
+export async function createExpense(
+  userId: number, input: CreateExpenseInput, today: string, outerTransaction?: Transaction,
+): Promise<Expense> {
+  const card = input.billingType === 'monthly' ? await invoiceCardDays(outerTransaction ?? db, input) : null;
   const [firstRow, ...otherRows] = buildRows(userId, input, today, card);
-  return db.transaction(async (transaction) => {
+  const insert = async (transaction: Transaction): Promise<Expense> => {
     const [first] = await transaction.insert(expenses).values(firstRow!).returning();
     // Os anexos enviados antes vão para a primeira linha (parcela 1 ou ocorrência atual), a mesma que leva a nota fiscal.
     await linkPendingAttachments(transaction, {
@@ -146,7 +148,8 @@ export async function createExpense(userId: number, input: CreateExpenseInput, t
       .where(eq(expenses.id, first!.id))
       .returning();
     return grouped!;
-  });
+  };
+  return outerTransaction ? insert(outerTransaction) : db.transaction(insert);
 }
 
 export interface ExpenseForUpdate {

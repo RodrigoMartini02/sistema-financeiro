@@ -286,7 +286,7 @@ export interface SeriesRenewalResult {
   declined: number;
 }
 
-export const PAYMENT_METHODS = ['pix', 'dinheiro', 'debito', 'credito'] as const;
+export const PAYMENT_METHODS = ['pix', 'dinheiro', 'debito', 'credito', 'debito_bancario'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export function isPaymentMethod(value: string): value is PaymentMethod {

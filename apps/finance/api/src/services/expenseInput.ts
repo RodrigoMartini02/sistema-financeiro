@@ -9,7 +9,7 @@ import { readOptionalAttachmentIds } from './attachmentModel';
 import { isCreditWithCard } from './cardInvoiceRules';
 import { parseEffectiveMonth } from './cardDueDate';
 
-export const PAYMENT_METHODS = ['pix', 'dinheiro', 'debito', 'credito'] as const;
+export const PAYMENT_METHODS = ['pix', 'dinheiro', 'debito', 'credito', 'debito_bancario'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export const BILLING_TYPES = ['single', 'monthly', 'installments'] as const;
