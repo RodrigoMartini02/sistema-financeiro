@@ -83,6 +83,7 @@ Arquivos de planejamento (`.plans/`) e documentos de memória podem ser atualiza
 - APIs Express + TypeScript + PostgreSQL/Drizzle, com instalação e lockfile próprios, fora dos workspaces frontend.
 - Finanças e Licitações têm bancos, usuários, contas, JWT e sessões próprios. Tenant é a conta (`conta_id`); o vínculo é validado no backend. Não há RLS implementada.
 - Node `22.17.0` e npm `10.9.2`.
+- Cada API lê seu próprio arquivo local `.env.dev` na pasta `api/`.
 - Desenvolvimento: Vite `5173`, API de Finanças `3010`, API de Licitações `3011`. `/api/tenders` usa o proxy da API de Licitações.
 - Comandos da raiz: `npm run dev`, `npm run build:main`, `npm run build:tenders`, `npm run typecheck` e `npm test`. APIs: `npm --prefix apps/finance/api ...` ou `npm --prefix apps/tenders/api ...`, conforme o script existente no manifest.
 - Comandos operacionais, configuração publicada e pendências: [README de Licitações](apps/tenders/api/README.md).

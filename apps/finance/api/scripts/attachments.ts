@@ -10,8 +10,8 @@
 //
 // Só lê arquivo de ambiente quando DOTENV_CONFIG_PATH está definido: o script nunca cai no .env de
 // produção por padrão. A partir de apps/finance/api/:
-//   PowerShell: $env:DOTENV_CONFIG_PATH='../../../.env.dev'; npx tsx scripts/attachments.ts check-r2
-//   Bash:       DOTENV_CONFIG_PATH=../../../.env.dev npx tsx scripts/attachments.ts check-r2
+//   PowerShell: $env:DOTENV_CONFIG_PATH='.env.dev'; npx tsx scripts/attachments.ts check-r2
+//   Bash:       DOTENV_CONFIG_PATH=.env.dev npx tsx scripts/attachments.ts check-r2
 import { randomUUID } from 'node:crypto';
 import { loadEnvironment } from '../src/config/environment';
 import type { AttachmentOrphanReport } from '../src/services/attachmentOrphans';
@@ -20,7 +20,7 @@ import { PRODUCTION_STORAGE_PREFIX } from '../src/services/objectStorageSettings
 
 const USAGE =
   'Uso: check-r2 | sweep [--confirmo] | orphans [--apagar] [--confirmo], '
-  + 'com DOTENV_CONFIG_PATH apontando para o arquivo de ambiente (ex.: ../../../.env.dev).';
+  + 'com DOTENV_CONFIG_PATH apontando para o arquivo de ambiente (ex.: .env.dev).';
 const COMMANDS = ['check-r2', 'sweep', 'orphans'] as const;
 type Command = (typeof COMMANDS)[number];
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);

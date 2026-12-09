@@ -107,7 +107,7 @@ Runtime de referência: Node `22.17.0` e npm `10.9.2`. Os comandos partem da rai
 | API de Finanças | `npm --prefix apps/finance/api ci` | `npm --prefix apps/finance/api run dev` | `npm --prefix apps/finance/api run build`; `npm --prefix apps/finance/api test` |
 | API de Licitações | `npm --prefix apps/tenders/api ci` | `npm --prefix apps/tenders/api run dev` | `npm --prefix apps/tenders/api run build`; `npm --prefix apps/tenders/api test` |
 
-As APIs têm lockfiles próprios e não fazem parte dos workspaces frontend. Os scripts que usam `set ...&&` são para o shell npm do Windows. `dev`, `tenders:dev`, `tenders:create-admin:dev` e os testes de banco selecionam explicitamente `../../../.env.dev`, a partir da API correspondente. `dev:prod-db` de Finanças seleciona o `.env` da raiz e não é o modo local padrão. Em outros CLIs, um `DOTENV_CONFIG_PATH` informado é relativo à pasta atual do processo; arquivo explícito ausente é erro. Sem essa variável, os CLIs usam somente o ambiente do processo. Os servidores HTTP de produção usam as variáveis dos serviços e não procuram `.env`. Os runners de migrations têm seleção própria, descrita em [Assinatura](#assinatura).
+As APIs têm lockfiles próprios e não fazem parte dos workspaces frontend. Os scripts que usam `set ...&&` são para o shell npm do Windows. `dev`, `tenders:dev`, `tenders:create-admin:dev` e os testes de banco selecionam explicitamente `.env.dev`, a partir da API correspondente. `dev:prod-db` de Finanças seleciona o `.env` da raiz e não é o modo local padrão. Em outros CLIs, um `DOTENV_CONFIG_PATH` informado é relativo à pasta atual do processo; arquivo explícito ausente é erro. Sem essa variável, os CLIs usam somente o ambiente do processo. Os servidores HTTP de produção usam as variáveis dos serviços e não procuram `.env`. Os runners de migrations têm seleção própria, descrita em [Assinatura](#assinatura).
 
 A API escuta em `3011` no desenvolvimento; Finanças usa `3010`. O Vite usa `5173`, encaminhando `/api/tenders` para `3011` antes de `/api` para `3010`. O servidor HTTP não executa coletas: o coletor e a rotina diária são processos separados, com `TENDERS_COLLECTOR_DATABASE_URL` e a trava de escrita existentes.
 
@@ -237,7 +237,7 @@ npm --prefix apps/tenders/api run tenders -- federal-cycle [--orgao 26238] [--ma
 npm --prefix apps/tenders/api run tenders -- sanctions-probe [--cnpj 11222333000181[,...]] [--cpf-env NOME_DA_VARIAVEL]   # sondagem do portal de sanções (sem banco e sem R2; precisa de PORTAL_TRANSPARENCIA_API_KEY no ambiente do processo)
 ```
 
-No banco local, o mesmo comando vai com `tenders:dev`, que lê o `../../../.env.dev`:
+No banco local, o mesmo comando vai com `tenders:dev`, que lê o `.env.dev`:
 
 ```bash
 npm --prefix apps/tenders/api run tenders:dev -- sweep
@@ -987,7 +987,7 @@ npm --prefix apps/tenders/api run tenders:create-admin:dev -- --email admin@empr
 
 O comando do admin mostra o destino e exige confirmação antes da senha, que é digitada sem eco e nunca passada por argumento. Fora do script `:dev`, exportar `TENDERS_DATABASE_URL` no terminal; não carrega o `.env` de produção por padrão. O admin nasce com conta PJ em cortesia.
 
-A troca anterior está descrita no [roteiro da 3B](../../../docs/tenders-3b-cutover.md). Agora cada API tem seu runner: Licitações usa `apps/tenders/api/scripts/migrations.ts` e `migrations/`; Finanças usa `apps/finance/api/scripts/migrations.ts` e `drizzle/`. `--projeto` é opcional e aceita somente o projeto da própria API. O runner escolhe `DOTENV_CONFIG_PATH` quando explícito; senão, o arquivo `.env.dev`/`.env` da raiz do repositório se existir, ou as variáveis do processo. `--banco` continua obrigatório e a URL é validada antes da conexão. Produção só grava com `--confirmo` e aprovação do usuário.
+A troca anterior está descrita no [roteiro da 3B](../../../docs/tenders-3b-cutover.md). Agora cada API tem seu runner: Licitações usa `apps/tenders/api/scripts/migrations.ts` e `migrations/`; Finanças usa `apps/finance/api/scripts/migrations.ts` e `drizzle/`. `--projeto` é opcional e aceita somente o projeto da própria API. O runner escolhe `DOTENV_CONFIG_PATH` quando explícito; senão, o `.env.dev` da própria API para o banco local ou o `.env` da raiz para produção, se existir. Sem arquivo, usa as variáveis do processo. `--banco` continua obrigatório e a URL é validada antes da conexão. Produção só grava com `--confirmo` e aprovação do usuário.
 
 A **`0002_member_profile.sql`** (item 1A, `.plans/licitacoes-1a-configuracoes-e-usuarios.md`) acrescenta só colunas opcionais: `usuarios.foto_chave` e, em `conta_membros`, `setor`, `cargo` e `data_admissao`. É aditiva (o código anterior continua funcionando sem ela), mas o código novo lê as colunas, inclusive o login, que lê `usuarios` inteira: **aplicar a 0002 em cada banco antes de publicar a API que a usa**, com autorização explícita, pelo runner (`migrations:aplicar -- 0002 --banco local|producao --projeto tenders`, produção com `--confirmo`).
 

@@ -6,11 +6,11 @@
   "main": "src/server.ts",
   "scripts": {
     "start": "tsx src/server.ts",
-    "dev": "set DOTENV_CONFIG_PATH=../../../.env.dev&& tsx watch src/server.ts",
+    "dev": "set DOTENV_CONFIG_PATH=.env.dev&& tsx watch src/server.ts",
     "dev:prod-db": "set DOTENV_CONFIG_PATH=../../../.env&& tsx watch src/server.ts",
     "build": "tsc --noEmit",
     "test": "tsx --import ./src/utils/testEnvironment.ts --test src/services/*.test.ts src/utils/*.test.ts",
-    "test:finance-db": "set FINANCE_DB_TESTS=1&& set DOTENV_CONFIG_PATH=../../../.env.dev&& tsx --test --test-concurrency=1 src/services/*.db.test.ts",
+    "test:finance-db": "set FINANCE_DB_TESTS=1&& set DOTENV_CONFIG_PATH=.env.dev&& tsx --test --test-concurrency=1 src/services/*.db.test.ts",
     "daily-jobs": "tsx scripts/financeDailyJobs.ts",
     "finance:daily-jobs": "tsx scripts/financeDailyJobs.ts",
     "migrations:status": "tsx scripts/migrations.ts status",
