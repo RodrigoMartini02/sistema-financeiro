@@ -42,11 +42,11 @@ test('lista curta de contratos: o CNPJ no papel da aba, com os encerrados, a pub
 });
 
 test('"Ver todos" os contratos: a tela já filtrada pelo CNPJ, com os encerrados, e o que ela lê de volta', () => {
-  assert.equal(cnpjContractsPath('fornecedor', CNPJ), `/contratos?fornecedor=${CNPJ}&encerrados=1`);
-  assert.equal(cnpjContractsPath('orgao', CNPJ), `/contratos?orgao=${CNPJ}&encerrados=1`);
+  assert.equal(cnpjContractsPath('fornecedor', CNPJ), `/contratos?fornecedor=${CNPJ}`);
+  assert.equal(cnpjContractsPath('orgao', CNPJ), `/contratos?orgao=${CNPJ}`);
   const state = parseContractSearchParams(new URLSearchParams(cnpjContractsPath('fornecedor', CNPJ).split('?')[1]));
   assert.deepEqual(state.supplierCnpjs, [CNPJ]);
-  assert.equal(state.includeClosed, true);
+  assert.equal(state.vigency, 'todos');
   assert.equal(state.sort, 'publishedDesc');
 });
 

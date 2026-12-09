@@ -45,15 +45,13 @@ export function CompactTable<Item>({ items, getKey, columns, label }: {
   );
 }
 
-export function ListView<Item>({ screen, cards, items, getKey, columns, label, more, busy, toolbar, cardLabel = 'Cards' }: {
+export function ListView<Item>({ screen, cards, items, getKey, columns, label, toolbar, cardLabel = 'Cards' }: {
   screen: string;
   cards: ReactNode;
   items: Item[];
   getKey: (item: Item) => string | number;
   columns: Array<ListColumn<Item>>;
   label: string;
-  more?: () => void;
-  busy?: boolean;
   cardLabel?: string;
   toolbar?: ReactNode;
 }) {
@@ -72,10 +70,7 @@ export function ListView<Item>({ screen, cards, items, getKey, columns, label, m
         </div>
       ) : <Tabs idPrefix={`${screen}-mode`} label="Visualização" tabs={[{ id: 'cards', label: cardLabel }, { id: 'table', label: 'Tabela' }]} active={mode} onChange={setMode} />}
       <div role={toolbar ? undefined : 'tabpanel'} id={`${screen}-mode-panel-${mode}`} className="min-w-0">
-        {mode === 'cards' ? cards : <>
-          <CompactTable items={items} getKey={getKey} columns={columns} label={label} />
-          {more && <Button type="button" variant="secondary" size="sm" className="mt-3" onClick={more} disabled={busy}>{busy ? 'Carregando…' : 'Carregar mais'}</Button>}
-        </>}
+        {mode === 'cards' ? cards : <CompactTable items={items} getKey={getKey} columns={columns} label={label} />}
       </div>
     </div>
   );

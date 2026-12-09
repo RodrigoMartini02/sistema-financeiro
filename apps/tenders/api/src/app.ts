@@ -42,7 +42,7 @@ export function createTendersApp({ api, auth, checkDatabase, env }: TendersAppDe
   app.use(cors({
     origin: (origin, callback) => callback(null, !origin || origins.has(origin)),
     credentials: true,
-    exposedHeaders: ['Server-Timing'],
+    exposedHeaders: ['Server-Timing', 'Content-Disposition'],
   }));
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));

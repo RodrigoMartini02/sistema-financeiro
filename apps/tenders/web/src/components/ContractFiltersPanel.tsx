@@ -4,6 +4,8 @@ import { Select, ToggleRow, inputBase } from '@ui/components/form';
 import type { DomainLookups } from '../hooks/useDomainLists';
 import type { DomainLists } from '../types';
 import {
+  CONTRACT_VIGENCIES,
+  CONTRACT_VIGENCY_LABELS,
   contractYearOptions,
   withContractFilters,
   type ContractSearchState,
@@ -136,7 +138,7 @@ export function ContractFiltersPanel({ state, onChange, domains, lookups, todayI
           onChange={(event) => update({ contractYear: event.target.value ? Number(event.target.value) : null })}
         >
           <option value="">Qualquer ano</option>
-          {contractYearOptions(todayIso, state.contractYear, state.includeClosed).map((year) => (
+          {contractYearOptions(todayIso, state.contractYear, state.vigency !== 'vigentes').map((year) => (
             <option key={year} value={year}>
               {year}
             </option>
@@ -183,6 +185,14 @@ export function ContractFiltersPanel({ state, onChange, domains, lookups, todayI
       </FilterSection>
     </>}>
 
+      <FilterSection title="Vigência">
+        <Select value={state.vigency} aria-label="Vigência" onChange={(event) => {
+          const vigency = CONTRACT_VIGENCIES.find((value) => value === event.target.value);
+          if (vigency) update({ vigency });
+        }}>
+          {CONTRACT_VIGENCIES.map((value) => <option key={value} value={value}>{CONTRACT_VIGENCY_LABELS[value]}</option>)}
+        </Select>
+      </FilterSection>
       <FilterSection title="Vencimento" error={expiryError}>
         <div className="tenders-date-range grid gap-2">
           <FilterDateField label="Vencimento: de" caption="De" value={state.expiryFrom} onCommit={(iso) => commitExpiry(iso, state.expiryTo)} />

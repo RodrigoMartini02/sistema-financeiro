@@ -91,10 +91,6 @@ export function errorMessage(error: unknown): string | undefined {
   return undefined;
 }
 
-export function joinWithAnd(items: string[]): string {
-  return items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} e ${items[items.length - 1]}`;
-}
-
 function PreviewPanel({ criteria }: { criteria: SavedSearchCriteriaBody | null }) {
   const key = criteria ? JSON.stringify(criteria) : null;
   const debouncedKey = useDebouncedValue(key, PREVIEW_DEBOUNCE_MS);

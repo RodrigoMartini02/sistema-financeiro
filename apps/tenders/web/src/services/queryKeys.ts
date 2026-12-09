@@ -2,15 +2,12 @@
 // Itens e arquivos do PNCP ficam fora de `notices`: mudar o acompanhamento
 // invalida a busca, o edital e o histórico, mas não busca o PNCP de novo.
 //
-// As listas com rolagem infinita (editais e contratos) guardam os dados em outro formato
-// (`pages`), por isso têm chaves próprias, com `infinite` no terceiro lugar, dentro dos mesmos grupos.
 import type { CatalogSphere } from '../utils/catalogSphere';
 
-const INFINITE_LIST = 'infinite';
+const LIST_PAGE = 'list-page';
 
-/** A chave é de uma lista com rolagem infinita? */
-export function isInfiniteListKey(queryKey: readonly unknown[]): boolean {
-  return queryKey[2] === INFINITE_LIST;
+export function isListPageKey(queryKey: readonly unknown[]): boolean {
+  return queryKey[2] === LIST_PAGE;
 }
 
 export const tendersQueryKeys = {
@@ -22,8 +19,8 @@ export const tendersQueryKeys = {
   unreadNotificationsCount: ['tenders', 'notifications', 'count'] as const,
   notices: ['tenders', 'notices'] as const,
   noticeSearch: (apiQuery: string) => ['tenders', 'notices', 'search', apiQuery] as const,
-  noticeInfiniteLists: ['tenders', 'notices', INFINITE_LIST] as const,
-  noticeInfiniteList: (apiQuery: string) => ['tenders', 'notices', INFINITE_LIST, apiQuery] as const,
+  noticeListPages: ['tenders', 'notices', LIST_PAGE] as const,
+  noticeList: (apiQuery: string) => ['tenders', 'notices', LIST_PAGE, apiQuery] as const,
   notice: (id: number) => ['tenders', 'notices', 'detail', id] as const,
   noticeHistory: (id: number) => ['tenders', 'notices', 'history', id] as const,
   noticeItems: (id: number) => ['tenders', 'notice-items', id] as const,
@@ -34,9 +31,11 @@ export const tendersQueryKeys = {
   /** Prefixo dos contratos: favoritar ou mudar uma busca salva invalida a busca e o detalhe. */
   contracts: ['tenders', 'contracts'] as const,
   contractSearch: (apiQuery: string) => ['tenders', 'contracts', 'search', apiQuery] as const,
-  contractInfiniteLists: ['tenders', 'contracts', INFINITE_LIST] as const,
-  contractInfiniteList: (apiQuery: string) => ['tenders', 'contracts', INFINITE_LIST, apiQuery] as const,
+  contractListPages: ['tenders', 'contracts', LIST_PAGE] as const,
+  contractList: (apiQuery: string) => ['tenders', 'contracts', LIST_PAGE, apiQuery] as const,
   contract: (key: string) => ['tenders', 'contracts', 'detail', key] as const,
+  contractFiles: (path: string) => ['tenders', 'contract-files', path] as const,
+  contractAmendments: (key: string) => ['tenders', 'contract-amendments', key] as const,
   contractSavedSearches: ['tenders', 'contract-searches'] as const,
   contractSearchPreview: (body: string) => ['tenders', 'contract-search-preview', body] as const,
   /** Página do CNPJ: o resumo e as licitações vencidas, em lista infinita (as listas curtas usam as chaves de contratos e editais). */

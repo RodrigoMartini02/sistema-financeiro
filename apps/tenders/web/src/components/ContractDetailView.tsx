@@ -1,10 +1,10 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink, FileSearch } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { EmptyState } from '@ui/components/EmptyState';
 import { getLocalTodayIso } from '@ui/utils/date';
-import { fetchContract } from '../services/contractsService';
+import { contractFilesPath, fetchContract, fetchContractFiles, fetchCurrentContractAmendments } from '../services/contractsService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { isContractStoreUpdating, type TendersApiError } from '../services/tendersApiError';
 import type { ContractAmendment, ContractDetail } from '../types';
@@ -17,6 +17,7 @@ import { CnpjLink } from './CnpjLink';
 import { ContractBadges, ExpiryBadge } from './ContractBadges';
 import { ContractFavoriteButton } from './FavoriteButton';
 import { ContractsUpdating, LoadError, LoadingBlock } from './LoadStates';
+import { TenderDocumentList } from './TenderDocumentList';
 
 // Detalhe do contrato (plano .plans/licitacoes-contratos-a-vencer.md, Parte B):
 // no painel lateral de "Contratos a vencer" (?contrato=) e na rota /contratos/:chave.
@@ -53,27 +54,44 @@ function supplierDocumentLabel(contract: ContractDetail): string | null {
   return contract.supplierPersonType === 'PJ' ? `CNPJ ${formatCnpj(contract.supplierDocument)}` : contract.supplierDocument;
 }
 
+function ContractFiles({ path, portalUrl }: { path: string; portalUrl?: string | null }) {
+  const files = useQuery({
+    queryKey: tendersQueryKeys.contractFiles(path),
+    queryFn: () => fetchContractFiles(path),
+    staleTime: 5 * 60_000,
+  });
+  if (files.isPending) return <LoadingBlock label="Buscando os arquivos…" />;
+  if (files.isError) {
+    return <LoadError title="Não foi possível carregar os arquivos" message={files.error.message}
+      onRetry={() => void files.refetch()} retrying={files.isFetching} />;
+  }
+  return <TenderDocumentList files={files.data} path={path} portalUrl={portalUrl} />;
+}
+
+function AmendmentFiles({ path, portalUrl }: { path: string; portalUrl: string | null }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <details className="mt-2 grid gap-2" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+      <summary className="cursor-pointer text-xs font-semibold text-brand-700 dark:text-brand-300">Arquivos do termo</summary>
+      {expanded && <div className="mt-2"><ContractFiles path={path} portalUrl={portalUrl} /></div>}
+    </details>
+  );
+}
+
 function AmendmentsList({
   amendments,
-  hasOriginalEnd,
+  contractKey,
+  portalUrl,
   notice,
 }: {
-  amendments: ContractAmendment[] | null;
-  hasOriginalEnd: boolean;
+  amendments: ContractAmendment[];
+  contractKey: string;
+  portalUrl: string | null;
   /** Texto no lugar da lista, quando a origem do contrato não informa aditivos. */
   notice: string | null;
 }) {
   if (notice !== null) {
     return <p className="text-sm text-slate-600 dark:text-slate-300">{notice}</p>;
-  }
-  if (amendments === null) {
-    return (
-      <p className="text-sm text-slate-600 dark:text-slate-300">
-        {hasOriginalEnd
-          ? 'Nenhuma alteração registrada: vale o fim original da vigência.'
-          : 'Nenhuma alteração registrada, e o contrato não informa a data de fim.'}
-      </p>
-    );
   }
   if (amendments.length === 0) {
     return <p className="text-sm text-slate-600 dark:text-slate-300">Nenhum aditivo ou rescisão publicado.</p>;
@@ -109,10 +127,33 @@ function AmendmentsList({
               </div>
             )}
           </dl>
+          {term.sequence !== null && term.sequence > 0
+            && <AmendmentFiles path={contractFilesPath(contractKey, term.sequence)} portalUrl={portalUrl} />}
         </li>
       ))}
     </ol>
   );
+}
+
+function ContractAmendments({ contract, portalUrl, notice }: {
+  contract: ContractDetail;
+  portalUrl: string | null;
+  notice: string | null;
+}) {
+  const key = contract.pncpControlNumber;
+  const needsLookup = contract.origin === 'NATIONAL' && contract.amendments === null;
+  const terms = useQuery({
+    queryKey: tendersQueryKeys.contractAmendments(key),
+    queryFn: () => fetchCurrentContractAmendments(key),
+    enabled: needsLookup,
+    staleTime: 5 * 60_000,
+  });
+  if (needsLookup && terms.isPending) return <LoadingBlock label="Buscando os aditivos…" />;
+  if (needsLookup && terms.isError) {
+    return <LoadError title="Não foi possível carregar os aditivos" message={terms.error.message}
+      onRetry={() => void terms.refetch()} retrying={terms.isFetching} />;
+  }
+  return <AmendmentsList amendments={contract.amendments ?? terms.data ?? []} contractKey={key} portalUrl={portalUrl} notice={notice} />;
 }
 
 interface ContractDetailContentProps {
@@ -138,12 +179,6 @@ export function ContractDetailContent({ contract }: ContractDetailContentProps) 
         <h2 className="text-base font-semibold leading-snug text-slate-900 dark:text-slate-100 sm:text-lg">{sentenceText(contract.contractObject)}</h2>
         <div className="flex flex-wrap items-start gap-2">
           <ContractFavoriteButton contract={contract} variant="labeled" />
-          {origin.documentLink && (
-            <a href={origin.documentLink} target="_blank" rel="noopener noreferrer" className={linkClass}>
-              <ExternalLink size={14} aria-hidden="true" />
-              {contract.origin === 'MUNICIPAL' ? 'Abrir fonte oficial e documentos' : 'Ver documento original'}
-            </a>
-          )}
           {contract.originNoticeId !== null ? (
             <Link to={`/editais/${contract.originNoticeId}`} className={linkClass}>
               <FileSearch size={14} aria-hidden="true" />
@@ -171,8 +206,14 @@ export function ContractDetailContent({ contract }: ContractDetailContentProps) 
         {origin.expiryNotice && <p className="text-xs text-slate-500 dark:text-slate-400">{origin.expiryNotice}</p>}
       </Section>
 
+      <Section title="Arquivos do contrato">
+        {contract.origin === 'FEDERAL'
+          ? <TenderDocumentList files={[]} path={contractFilesPath(contract.pncpControlNumber)} portalUrl={origin.documentLink} />
+          : <ContractFiles path={contractFilesPath(contract.pncpControlNumber)} portalUrl={origin.documentLink} />}
+      </Section>
+
       <Section title="Aditivos e rescisões">
-        <AmendmentsList amendments={contract.amendments} hasOriginalEnd={contract.originalTermEnd !== null} notice={origin.amendmentsNotice} />
+        <ContractAmendments contract={contract} portalUrl={origin.documentLink} notice={origin.amendmentsNotice} />
       </Section>
 
       <Section title="Contrato">

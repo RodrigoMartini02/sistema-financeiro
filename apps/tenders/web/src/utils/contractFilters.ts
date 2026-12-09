@@ -17,19 +17,20 @@ import {
   uniqueValid,
 } from './searchFilters';
 
-// Estado da tela "Contratos a vencer" (plano .plans/licitacoes-contratos-a-vencer.md,
-// Parte B), no modelo de Editais (searchFilters.ts): mora na URL, para o link ser
-// compartilhável e o voltar do navegador funcionar; os valores padrão ficam fora
-// dela. Daqui saem também a query da API e os chips dos filtros ativos. O tipo
-// de contrato e "Incluir encerrados" são da parte 2 do plano
-// .plans/licitacoes-base-nacional.md: valem na tela, não na busca salva. A
-// página não fica no estado nem na URL (rolagem infinita): quem pede cada
-// página acrescenta `page` e `perPage` à query (`withPaging`).
+// Filtros de Contratos na URL. A lista acrescenta a página e a quantidade separadamente.
 
 /** Atalhos do vencimento: de hoje até hoje + N dias. */
 export const EXPIRY_SHORTCUT_DAYS = [30, 90, 180, 365] as const;
 /** Anos da lista "Ano do contrato": do próximo até tantos anos atrás (há contratos de 2021 ainda vigentes). */
 const CONTRACT_YEARS_BACK = 6;
+
+export const CONTRACT_VIGENCIES = ['todos', 'vigentes', 'encerrados'] as const;
+export type ContractVigency = (typeof CONTRACT_VIGENCIES)[number];
+export const CONTRACT_VIGENCY_LABELS: Record<ContractVigency, string> = {
+  todos: 'Todos',
+  vigentes: 'Vigentes',
+  encerrados: 'Encerrados',
+};
 
 export interface ContractSearchState {
   q: string;
@@ -50,8 +51,7 @@ export interface ContractSearchState {
   expiryTo: string | null;
   /** Só os contratos que a pessoa favoritou, inclusive os vencidos. */
   favoritesOnly: boolean;
-  /** Também os encerrados e os sem data de fim; sem ele, só os vigentes. */
-  includeClosed: boolean;
+  vigency: ContractVigency;
   /** Tipos de contrato; vazio = todos. */
   contractTypes: number[];
   /** Esfera do órgão (F, E, M, D); vazio = todas. Filtro da tela: vale também com busca salva aberta. */
@@ -81,18 +81,21 @@ export const DEFAULT_CONTRACT_SEARCH_STATE: ContractSearchState = {
   expiryFrom: null,
   expiryTo: null,
   favoritesOnly: false,
-  includeClosed: false,
+  vigency: 'todos',
   contractTypes: [],
   spheres: [],
   number: '',
   contractYear: null,
   savedSearchId: null,
-  sort: 'expiryAsc',
+  sort: 'publishedDesc',
 };
 
-/** Ordem padrão, como na API: o vencimento mais próximo; com os encerrados, a publicação mais recente. */
-export function defaultContractSort(includeClosed: boolean): ContractSort {
-  return includeClosed ? 'publishedDesc' : 'expiryAsc';
+export function defaultContractSort(vigency: ContractVigency): ContractSort {
+  return vigency === 'vigentes' ? 'expiryAsc' : 'publishedDesc';
+}
+
+function defaultVigency(savedSearchId: number | null, favoritesOnly: boolean): ContractVigency {
+  return savedSearchId !== null || favoritesOnly ? 'vigentes' : DEFAULT_CONTRACT_SEARCH_STATE.vigency;
 }
 
 /** Parâmetros da URL de "Contratos a vencer", em português como os de Editais. */
@@ -112,7 +115,7 @@ export const CONTRACT_URL_PARAMS = {
   expiryFrom: 'vencimentoDe',
   expiryTo: 'vencimentoAte',
   favoritesOnly: 'favoritos',
-  includeClosed: 'encerrados',
+  vigency: 'vigencia',
   contractType: 'tipo',
   sphere: 'esfera',
   number: 'numero',
@@ -139,8 +142,8 @@ function contractYearParam(text: string | null): number | null {
 }
 
 /** Busca sem texto não ordena por relevância (a API exige termos): vale a ordem padrão. */
-function sortFor(sort: ContractSort, q: string, includeClosed: boolean): ContractSort {
-  return sort === 'relevance' && !q.trim() ? defaultContractSort(includeClosed) : sort;
+function sortFor(sort: ContractSort, q: string, vigency: ContractVigency): ContractSort {
+  return sort === 'relevance' && !q.trim() ? defaultContractSort(vigency) : sort;
 }
 
 /** URL → estado. Valor inválido ou repetido fica de fora; os padrões preenchem o resto. */
@@ -149,9 +152,11 @@ export function parseContractSearchParams(params: URLSearchParams): ContractSear
   const savedSearchId = positiveInt(params.get(P.savedSearch));
   const [publishedFrom, publishedTo] = datePair(dateParam(params.get(P.publishedFrom)), dateParam(params.get(P.publishedTo)));
   const [expiryFrom, expiryTo] = datePair(dateParam(params.get(P.expiryFrom)), dateParam(params.get(P.expiryTo)));
-  const includeClosed = params.get(P.includeClosed) === '1';
+  const favoritesOnly = params.get(P.favoritesOnly) === '1';
+  const vigency = CONTRACT_VIGENCIES.find((option) => option === params.get(P.vigency))
+    ?? (params.get('encerrados') === '1' ? 'encerrados' : defaultVigency(savedSearchId, favoritesOnly));
   const sortValue = params.get(P.sort);
-  const sort = CONTRACT_SORTS.find((option) => SORT_URL_VALUES[option] === sortValue) ?? defaultContractSort(includeClosed);
+  const sort = CONTRACT_SORTS.find((option) => SORT_URL_VALUES[option] === sortValue) ?? defaultContractSort(vigency);
 
   const minValue = decimalParam(params.get(P.minValue));
   const maxValue = decimalParam(params.get(P.maxValue));
@@ -178,15 +183,15 @@ export function parseContractSearchParams(params: URLSearchParams): ContractSear
     publishedTo,
     expiryFrom,
     expiryTo,
-    favoritesOnly: params.get(P.favoritesOnly) === '1',
-    includeClosed,
+    favoritesOnly,
+    vigency,
     contractTypes: uniqueValid(params.getAll(P.contractType), (value) => value, (value) => positiveInt(value) !== null).map(Number),
     spheres: uniqueValid(params.getAll(P.sphere), (value) => value.toUpperCase(), (value) => (GOVERNMENT_SPHERE_IDS as readonly string[]).includes(value)),
     number: numberParam(params.get(P.number)),
     contractYear: contractYearParam(params.get(P.contractYear)),
     savedSearchId,
   };
-  return { ...state, sort: sortFor(sort, state.q, includeClosed) };
+  return { ...state, sort: sortFor(sort, state.q, vigency) };
 }
 
 /** Estado → URL, sem os valores padrão. */
@@ -209,13 +214,13 @@ export function toContractSearchParams(state: ContractSearchState): URLSearchPar
   if (state.expiryFrom) params.set(P.expiryFrom, state.expiryFrom);
   if (state.expiryTo) params.set(P.expiryTo, state.expiryTo);
   if (state.favoritesOnly) params.set(P.favoritesOnly, '1');
-  if (state.includeClosed) params.set(P.includeClosed, '1');
+  if (state.vigency !== defaultVigency(state.savedSearchId, state.favoritesOnly)) params.set(P.vigency, state.vigency);
   state.contractTypes.forEach((value) => params.append(P.contractType, String(value)));
   state.spheres.forEach((value) => params.append(P.sphere, value));
   if (state.number) params.set(P.number, state.number);
   if (state.contractYear !== null) params.set(P.contractYear, String(state.contractYear));
   if (state.savedSearchId !== null) params.set(P.savedSearch, String(state.savedSearchId));
-  if (state.sort !== defaultContractSort(state.includeClosed)) params.set(P.sort, SORT_URL_VALUES[state.sort]);
+  if (state.sort !== defaultContractSort(state.vigency)) params.set(P.sort, SORT_URL_VALUES[state.sort]);
   return params;
 }
 
@@ -246,7 +251,7 @@ export function toContractApiQuery(state: ContractSearchState): string {
   if (state.expiryFrom) params.set('expiryFrom', state.expiryFrom);
   if (state.expiryTo) params.set('expiryTo', state.expiryTo);
   if (state.favoritesOnly) params.set('favoritesOnly', 'true');
-  if (state.includeClosed) params.set('includeClosed', 'true');
+  if (state.vigency !== 'vigentes') params.set('includeClosed', 'true');
   state.contractTypes.forEach((value) => params.append('contractType', String(value)));
   // A esfera é filtro da tela: vale também com uma busca salva aberta.
   state.spheres.forEach((value) => params.append('sphere', value));
@@ -258,26 +263,35 @@ export function toContractApiQuery(state: ContractSearchState): string {
 
 /** Query da aba Contratos de Favoritos: todos os favoritos da pessoa, inclusive os vencidos, pelo vencimento. */
 export function contractFavoritesApiQuery(): string {
-  return toContractApiQuery({ ...DEFAULT_CONTRACT_SEARCH_STATE, favoritesOnly: true });
+  return toContractApiQuery({ ...DEFAULT_CONTRACT_SEARCH_STATE, favoritesOnly: true, vigency: 'vigentes', sort: 'expiryAsc' });
 }
 
-/**
- * Muda filtros; a relevância sai se a busca ficou sem texto. Ao ligar ou
- * desligar "Incluir encerrados" com a ordem padrão, a ordem passa a ser o
- * padrão do outro modo; uma ordem escolhida fica.
- */
+/** Ajusta a ordem padrão ao trocar a vigência. */
 export function withContractFilters(state: ContractSearchState, changes: Partial<ContractSearchState>): ContractSearchState {
   const next = { ...state, ...changes };
-  const followsDefault = changes.sort === undefined && state.sort === defaultContractSort(state.includeClosed);
-  if (next.includeClosed !== state.includeClosed && followsDefault) {
-    next.sort = defaultContractSort(next.includeClosed);
+  const followsDefault = changes.sort === undefined && state.sort === defaultContractSort(state.vigency);
+  if (next.vigency !== state.vigency && followsDefault) {
+    next.sort = defaultContractSort(next.vigency);
   }
-  return { ...next, sort: sortFor(next.sort, next.q, next.includeClosed) };
+  return { ...next, sort: sortFor(next.sort, next.q, next.vigency) };
 }
 
 /** "Limpar tudo": filtros e busca salva saem; a ordenação fica. */
 export function clearAllContractFilters(state: ContractSearchState): ContractSearchState {
   return withContractFilters(DEFAULT_CONTRACT_SEARCH_STATE, { sort: state.sort });
+}
+
+/** Interseção da vigência selecionada com o período de vencimento informado. */
+export function contractVigencyDates(state: ContractSearchState, todayIso: string): Pick<ContractSearchState, 'expiryFrom' | 'expiryTo'> | null {
+  let { expiryFrom, expiryTo } = state;
+  if (state.vigency === 'encerrados') {
+    const yesterday = addDaysToIsoDate(todayIso, -1);
+    if (!expiryTo || expiryTo > yesterday) expiryTo = yesterday;
+  }
+  if (state.vigency === 'vigentes' && state.favoritesOnly && (!expiryFrom || expiryFrom < todayIso)) {
+    expiryFrom = todayIso;
+  }
+  return expiryFrom && expiryTo && expiryFrom > expiryTo ? null : { expiryFrom, expiryTo };
 }
 
 /** Atalho "vence em até N dias": de hoje até hoje + N. */
@@ -403,8 +417,8 @@ export function contractFilterChips(state: ContractSearchState, lookups: Contrac
       spheres: state.spheres.filter((item) => item !== code),
     }),
   );
-  if (state.includeClosed) {
-    add('includeClosed', 'Com encerrados', { includeClosed: false });
+  if (state.vigency !== 'todos') {
+    add('vigency', CONTRACT_VIGENCY_LABELS[state.vigency], { vigency: 'todos' });
   }
   return chips;
 }

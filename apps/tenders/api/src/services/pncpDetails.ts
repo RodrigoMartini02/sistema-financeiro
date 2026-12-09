@@ -29,7 +29,7 @@ const PNCP_UNAVAILABLE = 'Não foi possível buscar os dados da compra agora. Te
 export type PncpDetailSource = Pick<PncpClient, 'fetchDetailList'>;
 
 /** Cliente para o pedido da tela: 10 s por tentativa, uma repetição curta e sem pausa entre pedidos. */
-export function createPncpDetailSource(): PncpDetailSource {
+export function createPncpDetailSource(): PncpClient {
   return new PncpClient({
     baseUrl: PNCP_API_BASE_URL,
     pageSize: DETAIL_PAGE_SIZE,

@@ -1,8 +1,7 @@
 import { z } from 'zod';
-import type { ContractSavedSearch, ContractSearchBody, ContractSearchCriteriaBody, ParsedQuery } from '../types';
-import type { ContractSearchState } from './contractFilters';
+import type { ContractSavedSearch, ContractSearchBody, ContractSearchCriteriaBody } from '../types';
 import { formatCnpj, listWithMore } from './labels';
-import { decimalToReais, reaisToDecimal } from './money';
+import { reaisToDecimal } from './money';
 import {
   CRITERION_REQUIRED_MESSAGE,
   VALUE_RANGE_MESSAGE,
@@ -114,49 +113,6 @@ export function contractSavedSearchToForm(search: ContractSavedSearch): Contract
     maxValue: search.maxValue,
     includeWithoutValue: search.includeWithoutValue,
   };
-}
-
-/** O que a busca da tela tem e a busca salva de contratos não guarda. */
-export const CONTRACT_LEFT_OUT_LABELS = {
-  published: 'período de publicação',
-  expiry: 'período de vencimento',
-  favorites: 'só favoritos',
-  number: 'número',
-  contractYear: 'ano do contrato',
-  sphere: 'esfera',
-} as const;
-
-/**
- * "Salvar esta busca": os critérios que a API entendeu (`parsedQuery`) e os
- * filtros em comum; períodos, número, ano e "só favoritos" ficam de fora, e
- * `leftOut` lista o que estava em uso para o formulário avisar.
- */
-export function contractStateToForm(
-  state: ContractSearchState,
-  parsedQuery: ParsedQuery,
-): { values: ContractSearchFormValues; leftOut: string[] } {
-  const values: ContractSearchFormValues = {
-    ...EMPTY_CONTRACT_SEARCH_FORM,
-    terms: parsedQuery.terms,
-    termsMode: parsedQuery.termsMode,
-    excludedTerms: parsedQuery.excludedTerms,
-    states: state.states,
-    cityIbgeCodes: state.municipalityCodes,
-    agencyCnpjs: state.agencyCnpjs,
-    categories: state.categories,
-    supplierCnpjs: state.supplierCnpjs,
-    minValue: decimalToReais(state.minValue),
-    maxValue: decimalToReais(state.maxValue),
-    includeWithoutValue: state.includeWithoutValue && (state.minValue !== null || state.maxValue !== null),
-  };
-  const leftOut: string[] = [];
-  if (state.publishedFrom || state.publishedTo) leftOut.push(CONTRACT_LEFT_OUT_LABELS.published);
-  if (state.expiryFrom || state.expiryTo) leftOut.push(CONTRACT_LEFT_OUT_LABELS.expiry);
-  if (state.favoritesOnly) leftOut.push(CONTRACT_LEFT_OUT_LABELS.favorites);
-  if (state.number) leftOut.push(CONTRACT_LEFT_OUT_LABELS.number);
-  if (state.contractYear !== null) leftOut.push(CONTRACT_LEFT_OUT_LABELS.contractYear);
-  if (state.spheres.length > 0) leftOut.push(CONTRACT_LEFT_OUT_LABELS.sphere);
-  return { values, leftOut };
 }
 
 /** Nomes para o resumo; sem o nome, o código. */

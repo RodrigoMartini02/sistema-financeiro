@@ -1,14 +1,15 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ExternalLink, FileText, Info, TriangleAlert } from 'lucide-react';
+import { FileText, Info, TriangleAlert } from 'lucide-react';
 import { EmptyState } from '@ui/components/EmptyState';
 import { fetchNoticeFiles, fetchNoticeItems } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import type { TendersApiError } from '../services/tendersApiError';
 import type { NoticeDetailList, NoticeFile, NoticeItem } from '../types';
-import { formatIsoDate, formatIsoDateTime } from '../utils/dates';
+import { formatIsoDateTime } from '../utils/dates';
 import { formatMoneyValue } from '../utils/money';
 import { LoadError, LoadingBlock } from './LoadStates';
+import { TenderDocumentList } from './TenderDocumentList';
 
 // Abas Itens e Arquivos: buscadas no PNCP só quando abertas (a API guarda por
 // 24 h e serve a cópia quando o PNCP falha). Os textos da tela não citam a
@@ -126,7 +127,7 @@ export function NoticeItemsTab({ noticeId }: { noticeId: number }) {
   );
 }
 
-export function NoticeFilesTab({ noticeId }: { noticeId: number }) {
+export function NoticeFilesTab({ noticeId, sourceLink }: { noticeId: number; sourceLink?: string | null }) {
   const files = useQuery<NoticeDetailList<NoticeFile>, TendersApiError>({
     queryKey: tendersQueryKeys.noticeFiles(noticeId),
     queryFn: () => fetchNoticeFiles(noticeId),
@@ -138,41 +139,10 @@ export function NoticeFilesTab({ noticeId }: { noticeId: number }) {
     return <LoadError title="Não foi possível carregar os arquivos" message={files.error.message} onRetry={() => void files.refetch()} retrying={files.isFetching} />;
   }
   const list = files.data;
-  if (!list.foundOnPncp && !list.foundInSource) return <NotOnPncp pncpLink={list.pncpLink} />;
-
   return (
     <div className="grid grid-cols-1 gap-3">
       <ListNotes list={list} moreLabel="arquivos" />
-      {list.records.length === 0 ? (
-        <EmptyState icon={FileText} title="Esta compra não tem arquivos publicados." />
-      ) : (
-        <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-700 dark:border-slate-700">
-          {list.records.map((file) => {
-            const title = file.title ?? file.typeName ?? `Documento ${file.sequence}`;
-            return (
-              <li key={file.sequence} className="flex items-center gap-3 px-3 py-2.5">
-                <FileText size={18} className="shrink-0 text-slate-400" aria-hidden="true" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{title}</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {[file.typeName, file.publishedAt ? `publicado em ${formatIsoDate(file.publishedAt)}` : null].filter(Boolean).join(' · ')}
-                  </p>
-                </div>
-                <a
-                  href={file.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`Abrir ${title} (abre em nova aba)`}
-                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-600 hover:border-brand-300 hover:text-brand-700 dark:border-slate-600 dark:text-slate-300 dark:hover:text-brand-300"
-                >
-                  <ExternalLink size={14} aria-hidden="true" />
-                  Abrir
-                </a>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <TenderDocumentList files={list.records} path={`/notices/${noticeId}/files`} portalUrl={list.pncpLink ?? sourceLink} />
     </div>
   );
 }

@@ -165,12 +165,16 @@ export interface NoticeItem {
   judgmentCriterionName: string | null;
 }
 
-export interface NoticeFile {
+export interface TenderDocument {
   sequence: number;
   title: string | null;
   typeName: string | null;
-  url: string;
   publishedAt: string | null;
+  downloadId: string | null;
+}
+
+export interface NoticeFile extends TenderDocument {
+  url: string;
 }
 
 /** Itens ou arquivos do PNCP, buscados sob demanda e guardados por 24 h na API. */

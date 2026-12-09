@@ -36,3 +36,13 @@ export function addDaysToIsoDate(isoDate: string, days: number): string {
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
+const brasiliaDateFormatter = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'America/Sao_Paulo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+export function getBrasiliaTodayIso(): string {
+  return brasiliaDateFormatter.format(new Date());
+}

@@ -1,0 +1,88 @@
+import { z } from 'zod/v4';
+import { contractExpiryFromTerms } from '../collector/contractMapping';
+import { readMunicipalFile } from '../collector/municipalSourceIo';
+import type { PncpContractKey } from '../collector/pncpClient';
+import { contractOriginOf, PURCHASE_CONTROL_NUMBER } from '../contractStore/layout';
+import { RequestInputError } from '../utils/requestInput';
+import { readRequiredContract, toAmendmentView } from './contractDetail';
+import type { ContractContext } from './contractSearch';
+import { toBrasiliaIso } from './dates';
+import { readMunicipalDocuments } from './municipalDocuments';
+import { type OfficialDocument } from './officialDocuments';
+import { createPncpDetailSource, PNCP_API_BASE_URL } from './pncpDetails';
+
+type DocumentContext = Pick<ContractContext, 'contractStore'>;
+const FILES_LIST_MAX_BYTES = 2 * 1024 * 1024;
+const SOURCE_UNAVAILABLE = 'Não foi possível consultar os arquivos da fonte oficial agora.';
+const fileSchema = z.object({
+  sequencialDocumento: z.number().int().positive(),
+  titulo: z.string().trim().nullish(),
+  tipoDocumentoNome: z.string().trim().nullish(),
+  dataPublicacaoPncp: z.string().nullish(),
+  statusAtivo: z.boolean().nullish(),
+});
+
+function pncpContractReference(key: string): PncpContractKey | null {
+  const match = PURCHASE_CONTROL_NUMBER.exec(key);
+  if (!match) return null;
+  const [, agencyCnpj, sequence, year] = match;
+  return { agencyCnpj: agencyCnpj!, year: Number(year), sequence: Number(sequence) };
+}
+
+export async function readPncpContractDocuments(
+  reference: PncpContractKey,
+  term: number | undefined,
+  fetcher: typeof fetch = fetch,
+): Promise<OfficialDocument[]> {
+  const { agencyCnpj, year, sequence } = reference;
+  const termPath = term === undefined ? '' : `/termos/${term}`;
+  const url = `${PNCP_API_BASE_URL}/v1/orgaos/${agencyCnpj}/contratos/${year}/${sequence}${termPath}/arquivos`;
+  try {
+    const response = await fetcher(url, { signal: AbortSignal.timeout(8_000), redirect: 'error' });
+    if (response.status === 204 || response.status === 404) {
+      await response.body?.cancel();
+      return [];
+    }
+    const raw: unknown = JSON.parse((await readMunicipalFile(response, FILES_LIST_MAX_BYTES)).toString('utf8'));
+    if (!Array.isArray(raw)) throw new Error('Formato de lista inesperado.');
+    const unique = new Map<number, OfficialDocument>();
+    for (const entry of raw) {
+      const parsed = fileSchema.safeParse(entry);
+      if (!parsed.success || parsed.data.statusAtivo === false) continue;
+      const file = parsed.data;
+      unique.set(file.sequencialDocumento, {
+        sequence: file.sequencialDocumento,
+        title: file.titulo || null,
+        typeName: file.tipoDocumentoNome || null,
+        publishedAt: toBrasiliaIso(file.dataPublicacaoPncp),
+        url: `${url}/${file.sequencialDocumento}`,
+      });
+    }
+    return [...unique.values()];
+  } catch {
+    throw new RequestInputError(SOURCE_UNAVAILABLE, 503);
+  }
+}
+
+export async function getContractDocuments(context: DocumentContext, key: string, term?: number): Promise<OfficialDocument[]> {
+  const contract = await readRequiredContract(context, key);
+  const reference = pncpContractReference(key);
+  if (reference) return readPncpContractDocuments(reference, term);
+  if (term !== undefined || contractOriginOf(key) !== 'MUNICIPAL') return [];
+  const files = await readMunicipalDocuments(contract.sourceLink ?? null, 'contracts');
+  return files.map((file, index) => ({ sequence: index + 1, title: file.kind, typeName: file.kind, url: file.url, publishedAt: null }));
+}
+
+export async function getCurrentContractAmendments(context: DocumentContext, key: string) {
+  const contract = await readRequiredContract(context, key);
+  const reference = pncpContractReference(key);
+  if (!reference) return [];
+  let terms: unknown[] | null;
+  const deadline = Date.now() + 10_000;
+  try {
+    terms = await createPncpDetailSource().fetchContractTerms(reference, () => deadline - Date.now());
+  } catch {
+    throw new RequestInputError('Não foi possível consultar os aditivos da fonte oficial agora.', 503);
+  }
+  return contractExpiryFromTerms(contract.originalTermEnd, terms ?? []).amendments.map(toAmendmentView);
+}

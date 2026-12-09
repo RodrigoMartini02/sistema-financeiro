@@ -3,12 +3,14 @@ import { validate } from '../middleware/validation';
 import { RequestInputError } from '../utils/requestInput';
 import { tenderAccessOf } from '../middleware/tenderAccess';
 import { addContractFavorite, getContractDetail, parseContractKey, removeContractFavorite } from '../services/contractDetail';
+import { getContractDocuments, getCurrentContractAmendments } from '../services/contractDocuments';
+import { officialDocumentDownloadId, officialDocumentOrThrow, parseOfficialDocumentId, sendOfficialDocument } from '../services/officialDocuments';
 import { contractSavedSearchCriteria, findOwnContractSavedSearch, listDefaultContractTerms } from '../services/contractSavedSearches';
 import { searchContracts } from '../services/contractSearch';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 import { readCatalogSphere, readContractSearchRequest } from './requestReaders';
-import { contractSearchValidators } from './validators';
+import { contractSearchValidators, idParam } from './validators';
 
 // Contratos a vencer (planos .plans/licitacoes-contratos-a-vencer.md, Parte B,
 // e .plans/licitacoes-contratos-no-r2.md, Parte R2): busca, detalhe e favoritos
@@ -70,6 +72,35 @@ export function contractRoutes(deps: TendersApiDeps): Router {
       res.json({ success: true, data: await getContractDetail(deps, requesterOf(req), parseContractKey(req.params['chave'])) });
     }),
   );
+
+  router.get(
+    '/:chave/amendments',
+    tenderRoute('Tender contract amendments failed:', 'Não foi possível consultar os aditivos agora.', async (req, res) => {
+      res.json({ success: true, data: await getCurrentContractAmendments(deps, parseContractKey(req.params['chave'])) });
+    }),
+  );
+
+  const files = tenderRoute('Tender contract files failed:', 'Não foi possível consultar os arquivos agora.', async (req, res) => {
+    const term = req.params['term'];
+    const documents = await getContractDocuments(deps, parseContractKey(req.params['chave']), term === undefined ? undefined : Number(term));
+    res.json({
+      success: true,
+      data: documents.flatMap(({ url, ...file }) => {
+        const downloadId = officialDocumentDownloadId(url);
+        return downloadId ? [{ ...file, downloadId }] : [];
+      }),
+    });
+  });
+  const download = tenderRoute('Tender contract download failed:', 'Não foi possível baixar o arquivo agora.', async (req, res) => {
+    const documentId = parseOfficialDocumentId(req.params['documentId']);
+    const term = req.params['term'];
+    const documents = await getContractDocuments(deps, parseContractKey(req.params['chave']), term === undefined ? undefined : Number(term));
+    await sendOfficialDocument(res, officialDocumentOrThrow(documents, documentId));
+  });
+  router.get('/:chave/files', files);
+  router.get('/:chave/files/:documentId/download', download);
+  router.get('/:chave/amendments/:term/files', [idParam('term'), validate], files);
+  router.get('/:chave/amendments/:term/files/:documentId/download', [idParam('term'), validate], download);
 
   // PUT /api/tenders/contracts/:chave/favorite: favorito de quem pede (cada pessoa tem os seus).
   router.put(

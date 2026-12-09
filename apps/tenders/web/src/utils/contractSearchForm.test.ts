@@ -1,16 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ContractSavedSearch } from '../types';
-import { DEFAULT_CONTRACT_SEARCH_STATE } from './contractFilters';
 import {
-  CONTRACT_LEFT_OUT_LABELS,
   EMPTY_CONTRACT_SEARCH_FORM,
   contractCriteriaSummary,
   contractFormToBody,
   contractPreviewCriteria,
   contractSavedSearchToForm,
   contractSearchFormSchema,
-  contractStateToForm,
   type ContractSearchFormValues,
 } from './contractSearchForm';
 import { CRITERION_REQUIRED_MESSAGE, VALUE_RANGE_MESSAGE } from './savedSearchForm';
@@ -54,36 +51,6 @@ test('busca salva de contratos: formulário → corpo da API, com "incluir sem v
   assert.notEqual(contractPreviewCriteria({ ...VALID_FORM, name: '' }), null, 'a prévia não exige o nome');
 });
 
-test('busca salva de contratos: "Salvar esta busca" leva os critérios e avisa o que fica de fora', () => {
-  const { values, leftOut } = contractStateToForm(
-    {
-      ...DEFAULT_CONTRACT_SEARCH_STATE,
-      q: 'limpeza -hospitalar',
-      categories: [8],
-      supplierCnpjs: ['12345678000195'],
-      minValue: '1000.00',
-      expiryTo: '2027-01-12',
-      favoritesOnly: true,
-      number: '15',
-      contractYear: 2026,
-      spheres: ['F'],
-    },
-    { terms: ['limpeza'], excludedTerms: ['hospitalar'], termsMode: 'E' },
-  );
-  assert.deepEqual(values.terms, ['limpeza']);
-  assert.deepEqual(values.excludedTerms, ['hospitalar']);
-  assert.equal(values.termsMode, 'E');
-  assert.deepEqual(values.categories, [8]);
-  assert.deepEqual(values.supplierCnpjs, ['12345678000195']);
-  assert.equal(values.minValue, 1000);
-  assert.deepEqual(leftOut, [
-    CONTRACT_LEFT_OUT_LABELS.expiry,
-    CONTRACT_LEFT_OUT_LABELS.favorites,
-    CONTRACT_LEFT_OUT_LABELS.number,
-    CONTRACT_LEFT_OUT_LABELS.contractYear,
-    CONTRACT_LEFT_OUT_LABELS.sphere,
-  ]);
-});
 
 test('busca salva de contratos: gravada → formulário, e o resumo do card', () => {
   const search: ContractSavedSearch = {

@@ -142,16 +142,20 @@ async function isFavoriteOf(db: TendersDb, requester: SearchRequester, key: stri
   return favorite !== undefined;
 }
 
-function toAmendmentView(term: ContractTermSummary): ContractAmendmentView {
+export function toAmendmentView(term: ContractTermSummary): ContractAmendmentView {
   return { ...term, addedValue: term.addedValue === null ? null : Number(term.addedValue) };
 }
 
-export async function getContractDetail(context: ContractContext, requester: SearchRequester, key: string): Promise<ContractDetail> {
+export async function readRequiredContract(context: Pick<ContractContext, 'contractStore'>, key: string) {
   const data = await context.contractStore.query((connection) => readContract(connection, key));
   if (!data) {
     throw new RequestInputError(CONTRACT_NOT_FOUND, 404);
   }
+  return data;
+}
 
+export async function getContractDetail(context: ContractContext, requester: SearchRequester, key: string): Promise<ContractDetail> {
+  const data = await readRequiredContract(context, key);
   const origin = contractOriginOf(data.pncpControlNumber);
   const municipalReference = origin === 'MUNICIPAL' ? parseMunicipalNoticeReference(data.purchaseControlNumber) : null;
   const purchaseControlNumber = municipalReference ? null : data.purchaseControlNumber;

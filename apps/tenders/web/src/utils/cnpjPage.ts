@@ -31,7 +31,6 @@ function contractsState(tab: CnpjTab, cnpj: string): ContractSearchState {
   return {
     ...DEFAULT_CONTRACT_SEARCH_STATE,
     ...(tab === 'fornecedor' ? { supplierCnpjs: [cnpj] } : { agencyCnpjs: [cnpj] }),
-    includeClosed: true,
     sort: 'publishedDesc',
   };
 }

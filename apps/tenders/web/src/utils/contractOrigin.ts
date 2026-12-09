@@ -26,6 +26,6 @@ export function contractOriginView(contract: Pick<ContractDetail, 'origin' | 'pn
     documentLink: municipal ? contract.sourceLink ?? null : contract.pncpLink,
     showControlNumber: contract.origin === 'NATIONAL',
     expiryNotice: federal ? FEDERAL_EXPIRY_NOTICE : null,
-    amendmentsNotice: federal ? FEDERAL_AMENDMENTS_NOTICE : municipal ? 'Consulte os documentos na fonte oficial.' : null,
+    amendmentsNotice: federal ? FEDERAL_AMENDMENTS_NOTICE : municipal ? 'Esta fonte disponibiliza os documentos junto do contrato.' : null,
   };
 }

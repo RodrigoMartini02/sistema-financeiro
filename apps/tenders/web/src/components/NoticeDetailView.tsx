@@ -199,7 +199,7 @@ export function NoticeDetailContent({ notice, inDrawer }: NoticeDetailContentPro
         <TabPanel idPrefix={idPrefix} tabId={tab}>
           {tab === 'resumo' && <SummaryTab notice={notice} />}
           {tab === 'itens' && <NoticeItemsTab noticeId={notice.id} />}
-          {tab === 'arquivos' && <NoticeFilesTab noticeId={notice.id} />}
+          {tab === 'arquivos' && <NoticeFilesTab noticeId={notice.id} sourceLink={notice.sourceSystemLink} />}
           {tab === 'acompanhamento' && <NoticeTrackingTab notice={notice} />}
         </TabPanel>
       </div>

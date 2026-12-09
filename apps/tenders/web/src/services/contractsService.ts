@@ -1,4 +1,4 @@
-import type { ContractDetail, ContractFavoriteView, ContractSearchResult } from '../types';
+import type { ContractAmendment, ContractDetail, ContractFavoriteView, ContractSearchResult, TenderDocument } from '../types';
 import { tendersRequest } from './tendersApi';
 
 // Contratos a vencer: busca, detalhe e favoritos da pessoa logada.
@@ -11,6 +11,19 @@ export function fetchContracts(apiQuery: string, signal?: AbortSignal): Promise<
 /** `key`: a chave do contrato (número de controle do PNCP), com a barra codificada no caminho. */
 export function fetchContract(key: string): Promise<ContractDetail> {
   return tendersRequest<ContractDetail>(`/contracts/${encodeURIComponent(key)}`);
+}
+
+export function contractFilesPath(key: string, term?: number): string {
+  const context = term === undefined ? '' : `/amendments/${term}`;
+  return `/contracts/${encodeURIComponent(key)}${context}/files`;
+}
+
+export function fetchContractFiles(path: string): Promise<TenderDocument[]> {
+  return tendersRequest<TenderDocument[]>(path);
+}
+
+export function fetchCurrentContractAmendments(key: string): Promise<ContractAmendment[]> {
+  return tendersRequest<ContractAmendment[]>(`/contracts/${encodeURIComponent(key)}/amendments`);
 }
 
 /** Favorita para a pessoa logada; favoritar de novo não muda nada. */

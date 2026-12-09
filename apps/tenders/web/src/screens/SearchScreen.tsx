@@ -6,6 +6,7 @@ import { Button } from '@ui/components/button';
 import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
 import { DetailDrawer } from '../components/DetailDrawer';
 import { ListView } from '../components/ListView';
+import { ListPagination } from '../components/ListPagination';
 import { PageHeader } from '../components/PageHeader';
 import { formatMoneyValue } from '../utils/money';
 import { sentenceText } from '../utils/sentenceText';
@@ -17,9 +18,8 @@ import { LoadError, LoadingBlock } from '../components/LoadStates';
 import { NoticeCard } from '../components/NoticeCard';
 import { NoticeDetailView } from '../components/NoticeDetailView';
 import { SearchFiltersPanel } from '../components/SearchFiltersPanel';
-import { VirtualCardList } from '../components/VirtualCardList';
 import { useDomainLists, useDomainLookups } from '../hooks/useDomainLists';
-import { useInfiniteList } from '../hooks/useInfiniteList';
+import { useSearchListPage } from '../hooks/useSearchListPage';
 import { fetchNotices } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { fetchSavedSearches } from '../services/savedSearchesService';
@@ -28,7 +28,7 @@ import { NOTICE_SORTS, type NoticeListItem, type NoticeSearchResult } from '../t
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import { cnpjFromSearchText, cnpjPagePath } from '../utils/cnpj';
 import { formatIsoDate } from '../utils/dates';
-import { LIST_PAGE_SIZE, withPaging } from '../utils/infiniteList';
+import { setListPaging } from '../utils/listPaging';
 import { NOTICE_SORT_LABELS, TERMS_MODE_LABELS } from '../utils/labels';
 import {
   MIN_DAYS_TO_CLOSE,
@@ -96,11 +96,7 @@ export function SearchScreen() {
     queryFn: () => fetchSavedSearches(sphere),
     enabled: state.savedSearchId !== null,
   });
-  const results = useInfiniteList<NoticeListItem, NoticeSearchResult>({
-    queryKey: tendersQueryKeys.noticeInfiniteList(apiQuery),
-    fetchPage: (page) => fetchNotices(withPaging(apiQuery, { page, perPage: LIST_PAGE_SIZE })),
-    getKey: noticeKey,
-  });
+  const { result: results, page, perPage, lastPage, changePaging } = useSearchListPage(apiQuery, tendersQueryKeys.noticeList, fetchNotices);
   // Quantos o prazo mínimo deixou de fora (uma linha por página, só o total).
   const closingSoon = useQuery<NoticeSearchResult, TendersApiError>({
     queryKey: tendersQueryKeys.noticeSearch(closingSoonQuery ?? ''),
@@ -112,8 +108,9 @@ export function SearchScreen() {
   const applyState = useCallback((next: SearchState) => {
     const nextParams = toSearchParams(next);
     nextParams.set('sphere', sphere);
+    setListPaging(nextParams, { page: 1, perPage });
     setParams(nextParams);
-  }, [setParams, sphere]);
+  }, [setParams, sphere, perPage]);
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const closeNotice = useCallback(() => {
     if ((location.state as NoticeDrawerNavigation | null)?.noticeDrawer) {
@@ -130,9 +127,9 @@ export function SearchScreen() {
     savedSearchName: (id) => savedSearches.data?.find((search) => search.id === id)?.name,
   });
   const inSavedSearch = state.savedSearchId !== null;
-  const firstPage = results.firstPage;
-  const total = results.total;
-  const totalLabel = firstPage ? `${total.toLocaleString('pt-BR')} ${total === 1 ? 'edital' : 'editais'}` : undefined;
+  const items = results.data?.items ?? [];
+  const total = results.data?.total ?? 0;
+  const totalLabel = results.data ? `${total.toLocaleString('pt-BR')} ${total === 1 ? 'edital' : 'editais'}` : undefined;
   const sortOptions = NOTICE_SORTS.filter((sort) => sort !== 'relevance' || state.q.trim() !== '');
 
   const submitSearch = (event: FormEvent) => {
@@ -189,12 +186,12 @@ export function SearchScreen() {
   let content;
   if (results.isPending) {
     content = <LoadingBlock label="Buscando editais…" />;
-  } else if (results.error || !firstPage) {
+  } else if (results.error || !results.data) {
     content = (
       <LoadError
         title="Não foi possível buscar os editais"
         message={results.error?.message ?? 'Tente de novo em instantes.'}
-        onRetry={results.reload}
+        onRetry={() => void results.refetch()}
         retrying={results.isFetching}
       />
     );
@@ -222,30 +219,22 @@ export function SearchScreen() {
     );
   } else {
     content = (
-      <div className={`transition-opacity ${results.isPlaceholderData ? 'opacity-60' : ''}`}>
-        <ListView screen="editais" items={results.items} getKey={noticeKey} label="Editais"
-          columns={[
-            { key: 'object', label: 'Objeto', render: (notice) => <Link to={detailLinkFor(notice.id)} state={NOTICE_DRAWER_STATE} className="line-clamp-2 font-semibold hover:underline">{sentenceText(notice.procurementObject)}</Link> },
-            { key: 'agency', label: 'Órgão / UF', render: (notice) => [notice.agencyName, notice.state].filter(Boolean).join(' · ') },
-            { key: 'deadline', label: 'Encerramento', render: (notice) => formatIsoDate(notice.proposalClosesAt?.slice(0, 10) ?? ''), onSort: () => applyState(withFilters(state, { sort: 'closingAsc' })), sort: state.sort === 'closingAsc' ? 'ascending' : undefined },
-            { key: 'value', label: 'Valor', render: (notice) => formatMoneyValue(notice.estimatedTotalValue), onSort: () => applyState(withFilters(state, { sort: state.sort === 'valueDesc' ? 'valueAsc' : 'valueDesc' })), sort: state.sort === 'valueDesc' ? 'descending' : state.sort === 'valueAsc' ? 'ascending' : undefined },
-          ]}
-          toolbar={sortControl}
-          more={results.hasNextPage ? results.loadMore : undefined} busy={results.isFetchingNextPage}
-          cards={<VirtualCardList
-          items={results.items}
-          getKey={noticeKey}
-          renderItem={(notice) => <NoticeCard notice={notice} detailLink={detailLinkFor(notice.id)} detailLinkState={NOTICE_DRAWER_STATE} />}
-          total={total}
-          hasNextPage={results.hasNextPage}
-          isFetchingNextPage={results.isFetchingNextPage}
-          onLoadMore={results.loadMore}
-          nextPageError={results.nextPageError}
-          resetKey={apiQuery}
-          label="Editais"
-          />}
-        />
-      </div>
+      <ListView screen="editais" items={items} getKey={noticeKey} label="Editais"
+        columns={[
+          { key: 'object', label: 'Objeto', render: (notice) => <Link to={detailLinkFor(notice.id)} state={NOTICE_DRAWER_STATE} className="line-clamp-2 font-semibold hover:underline">{sentenceText(notice.procurementObject)}</Link> },
+          { key: 'agency', label: 'Órgão / UF', render: (notice) => [notice.agencyName, notice.state].filter(Boolean).join(' · ') },
+          { key: 'deadline', label: 'Encerramento', render: (notice) => formatIsoDate(notice.proposalClosesAt?.slice(0, 10) ?? ''), onSort: () => applyState(withFilters(state, { sort: 'closingAsc' })), sort: state.sort === 'closingAsc' ? 'ascending' : undefined },
+          { key: 'value', label: 'Valor', render: (notice) => formatMoneyValue(notice.estimatedTotalValue), onSort: () => applyState(withFilters(state, { sort: state.sort === 'valueDesc' ? 'valueAsc' : 'valueDesc' })), sort: state.sort === 'valueDesc' ? 'descending' : state.sort === 'valueAsc' ? 'ascending' : undefined },
+        ]}
+        toolbar={sortControl}
+        cards={<ul className="grid gap-3">
+          {items.map((notice) => (
+            <li key={noticeKey(notice)}>
+              <NoticeCard notice={notice} detailLink={detailLinkFor(notice.id)} detailLinkState={NOTICE_DRAWER_STATE} />
+            </li>
+          ))}
+        </ul>}
+      />
     );
   }
 
@@ -330,11 +319,12 @@ export function SearchScreen() {
             </p>
           )}
 
+          <ListPagination page={page} perPage={perPage} lastPage={lastPage} pending={results.isPending} onChange={changePaging} />
           {content}
         </div>
       </div>
 
-      <DetailDrawer id={noticeId} ids={results.items.map(noticeKey)} title="Detalhe do edital" onClose={closeNotice}
+      <DetailDrawer id={noticeId} ids={items.map(noticeKey)} title="Detalhe do edital" onClose={closeNotice}
         onStep={(id) => navigate(detailLinkFor(id), { replace: true, state: location.state })} pageFor={(id) => `/editais/${id}`}>
         {noticeId !== null && <NoticeDetailView key={noticeId} noticeId={noticeId} inDrawer />}
       </DetailDrawer>

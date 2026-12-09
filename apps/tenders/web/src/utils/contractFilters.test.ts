@@ -7,6 +7,7 @@ import {
   clearAllContractFilters,
   contractFavoritesApiQuery,
   contractFilterChips,
+  contractVigencyDates,
   contractYearOptions,
   daysUntilExpiry,
   defaultContractSort,
@@ -21,6 +22,22 @@ import {
 
 const TODAY = '2026-10-14';
 const params = (text: string) => new URLSearchParams(text);
+
+test('contratos: a lista geral abre em Todos e os links antigos preservam o recorte', () => {
+  assert.equal(parseContractSearchParams(params('')).vigency, 'todos');
+  assert.equal(parseContractSearchParams(params('')).sort, 'publishedDesc');
+  assert.equal(parseContractSearchParams(params('busca=7')).vigency, 'vigentes');
+  assert.equal(parseContractSearchParams(params('favoritos=1')).vigency, 'vigentes');
+  assert.equal(parseContractSearchParams(params('favoritos=1&vigencia=todos')).vigency, 'todos');
+});
+
+test('contratos: encerrados usam até ontem sem inverter o período escolhido', () => {
+  const state = parseContractSearchParams(params('encerrados=1'));
+  assert.deepEqual(contractVigencyDates(state, TODAY), { expiryFrom: null, expiryTo: '2026-10-13' });
+  assert.deepEqual(contractVigencyDates({ ...state, expiryTo: '2026-10-01' }, TODAY),
+    { expiryFrom: null, expiryTo: '2026-10-01' });
+  assert.equal(contractVigencyDates({ ...state, expiryFrom: TODAY }, TODAY), null);
+});
 
 test('contratos: URL ↔ estado ida e volta, sem os padrões na URL', () => {
   const state: ContractSearchState = {
@@ -40,7 +57,7 @@ test('contratos: URL ↔ estado ida e volta, sem os padrões na URL', () => {
     expiryFrom: '2026-10-14',
     expiryTo: '2027-01-12',
     favoritesOnly: true,
-    includeClosed: true,
+    vigency: 'encerrados',
     contractTypes: [7, 12],
     spheres: ['F', 'M'],
     number: '352/2026',
@@ -49,7 +66,7 @@ test('contratos: URL ↔ estado ida e volta, sem os padrões na URL', () => {
   };
   const url = toContractSearchParams(state);
   assert.deepEqual(url.getAll('esfera'), ['F', 'M']);
-  assert.equal(url.has('pagina'), false, 'a lista tem rolagem infinita: a página não vai para a URL');
+  assert.equal(url.has('pagina'), false, 'a pagina pertence ao controle de paginacao');
   assert.equal(url.has('porPagina'), false);
   assert.deepEqual(parseContractSearchParams(url), state);
   assert.equal(toContractSearchParams(DEFAULT_CONTRACT_SEARCH_STATE).toString(), '', 'o padrão não vai para a URL');
@@ -62,24 +79,24 @@ test('contratos: link antigo com página e itens por página abre do início, se
 });
 
 test('contratos: com encerrados, a ordem padrão é a publicação mais recente, e ela não vai para a URL', () => {
-  assert.equal(defaultContractSort(false), 'expiryAsc');
-  assert.equal(defaultContractSort(true), 'publishedDesc');
+  assert.equal(defaultContractSort('vigentes'), 'expiryAsc');
+  assert.equal(defaultContractSort('todos'), 'publishedDesc');
   const closed = parseContractSearchParams(params('encerrados=1&tipo=7&tipo=x&tipo=7'));
-  assert.equal(closed.includeClosed, true);
+  assert.equal(closed.vigency, 'encerrados');
   assert.equal(closed.sort, 'publishedDesc');
   assert.deepEqual(closed.contractTypes, [7]);
-  assert.equal(toContractSearchParams(closed).toString(), 'encerrados=1&tipo=7');
+  assert.equal(toContractSearchParams(closed).toString(), 'vigencia=encerrados&tipo=7');
   assert.equal(parseContractSearchParams(params('encerrados=1&ordem=vencimento')).sort, 'expiryAsc', 'a ordem escolhida vale');
   assert.equal(parseContractSearchParams(params('encerrados=1&ordem=relevancia')).sort, 'publishedDesc', 'sem texto, o padrão do modo');
 });
 
-test('contratos: ligar e desligar "Incluir encerrados" troca a ordem padrão; a ordem escolhida fica', () => {
-  const opened = withContractFilters(DEFAULT_CONTRACT_SEARCH_STATE, { includeClosed: true });
+test('contratos: o filtro de vigencia atualiza a ordem padrao e preserva a ordem escolhida', () => {
+  const opened = withContractFilters(DEFAULT_CONTRACT_SEARCH_STATE, { vigency: 'encerrados' });
   assert.equal(opened.sort, 'publishedDesc');
-  assert.equal(withContractFilters(opened, { includeClosed: false }).sort, 'expiryAsc');
-  const chosen = withContractFilters({ ...DEFAULT_CONTRACT_SEARCH_STATE, sort: 'valueDesc' }, { includeClosed: true });
+  assert.equal(withContractFilters(opened, { vigency: 'vigentes' }).sort, 'expiryAsc');
+  const chosen = withContractFilters({ ...DEFAULT_CONTRACT_SEARCH_STATE, sort: 'valueDesc' }, { vigency: 'encerrados' });
   assert.equal(chosen.sort, 'valueDesc');
-  assert.equal(withContractFilters(opened, { includeClosed: false, sort: 'valueAsc' }).sort, 'valueAsc');
+  assert.equal(withContractFilters(opened, { vigency: 'vigentes', sort: 'valueAsc' }).sort, 'valueAsc');
 });
 
 test('contratos: valores inválidos da URL ficam de fora', () => {
@@ -96,7 +113,7 @@ test('contratos: valores inválidos da URL ficam de fora', () => {
   assert.equal(state.expiryFrom, '2026-12-31');
   assert.equal(state.expiryTo, null, 'fim antes do início sai');
   assert.equal(state.contractYear, null);
-  assert.equal(state.sort, 'expiryAsc');
+  assert.equal(state.sort, 'publishedDesc');
   assert.equal(state.number, '', 'número sem dígito sai');
 });
 
@@ -110,7 +127,7 @@ test('contratos: esfera na URL só com os códigos que existem, em maiúsculas e
 });
 
 test('contratos: relevância só com texto; com busca salva, os critérios da URL ficam de fora', () => {
-  assert.equal(parseContractSearchParams(params('ordem=relevancia')).sort, 'expiryAsc');
+  assert.equal(parseContractSearchParams(params('ordem=relevancia')).sort, 'publishedDesc');
   assert.equal(parseContractSearchParams(params('q=limpeza&ordem=relevancia')).sort, 'relevance');
   const fromSaved = parseContractSearchParams(params('busca=7&q=limpeza&uf=SP&vencimentoAte=2026-12-31'));
   assert.equal(fromSaved.savedSearchId, 7);
@@ -133,30 +150,30 @@ test('contratos: query da API, com e sem busca salva', () => {
   };
   assert.equal(
     toContractApiQuery(state),
-    'q=limpeza&termsMode=E&state=SP&category=8&supplierCnpj=12345678000195&minValue=1000.00&includeWithoutValue=true&expiryFrom=2026-10-14&expiryTo=2027-01-12&sort=expiryAsc',
+    'q=limpeza&termsMode=E&state=SP&category=8&supplierCnpj=12345678000195&minValue=1000.00&includeWithoutValue=true&expiryFrom=2026-10-14&expiryTo=2027-01-12&includeClosed=true&sort=publishedDesc',
   );
   assert.equal(
     toContractApiQuery({ ...state, savedSearchId: 3 }),
-    'savedSearchId=3&expiryFrom=2026-10-14&expiryTo=2027-01-12&sort=expiryAsc',
+    'savedSearchId=3&expiryFrom=2026-10-14&expiryTo=2027-01-12&includeClosed=true&sort=publishedDesc',
   );
   assert.equal(
     toContractApiQuery({ ...DEFAULT_CONTRACT_SEARCH_STATE, includeWithoutValue: true }),
-    'sort=expiryAsc',
+    'includeClosed=true&sort=publishedDesc',
     '"incluir sem valor" só vale com faixa de valor',
   );
   assert.equal(
-    toContractApiQuery({ ...DEFAULT_CONTRACT_SEARCH_STATE, savedSearchId: 3, includeClosed: true, contractTypes: [1, 7], sort: 'publishedDesc' }),
+    toContractApiQuery({ ...DEFAULT_CONTRACT_SEARCH_STATE, savedSearchId: 3, vigency: 'encerrados', contractTypes: [1, 7], sort: 'publishedDesc' }),
     'savedSearchId=3&includeClosed=true&contractType=1&contractType=7&sort=publishedDesc',
     'tipo e encerrados valem também com a busca salva',
   );
   assert.equal(
-    toContractApiQuery({ ...DEFAULT_CONTRACT_SEARCH_STATE, savedSearchId: 3, spheres: ['F', 'E'] }),
+    toContractApiQuery(parseContractSearchParams(params('busca=3&esfera=F&esfera=E'))),
     'savedSearchId=3&sphere=F&sphere=E&sort=expiryAsc',
     'a esfera vale também com a busca salva',
   );
   assert.equal(
     withPaging(toContractApiQuery(DEFAULT_CONTRACT_SEARCH_STATE), { page: 2, perPage: 50 }),
-    'sort=expiryAsc&page=2&perPage=50',
+    'includeClosed=true&sort=publishedDesc&page=2&perPage=50',
     'a página é acrescentada por quem pede',
   );
 });
@@ -186,7 +203,7 @@ test('contratos: mudar filtro mantém os outros; Limpar tudo mantém a ordem', (
   const changed = withContractFilters(state, { states: ['SP'] });
   assert.deepEqual(changed.states, ['SP']);
   assert.equal(changed.q, 'limpeza');
-  assert.equal(withContractFilters(state, { q: '' }).sort, 'expiryAsc', 'sem texto, a relevância sai');
+  assert.equal(withContractFilters(state, { q: '' }).sort, 'publishedDesc', 'sem texto, a relevância sai');
   assert.deepEqual(clearAllContractFilters({ ...state, sort: 'valueDesc' }), { ...DEFAULT_CONTRACT_SEARCH_STATE, sort: 'valueDesc' });
 });
 
@@ -211,16 +228,16 @@ test('contratos: chips dos filtros ativos, cada um sem o seu filtro', () => {
   assert.deepEqual(contractFilterChips(DEFAULT_CONTRACT_SEARCH_STATE), []);
 });
 
-test('contratos: chips do tipo e de "Com encerrados"; tirar os encerrados volta à ordem do vencimento', () => {
-  const state = withContractFilters(DEFAULT_CONTRACT_SEARCH_STATE, { includeClosed: true, contractTypes: [7] });
+test('contratos: os chips removem os filtros de tipo e vigencia separadamente', () => {
+  const state = withContractFilters(DEFAULT_CONTRACT_SEARCH_STATE, { vigency: 'encerrados', contractTypes: [7] });
   const chips = contractFilterChips(state, { contractTypeName: (id) => (id === 7 ? 'Empenho' : undefined) });
   assert.deepEqual(
     chips.map((chip) => chip.label),
-    ['Tipo: Empenho', 'Com encerrados'],
+    ['Tipo: Empenho', 'Encerrados'],
   );
-  const withoutClosed = chips.find((chip) => chip.key === 'includeClosed')?.without;
-  assert.equal(withoutClosed?.includeClosed, false);
-  assert.equal(withoutClosed?.sort, 'expiryAsc');
+  const withoutClosed = chips.find((chip) => chip.key === 'vigency')?.without;
+  assert.equal(withoutClosed?.vigency, 'todos');
+  assert.equal(withoutClosed?.sort, 'publishedDesc');
   assert.deepEqual(chips.find((chip) => chip.key === 'contractType:7')?.without.contractTypes, []);
 });
 

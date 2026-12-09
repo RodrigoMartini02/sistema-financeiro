@@ -53,27 +53,3 @@ export function flattenPages<Item>(
   }
   return items;
 }
-
-/** Os dados do cache são de uma lista com rolagem infinita (e não de uma consulta comum ou do detalhe)? */
-export function isInfiniteListData(value: unknown): value is InfiniteListData<Paginated<unknown>> {
-  if (typeof value !== 'object' || value === null || !('pages' in value) || !Array.isArray(value.pages)) return false;
-  return value.pages.every((page: unknown) => typeof page === 'object' && page !== null && 'items' in page && Array.isArray(page.items));
-}
-
-/**
- * Troca, em todas as páginas, os itens que `matches` aponta pelo que `patch` devolve. Sem nenhum item igual,
- * devolve os mesmos dados (o React Query não avisa ninguém).
- */
-export function patchListItems<Item, Page extends Paginated<Item>>(
-  data: InfiniteListData<Page>,
-  matches: (item: Item) => boolean,
-  patch: (item: Item) => Item,
-): InfiniteListData<Page> {
-  let changed = false;
-  const pages = data.pages.map((page) => {
-    if (!page.items.some(matches)) return page;
-    changed = true;
-    return { ...page, items: page.items.map((item) => (matches(item) ? patch(item) : item)) };
-  });
-  return changed ? { ...data, pages } : data;
-}

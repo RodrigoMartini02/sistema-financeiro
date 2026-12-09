@@ -11,6 +11,7 @@ import { useUnreadNotificationsCount } from '../hooks/useUnreadNotificationsCoun
 import { readMenuPinned, readSessionCatalogSphere, writeMenuPinned, writeSessionCatalogSphere } from '../services/session';
 import { CATALOG_SPHERES, catalogSphereFromUrl, parseCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import { NOT_FOUND_TITLE, menuRoutes, routeForPath } from '../utils/navigation';
+import { LIST_PAGE_PARAM } from '../utils/listPaging';
 import { TendersSidebar } from './TendersSidebar';
 import { TendersTopBar } from './TendersTopBar';
 
@@ -47,6 +48,7 @@ export function TendersShell({ access }: { access: TenderAccess }) {
     writeSessionCatalogSphere(next);
     const params = new URLSearchParams(searchParams);
     params.set('sphere', next);
+    params.delete(LIST_PAGE_PARAM);
     setSearchParams(params, { replace: true, state: location.state });
   }
 

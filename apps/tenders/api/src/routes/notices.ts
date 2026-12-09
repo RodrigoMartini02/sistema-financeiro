@@ -15,6 +15,7 @@ import {
 } from '../services/noticeDetail';
 import { searchNotices } from '../services/noticeSearch';
 import { getNoticeFiles, getNoticeItems } from '../services/pncpDetails';
+import { officialDocumentDownloadId, officialDocumentOrThrow, parseOfficialDocumentId, sendOfficialDocument } from '../services/officialDocuments';
 import { findOwnSavedSearch, savedSearchCriteria } from '../services/savedSearches';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
@@ -80,7 +81,21 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
     '/:id/files',
     [idParam(), validate],
     tenderRoute('Tender notice files failed:', 'Não foi possível carregar os arquivos agora.', async (req, res) => {
-      res.json({ success: true, data: await getNoticeFiles(deps.db, deps.pncpDetails, Number(req.params['id'])) });
+      const files = await getNoticeFiles(deps.db, deps.pncpDetails, Number(req.params['id']));
+      res.json({
+        success: true,
+        data: { ...files, records: files.records.map((file) => ({ ...file, downloadId: officialDocumentDownloadId(file.url) })) },
+      });
+    }),
+  );
+
+  router.get(
+    '/:id/files/:documentId/download',
+    [idParam(), validate],
+    tenderRoute('Tender notice download failed:', 'Não foi possível baixar o arquivo agora.', async (req, res) => {
+      const documentId = parseOfficialDocumentId(req.params['documentId']);
+      const files = await getNoticeFiles(deps.db, deps.pncpDetails, Number(req.params['id']));
+      await sendOfficialDocument(res, officialDocumentOrThrow(files.records, documentId));
     }),
   );
 
