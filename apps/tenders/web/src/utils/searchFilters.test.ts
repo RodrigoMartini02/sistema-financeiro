@@ -49,6 +49,7 @@ const FULL_STATE: SearchState = {
 };
 
 const params = (query: string) => new URLSearchParams(query);
+const OPEN_SEARCH_STATE: SearchState = { ...DEFAULT_SEARCH_STATE, openOnly: true, sort: 'closingAsc' };
 
 test('filtros: ida e volta pela URL com todos os parâmetros', () => {
   const url = toSearchParams(FULL_STATE);
@@ -71,7 +72,20 @@ test('filtros: ida e volta pela URL com todos os parâmetros', () => {
 test('filtros: os valores padrão ficam fora da URL', () => {
   assert.equal(toSearchParams(DEFAULT_SEARCH_STATE).toString(), '');
   assert.deepEqual(parseSearchParams(params('')), DEFAULT_SEARCH_STATE);
+  assert.equal(DEFAULT_SEARCH_STATE.openOnly, false);
+  assert.equal(DEFAULT_SEARCH_STATE.sort, 'publishedDesc');
   assert.equal(toSearchParams({ ...DEFAULT_SEARCH_STATE, q: '  pregão  ' }).toString(), 'q=preg%C3%A3o');
+});
+
+test('filtros: links antigos de buscas salvas e de abertos mantêm o recorte', () => {
+  for (const query of ['busca=7', 'prazoCurto=1&descartados=1', 'minhasBuscas=1']) {
+    const open = parseSearchParams(params(query));
+    assert.equal(open.openOnly, true);
+    assert.equal(open.sort, 'closingAsc');
+
+    const all = withFilters(open, { openOnly: false });
+    assert.deepEqual(parseSearchParams(toSearchParams(all)), all);
+  }
 });
 
 test('filtros: valor inválido ou repetido na URL fica de fora', () => {
@@ -92,7 +106,7 @@ test('filtros: valor inválido ou repetido na URL fica de fora', () => {
   assert.equal(state.closingFrom, '2026-10-20');
   assert.equal(state.closingTo, null, 'início depois do fim: fica só o início');
   assert.deepEqual(state.trackingStatuses, []);
-  assert.equal(state.sort, 'closingAsc');
+  assert.equal(state.sort, 'publishedDesc');
 });
 
 test('esfera e situação na URL: só os códigos que existem, esfera em maiúsculas, sem repetir; fora disso, de fora', () => {
@@ -103,15 +117,15 @@ test('esfera e situação na URL: só os códigos que existem, esfera em maiúsc
   assert.deepEqual(state.situations, [2, 4]);
   assert.deepEqual(parseSearchParams(params('')).spheres, []);
   assert.deepEqual(parseSearchParams(params('')).situations, []);
-  assert.equal(toSearchParams(state).toString(), 'esfera=M&esfera=F&situacao=2&situacao=4&abertos=0');
+  assert.equal(toSearchParams(state).toString(), 'esfera=M&esfera=F&situacao=2&situacao=4');
 });
 
-test('situação na URL com "só abertos" ligado (o padrão) é descartada: a seção fica desabilitada e só há Divulgados', () => {
-  const withOpen = parseSearchParams(params('esfera=F&situacao=2&situacao=4'));
+test('situação na URL com o recorte de abertos é descartada: a seção fica desabilitada e só há Divulgados', () => {
+  const withOpen = parseSearchParams(params('abertos=1&esfera=F&situacao=2&situacao=4'));
   assert.equal(withOpen.openOnly, true);
   assert.deepEqual(withOpen.situations, []);
   assert.deepEqual(withOpen.spheres, ['F'], 'a esfera não depende de "só abertos"');
-  assert.equal(toSearchParams(withOpen).toString(), 'esfera=F');
+  assert.equal(toSearchParams(withOpen).toString(), 'esfera=F&abertos=1');
   assert.deepEqual(parseSearchParams(params('abertos=0&situacao=3')).situations, [3]);
 });
 
@@ -127,10 +141,11 @@ test('filtros: mínimo maior que o máximo na URL descarta o máximo', () => {
   assert.equal(state.maxValue, null);
 });
 
-test('filtros: relevância sem texto de busca volta para o prazo', () => {
-  assert.equal(parseSearchParams(params('ordem=relevancia')).sort, 'closingAsc');
+test('filtros: relevância sem texto usa a ordenação padrão do recorte', () => {
+  assert.equal(parseSearchParams(params('ordem=relevancia')).sort, 'publishedDesc');
   assert.equal(parseSearchParams(params('q=obra&ordem=relevancia')).sort, 'relevance');
-  assert.equal(withFilters({ ...DEFAULT_SEARCH_STATE, q: 'obra', sort: 'relevance' }, { q: '' }).sort, 'closingAsc');
+  assert.equal(withFilters({ ...DEFAULT_SEARCH_STATE, q: 'obra', sort: 'relevance' }, { q: '' }).sort, 'publishedDesc');
+  assert.equal(parseSearchParams(params('abertos=1&ordem=relevancia')).sort, 'closingAsc');
 });
 
 test('filtros: busca salva na URL deixa de fora os critérios da tela', () => {
@@ -177,7 +192,7 @@ test('filtros: query da API com os nomes da API', () => {
   assert.equal(plain.get('q'), null);
   assert.equal(plain.get('termsMode'), null, 'sem texto, sem modo');
   assert.equal(plain.get('includeWithoutValue'), null, '"incluir sem valor" só com faixa de valor');
-  assert.equal(plain.get('openOnly'), 'true');
+  assert.equal(plain.get('openOnly'), 'false');
   assert.equal(plain.get('hideDiscarded'), 'true');
   assert.equal(plain.get('favoritesOnly'), null, 'sem o filtro, a API traz todos');
   assert.deepEqual([plain.get('number'), plain.get('purchaseYear')], [null, null]);
@@ -191,14 +206,15 @@ test('filtros: mudar um filtro mantém os outros', () => {
   assert.equal(next.sort, 'valueDesc');
 });
 
-test('filtros: a situação só existe com "só abertos" desligado; ligá-lo (botão ou chip) a tira', () => {
+test('filtros: aplicar o recorte de abertos retira a situação', () => {
   const closed = { ...DEFAULT_SEARCH_STATE, openOnly: false };
   assert.deepEqual(withFilters(closed, { situations: [2, 4] }).situations, [2, 4]);
   assert.deepEqual(withFilters({ ...closed, situations: [2, 4], spheres: ['F'] }, { openOnly: true }), {
     ...DEFAULT_SEARCH_STATE,
+    openOnly: true,
     spheres: ['F'],
   });
-  assert.deepEqual(withFilters(DEFAULT_SEARCH_STATE, { situations: [2] }).situations, [], 'com "só abertos" não há situação a escolher');
+  assert.deepEqual(withFilters(OPEN_SEARCH_STATE, { situations: [2] }).situations, [], 'com "só abertos" não há situação a escolher');
   assert.deepEqual(withFilters({ ...closed, situations: [3] }, { q: 'obra' }).situations, [3], 'outras mudanças não mexem nela');
 });
 
@@ -227,7 +243,6 @@ test('chips: um por filtro ativo, e cada um remove só o seu', () => {
     `Valor: de ${formatCurrency(10000)} a ${formatCurrency(500000.5)}, inclui sem valor`,
     'Publicação: de 01/10/2026 a 05/10/2026',
     'Encerramento: de 05/10/2026 a 20/10/2026',
-    'Inclui encerrados',
     'Inclui os que encerram em menos de 3 dias',
     'Acompanhamento: Analisar',
     'Acompanhamento: Sem acompanhamento',
@@ -238,10 +253,10 @@ test('chips: um por filtro ativo, e cada um remove só o seu', () => {
   const byKey = (key: string) => chips.find((chip) => chip.key === key)!.without;
   assert.deepEqual(byKey('state:SP').states, ['RJ']);
   assert.equal(byKey('q').q, '');
-  assert.equal(byKey('q').sort, 'closingAsc', 'sem texto, a relevância sai');
+  assert.equal(byKey('q').sort, 'publishedDesc', 'sem texto, a relevância sai');
   assert.deepEqual(byKey('value'), withFilters(FULL_STATE, { minValue: null, maxValue: null, includeWithoutValue: false }));
-  assert.equal(byKey('openOnly').openOnly, true);
-  assert.deepEqual(byKey('openOnly').situations, [], 'voltar a "só abertos" tira a situação: os abertos são os Divulgados');
+  const openChip = filterChips(OPEN_SEARCH_STATE).find((chip) => chip.key === 'openOnly');
+  assert.equal(openChip?.without.openOnly, false);
   assert.equal(byKey('includeClosingSoon').includeClosingSoon, false);
   assert.equal(byKey('showDiscarded').hideDiscarded, true);
   assert.equal(byKey('favoritesOnly').favoritesOnly, false);
@@ -264,7 +279,7 @@ test('chips: busca no padrão não tem chip; busca salva mostra o nome', () => {
 
 test('limpar tudo: filtros saem; a ordenação fica', () => {
   const cleared = clearAllFilters(FULL_STATE);
-  assert.deepEqual(cleared, { ...DEFAULT_SEARCH_STATE, sort: 'closingAsc' });
+  assert.deepEqual(cleared, DEFAULT_SEARCH_STATE);
   assert.equal(clearAllFilters({ ...FULL_STATE, sort: 'valueDesc' }).sort, 'valueDesc');
   assert.deepEqual(filterChips(cleared), []);
 });
@@ -279,35 +294,35 @@ test('encerramento: atalhos de 7, 15 e 30 dias a partir de hoje', () => {
 const TODAY = '2026-10-06';
 const apiParams = (state: SearchState) => new URLSearchParams(toApiQuery(state));
 
-test('prazo mínimo: por padrão, só os que encerram a partir de hoje + 3 dias', () => {
+test('prazo mínimo: nos abertos, só os que encerram a partir de hoje + 3 dias', () => {
   assert.equal(minimumClosingDate(TODAY), '2026-10-09');
-  assert.equal(appliesMinimumDeadline(DEFAULT_SEARCH_STATE, TODAY), true);
-  const effective = withMinimumDeadline(DEFAULT_SEARCH_STATE, TODAY);
+  assert.equal(appliesMinimumDeadline(OPEN_SEARCH_STATE, TODAY), true);
+  const effective = withMinimumDeadline(OPEN_SEARCH_STATE, TODAY);
   assert.equal(effective.closingFrom, '2026-10-09');
   assert.equal(apiParams(effective).get('closingFrom'), '2026-10-09');
   assert.equal(parseSearchParams(params('prazoCurto=talvez')).includeClosingSoon, false, 'só "1" liga o filtro');
 });
 
 test('prazo mínimo: período escolhido só tem o início elevado, nunca invertido', () => {
-  const nextWeek = withFilters(DEFAULT_SEARCH_STATE, closingWithinDays(7, TODAY));
+  const nextWeek = withFilters(OPEN_SEARCH_STATE, closingWithinDays(7, TODAY));
   const effective = withMinimumDeadline(nextWeek, TODAY);
   assert.deepEqual([effective.closingFrom, effective.closingTo], ['2026-10-09', '2026-10-13']);
-  const later = withFilters(DEFAULT_SEARCH_STATE, { closingFrom: '2026-10-20' });
+  const later = withFilters(OPEN_SEARCH_STATE, { closingFrom: '2026-10-20' });
   assert.equal(withMinimumDeadline(later, TODAY).closingFrom, '2026-10-20', 'início já depois do mínimo');
-  const shortPeriod = withFilters(DEFAULT_SEARCH_STATE, { closingFrom: TODAY, closingTo: '2026-10-08' });
+  const shortPeriod = withFilters(OPEN_SEARCH_STATE, { closingFrom: TODAY, closingTo: '2026-10-08' });
   assert.equal(appliesMinimumDeadline(shortPeriod, TODAY), false, 'período que termina antes do mínimo');
   assert.deepEqual(withMinimumDeadline(shortPeriod, TODAY), shortPeriod);
 });
 
 test('prazo mínimo: não vale com o filtro ligado, sem "só abertos", com acompanhados ou com favoritos', () => {
-  assert.equal(appliesMinimumDeadline({ ...DEFAULT_SEARCH_STATE, includeClosingSoon: true }, TODAY), false);
-  assert.equal(appliesMinimumDeadline({ ...DEFAULT_SEARCH_STATE, openOnly: false }, TODAY), false);
-  assert.equal(appliesMinimumDeadline({ ...DEFAULT_SEARCH_STATE, trackingStatuses: ['ANALISAR'] }, TODAY), false);
-  assert.equal(appliesMinimumDeadline({ ...DEFAULT_SEARCH_STATE, trackingStatuses: ['SEM'] }, TODAY), true, 'sem acompanhamento continua na regra');
-  assert.equal(appliesMinimumDeadline({ ...DEFAULT_SEARCH_STATE, favoritesOnly: true }, TODAY), false);
-  assert.equal(appliesMinimumDeadline({ ...DEFAULT_SEARCH_STATE, number: '352/2026' }, TODAY), false, 'com número, procura um edital certo');
-  assert.equal(appliesMinimumDeadline({ ...DEFAULT_SEARCH_STATE, purchaseYear: 2026 }, TODAY), true, 'só o ano não muda a regra');
-  assert.equal(closingSoonCountQuery({ ...DEFAULT_SEARCH_STATE, favoritesOnly: true }, TODAY), null);
+  assert.equal(appliesMinimumDeadline({ ...OPEN_SEARCH_STATE, includeClosingSoon: true }, TODAY), false);
+  assert.equal(appliesMinimumDeadline({ ...OPEN_SEARCH_STATE, openOnly: false }, TODAY), false);
+  assert.equal(appliesMinimumDeadline({ ...OPEN_SEARCH_STATE, trackingStatuses: ['ANALISAR'] }, TODAY), false);
+  assert.equal(appliesMinimumDeadline({ ...OPEN_SEARCH_STATE, trackingStatuses: ['SEM'] }, TODAY), true, 'sem acompanhamento continua na regra');
+  assert.equal(appliesMinimumDeadline({ ...OPEN_SEARCH_STATE, favoritesOnly: true }, TODAY), false);
+  assert.equal(appliesMinimumDeadline({ ...OPEN_SEARCH_STATE, number: '352/2026' }, TODAY), false, 'com número, procura um edital certo');
+  assert.equal(appliesMinimumDeadline({ ...OPEN_SEARCH_STATE, purchaseYear: 2026 }, TODAY), true, 'só o ano não muda a regra');
+  assert.equal(closingSoonCountQuery({ ...OPEN_SEARCH_STATE, favoritesOnly: true }, TODAY), null);
 });
 
 test('favoritos: só "1" na URL liga o filtro', () => {
@@ -319,17 +334,17 @@ test('favoritos: só "1" na URL liga o filtro', () => {
 });
 
 test('prazo mínimo: query da contagem dos que ficaram de fora', () => {
-  const hidden = new URLSearchParams(closingSoonCountQuery(withFilters(DEFAULT_SEARCH_STATE, { q: 'software' }), TODAY) ?? '');
+  const hidden = new URLSearchParams(closingSoonCountQuery(withFilters(OPEN_SEARCH_STATE, { q: 'software' }), TODAY) ?? '');
   assert.equal(hidden.get('q'), 'software');
   assert.equal(hidden.get('closingFrom'), null);
   assert.equal(hidden.get('closingTo'), '2026-10-08');
   assert.equal(hidden.get('openOnly'), 'true');
   assert.equal(hidden.get('perPage'), '1');
   assert.equal(hidden.get('page'), '1');
-  const nextWeek = new URLSearchParams(closingSoonCountQuery(withFilters(DEFAULT_SEARCH_STATE, closingWithinDays(7, TODAY)), TODAY) ?? '');
+  const nextWeek = new URLSearchParams(closingSoonCountQuery(withFilters(OPEN_SEARCH_STATE, closingWithinDays(7, TODAY)), TODAY) ?? '');
   assert.deepEqual([nextWeek.get('closingFrom'), nextWeek.get('closingTo')], [TODAY, '2026-10-08']);
-  assert.equal(closingSoonCountQuery({ ...DEFAULT_SEARCH_STATE, includeClosingSoon: true }, TODAY), null);
-  assert.equal(closingSoonCountQuery(withFilters(DEFAULT_SEARCH_STATE, { closingFrom: '2026-10-20' }), TODAY), null, 'nada escondido');
+  assert.equal(closingSoonCountQuery({ ...OPEN_SEARCH_STATE, includeClosingSoon: true }, TODAY), null);
+  assert.equal(closingSoonCountQuery(withFilters(OPEN_SEARCH_STATE, { closingFrom: '2026-10-20' }), TODAY), null, 'nada escondido');
 });
 
 test('favoritos: a tela traz todos os favoritos, inclusive encerrados e descartados, pelo prazo', () => {

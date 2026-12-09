@@ -14,7 +14,6 @@ import { ContractSearchFormDialog, type ContractSearchFormTarget } from '../comp
 import { FilterChips, QuickFilterChips } from '../components/FilterChips';
 import { DetailDrawer } from '../components/DetailDrawer';
 import { ListView } from '../components/ListView';
-import { MySearches } from '../components/MySearches';
 import { PageHeader } from '../components/PageHeader';
 import { Tabs } from '../components/Tabs';
 import { ContractFavoriteButton } from '../components/FavoriteButton';
@@ -325,9 +324,6 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
             ]}
           />
         )}
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Aspas para frase exata e hífen para excluir: <span className="whitespace-nowrap font-mono">"coleta de lixo" -hospitalar</span>. Um CNPJ abre a página dele.
-        </p>
         <Button
           type="button"
           variant="secondary"
@@ -364,10 +360,6 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
         </ResponsiveSearchFilters>
 
         <div className="flex min-w-0 flex-1 flex-col gap-3 self-stretch">
-          {!supplierCnpj && <MySearches items={(savedSearches.data ?? []).map((item) => ({ ...item, count: item.activeCount ?? 0 }))}
-            active={state.savedSearchId} onSelect={(id) => applyState(withContractFilters(state, { savedSearchId: id }))}
-            onSave={openSaveForm} managePath="/buscas?aba=contratos" disabled={inSavedSearch || results.isPlaceholderData}
-            loading={savedSearches.isPending} error={savedSearches.error?.message} />}
           {!state.includeClosed && <QuickFilterChips label="Prazo de vencimento"
             choices={EXPIRY_SHORTCUT_DAYS.map((days) => {
               const range = expiryWithinDays(days, todayIso);

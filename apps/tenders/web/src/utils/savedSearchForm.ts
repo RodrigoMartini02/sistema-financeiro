@@ -1,14 +1,12 @@
 import { z } from 'zod';
 import {
   SEARCH_TERMS_MODES,
-  type ParsedQuery,
   type SavedSearch,
   type SavedSearchBody,
   type SavedSearchCriteriaBody,
 } from '../types';
 import { TERMS_MODE_LABELS, formatCnpj, listWithMore, valueRangeLabel } from './labels';
-import { decimalToReais, reaisToDecimal } from './money';
-import type { SearchState } from './searchFilters';
+import { reaisToDecimal } from './money';
 
 // Formulário da busca salva (escopo, seção 9.4), com as mesmas regras da API
 // (validators.ts e savedSearches.ts da Fase 2): nome de 1 a 120; ao menos um
@@ -169,54 +167,6 @@ export function savedSearchToForm(search: SavedSearch): SavedSearchFormValues {
     includeWithoutValue: search.includeWithoutValue,
     priceRegistration: choiceOf(search.priceRegistration),
   };
-}
-
-/** O que a busca da tela tem e a busca salva não guarda. */
-export const LEFT_OUT_LABELS = {
-  published: 'período de publicação',
-  closing: 'período de encerramento',
-  closedNotices: 'editais encerrados',
-  tracking: 'filtro de acompanhamento',
-  favorites: 'só favoritos',
-  number: 'número',
-  purchaseYear: 'ano da compra',
-  sphere: 'esfera',
-  situation: 'situação',
-} as const;
-
-/**
- * "Salvar esta busca": os critérios que a API entendeu (`parsedQuery`) e os
- * filtros em comum; período, "só abertos" e acompanhamento ficam de fora, e
- * `leftOut` lista o que estava em uso para o formulário avisar.
- */
-export function searchStateToForm(
-  state: SearchState,
-  parsedQuery: ParsedQuery,
-): { values: SavedSearchFormValues; leftOut: string[] } {
-  const values: SavedSearchFormValues = {
-    ...EMPTY_SAVED_SEARCH_FORM,
-    terms: parsedQuery.terms,
-    termsMode: parsedQuery.termsMode,
-    excludedTerms: parsedQuery.excludedTerms,
-    states: state.states,
-    cityIbgeCodes: state.municipalityCodes,
-    agencyCnpjs: state.agencyCnpjs,
-    modalities: state.modalities,
-    minValue: decimalToReais(state.minValue),
-    maxValue: decimalToReais(state.maxValue),
-    includeWithoutValue: state.includeWithoutValue && (state.minValue !== null || state.maxValue !== null),
-  };
-  const leftOut: string[] = [];
-  if (state.publishedFrom || state.publishedTo) leftOut.push(LEFT_OUT_LABELS.published);
-  if (state.closingFrom || state.closingTo) leftOut.push(LEFT_OUT_LABELS.closing);
-  if (!state.openOnly) leftOut.push(LEFT_OUT_LABELS.closedNotices);
-  if (state.trackingStatuses.length > 0 || !state.hideDiscarded) leftOut.push(LEFT_OUT_LABELS.tracking);
-  if (state.favoritesOnly) leftOut.push(LEFT_OUT_LABELS.favorites);
-  if (state.number) leftOut.push(LEFT_OUT_LABELS.number);
-  if (state.purchaseYear !== null) leftOut.push(LEFT_OUT_LABELS.purchaseYear);
-  if (state.spheres.length > 0) leftOut.push(LEFT_OUT_LABELS.sphere);
-  if (state.situations.length > 0) leftOut.push(LEFT_OUT_LABELS.situation);
-  return { values, leftOut };
 }
 
 /** Nomes para o resumo; sem o nome, o código. */

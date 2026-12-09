@@ -13,6 +13,7 @@ import { LIST_PAGE_SIZE } from '../utils/infiniteList';
 import { ContractCard } from './ContractCard';
 import { ContractsUpdating, LoadError, LoadingBlock } from './LoadStates';
 import { NoticeCard } from './NoticeCard';
+import { TrackAction } from './TrackAction';
 import { VirtualCardList } from './VirtualCardList';
 import { WinnerCard } from './WinnerCard';
 
@@ -88,7 +89,7 @@ export function CnpjNoticeList({ cnpj }: { cnpj: string }) {
     <ul className="grid grid-cols-1 gap-3">
       {items.map((notice) => (
         <li key={notice.id}>
-          <NoticeCard notice={notice} detailLink={`/editais/${notice.id}`} />
+          <NoticeCard notice={notice} detailLink={`/editais/${notice.id}`} footer={<TrackAction notice={notice} external />} />
         </li>
       ))}
     </ul>

@@ -158,7 +158,7 @@ export function modalitySparkline(card: Pick<ModalityCard, 'daily'>, days: reado
 
 /** O link de um card de modalidade: Editais filtrado por ela. */
 export function modalityLink(modalityId: number): string {
-  return `/buscar?${toSearchParams(withFilters(DEFAULT_SEARCH_STATE, { modalities: [modalityId] })).toString()}`;
+  return `/buscar?${toSearchParams(withFilters(DEFAULT_SEARCH_STATE, { modalities: [modalityId], openOnly: true, sort: 'closingAsc' })).toString()}`;
 }
 
 const percentOf = (part: number, whole: number): string => `${Math.round((part / whole) * 100)}%`;

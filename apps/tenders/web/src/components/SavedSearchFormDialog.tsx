@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Controller, useForm, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Loader2, TriangleAlert } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
 import { Field, Input, ToggleGroup, ToggleRow } from '@ui/components/form';
@@ -65,8 +65,6 @@ export interface SavedSearchFormTarget {
   /** Busca em edição; sem ela, criação. */
   search?: SavedSearch;
   initialValues: SavedSearchFormValues;
-  /** O que a busca da tela tinha e fica de fora ("Salvar esta busca"). */
-  leftOut?: string[];
 }
 
 export function parseTerm(text: string): TagParseResult {
@@ -201,20 +199,10 @@ function SavedSearchForm({ target, onClose, onSaved }: SavedSearchFormProps) {
 
   const fieldError = (name: keyof FieldErrors<SavedSearchFormValues>) => errorMessage(errors[name]);
   const hasValueRange = (values.minValue ?? 0) > 0 || (values.maxValue ?? 0) > 0;
-  const leftOut = target.leftOut ?? [];
 
   return (
     <form onSubmit={(event) => void onSubmit(event)} noValidate className="flex min-h-0 flex-1 flex-col">
       <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-[var(--dialog-px)] py-4">
-        {leftOut.length > 0 && (
-          <p className="mb-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-            <TriangleAlert size={14} className="mt-px shrink-0" aria-hidden="true" />
-            <span>
-              Ficam de fora da busca salva: {joinWithAnd(leftOut)}. A busca salva sempre considera só os editais abertos.
-            </span>
-          </p>
-        )}
-
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
           <div className="grid grid-cols-1 content-start gap-4">
             <Field label="Nome" required error={fieldError('name')}>

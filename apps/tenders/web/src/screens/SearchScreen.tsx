@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CircleCheck, Clock, Loader2, Search, SearchX, SlidersHorizontal, X } from 'lucide-react';
+import { Clock, Loader2, Search, SearchX, SlidersHorizontal } from 'lucide-react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
 import { DetailDrawer } from '../components/DetailDrawer';
 import { ListView } from '../components/ListView';
-import { MySearches } from '../components/MySearches';
 import { PageHeader } from '../components/PageHeader';
-import { Tabs } from '../components/Tabs';
-import { TrackAction } from '../components/TrackAction';
 import { formatMoneyValue } from '../utils/money';
 import { sentenceText } from '../utils/sentenceText';
 import { EmptyState } from '@ui/components/EmptyState';
@@ -19,7 +16,6 @@ import { FilterChips } from '../components/FilterChips';
 import { LoadError, LoadingBlock } from '../components/LoadStates';
 import { NoticeCard } from '../components/NoticeCard';
 import { NoticeDetailView } from '../components/NoticeDetailView';
-import { SavedSearchFormDialog, type SavedSearchFormTarget } from '../components/SavedSearchFormDialog';
 import { SearchFiltersPanel } from '../components/SearchFiltersPanel';
 import { VirtualCardList } from '../components/VirtualCardList';
 import { useDomainLists, useDomainLookups } from '../hooks/useDomainLists';
@@ -34,7 +30,6 @@ import { cnpjFromSearchText, cnpjPagePath } from '../utils/cnpj';
 import { formatIsoDate } from '../utils/dates';
 import { LIST_PAGE_SIZE, withPaging } from '../utils/infiniteList';
 import { NOTICE_SORT_LABELS, TERMS_MODE_LABELS } from '../utils/labels';
-import { searchStateToForm } from '../utils/savedSearchForm';
 import {
   MIN_DAYS_TO_CLOSE,
   NOTICE_URL_PARAM,
@@ -50,8 +45,7 @@ import {
   type SearchState,
 } from '../utils/searchFilters';
 
-// Editais (escopo, seção 9.4): filtros na URL, chips, cards com rolagem infinita,
-// ações rápidas, "Salvar esta busca" e o edital no painel lateral (?edital=).
+// Editais: filtros na URL, lista com rolagem infinita e detalhe no painel lateral.
 
 /** Identifica o edital na lista. */
 const noticeKey = (notice: NoticeListItem) => notice.id;
@@ -90,8 +84,6 @@ export function SearchScreen() {
   }, [state, todayIso, sphere, newInMySearches]);
   const noticeId = positiveId(params.get(NOTICE_URL_PARAM));
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [formTarget, setFormTarget] = useState<SavedSearchFormTarget | null>(null);
-  const [savedName, setSavedName] = useState<string | null>(null);
   const [text, setText] = useState(state.q);
 
   // Busca trocada de fora (busca rápida da barra, chip, voltar): o campo acompanha.
@@ -102,6 +94,7 @@ export function SearchScreen() {
   const savedSearches = useQuery({
     queryKey: tendersQueryKeys.savedSearchesBySphere(sphere),
     queryFn: () => fetchSavedSearches(sphere),
+    enabled: state.savedSearchId !== null,
   });
   const results = useInfiniteList<NoticeListItem, NoticeSearchResult>({
     queryKey: tendersQueryKeys.noticeInfiniteList(apiQuery),
@@ -122,7 +115,6 @@ export function SearchScreen() {
     setParams(nextParams);
   }, [setParams, sphere]);
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
-  const closeForm = useCallback(() => setFormTarget(null), []);
   const closeNotice = useCallback(() => {
     if ((location.state as NoticeDrawerNavigation | null)?.noticeDrawer) {
       navigate(-1);
@@ -157,12 +149,6 @@ export function SearchScreen() {
     const next = new URLSearchParams(params);
     next.set(NOTICE_URL_PARAM, String(id));
     return { search: `?${next.toString()}` };
-  };
-
-  const openSaveForm = () => {
-    if (!firstPage) return;
-    const { values, leftOut } = searchStateToForm(state, firstPage.parsedQuery);
-    setFormTarget({ initialValues: values, leftOut });
   };
 
   const filtersPanel = (
@@ -217,7 +203,6 @@ export function SearchScreen() {
       <EmptyState
         icon={SearchX}
         title="Nenhum resultado no acervo para este recorte."
-        description={state.openOnly && chips.length === 0 ? 'Você também pode consultar o histórico.' : undefined}
         action={(
           <>
             {chips.length > 0 && (
@@ -244,7 +229,6 @@ export function SearchScreen() {
             { key: 'agency', label: 'Órgão / UF', render: (notice) => [notice.agencyName, notice.state].filter(Boolean).join(' · ') },
             { key: 'deadline', label: 'Encerramento', render: (notice) => formatIsoDate(notice.proposalClosesAt?.slice(0, 10) ?? ''), onSort: () => applyState(withFilters(state, { sort: 'closingAsc' })), sort: state.sort === 'closingAsc' ? 'ascending' : undefined },
             { key: 'value', label: 'Valor', render: (notice) => formatMoneyValue(notice.estimatedTotalValue), onSort: () => applyState(withFilters(state, { sort: state.sort === 'valueDesc' ? 'valueAsc' : 'valueDesc' })), sort: state.sort === 'valueDesc' ? 'descending' : state.sort === 'valueAsc' ? 'ascending' : undefined },
-            { key: 'tracking', label: 'Meus editais', className: 'min-w-[150px]', render: (notice) => <TrackAction notice={notice} external /> },
           ]}
           toolbar={sortControl}
           more={results.hasNextPage ? results.loadMore : undefined} busy={results.isFetchingNextPage}
@@ -269,9 +253,6 @@ export function SearchScreen() {
     <section className="flex flex-col">
       <PageHeader title="Editais" subtitle={newInMySearches ? 'Editais novos nas suas buscas salvas.' : 'Encontre oportunidades e acompanhe as etapas em Meus editais.'}
         action={newInMySearches ? <Link to="/buscar" className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver todos os editais</Link> : undefined} />
-      <div className="mb-3"><Tabs tabs={[{ id: 'open', label: 'Abertos' }, { id: 'history', label: 'Histórico' }]}
-        active={state.openOnly ? 'open' : 'history'} label="Período dos editais" idPrefix="notices"
-        onChange={(tab) => applyState(withFilters(state, { openOnly: tab === 'open', sort: tab === 'open' ? 'closingAsc' : 'publishedDesc' }))} /></div>
       <form role="search" onSubmit={submitSearch} className="flex gap-2">
         <label className="relative flex-1">
           <span className="sr-only">Buscar editais por palavras-chave ou abrir um CNPJ</span>
@@ -301,9 +282,6 @@ export function SearchScreen() {
             ]}
           />
         )}
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Aspas para frase exata e hífen para excluir: <span className="whitespace-nowrap font-mono">"merenda escolar" -café</span>. Um CNPJ abre a página dele.
-        </p>
         <Button
           type="button"
           variant="secondary"
@@ -316,35 +294,13 @@ export function SearchScreen() {
         </Button>
       </div>
 
-      {savedName && (
-        <div
-          role="status"
-          className="mt-3 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200"
-        >
-          <CircleCheck size={14} className="shrink-0" aria-hidden="true" />
-          <span>
-            Busca “{savedName}” salva.{' '}
-            <Link to="/buscas" className="font-semibold underline underline-offset-2">
-              Ver buscas salvas
-            </Link>
-          </span>
-          <button type="button" onClick={() => setSavedName(null)} aria-label="Fechar aviso" className="ml-auto rounded p-1 hover:bg-emerald-100 dark:hover:bg-emerald-500/20">
-            <X size={14} aria-hidden="true" />
-          </button>
-        </div>
-      )}
-
       <div className="mt-5 flex flex-1 items-start gap-6">
         <ResponsiveSearchFilters open={filtersOpen} onClose={closeFilters} subtitle={totalLabel} action="Ver os editais">
           {filtersPanel}
         </ResponsiveSearchFilters>
 
         <div className="flex min-w-0 flex-1 flex-col gap-3 self-stretch">
-          <MySearches items={(savedSearches.data ?? []).map((item) => ({ ...item, count: item.openCount }))}
-            active={state.savedSearchId} onSelect={(id) => applyState(withFilters(state, { savedSearchId: id }))}
-            onSave={openSaveForm} managePath="/buscas" disabled={!firstPage || inSavedSearch || results.isPlaceholderData}
-            loading={savedSearches.isPending} error={savedSearches.error?.message} />
-          <FilterChips chips={chips.filter(({ key }) => key !== 'openOnly')} onRemove={applyState} onClearAll={() => applyState(clearAllFilters(state))} />
+          <FilterChips chips={chips} onRemove={applyState} onClearAll={() => applyState(clearAllFilters(state))} />
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
@@ -382,8 +338,6 @@ export function SearchScreen() {
         onStep={(id) => navigate(detailLinkFor(id), { replace: true, state: location.state })} pageFor={(id) => `/editais/${id}`}>
         {noticeId !== null && <NoticeDetailView key={noticeId} noticeId={noticeId} inDrawer />}
       </DetailDrawer>
-
-      <SavedSearchFormDialog target={formTarget} onClose={closeForm} onSaved={(saved) => setSavedName(saved.name)} />
     </section>
   );
 }

@@ -95,7 +95,7 @@ export const DEFAULT_SEARCH_STATE: SearchState = {
   closingTo: null,
   spheres: [],
   situations: [],
-  openOnly: true,
+  openOnly: false,
   includeClosingSoon: false,
   trackingStatuses: [],
   hideDiscarded: true,
@@ -103,7 +103,7 @@ export const DEFAULT_SEARCH_STATE: SearchState = {
   number: '',
   purchaseYear: null,
   savedSearchId: null,
-  sort: 'closingAsc',
+  sort: 'publishedDesc',
 };
 
 /** Parâmetros da URL de Editais, em português como o `?edital=`. */
@@ -193,23 +193,32 @@ export function decimalParam(text: string | null): string | null {
   return text && isDecimalValue(text) ? text : null;
 }
 
+function defaultSort(openOnly: boolean): NoticeSort {
+  return openOnly ? 'closingAsc' : DEFAULT_SEARCH_STATE.sort;
+}
+
 /** Busca sem texto não ordena por relevância (a API exige termos). */
-function sortFor(sort: NoticeSort, q: string): NoticeSort {
-  return sort === 'relevance' && !q.trim() ? 'closingAsc' : sort;
+function sortFor(sort: NoticeSort, q: string, openOnly: boolean): NoticeSort {
+  return sort === 'relevance' && !q.trim() ? defaultSort(openOnly) : sort;
 }
 
 /** URL → estado. Valor inválido ou repetido fica de fora; os padrões preenchem o resto. */
 export function parseSearchParams(params: URLSearchParams): SearchState {
   const P = SEARCH_URL_PARAMS;
   const savedSearchId = positiveInt(params.get(P.savedSearch));
+  const includeClosingSoon = params.get(P.includeClosingSoon) === '1';
+  const openParam = params.get(P.openOnly);
+  // Links existentes de buscas salvas e dos atalhos podiam omitir o recorte.
+  const openOnly = openParam === '1' || (openParam !== '0' && (
+    savedSearchId !== null || includeClosingSoon || params.get('minhasBuscas') === '1'
+  ));
   const [publishedFrom, publishedTo] = datePair(dateParam(params.get(P.publishedFrom)), dateParam(params.get(P.publishedTo)));
   const [closingFrom, closingTo] = datePair(dateParam(params.get(P.closingFrom)), dateParam(params.get(P.closingTo)));
   const sortValue = params.get(P.sort);
-  const sort = NOTICE_SORTS.find((option) => SORT_URL_VALUES[option] === sortValue) ?? DEFAULT_SEARCH_STATE.sort;
+  const sort = NOTICE_SORTS.find((option) => SORT_URL_VALUES[option] === sortValue) ?? defaultSort(openOnly);
 
   const minValue = decimalParam(params.get(P.minValue));
   const maxValue = decimalParam(params.get(P.maxValue));
-  const openOnly = params.get(P.openOnly) !== '0';
   const criteria =
     savedSearchId !== null
       ? {}
@@ -242,7 +251,7 @@ export function parseSearchParams(params: URLSearchParams): SearchState {
           (value) => /^\d+$/.test(value) && (TENDER_SITUATION_IDS as readonly number[]).includes(Number(value)),
         ).map(Number),
     openOnly,
-    includeClosingSoon: params.get(P.includeClosingSoon) === '1',
+    includeClosingSoon,
     trackingStatuses: uniqueValid(
       params.getAll(P.tracking),
       (value) => value.toUpperCase(),
@@ -254,7 +263,7 @@ export function parseSearchParams(params: URLSearchParams): SearchState {
     purchaseYear: purchaseYearParam(params.get(P.purchaseYear)),
     savedSearchId,
   };
-  return { ...state, sort: sortFor(sort, state.q) };
+  return { ...state, sort: sortFor(sort, state.q, state.openOnly) };
 }
 
 /** Estado → URL, sem os valores padrão. */
@@ -277,7 +286,9 @@ export function toSearchParams(state: SearchState): URLSearchParams {
   if (state.closingTo) params.set(P.closingTo, state.closingTo);
   state.spheres.forEach((value) => params.append(P.sphere, value));
   state.situations.forEach((value) => params.append(P.situation, String(value)));
-  if (!state.openOnly) params.set(P.openOnly, '0');
+  if (state.openOnly !== (state.savedSearchId !== null || state.includeClosingSoon)) {
+    params.set(P.openOnly, state.openOnly ? '1' : '0');
+  }
   if (state.includeClosingSoon) params.set(P.includeClosingSoon, '1');
   state.trackingStatuses.forEach((value) => params.append(P.tracking, value.toLowerCase()));
   if (!state.hideDiscarded) params.set(P.showDiscarded, '1');
@@ -285,7 +296,7 @@ export function toSearchParams(state: SearchState): URLSearchParams {
   if (state.number) params.set(P.number, state.number);
   if (state.purchaseYear !== null) params.set(P.purchaseYear, String(state.purchaseYear));
   if (state.savedSearchId !== null) params.set(P.savedSearch, String(state.savedSearchId));
-  if (state.sort !== DEFAULT_SEARCH_STATE.sort) params.set(P.sort, SORT_URL_VALUES[state.sort]);
+  if (state.sort !== defaultSort(state.openOnly)) params.set(P.sort, SORT_URL_VALUES[state.sort]);
   return params;
 }
 
@@ -332,17 +343,16 @@ export function toApiQuery(state: SearchState): string {
  * encerrados e os descartados, pelo prazo de encerramento.
  */
 export function favoritesApiQuery(): string {
-  return toApiQuery({ ...DEFAULT_SEARCH_STATE, openOnly: false, hideDiscarded: false, favoritesOnly: true });
+  return toApiQuery({ ...DEFAULT_SEARCH_STATE, openOnly: false, hideDiscarded: false, favoritesOnly: true, sort: 'closingAsc' });
 }
 
 /**
- * Muda filtros; a relevância sai se a busca ficou sem texto, e a situação sai com "só abertos" ligado (os abertos são
- * os Divulgados: a seção Situação fica desabilitada e uma situação escolhida só deixaria a lista vazia). Vale para o
- * botão do painel e para o chip "Inclui encerrados".
+ * Muda filtros. A relevância exige texto, e o recorte de abertos já restringe
+ * a situação a Divulgada.
  */
 export function withFilters(state: SearchState, changes: Partial<SearchState>): SearchState {
   const next = { ...state, ...changes };
-  return { ...next, sort: sortFor(next.sort, next.q), situations: next.openOnly ? [] : next.situations };
+  return { ...next, sort: sortFor(next.sort, next.q, next.openOnly), situations: next.openOnly ? [] : next.situations };
 }
 
 /** "Limpar tudo": filtros e busca salva saem; a ordenação fica. */
@@ -499,8 +509,8 @@ export function filterChips(state: SearchState, lookups: ChipLookups = {}): Filt
   if (closing) {
     add('closing', `Encerramento: ${closing}`, { closingFrom: null, closingTo: null });
   }
-  if (!state.openOnly) {
-    add('openOnly', 'Inclui encerrados', { openOnly: true });
+  if (state.openOnly) {
+    add('openOnly', 'Só editais abertos', { openOnly: false });
   }
   if (state.includeClosingSoon) {
     add('includeClosingSoon', `Inclui os que encerram em menos de ${MIN_DAYS_TO_CLOSE} dias`, { includeClosingSoon: false });

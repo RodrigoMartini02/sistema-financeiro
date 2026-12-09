@@ -5,17 +5,14 @@ import type { SavedSearch } from '../types';
 import {
   CRITERION_REQUIRED_MESSAGE,
   EMPTY_SAVED_SEARCH_FORM,
-  LEFT_OUT_LABELS,
   VALUE_RANGE_MESSAGE,
   criteriaSummary,
   formToBody,
   previewCriteria,
   savedSearchFormSchema,
   savedSearchToForm,
-  searchStateToForm,
   type SavedSearchFormValues,
 } from './savedSearchForm';
-import { DEFAULT_SEARCH_STATE } from './searchFilters';
 
 const VALID_FORM: SavedSearchFormValues = { ...EMPTY_SAVED_SEARCH_FORM, name: 'TI em SP', terms: ['software'], states: ['SP'] };
 
@@ -143,65 +140,6 @@ test('busca salva: gravada → formulário de edição', () => {
     includeWithoutValue: true,
     priceRegistration: true,
   });
-});
-
-test('"Salvar esta busca": critérios entendidos e filtros em comum; o resto é avisado', () => {
-  const { values, leftOut } = searchStateToForm(
-    {
-      ...DEFAULT_SEARCH_STATE,
-      q: 'software -obra x',
-      states: ['SP'],
-      municipalityCodes: ['3509502'],
-      agencyCnpjs: ['46395000000139'],
-      modalities: [6],
-      minValue: '1000.00',
-      includeWithoutValue: true,
-      publishedFrom: '2026-10-01',
-      closingTo: '2026-10-30',
-      openOnly: false,
-      trackingStatuses: ['ANALISAR'],
-      favoritesOnly: true,
-      number: '352/2026',
-      purchaseYear: 2026,
-      spheres: ['M'],
-      situations: [2],
-    },
-    { terms: ['software'], excludedTerms: ['obra'], termsMode: 'E' },
-  );
-  assert.deepEqual(values, {
-    ...EMPTY_SAVED_SEARCH_FORM,
-    terms: ['software'],
-    termsMode: 'E',
-    excludedTerms: ['obra'],
-    states: ['SP'],
-    cityIbgeCodes: ['3509502'],
-    agencyCnpjs: ['46395000000139'],
-    modalities: [6],
-    minValue: 1000,
-    includeWithoutValue: true,
-  });
-  assert.deepEqual(leftOut, [
-    LEFT_OUT_LABELS.published,
-    LEFT_OUT_LABELS.closing,
-    LEFT_OUT_LABELS.closedNotices,
-    LEFT_OUT_LABELS.tracking,
-    LEFT_OUT_LABELS.favorites,
-    LEFT_OUT_LABELS.number,
-    LEFT_OUT_LABELS.purchaseYear,
-    LEFT_OUT_LABELS.sphere,
-    LEFT_OUT_LABELS.situation,
-  ]);
-  assert.deepEqual(
-    searchStateToForm({ ...DEFAULT_SEARCH_STATE, spheres: ['F'] }, { terms: [], excludedTerms: [], termsMode: 'E' }).leftOut,
-    ['esfera'],
-    'só a esfera: a esfera e a situação ficam de fora da busca salva, cada uma com o seu aviso',
-  );
-  assert.deepEqual(searchStateToForm(DEFAULT_SEARCH_STATE, { terms: [], excludedTerms: [], termsMode: 'E' }).leftOut, []);
-  assert.deepEqual(
-    searchStateToForm({ ...DEFAULT_SEARCH_STATE, hideDiscarded: false }, { terms: [], excludedTerms: [], termsMode: 'E' }).leftOut,
-    [LEFT_OUT_LABELS.tracking],
-    'mostrar descartados também é filtro de acompanhamento',
-  );
 });
 
 test('busca salva: resumo dos critérios para o card', () => {

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Link, type To } from 'react-router-dom';
 import type { NoticeListItem } from '../types';
 import { formatIsoDateTime } from '../utils/dates';
@@ -8,7 +9,6 @@ import { HighlightedText } from './HighlightedText';
 import { sentenceText } from '../utils/sentenceText';
 import { ListCard, ListCardLine } from './ListCard';
 import { NoticeBadges } from './NoticeBadges';
-import { TrackAction } from './TrackAction';
 
 /** Órgão · Município/UF, com o que houver. */
 export function noticePlace(notice: Pick<NoticeListItem, 'agencyName' | 'cityName' | 'state'>): string {
@@ -34,10 +34,11 @@ interface NoticeCardProps {
   /** Onde o objeto leva: o painel lateral (Editais) ou a página do edital. */
   detailLink: To;
   detailLinkState?: unknown;
+  footer?: ReactNode;
 }
 
 /** Card do resultado da busca (escopo, seção 9.4). */
-export function NoticeCard({ notice, detailLink, detailLinkState }: NoticeCardProps) {
+export function NoticeCard({ notice, detailLink, detailLinkState, footer }: NoticeCardProps) {
   return (
     <ListCard
       badges={
@@ -72,7 +73,7 @@ export function NoticeCard({ notice, detailLink, detailLinkState }: NoticeCardPr
           ),
         },
       ]}
-      footer={<TrackAction notice={notice} external />}
+      footer={footer}
     />
   );
 }

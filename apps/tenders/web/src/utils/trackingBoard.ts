@@ -18,6 +18,7 @@ export function trackingColumnQuery(status: TrackingStatus): string {
         trackingStatuses: [status],
         hideDiscarded: false,
         openOnly: false,
+        sort: 'closingAsc',
       }),
     ),
     { page: 1, perPage: BOARD_COLUMN_LIMIT },
