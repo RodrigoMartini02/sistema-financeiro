@@ -10,7 +10,7 @@ import { createMemoryStorage } from '../objectStorageTestSupport';
 import { openDuckDb, sqlLiteral, toDuckDbPath } from './duckdb';
 import { FILES_FOLDER, MANIFEST_KEY } from './layout';
 import { manifestFiles, parseManifest, serializeManifest, type StoreManifest } from './manifest';
-import { publishWith, quietLogger, sampleContract, simpleSearchFields, withTempDirectory } from './storeTestSupport';
+import { publishWinnersWith, publishWith, quietLogger, sampleContract, sampleResult, simpleSearchFields, withTempDirectory } from './storeTestSupport';
 import { ContractStoreWriter, twinNumber } from './writer';
 
 // Gravação do armazém de contratos com o R2 simulado e campos de busca
@@ -131,6 +131,97 @@ test('primeira publicação: os três conjuntos, por ano e faixa, com os totais,
     assert.deepEqual(rows.map((row) => [row['uf'], row['sequencial_contrato']]), [['MG', 2], ['SP', 1], ['SP', 3], ['SP', 5]]);
     // Vigentes: por vencimento e UF (os dois primeiros vencem no mesmo dia: MG antes de SP).
     assert.deepEqual(await controlNumbers(objects, 'vigentes'), [at(2).pncpControlNumber, at(1).pncpControlNumber, at(3).pncpControlNumber]);
+  });
+});
+
+test('repara uma primeira página ausente ou de outros arquivos sem alterar os conjuntos publicados', async () => {
+  await withTempDirectory(async (directory) => {
+    const { storage, objects } = createMemoryStorage();
+    await publishWith(storage, directory, 1, async (writer) => void (await writer.upsert([
+      at(1), at(2, { governmentSphere: 'E' }), at(3, { governmentSphere: 'F' }),
+    ])));
+    const { initialPage } = manifestOf(objects);
+    assert.ok(initialPage);
+    await publishWinnersWith(storage, directory, 2, async (writer) => void (await writer.apply([sampleResult(1)])));
+    const published = manifestOf(objects);
+    assert.deepEqual(published.initialPage, initialPage);
+    assert.ok(published.datasets.vencedores.length > 0);
+    const files = new Map(objects);
+    files.delete(MANIFEST_KEY);
+    const puts: string[] = [];
+    const recordedStorage = recordingStorage(storage, puts);
+
+    for (const [index, invalidPage] of [undefined, { ...initialPage, contractsVersion: 'f'.repeat(64) }].entries()) {
+      objects.set(MANIFEST_KEY, Buffer.from(JSON.stringify({ ...published, initialPage: invalidPage })));
+      const repaired = await publishWith(recordedStorage, directory, 3 + index, async (writer) => {
+        assert.equal(await writer.pendingChanges(), 0);
+        assert.equal(writer.currentManifest?.initialPage, undefined);
+      }, { now: () => new Date('2026-10-19T18:00:00Z') });
+      const next = manifestOf(objects);
+      assert.deepEqual(repaired, {
+        revision: next.revision, changedContracts: 0, filesWritten: 0, bytesWritten: 0, filesDeleted: 0, totals: published.totals,
+      });
+      assert.notEqual(next.revision, published.revision);
+      assert.notEqual(next.publishedAt, published.publishedAt);
+      assert.equal(next.today, published.today);
+      assert.deepEqual(next.datasets, published.datasets);
+      assert.deepEqual(next.initialPage, initialPage);
+      assert.deepEqual(new Map([...objects].filter(([key]) => key !== MANIFEST_KEY)), files);
+
+      assert.equal(await publishWith(recordedStorage, directory, 5 + index, async () => {}), null);
+      assert.equal(manifestOf(objects).revision, next.revision);
+    }
+    assert.deepEqual(puts, [MANIFEST_KEY, MANIFEST_KEY]);
+  });
+});
+
+test('mantém o manifesto publicado quando as páginas geradas excedem o limite', async () => {
+  await withTempDirectory(async (directory) => {
+    const { storage, objects } = createMemoryStorage();
+    const puts: string[] = [];
+    await publishWith(storage, directory, 1, async (writer) => {
+      await writer.upsert([at(1, { contractObject: 'a'.repeat(530_000) })]);
+    });
+    const before = new Map(objects);
+    const manifest = manifestOf(objects);
+    assert.equal(manifest.initialPage, undefined);
+    const logs: string[] = [];
+    const logger = createCollectorLogger('warn', (line) => logs.push(line));
+    assert.equal(await publishWith(recordingStorage(storage, puts), directory, 2, async () => {}, { logger }), null);
+    assert.deepEqual(puts, []);
+    assert.deepEqual(objects, before);
+    assert.deepEqual(logs.map((line) => {
+      const { revision, reason } = JSON.parse(line);
+      return { revision, reason };
+    }), [{ revision: manifest.revision, reason: 'too_large' }]);
+  });
+});
+
+test('uma falha ao escrever o reparo preserva o manifesto e permite nova tentativa no mesmo gravador', async () => {
+  await withTempDirectory(async (directory) => {
+    const { storage, objects } = createMemoryStorage();
+    await publishWith(storage, directory, 1, async (writer) => void (await writer.upsert([at(1)])));
+    const before = { ...manifestOf(objects), initialPage: undefined };
+    const oldBody = serializeManifest(before);
+    objects.set(MANIFEST_KEY, oldBody);
+    let fail = true;
+    const failingStorage: ObjectStorage = {
+      ...storage,
+      async putObject(key, body, contentType) {
+        assert.equal(key, MANIFEST_KEY);
+        if (fail) throw new Error('R2 fora do ar');
+        await storage.putObject(key, body, contentType);
+      },
+    };
+    assert.equal(await publishWith(failingStorage, directory, 2, async (writer) => {
+      await assert.rejects(writer.publish(), /R2 fora do ar/);
+      assert.deepEqual(objects.get(MANIFEST_KEY), oldBody);
+      assert.equal(writer.currentManifest?.revision, before.revision);
+      assert.equal(writer.canContinue, true);
+      fail = false;
+      assert.equal((await writer.publish())?.revision, manifestOf(objects).revision);
+      assert.ok(manifestOf(objects).initialPage);
+    }), null);
   });
 });
 

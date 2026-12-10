@@ -9,7 +9,7 @@ import { downloadManifestFiles, localPath, removeUnusedLocalFiles } from './loca
 import { datasetFiles, readManifest, type StoreManifest } from './manifest';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { CatalogSphere } from '../config/coverage';
-import type { ContractListRow } from './initialPage';
+import { initialPageRowCounts, type ContractListRow } from './initialPage';
 import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 
 // Leitura do armazém de contratos no Web Service (plano
@@ -172,13 +172,21 @@ export class ContractStoreReader {
     return this.refreshing;
   }
 
-  async readInitialPage(sphere: CatalogSphere): Promise<readonly ContractListRow[] | undefined> {
-    if (!this.ready && !this.incomingManifest && this.readingManifest) {
+  async readInitialPage(sphere: CatalogSphere | undefined): Promise<readonly ContractListRow[] | undefined> {
+    if (sphere && !this.ready && !this.incomingManifest && this.readingManifest) {
       await Promise.race([this.readingManifest.catch(() => null), delay(INITIAL_PAGE_WAIT_MS, undefined, { ref: false })]);
     }
     // Once a complete revision is in use, expose its first page until the views switch.
     const manifest = this.ready ? this.manifest : this.incomingManifest;
-    return manifest?.initialPage?.spheres[sphere];
+    const rows = sphere ? manifest?.initialPage?.spheres[sphere] : undefined;
+    this.options.logger.info('Caminho da busca paginada de contratos', {
+      revision: manifest?.revision ?? null,
+      sphere: sphere ?? null,
+      initialPageRows: initialPageRowCounts(manifest?.initialPage),
+      path: rows ? 'initial_page' : this.ready ? 'duckdb' : 'unavailable',
+      reason: rows ? undefined : sphere ? 'initial_page_unavailable' : 'incompatible_query',
+    });
+    return rows;
   }
 
   /** Roda uma consulta numa das conexões da fila, com o limite de tempo. */
@@ -285,7 +293,12 @@ export class ContractStoreReader {
         this.manifest = next;
         this.ready = true;
         this.refreshFailed = false;
-        this.options.logger.info('Cópia dos contratos atualizada', { revision: next?.revision ?? null, downloaded, durationMs: Date.now() - startedAt });
+        this.options.logger.info('Cópia dos contratos atualizada', {
+          revision: next?.revision ?? null,
+          initialPageRows: initialPageRowCounts(next?.initialPage),
+          downloaded,
+          durationMs: Date.now() - startedAt,
+        });
         await this.removeOldFiles();
         return true;
       }
@@ -298,7 +311,7 @@ export class ContractStoreReader {
   }
 
   private async readNextManifest(): Promise<StoreManifest | null> {
-    const reading = readManifest(this.options.storage);
+    const reading = readManifest(this.options.storage, this.options.logger);
     this.readingManifest = reading;
     try {
       const manifest = await reading;

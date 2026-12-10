@@ -247,11 +247,15 @@ export async function searchContracts(
     const expiryCounts = await context.contractStore.query((connection) => queryContractExpiryCounts(connection, query, today), measure, 'expiry');
     return { items: [], total: 0, totalPages: 0, page: filters.page, perPage: filters.perPage, expiryCounts };
   }
-  const initialSphere = read === 'page' && filters.allowInitialPage ? initialContractPageSphere(query) : undefined;
-  const readInitialPage = context.contractStore.readInitialPage?.bind(context.contractStore);
-  const initialRows = initialSphere && readInitialPage
-    ? await measure('initial_page', () => readInitialPage(initialSphere))
-    : undefined;
+  let initialRows: readonly ContractListRow[] | undefined;
+  if (read === 'page') {
+    const initialSphere = filters.allowInitialPage ? initialContractPageSphere(query) : undefined;
+    if (initialSphere) {
+      initialRows = await measure('initial_page', async () => context.contractStore.readInitialPage?.(initialSphere));
+    } else {
+      await context.contractStore.readInitialPage?.(undefined);
+    }
+  }
   const { rows, total, hasNext } = initialRows
     ? { rows: initialRows.slice(0, filters.perPage), ...pageLookahead(initialRows.length, filters.page, filters.perPage) }
     : await context.contractStore.query((connection) => queryContractPage(connection, query, measure, read), measure, read);

@@ -1,7 +1,8 @@
 import { z } from 'zod/v4';
+import type { CollectorLogger } from '../collector/logger';
 import type { ObjectStorage } from '../objectStorage';
 import { MANIFEST_KEY, STORE_DATASETS, type StoreDataset } from './layout';
-import { validInitialPage, type ContractInitialPage } from './initialPage';
+import { contractFilesVersion, validateInitialPage, type ContractInitialPage } from './initialPage';
 
 // Manifesto do armazém de contratos: a lista dos arquivos em uso de cada
 // conjunto e os totais. A gravação envia os arquivos novos antes e o manifesto
@@ -53,7 +54,7 @@ export class InvalidManifestError extends Error {
   }
 }
 
-export function parseManifest(body: Uint8Array): StoreManifest {
+export function parseManifest(body: Uint8Array, logger?: Pick<CollectorLogger, 'warn'>): StoreManifest {
   let json: unknown;
   try {
     json = JSON.parse(Buffer.from(body).toString('utf8'));
@@ -66,14 +67,19 @@ export function parseManifest(body: Uint8Array): StoreManifest {
     throw new InvalidManifestError(`Manifesto do armazém de contratos fora do formato: ${problems}`);
   }
   const { initialPage: candidate, ...manifest } = parsed.data;
-  const initialPage = validInitialPage(candidate, manifest.datasets.contratos);
-  return initialPage ? { ...manifest, initialPage } : manifest;
+  if (candidate === undefined) return manifest;
+  const initialPage = validateInitialPage(candidate, contractFilesVersion(manifest.datasets.contratos));
+  if (typeof initialPage === 'string') {
+    logger?.warn('Primeira página de contratos rejeitada no manifesto', { revision: manifest.revision, reason: initialPage });
+    return manifest;
+  }
+  return { ...manifest, initialPage };
 }
 
 /** O manifesto em uso; null quando o armazém ainda não tem nenhuma publicação. */
-export async function readManifest(storage: ObjectStorage): Promise<StoreManifest | null> {
+export async function readManifest(storage: ObjectStorage, logger?: Pick<CollectorLogger, 'warn'>): Promise<StoreManifest | null> {
   const body = await storage.getObject(MANIFEST_KEY);
-  return body === null ? null : parseManifest(body);
+  return body === null ? null : parseManifest(body, logger);
 }
 
 export function serializeManifest(manifest: StoreManifest): Uint8Array {

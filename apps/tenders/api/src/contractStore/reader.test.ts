@@ -4,12 +4,13 @@ import { join } from 'node:path';
 import test from 'node:test';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import type { TendersDb } from '../collector/database';
+import { createCollectorLogger } from '../collector/logger';
 import type { ObjectStorage } from '../objectStorage';
 import { createMemoryStorage } from '../objectStorageTestSupport';
 import { EMPTY_CONTRACT_CRITERIA, searchContracts } from '../services/contractSearch';
-import { untimedRead } from '../utils/serverTiming';
+import { createServerTiming, untimedRead } from '../utils/serverTiming';
 import { localPath } from './localCopy';
-import { manifestFiles, parseManifest } from './manifest';
+import { manifestFiles, parseManifest, serializeManifest } from './manifest';
 import { MANIFEST_KEY } from './layout';
 import { ContractStoreReader, ContractStoreTimeoutError, ContractStoreUnavailableError, type ContractStoreReaderOptions } from './reader';
 import { publishWith, quietLogger, sampleContract, withTempDirectory } from './storeTestSupport';
@@ -55,7 +56,8 @@ test('sem cópia pronta, a busca recusa com ContractStoreUnavailableError', asyn
 test('a API de busca entrega a página publicada com favoritos enquanto o acervo ainda está sendo copiado', async (t) => {
   await withTempDirectory(async (root) => {
     const { storage, objects } = createMemoryStorage();
-    const municipal = Array.from({ length: 55 }, (_, index) => sampleContract(index + 1));
+    const municipal = Array.from({ length: 55 }, (_, index) => sampleContract(index + 1,
+      index === 16 ? { contractObject: 'Serviço de dedetização' } : {}));
     await publishWith(storage, join(root, 'gravador'), 1, async (writer) => {
       await writer.upsert([
         ...municipal,
@@ -76,6 +78,9 @@ test('a API de busca entrega a página publicada com favoritos enquanto o acervo
       ...manifest,
       initialPage: { ...manifest.initialPage, contractsVersion: 'f'.repeat(64) },
     }))).initialPage, undefined);
+    await storage.putObject(MANIFEST_KEY, serializeManifest({ ...manifest, initialPage: undefined }), 'application/json');
+    const repair = await publishWith(storage, join(root, 'gravador'), 2, async () => {});
+    assert.ok(repair);
 
     let beginCopy!: () => void;
     let finishCopy!: () => void;
@@ -89,9 +94,20 @@ test('a API de busca entrega a página publicada com favoritos enquanto o acervo
         await storage.downloadToFile(key, path);
       },
     };
+    const logs: Array<Record<string, unknown>> = [];
+    const logger = createCollectorLogger('info', (line) => logs.push(JSON.parse(line)));
     await withReader(delayedStorage, join(root, 'leitor'), async (reader) => {
+      const searchResponses = [
+        { rows: [{ ord: '1', frases: [' dedetizacao '] }] },
+        { rows: [{ trecho: 'Serviço de dedetização' }] },
+      ];
       const db = {
         select: () => ({ from: () => ({ where: async () => [{ key: municipal[0]!.pncpControlNumber }] }) }),
+        execute: async () => {
+          const result = searchResponses.shift();
+          assert.ok(result);
+          return result;
+        },
       } as unknown as TendersDb;
       const context = { db, contractStore: reader, coverage: 'M' as const, now: () => new Date('2026-10-19T18:00:00Z') };
       const requester = { accountId: 1, userId: 1 };
@@ -104,13 +120,18 @@ test('a API de busca entrega a página publicada com favoritos enquanto o acervo
 
       const refreshing = reader.refresh();
       const startedAt = performance.now();
-      const opening = searchContracts(context, requester, filters, untimedRead, 'page');
+      const openingTiming = createServerTiming();
+      const opening = searchContracts(context, requester, filters, openingTiming.measure, 'page');
       await copyStarted;
       let initial: Awaited<ReturnType<typeof searchContracts>>;
       try {
         assert.equal(reader.status().ready, false);
         initial = await opening;
-        t.diagnostic(`Primeira página com a cópia bloqueada: ${Math.round(performance.now() - startedAt)} ms`);
+        const header = openingTiming.header('contracts');
+        t.diagnostic(`Primeira página com a cópia bloqueada: ${Math.round(performance.now() - startedAt)} ms (${header})`);
+        assert.match(header, /\binitial_page;dur=/);
+        assert.doesNotMatch(header, /\bduckdb(?:_queue)?;dur=/);
+        assert.ok(logs.some((event) => event['path'] === 'initial_page' && event['revision'] === repair.revision && event['sphere'] === 'M'));
         assert.equal(initial.items.length, 30);
         assert.equal(initial.items[0]?.isFavorite, true);
         assert.equal(initial.items[1]?.isFavorite, false);
@@ -126,10 +147,56 @@ test('a API de busca entrega a página publicada com favoritos enquanto o acervo
       }
       const normal = await searchContracts(context, requester, { ...filters, allowInitialPage: false }, untimedRead, 'page');
       assert.deepEqual(initial, normal);
-      const second = await searchContracts(context, requester, { ...filters, page: 2 }, untimedRead, 'page');
+      const secondTiming = createServerTiming();
+      const second = await searchContracts(context, requester, { ...filters, page: 2 }, secondTiming.measure, 'page');
       assert.equal(second.items.length, 25);
       assert.equal(second.items[0]?.pncpControlNumber, municipal[30]!.pncpControlNumber);
-    });
+      assert.match(secondTiming.header('contracts'), /\bduckdb;dur=/);
+
+      const keywordsTiming = createServerTiming();
+      const keywords = await searchContracts(context, requester, {
+        ...filters, criteria: { ...filters.criteria, terms: ['dedetização'] },
+      }, keywordsTiming.measure, 'page');
+      assert.deepEqual(keywords.items.map((item) => item.pncpControlNumber), [municipal[16]!.pncpControlNumber]);
+      assert.match(keywordsTiming.header('contracts'), /\bduckdb;dur=/);
+      assert.ok(logs.some((event) => event['path'] === 'duckdb' && event['reason'] === 'incompatible_query'));
+      t.diagnostic(`Segunda página: ${secondTiming.header('contracts')}. Palavras-chave: ${keywordsTiming.header('contracts')}`);
+    }, { logger });
+  });
+});
+
+test('o leitor adota a revisão reparada sem baixar de novo os arquivos', async () => {
+  await withTempDirectory(async (root) => {
+    const { storage, objects } = createMemoryStorage();
+    const writerDirectory = join(root, 'gravador');
+    await publishWith(storage, writerDirectory, 1, async (writer) => void (await writer.upsert([sampleContract(1)])));
+    const manifest = parseManifest(objects.get(MANIFEST_KEY)!);
+    await storage.putObject(MANIFEST_KEY, serializeManifest({ ...manifest, initialPage: undefined }), 'application/json');
+    const downloads: string[] = [];
+    const recordedStorage: ObjectStorage = {
+      ...storage,
+      async downloadToFile(key, path) {
+        downloads.push(key);
+        await storage.downloadToFile(key, path);
+      },
+    };
+    const logs: Array<Record<string, unknown>> = [];
+    const logger = createCollectorLogger('info', (line) => logs.push(JSON.parse(line)));
+    await withReader(recordedStorage, join(root, 'leitor'), async (reader) => {
+      assert.equal(await reader.refresh(), true);
+      assert.ok(downloads.length > 0);
+      assert.equal(await reader.readInitialPage('M'), undefined);
+      assert.ok(logs.some((event) => event['path'] === 'duckdb' && event['reason'] === 'initial_page_unavailable'));
+
+      const downloaded = downloads.length;
+      const repair = await publishWith(storage, writerDirectory, 2, async () => {});
+      assert.equal(await reader.refresh(), true);
+      assert.equal(reader.status().revision, repair?.revision);
+      assert.equal(downloads.length, downloaded);
+      assert.deepEqual(await reader.readInitialPage('M'), manifest.initialPage?.spheres.M);
+      assert.deepEqual(await reader.readInitialPage('E'), [], 'uma esfera sem contratos tem uma página válida');
+      assert.equal(await count(reader, 'contratos'), 1);
+    }, { logger });
   });
 });
 

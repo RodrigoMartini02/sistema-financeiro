@@ -46,10 +46,17 @@ export function contractFilesVersion(files: readonly { path: string }[]): string
   return createHash('sha256').update(JSON.stringify(files.map(({ path }) => path).sort())).digest('hex');
 }
 
-export function validInitialPage(value: unknown, files: readonly { path: string }[]): ContractInitialPage | undefined {
-  if (value === null || typeof value !== 'object' || Buffer.byteLength(JSON.stringify(value)) > INITIAL_PAGE_MAX_BYTES) {
-    return undefined;
-  }
+export function validateInitialPage(value: unknown, contractsVersion: string) {
+  if (value === null || typeof value !== 'object') return 'invalid_shape';
+  if (Buffer.byteLength(JSON.stringify(value)) > INITIAL_PAGE_MAX_BYTES) return 'too_large';
   const parsed = initialPageSchema.safeParse(value);
-  return parsed.success && parsed.data.contractsVersion === contractFilesVersion(files) ? parsed.data : undefined;
+  if (!parsed.success) return 'invalid_shape';
+  if (parsed.data.contractsVersion !== contractsVersion) return 'files_mismatch';
+  return parsed.data;
+}
+
+export function initialPageRowCounts(page: ContractInitialPage | undefined): Record<'M' | 'E' | 'F', number> | null {
+  if (!page) return null;
+  const { M, E, F } = page.spheres;
+  return { M: M.length, E: E.length, F: F.length };
 }

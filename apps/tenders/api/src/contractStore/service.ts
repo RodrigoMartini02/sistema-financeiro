@@ -54,7 +54,7 @@ export function startContractStore(settings: StorageSettings | null, logger: Col
   return {
     query: (run, measure, operation) => (reader ? reader.query(run, measure, operation) : Promise.reject(new ContractStoreUnavailableError())),
     readInitialPage: async (sphere) => {
-      await starting;
+      if (sphere) await starting;
       return reader?.readInitialPage(sphere);
     },
     status: () => reader?.status() ?? NOT_READY,

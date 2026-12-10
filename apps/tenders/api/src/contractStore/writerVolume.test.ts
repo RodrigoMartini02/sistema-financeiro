@@ -139,6 +139,17 @@ test('ensaio de volume: aproximadamente 2 milhoes de contratos, publicacoes incr
     const baselineActiveBytes = fixture.datasets.vigentes.reduce((sum, file) => sum + file.bytes, 0);
     const publicationMetrics = [];
     try {
+      const repairStartedAt = performance.now();
+      const repaired = await writer.publish();
+      const repairMs = Math.round(performance.now() - repairStartedAt);
+      assert.ok(repaired);
+      assert.equal(repaired.changedContracts, 0);
+      assert.equal(repaired.filesWritten, 0);
+      assert.deepEqual(repaired.totals, fixture.totals);
+      assert.deepEqual(writer.currentManifest?.datasets, fixture.datasets);
+      assert.equal(writer.currentManifest?.initialPage?.spheres.M.length, 51);
+      assert.deepEqual(puts.map(({ key }) => key), [MANIFEST_KEY]);
+      assert.equal(await writer.publish(), null);
       const emptyDatabaseBytes = (await stat(join(work, 'trabalho.duckdb'))).size;
       for (const sequence of [12, 45_678, 876_543]) {
         const putsBefore = puts.length;
@@ -181,7 +192,7 @@ test('ensaio de volume: aproximadamente 2 milhoes de contratos, publicacoes incr
       const measured = resourceBudget.summary();
       assert.ok(measured.peakBytes <= 1_600_000_000);
       context.diagnostic(JSON.stringify({
-        scenario: 'synthetic-volume', contracts: CONTRACTS, active: ACTIVE, seedMs,
+        scenario: 'synthetic-volume', contracts: CONTRACTS, active: ACTIVE, seedMs, repairMs,
         publishedBytes: manifestFiles(fixture).reduce((sum, file) => sum + file.bytes, 0),
         baselineActiveBytesPerFullRewrite: baselineActiveBytes, initialPageBytes, publicationMetrics, growthMetrics, resources: measured,
         durationMs: Math.round(performance.now() - startedAt),

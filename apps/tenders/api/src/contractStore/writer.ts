@@ -31,7 +31,7 @@ import {
 } from './layout';
 import { downloadManifestFiles, localPath, removeUnusedLocalFiles } from './localCopy';
 import { datasetFiles, manifestFiles, readManifest, serializeManifest, type ManifestFile, type StoreManifest } from './manifest';
-import { contractFilesVersion, validInitialPage, type ContractInitialPage } from './initialPage';
+import { contractFilesVersion, initialPageRowCounts, validateInitialPage, type ContractInitialPage } from './initialPage';
 import { queryInitialContractRows } from './queries';
 import type { ContractSearchFieldsProvider } from './textSearch';
 
@@ -268,7 +268,7 @@ export class ContractStoreWriter {
 
   static async open(options: ContractStoreWriterOptions): Promise<ContractStoreWriter> {
     await mkdir(options.directory, { recursive: true });
-    const manifest = await readManifest(options.storage);
+    const manifest = await readManifest(options.storage, options.logger);
     await ContractStoreWriter.clearWorkFiles(options.directory);
     // Sem conexões locais abertas e sob a trava do coletor: sobras de uma
     // execução interrompida não podem bloquear a admissão da cópia válida.
@@ -280,6 +280,7 @@ export class ContractStoreWriter {
     const downloaded = await downloadManifestFiles(options.storage, manifest, options.directory, ['contratos'], options.resourceBudget);
     options.logger.info('Cópia de trabalho do armazém de contratos pronta', {
       revision: manifest?.revision ?? null,
+      initialPageRows: initialPageRowCounts(manifest?.initialPage),
       files: datasetFiles(manifest, 'contratos').length,
       downloaded,
       memoryLimitMb: memoryLimitMbOf(options),
@@ -598,12 +599,11 @@ export class ContractStoreWriter {
     const changedContracts = await this.pendingChanges();
     const day = this.publicationDay();
     if (changedContracts === 0 && (!this.manifest || this.manifest.today === day)) {
-      return null;
+      return this.manifest && !this.manifest.initialPage ? this.repairInitialPage(this.manifest) : null;
     }
     await this.options.resourceBudget?.check('contract-publication');
-    this.publishCount += 1;
     this.sequence = 0;
-    const revision = `${this.options.version}.${this.publishCount}-${this.publicationId}`;
+    const revision = this.nextRevision();
     const written: WrittenFile[] = [];
 
     // Onde os contratos mudados estavam antes: a parte antiga também é regravada sem eles.
@@ -670,26 +670,78 @@ export class ContractStoreWriter {
       filesDeleted,
       totals,
     };
-    this.options.logger.info('Armazém de contratos publicado', { ...summary });
+    this.options.logger.info('Armazém de contratos publicado', { ...summary, initialPageRows: initialPageRowCounts(next.initialPage) });
     return summary;
   }
 
-  private async prepareInitialPage(files: readonly ManifestFile[]): Promise<ContractInitialPage | undefined> {
+  private nextRevision(): string {
+    this.publishCount += 1;
+    return `${this.options.version}.${this.publishCount}-${this.publicationId}`;
+  }
+
+  private async repairInitialPage(current: StoreManifest): Promise<PublishSummary | null> {
+    const initialPage = await this.prepareInitialPage(current.datasets.contratos, 'atual_contratos');
+    if (!initialPage) return null;
+
+    const next: StoreManifest = {
+      ...current,
+      revision: this.nextRevision(),
+      publishedAt: this.options.now().toISOString(),
+      initialPage,
+    };
+    try {
+      await this.options.storage.putObject(MANIFEST_KEY, serializeManifest(next), 'application/json');
+    } catch (error) {
+      this.options.logger.warn('Falha ao publicar o manifesto com a primeira página reparada', {
+        revision: current.revision,
+        attemptedRevision: next.revision,
+        errorName: error instanceof Error ? error.name : 'UnknownError',
+      });
+      throw error;
+    }
+    this.manifest = next;
+
+    const summary: PublishSummary = {
+      revision: next.revision,
+      changedContracts: 0,
+      filesWritten: 0,
+      bytesWritten: 0,
+      filesDeleted: 0,
+      totals: next.totals,
+    };
+    this.options.logger.info('Primeira página de contratos reparada', {
+      ...summary,
+      previousRevision: current.revision,
+      initialPageRows: initialPageRowCounts(initialPage),
+    });
+    return summary;
+  }
+
+  private async prepareInitialPage(
+    files: readonly ManifestFile[],
+    // Unpublished rows are still in the work database even after uploading their Parquet parts.
+    source = this.currentRows(columnList('contratos')),
+  ): Promise<ContractInitialPage | undefined> {
     const contractsVersion = contractFilesVersion(files);
     if (this.manifest?.initialPage?.contractsVersion === contractsVersion) return this.manifest.initialPage;
 
+    const revision = this.manifest?.revision ?? null;
     try {
       await this.prepareWork('contract-initial-page');
-      // Newly uploaded parts have already been removed from the writer's temporary directory.
-      const source = this.currentRows(columnList('contratos'));
       const M = await queryInitialContractRows(this.connection, source, 'M');
       const E = await queryInitialContractRows(this.connection, source, 'E');
       const F = await queryInitialContractRows(this.connection, source, 'F');
-      const initialPage = validInitialPage({ contractsVersion, spheres: { M, E, F } }, files);
-      if (!initialPage) this.options.logger.warn('A primeira página de contratos excedeu o tamanho ou o formato esperado');
+      const initialPage = validateInitialPage({ contractsVersion, spheres: { M, E, F } }, contractsVersion);
+      if (typeof initialPage === 'string') {
+        this.options.logger.warn('Primeira página de contratos gerada fora do formato aceito', { revision, reason: initialPage });
+        return undefined;
+      }
       return initialPage;
-    } catch {
-      this.options.logger.warn('A primeira página de contratos não pôde ser preparada');
+    } catch (error) {
+      this.options.logger.warn('A primeira página de contratos não pôde ser preparada', {
+        revision,
+        errorName: error instanceof Error ? error.name : 'UnknownError',
+      });
       return undefined;
     }
   }
