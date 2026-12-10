@@ -4,6 +4,7 @@ import { isCnpjFormat } from './cnpj';
 import { addDaysToIsoDate } from './dates';
 import { TERMS_MODE_LABELS, dateRangeLabel, formatCnpj, valueRangeLabel } from './labels';
 import { decimalToReais } from './money';
+import { usesSearchInterests } from './searchKeywords';
 import {
   MAX_PURCHASE_YEAR,
   MIN_PURCHASE_YEAR,
@@ -127,6 +128,10 @@ export const CONTRACT_URL_PARAMS = {
 /** Contrato aberto no painel lateral da tela. */
 export const CONTRACT_URL_PARAM = 'contrato';
 
+export function usesContractInterests(params: URLSearchParams, supplierCnpj?: string): boolean {
+  return !supplierCnpj && !params.has('encerrados') && usesSearchInterests(params, Object.values(CONTRACT_URL_PARAMS));
+}
+
 const SORT_URL_VALUES: Record<ContractSort, string> = {
   expiryAsc: 'vencimento',
   publishedDesc: 'recentes',
@@ -142,12 +147,12 @@ function contractYearParam(text: string | null): number | null {
 }
 
 /** Busca sem texto não ordena por relevância (a API exige termos): vale a ordem padrão. */
-function sortFor(sort: ContractSort, q: string, vigency: ContractVigency): ContractSort {
-  return sort === 'relevance' && !q.trim() ? defaultContractSort(vigency) : sort;
+function sortFor(sort: ContractSort, hasTerms: boolean, vigency: ContractVigency): ContractSort {
+  return sort === 'relevance' && !hasTerms ? defaultContractSort(vigency) : sort;
 }
 
 /** URL → estado. Valor inválido ou repetido fica de fora; os padrões preenchem o resto. */
-export function parseContractSearchParams(params: URLSearchParams): ContractSearchState {
+export function parseContractSearchParams(params: URLSearchParams, supplierCnpj?: string): ContractSearchState {
   const P = CONTRACT_URL_PARAMS;
   const savedSearchId = positiveInt(params.get(P.savedSearch));
   const [publishedFrom, publishedTo] = datePair(dateParam(params.get(P.publishedFrom)), dateParam(params.get(P.publishedTo)));
@@ -191,7 +196,7 @@ export function parseContractSearchParams(params: URLSearchParams): ContractSear
     contractYear: contractYearParam(params.get(P.contractYear)),
     savedSearchId,
   };
-  return { ...state, sort: sortFor(sort, state.q, vigency) };
+  return { ...state, sort: sortFor(sort, Boolean(state.q) || usesContractInterests(params, supplierCnpj), vigency) };
 }
 
 /** Estado → URL, sem os valores padrão. */
@@ -273,7 +278,8 @@ export function withContractFilters(state: ContractSearchState, changes: Partial
   if (next.vigency !== state.vigency && followsDefault) {
     next.sort = defaultContractSort(next.vigency);
   }
-  return { ...next, sort: sortFor(next.sort, next.q, next.vigency) };
+  const keepsInterestSort = state.sort === 'relevance' && !state.q && changes.q === undefined;
+  return { ...next, sort: sortFor(next.sort, Boolean(next.q.trim()) || keepsInterestSort, next.vigency) };
 }
 
 /** "Limpar tudo": filtros e busca salva saem; a ordenação fica. */

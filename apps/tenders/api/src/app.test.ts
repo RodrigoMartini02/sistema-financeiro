@@ -71,6 +71,9 @@ test('API própria: auth e webhook públicos, demais rotas autenticadas e admin 
     assert.equal((await fetch(`${url}/api/tenders/billing/webhook`, { method: 'POST' })).status, 200);
     assert.equal((await fetch(`${url}/api/tenders/billing/config`)).status, 401);
     assert.equal((await fetch(`${url}/api/tenders/admin/accounts`)).status, 401);
+    assert.equal((await fetch(`${url}/api/tenders/notices/interests`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{"terms":[]}',
+    })).status, 401);
     assert.equal((await fetch(`${url}/api/auth/login`, { method: 'POST' })).status, 404);
 
     const financeToken = jwt.sign({ id: 1 }, AUTH_CONFIG.jwtSecret);
@@ -91,6 +94,7 @@ test('API própria: CORS aceita o site e preflight, recusa origem externa e loca
     assert.equal(preflight.status, 204);
     assert.equal(preflight.headers.get('access-control-allow-origin'), origin);
     assert.equal(preflight.headers.get('access-control-allow-credentials'), 'true');
+    assert.match(preflight.headers.get('access-control-allow-methods') ?? '', /\bPUT\b/);
     const health = await fetch(`${url}/health`, { headers: { Origin: origin } });
     assert.equal(health.headers.get('timing-allow-origin'), origin);
     assert.deepEqual(health.headers.get('access-control-expose-headers')?.split(/,\s*/), ['Server-Timing', 'Content-Disposition']);

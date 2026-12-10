@@ -30,12 +30,8 @@ export function fetchNotice(id: number): Promise<NoticeDetail> {
   return tendersRequest<NoticeDetail>(`/notices/${id}`);
 }
 
-export function fetchNoticeInterests(signal?: AbortSignal): Promise<NoticeInterests> {
-  return tendersSummaryRequest<NoticeInterests>('/notices/interests', signal);
-}
-
-export function changeNoticeInterests(change: { operation: 'add' | 'remove'; terms: string[] }): Promise<NoticeInterests> {
-  return tendersRequest<NoticeInterests>('/notices/interests', { method: 'PATCH', body: JSON.stringify(change) });
+export function replaceNoticeInterests(terms: string[]): Promise<NoticeInterests> {
+  return tendersRequest<NoticeInterests>('/notices/interests', { method: 'PUT', body: JSON.stringify({ terms }) });
 }
 
 export function fetchNoticeItems(id: number): Promise<NoticeDetailList<NoticeItem>> {

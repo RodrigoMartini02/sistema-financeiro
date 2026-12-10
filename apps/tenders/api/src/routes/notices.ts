@@ -23,7 +23,7 @@ import { findOwnSavedSearch, savedSearchCriteria } from '../services/savedSearch
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 import { readBoolean, readCatalogSphere, readNoticeSearchRequest } from './requestReaders';
-import { idParam, noticeInterestsValidators, noticeSearchValidators } from './validators';
+import { idParam, noticeInterestsValidators, noticeSearchValidators, replaceNoticeInterestsValidators } from './validators';
 
 // Editais (escopo, seção 8.1): busca, detalhe, itens e arquivos do PNCP,
 // acompanhamento da conta e histórico. A exportação saiu do módulo (plano da Fase 2).
@@ -57,7 +57,8 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
         criteria = { ...criteria, terms: interests.terms, termsMode: 'OU' };
       }
       if (filters.sort === 'relevance' && criteria.terms.length === 0) {
-        throw new RequestInputError('Ordenar por relevância exige termos de busca.');
+        if (!interests) throw new RequestInputError('Ordenar por relevância exige termos de busca.');
+        filters.sort = filters.openOnly ? 'closingAsc' : 'publishedDesc';
       }
       const search = searchNotices(deps.db, requester, { ...filters, criteria, newInMySearches },
         scope, timing.measure, listReadOf(req.query['read']));
@@ -84,6 +85,13 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
     tenderRoute('Tender notice interests update failed:', 'Não foi possível salvar as palavras-chave.', async (req, res) => {
       const operation = req.body.operation === 'remove' ? 'remove' : 'add';
       const data = await changeNoticeInterests(deps.db, requesterOf(req), operation, req.body.terms);
+      res.json({ success: true, data });
+    }),
+  );
+
+  router.put('/interests', [...replaceNoticeInterestsValidators, validate],
+    tenderRoute('Tender interests replace failed:', 'Não foi possível salvar as palavras-chave.', async (req, res) => {
+      const data = await changeNoticeInterests(deps.db, requesterOf(req), 'replace', req.body.terms);
       res.json({ success: true, data });
     }),
   );

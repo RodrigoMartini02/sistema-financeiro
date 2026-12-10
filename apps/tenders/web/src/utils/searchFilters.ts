@@ -20,6 +20,7 @@ import {
 } from './labels';
 import { withPaging } from './infiniteList';
 import { decimalToReais, isDecimalValue } from './money';
+import { usesSearchInterests } from './searchKeywords';
 
 // Estado da tela Editais (escopo, seção 9.4). Mora na URL, para o link ser
 // compartilhável e o voltar do navegador funcionar; os valores padrão ficam
@@ -136,22 +137,8 @@ export const SEARCH_URL_PARAMS = {
 
 /** Edital aberto no painel lateral de Editais. */
 export const NOTICE_URL_PARAM = 'edital';
-export const NOTICE_SCOPE_PARAM = 'recorte';
-
 export function usesNoticeInterests(params: URLSearchParams): boolean {
-  if (params.get(SEARCH_URL_PARAMS.q)?.trim() || params.has(SEARCH_URL_PARAMS.savedSearch) || params.get('minhasBuscas') === '1') {
-    return false;
-  }
-  const scope = params.get(NOTICE_SCOPE_PARAM);
-  if (scope === 'ramo' || scope === 'todos') return scope === 'ramo';
-  // Links com recortes anteriores conservam a consulta que pediram.
-  return !Object.values(SEARCH_URL_PARAMS).some((key) => params.has(key));
-}
-
-export function withNoticeInterests(apiQuery: string): string {
-  const query = new URLSearchParams(apiQuery);
-  query.set('myInterests', 'true');
-  return query.toString();
+  return params.get('minhasBuscas') !== '1' && usesSearchInterests(params, Object.values(SEARCH_URL_PARAMS));
 }
 
 const SORT_URL_VALUES: Record<NoticeSort, string> = {
@@ -215,8 +202,8 @@ function defaultSort(openOnly: boolean): NoticeSort {
 }
 
 /** Busca sem texto não ordena por relevância (a API exige termos). */
-function sortFor(sort: NoticeSort, q: string, openOnly: boolean): NoticeSort {
-  return sort === 'relevance' && !q.trim() ? defaultSort(openOnly) : sort;
+function sortFor(sort: NoticeSort, hasTerms: boolean, openOnly: boolean): NoticeSort {
+  return sort === 'relevance' && !hasTerms ? defaultSort(openOnly) : sort;
 }
 
 /** URL → estado. Valor inválido ou repetido fica de fora; os padrões preenchem o resto. */
@@ -280,7 +267,7 @@ export function parseSearchParams(params: URLSearchParams): SearchState {
     purchaseYear: purchaseYearParam(params.get(P.purchaseYear)),
     savedSearchId,
   };
-  return { ...state, sort: sortFor(sort, state.q, state.openOnly) };
+  return { ...state, sort: sortFor(sort, Boolean(state.q) || usesNoticeInterests(params), state.openOnly) };
 }
 
 /** Estado → URL, sem os valores padrão. */
@@ -369,7 +356,8 @@ export function favoritesApiQuery(): string {
  */
 export function withFilters(state: SearchState, changes: Partial<SearchState>): SearchState {
   const next = { ...state, ...changes };
-  return { ...next, sort: sortFor(next.sort, next.q, next.openOnly), situations: next.openOnly ? [] : next.situations };
+  const keepsInterestSort = state.sort === 'relevance' && !state.q && changes.q === undefined;
+  return { ...next, sort: sortFor(next.sort, Boolean(next.q.trim()) || keepsInterestSort, next.openOnly), situations: next.openOnly ? [] : next.situations };
 }
 
 /** "Limpar tudo": filtros e busca salva saem; a ordenação fica. */

@@ -23,34 +23,37 @@ function ownInterests({ accountId, userId }: SearchRequester) {
 }
 
 export async function readNoticeInterests(db: TendersDb, requester: SearchRequester) {
-  const [row] = await db.select(fields).from(tenderNoticeInterests).where(ownInterests(requester));
+  const [row] = await db.select(fields).from(tenderNoticeInterests).where(ownInterests(requester)).catch(protectNoticeTerms);
   return row ?? { terms: [], updatedAt: null };
 }
 
 export async function changeNoticeInterests(
   db: TendersDb,
   requester: SearchRequester,
-  operation: 'add' | 'remove',
+  operation: 'add' | 'remove' | 'replace',
   terms: readonly string[],
 ) {
   const incoming = normalizeTerms(terms);
   return db.transaction(async (tx) => {
-    // A chave única também serializa duas inclusões na primeira visita do usuário.
+    // A chave única serializa gravações concorrentes da primeira preferência.
     await tx.insert(tenderNoticeInterests).values({ accountId: requester.accountId, userId: requester.userId }).onConflictDoNothing();
     const own = ownInterests(requester);
     const [current] = await tx.select(fields).from(tenderNoticeInterests).where(own).for('update');
     if (!current) throw new Error('Preferência de Editais indisponível para alteração.');
-    const remove = new Set(incoming.map((term) => term.toLocaleLowerCase('pt-BR')));
-    const next = operation === 'add'
-      ? normalizeTerms([...current.terms, ...incoming])
-      : current.terms.filter((term) => !remove.has(term.toLocaleLowerCase('pt-BR')));
+    let next = incoming;
+    if (operation === 'add') {
+      next = normalizeTerms([...current.terms, ...incoming]);
+    } else if (operation === 'remove') {
+      const removed = new Set(incoming.map((term) => term.toLocaleLowerCase('pt-BR')));
+      next = current.terms.filter((term) => !removed.has(term.toLocaleLowerCase('pt-BR')));
+    }
     if (next.length > MAX_TERMS) {
       throw new RequestInputError(`Você pode cadastrar até ${MAX_TERMS} palavras-chave.`);
     }
-    if (next.length === current.terms.length) return current;
+    if (next.length === current.terms.length && next.every((term, index) => term === current.terms[index])) return current;
 
     const [updated] = await tx.update(tenderNoticeInterests)
-      .set({ terms: next, updatedAt: sql`clock_timestamp()` })
+      .set({ terms: next, updatedAt: sql`greatest(clock_timestamp(), ${tenderNoticeInterests.updatedAt} + interval '1 millisecond')` })
       .where(own)
       .returning(fields);
     if (!updated) throw new Error('Preferência de Editais indisponível após a alteração.');

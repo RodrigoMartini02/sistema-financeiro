@@ -290,6 +290,7 @@ export interface ContractListItem {
 
 export interface ContractSearchResult extends Paginated<ContractListItem> {
   parsedQuery: ParsedQuery;
+  interests?: NoticeInterests;
   expiryCounts?: Array<{ days: number; count: number }>;
 }
 

@@ -1,12 +1,12 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Loader2, Search, SearchX, SlidersHorizontal } from 'lucide-react';
+import { Loader2, SearchX, SlidersHorizontal } from 'lucide-react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
 import { EmptyState } from '@ui/components/EmptyState';
 import { InfoBanner } from '@ui/components/InfoBanner';
-import { Select, ToggleGroup } from '@ui/components/form';
+import { Select } from '@ui/components/form';
 import { ContractCard } from '../components/ContractCard';
 import { ScreenBoundary } from '../components/ScreenBoundary';
 import { ContractFiltersPanel } from '../components/ContractFiltersPanel';
@@ -15,6 +15,7 @@ import { DetailDrawer } from '../components/DetailDrawer';
 import { ListView } from '../components/ListView';
 import { ListPagination } from '../components/ListPagination';
 import { PageHeader } from '../components/PageHeader';
+import { TenderSearchForm } from '../components/TenderSearchForm';
 import { ContractFavoriteButton } from '../components/FavoriteButton';
 import { formatMoneyValue } from '../utils/money';
 import { sentenceText } from '../utils/sentenceText';
@@ -31,6 +32,7 @@ import { CONTRACT_SORTS, type ContractListItem } from '../types';
 import {
   CONTRACT_URL_PARAM,
   clearAllContractFilters,
+  defaultContractSort,
   contractFilterChips,
   contractVigencyDates,
   EXPIRY_SHORTCUT_DAYS,
@@ -38,14 +40,16 @@ import {
   parseContractSearchParams,
   toContractApiQuery,
   toContractSearchParams,
+  usesContractInterests,
   withContractFilters,
   type ContractSearchState,
 } from '../utils/contractFilters';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
-import { cnpjFromSearchText, cnpjPagePath } from '../utils/cnpj';
+import { selectedTenderAccount } from '../services/session';
+import { formatContextSearch, formatSearchKeywords, SEARCH_SCOPE_PARAM, withSearchInterests } from '../utils/searchKeywords';
 import { contractKeyFromParam } from '../utils/contractKey';
 import { setListPaging } from '../utils/listPaging';
-import { CONTRACT_SORT_LABELS, TERMS_MODE_LABELS } from '../utils/labels';
+import { CONTRACT_SORT_LABELS } from '../utils/labels';
 
 const ContractDetailView = lazy(() => import('../components/ContractDetailView').then(({ ContractDetailView }) => ({ default: ContractDetailView })));
 
@@ -63,23 +67,21 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   const sphere = useOutletContext<CatalogSphere>();
   const location = useLocation();
   const navigate = useNavigate();
+  const account = selectedTenderAccount();
+  const useInterests = usesContractInterests(params, supplierCnpj);
   const paramsText = params.toString();
   const state = useMemo(() => {
-    const parsed = parseContractSearchParams(new URLSearchParams(paramsText));
+    const parsed = parseContractSearchParams(new URLSearchParams(paramsText), supplierCnpj);
     return { ...parsed, spheres: [], supplierCnpjs: supplierCnpj ? [supplierCnpj] : parsed.supplierCnpjs };
   }, [paramsText, supplierCnpj]);
   const todayIso = getBrasiliaTodayIso();
   const dates = contractVigencyDates(state, todayIso);
   const apiQuery = queryWithCatalogSphere(toContractApiQuery({ ...state, ...dates }), sphere);
-  const searchQuery = new URLSearchParams(apiQuery);
+  const searchQuery = new URLSearchParams(useInterests ? withSearchInterests(apiQuery) : apiQuery);
   if (!state.contractTypes.length && !state.favoritesOnly) searchQuery.set('excludeCommitments', 'true');
   const contractKey = contractKeyFromParam(params.get(CONTRACT_URL_PARAM));
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [text, setText] = useState(state.q);
   const resultsHeader = useRef<HTMLDivElement>(null);
-
-  // Busca trocada de fora (chip, voltar): o campo acompanha.
-  useEffect(() => setText(state.q), [state.q]);
 
   const domains = useDomainLists();
   const lookups = useDomainLookups();
@@ -88,7 +90,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     queryFn: fetchContractSavedSearches,
     enabled: state.savedSearchId !== null,
   });
-  const { result: results, page, perPage, total, lastPage, hasNext, changePaging } = useSearchListPage(
+  const { result: results, interests, page, perPage, total, lastPage, hasNext, changePaging } = useSearchListPage(
     searchQuery.toString(), tendersQueryKeys.contractList, fetchContracts, dates !== null,
   );
   useFirstContentMark(results.isSuccess && !results.isPlaceholderData && dates !== null);
@@ -98,18 +100,19 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   countQuery.delete('sort');
   countQuery.set('expiryCountsOnly', 'true');
   const counts = useQuery({
-    queryKey: tendersQueryKeys.contractSearch(countQuery.toString()),
-    queryFn: () => fetchContracts(countQuery.toString()),
+    queryKey: [...tendersQueryKeys.contractSearch(countQuery.toString()), account, 'expiry-counts', results.data?.interests?.updatedAt],
+    queryFn: ({ signal }) => fetchContracts(countQuery.toString(), signal),
     enabled: state.vigency === 'vigentes' && results.isSuccess && !results.isPlaceholderData && dates !== null,
     staleTime: 2 * 60_000,
   });
-  const applyState = useCallback((next: ContractSearchState) => {
+  const applyState = useCallback((next: ContractSearchState, personal = useInterests) => {
     const nextParams = toContractSearchParams(next);
     nextParams.set('sphere', sphere);
     setListPaging(nextParams, { page: 1, perPage });
     if (supplierCnpj) nextParams.set('aba', 'contratos');
+    else nextParams.set(SEARCH_SCOPE_PARAM, personal ? 'ramo' : 'todos');
     setParams(nextParams);
-  }, [setParams, sphere, supplierCnpj, perPage]);
+  }, [setParams, sphere, supplierCnpj, perPage, useInterests]);
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const closeContract = useCallback(() => {
     if ((location.state as ContractDrawerNavigation | null)?.contractDrawer) {
@@ -125,22 +128,11 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     ...lookups,
     savedSearchName: (id) => savedSearches.data?.find((search) => search.id === id)?.name,
   });
-  const inSavedSearch = state.savedSearchId !== null;
   const showingLastResult = dates !== null && results.data !== undefined && isTransientTenderReadError(results.error);
   const items = dates === null || (results.error && !showingLastResult) ? [] : results.data?.items ?? [];
-  const sortOptions = CONTRACT_SORTS.filter((sort) => sort !== 'relevance' || state.q.trim() !== '');
+  const sortOptions = CONTRACT_SORTS.filter((sort) => sort !== 'relevance' || state.q || interests?.terms.length);
   const totalLabel = dates === null ? '0 contratos' :
     total === undefined ? undefined : `${total.toLocaleString('pt-BR')} ${total === 1 ? 'contrato' : 'contratos'}`;
-
-  const submitSearch = (event: FormEvent) => {
-    event.preventDefault();
-    const cnpj = cnpjFromSearchText(text);
-    if (cnpj) {
-      navigate(cnpjPagePath(cnpj));
-      return;
-    }
-    applyState(withContractFilters(state, { q: text.trim(), savedSearchId: null }));
-  };
 
   const detailLinkFor = (key: string) => {
     const next = new URLSearchParams(params);
@@ -168,10 +160,10 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     <label className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
       Ordenar
       <Select
-        value={state.sort}
+        value={sortOptions.includes(state.sort) ? state.sort : defaultContractSort(state.vigency)}
         onChange={(event) => {
           const sort = CONTRACT_SORTS.find((option) => option === event.target.value);
-          if (sort) applyState(withContractFilters(state, { sort }));
+          if (sort) applyState({ ...state, sort });
         }}
         className="w-[200px]"
       >
@@ -255,43 +247,20 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   return (
     <section className="flex flex-col">
       {!supplierCnpj && <PageHeader title="Contratos" subtitle="Consulte vigências e monitore os contratos de interesse." />}
-      <form role="search" onSubmit={submitSearch} className="flex gap-2">
-        <label className="relative flex-1">
-          <span className="sr-only">Buscar contratos por palavras-chave ou abrir um CNPJ</span>
-          <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-          <input
-            id="tenders-local-search"
-            type="search"
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            placeholder='Ex.: limpeza "coleta de lixo" -hospitalar'
-            className="tenders-primary-search w-full border bg-white pl-11 pr-3 text-slate-900 shadow-sm dark:bg-slate-800 dark:text-slate-100"
-          />
-        </label>
-        <Button type="submit" className="tenders-primary-search">
-          Buscar
-        </Button>
-      </form>
+      <TenderSearchForm
+        key={JSON.stringify([account, supplierCnpj, useInterests, state.q, state.termsMode, state.savedSearchId])}
+        label="Buscar contratos por palavras-chave ou abrir um CNPJ"
+        contextual={Boolean(supplierCnpj)}
+        appliedText={useInterests ? interests && formatSearchKeywords(interests.terms) : supplierCnpj ? formatContextSearch(state.q, state.termsMode) : state.q}
+        onSearch={(q, termsMode, personal, hasInterests) => {
+          const next = withContractFilters(state, { q, termsMode, savedSearchId: null });
+          applyState(hasInterests ? { ...next, sort: state.sort } : next, personal);
+        }}
+      />
 
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-        {!inSavedSearch && (
-          <ToggleGroup
-            value={state.termsMode}
-            onChange={(value) => applyState(withContractFilters(state, { termsMode: value === 'OU' ? 'OU' : 'E' }))}
-            options={[
-              { value: 'E', label: TERMS_MODE_LABELS.E },
-              { value: 'OU', label: TERMS_MODE_LABELS.OU },
-            ]}
-          />
-        )}
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={() => setFiltersOpen(true)}
-          icon={<SlidersHorizontal size={15} aria-hidden="true" />}
-          className="ml-auto lg:hidden"
-        >
+      <div className="mt-2 flex justify-end lg:hidden">
+        <Button type="button" variant="secondary" size="sm" onClick={() => setFiltersOpen(true)}
+          icon={<SlidersHorizontal size={15} aria-hidden="true" />}>
           Filtros{chips.length > 0 ? ` (${chips.length})` : ''}
         </Button>
       </div>
@@ -305,7 +274,8 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
           {state.vigency === 'vigentes' && <QuickFilterChips label="Prazo de vencimento"
             choices={EXPIRY_SHORTCUT_DAYS.map((days) => {
               const range = expiryWithinDays(days, todayIso);
-              return { id: days, label: `${days} dias`, count: counts.data?.expiryCounts?.find((item) => item.days === days)?.count,
+              return { id: days, label: `${days} dias`, count: counts.data?.interests?.updatedAt === results.data?.interests?.updatedAt
+                ? counts.data?.expiryCounts?.find((item) => item.days === days)?.count : undefined,
                 active: state.expiryFrom === range.expiryFrom && state.expiryTo === range.expiryTo };
             })}
             onChange={(days) => {

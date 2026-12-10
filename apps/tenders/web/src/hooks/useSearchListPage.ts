@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { useQuery, type QueryKey } from '@tanstack/react-query';
+import { skipToken, useQuery, type QueryKey } from '@tanstack/react-query';
+import { tendersQueryKeys } from '../services/queryKeys';
 import { useSearchParams } from 'react-router-dom';
 import { selectedTenderAccount } from '../services/session';
 import { isContractStoreUpdating, tenderForegroundRetry, type TendersApiError } from '../services/tendersApiError';
@@ -19,12 +20,18 @@ export function useSearchListPage<Page extends { page: number; items: unknown[];
   queryKey: (query: string) => QueryKey,
   fetchPage: (query: string, signal: AbortSignal, read: ListPart) => Promise<Page>,
   enabled = true,
-  revision?: string,
 ) {
   const [params, setParams] = useSearchParams();
   const { page: requestedPage, perPage } = readListPaging(params);
   const query = withPaging(apiQuery, { page: requestedPage, perPage });
   const account = selectedTenderAccount();
+  const totalParams = new URLSearchParams(apiQuery);
+  const usesInterests = totalParams.get('myInterests') === 'true';
+  const { data: savedInterests } = useQuery<NoticeInterests>({
+    queryKey: tendersQueryKeys.noticeInterests(account),
+    queryFn: skipToken,
+  });
+  const revision = usesInterests ? savedInterests?.updatedAt : undefined;
   const key = queryKey(query);
   const result = useQuery<Page, TendersApiError>({
     queryKey: [...key, account, revision],
@@ -41,7 +48,6 @@ export function useSearchListPage<Page extends { page: number; items: unknown[];
     refetchInterval: (current) => isContractStoreUpdating(current.state.error) ? 15_000 : false,
   });
 
-  const totalParams = new URLSearchParams(apiQuery);
   totalParams.delete('page');
   totalParams.delete('perPage');
   totalParams.delete('sort');
@@ -72,5 +78,6 @@ export function useSearchListPage<Page extends { page: number; items: unknown[];
     setParams(next);
   }
 
-  return { result, page, perPage, total, lastPage, hasNext, changePaging };
+  const interests = usesInterests ? result.data?.interests ?? savedInterests : undefined;
+  return { result, interests, page, perPage, total, lastPage, hasNext, changePaging };
 }

@@ -8,10 +8,11 @@ import { addContractFavorite, getContractDetail, parseContractKey, removeContrac
 import { getContractDocuments, getCurrentContractAmendments } from '../services/contractDocuments';
 import { officialDocumentDownloadId, officialDocumentOrThrow, parseOfficialDocumentId, sendOfficialDocument } from '../services/officialDocuments';
 import { contractSavedSearchCriteria, findOwnContractSavedSearch, listDefaultContractTerms } from '../services/contractSavedSearches';
+import { protectNoticeTerms, readNoticeInterests } from '../services/noticeInterests';
 import { searchContracts } from '../services/contractSearch';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
-import { readCatalogSphere, readContractSearchRequest } from './requestReaders';
+import { readBoolean, readCatalogSphere, readContractSearchRequest } from './requestReaders';
 import { contractSearchValidators, idParam } from './validators';
 
 // Contratos a vencer (planos .plans/licitacoes-contratos-a-vencer.md, Parte B,
@@ -43,7 +44,13 @@ export function contractRoutes(deps: TendersApiDeps): Router {
         savedSearchId === null
           ? filters.criteria
           : contractSavedSearchCriteria(await timing.measure('saved_search', () => findOwnContractSavedSearch(deps.db, requester, savedSearchId)));
-      if (savedSearchId === null && req.query['savedTerms'] === 'true') {
+      const useSavedTerms = savedSearchId === null && req.query['savedTerms'] === 'true';
+      const useInterests = readBoolean(req.query['myInterests'], false) && savedSearchId === null && !req.query['q'] && !useSavedTerms;
+      const interests = useInterests ? await timing.measure('interests', () => readNoticeInterests(deps.db, requester)) : undefined;
+      if (interests?.terms.length) {
+        criteria = { ...criteria, terms: interests.terms, termsMode: 'OU' };
+      }
+      if (useSavedTerms) {
         const terms = await timing.measure('saved_search', () => listDefaultContractTerms(deps.db, requester));
         if (!terms.length) {
           res.set('Server-Timing', timing.header('contracts')).json({ success: true, data: { items: [], total: 0, totalPages: 0, page: filters.page, perPage: filters.perPage,
@@ -53,16 +60,19 @@ export function contractRoutes(deps: TendersApiDeps): Router {
         criteria = { ...criteria, terms, termsMode: 'OU' };
       }
       if (filters.sort === 'relevance' && criteria.terms.length === 0) {
-        throw new RequestInputError('Ordenar por relevância exige termos de busca.');
+        if (!interests) throw new RequestInputError('Ordenar por relevância exige termos de busca.');
+        filters.sort = filters.includeClosed ? 'publishedDesc' : 'expiryAsc';
       }
-      const result = await searchContracts({ ...deps, coverage }, requester, {
+      const search = searchContracts({ ...deps, coverage }, requester, {
         ...filters, criteria, excludeCommitments: req.query['excludeCommitments'] === 'true',
         expiryCountsOnly: req.query['expiryCountsOnly'] === 'true',
       }, timing.measure, listReadOf(req.query['read']));
+      const result = await (interests ? search.catch(protectNoticeTerms) : search);
       res.set('Server-Timing', timing.header('contracts')).json({
         success: true,
         data: {
           ...result,
+          ...(interests && { interests }),
           parsedQuery: { terms: criteria.terms, excludedTerms: criteria.excludedTerms, termsMode: criteria.termsMode },
         },
       });

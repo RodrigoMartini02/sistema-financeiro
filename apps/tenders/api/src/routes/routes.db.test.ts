@@ -368,6 +368,20 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         assert.deepEqual(explicit.body.data.items.map(({ id }) => id), [first]);
         const removed = await call<{ terms: string[] }>('PATCH', path, { as, body: { operation: 'remove', terms: [term, phrase] } });
         assert.deepEqual(removed.body.data.terms, []);
+
+        type InterestData = { terms: string[]; updatedAt: string | null };
+        const replace = (terms: string[]) => call<InterestData>('PUT', path, { as, body: { terms } });
+        assert.equal((await call('PUT', path, { as, body: {} })).status, 400);
+        assert.equal((await call('PUT', `${path}?accountId=${otherAccount.accountId}`, { as, body: { terms: [term] } })).status, 404);
+        const prior = await replace([term]);
+        assert.equal(prior.status, 200);
+        assert.deepEqual(prior.body.data.terms, [term]);
+        const updated = await replace([phrase]);
+        assert.deepEqual(updated.body.data.terms, [phrase]);
+        assert.notEqual(updated.body.data.updatedAt, prior.body.data.updatedAt);
+        assert.deepEqual((await replace([` ${phrase} `])).body.data, updated.body.data);
+        assert.deepEqual((await call<SearchData>('GET', interestList, { as })).body.data.items.map(({ id }) => id), [second]);
+        assert.deepEqual((await replace([])).body.data.terms, []);
       });
     });
   });
@@ -1552,6 +1566,23 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
             assert.equal(found.status, 200);
             assert.deepEqual(found.body.data.items.map((item) => item.pncpControlNumber), [key]);
             assert.deepEqual(found.body.data.parsedQuery.terms, ['limpeza']);
+
+            const interestPath = '/api/tenders/notices/interests';
+            const preference = await call('PUT', interestPath, { as, body: { terms: ['limpeza predial', 'obra'] } });
+            assert.equal(preference.status, 200);
+            const contractInterests = '/api/tenders/contracts?myInterests=true&perPage=1';
+            type InterestedContracts = ContractSearchData & { hasNext: boolean; interests: { terms: string[]; updatedAt: string } };
+            const firstPage = await call<InterestedContracts>('GET', `${contractInterests}&read=page`, { as });
+            const total = await call<InterestedContracts>('GET', `${contractInterests}&read=total`, { as });
+            assert.equal(firstPage.status, 200);
+            assert.equal(firstPage.body.data.hasNext, true);
+            assert.deepEqual(firstPage.body.data.interests.terms, ['limpeza predial', 'obra']);
+            assert.equal(total.body.data.interests.updatedAt, firstPage.body.data.interests.updatedAt);
+            assert.equal(total.body.data.total, 2);
+            const explicit = await call<InterestedContracts>('GET', `${contractInterests}&q=limpeza`, { as });
+            assert.equal(explicit.body.data.interests, undefined);
+            assert.deepEqual(explicit.body.data.items.map((item) => item.pncpControlNumber), [key]);
+            assert.equal((await call('PUT', interestPath, { as, body: { terms: [] } })).status, 200);
 
             const detail = await call<ContractDetail>('GET', `/api/tenders/contracts/${keyPath}`, { as });
             assert.equal(detail.status, 200);

@@ -131,6 +131,7 @@ function sharedSearchQueryValidators(): ValidationChain[] {
   return [
     query('q').optional().isString().isLength({ max: MAX_SEARCH_TEXT_LENGTH }).withMessage(`Busca com até ${MAX_SEARCH_TEXT_LENGTH} caracteres`),
     query('termsMode').optional().isIn([...SEARCH_TERMS_MODES]).withMessage('Modo dos termos: E ou OU'),
+    booleanQuery('myInterests'),
     listQuery('state', isState, 'UF inválida', MAX_STATES, (item) => item.toUpperCase()),
     listQuery('municipalityCode', isMunicipalityCode, 'Município inválido (código IBGE com 7 dígitos)', MAX_MUNICIPALITIES),
     listQuery('agencyCnpj', isCnpjFormat, 'CNPJ do órgão inválido (14 dígitos)', MAX_AGENCIES, normalizeCnpj),
@@ -155,7 +156,6 @@ export const noticeSearchValidators: ValidationChain[] = [
   booleanQuery('openOnly'),
   listQuery('trackingStatus', (item) => (TRACKING_FILTERS as readonly string[]).includes(item), 'Status de acompanhamento inválido', TRACKING_FILTERS.length, (item) => item.toUpperCase()),
   booleanQuery('hideDiscarded'),
-  booleanQuery('myInterests'),
   yearQuery('purchaseYear'),
   query('sort').optional().isIn([...NOTICE_SORTS]).withMessage('Ordenação inválida'),
 ];
@@ -175,9 +175,9 @@ export const contractSearchValidators: ValidationChain[] = [
   query('sort').optional().isIn([...CONTRACT_SORTS]).withMessage('Ordenação inválida'),
 ];
 
-function termsBody(field: string, label: string, min = 0): ValidationChain[] {
+function termsBody(field: string, label: string, min = 0, required = min > 0): ValidationChain[] {
   const list = body(field);
-  if (min === 0) list.optional();
+  if (!required) list.optional();
   return [
     list.isArray({ min, max: MAX_TERMS }).withMessage(min ? `Informe de ${min} a ${MAX_TERMS} ${label}` : `Até ${MAX_TERMS} ${label}`),
     body(`${field}.*`)
@@ -192,6 +192,8 @@ export const noticeInterestsValidators: ValidationChain[] = [
   body('operation').isIn(['add', 'remove']).withMessage('Escolha adicionar ou remover palavras-chave'),
   ...termsBody('terms', 'palavras-chave', 1),
 ];
+
+export const replaceNoticeInterestsValidators = termsBody('terms', 'palavras-chave', 0, true);
 
 /** Critérios em comum das buscas salvas de editais e de contratos (corpo). */
 function sharedCriteriaBodyValidators(): ValidationChain[] {
