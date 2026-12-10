@@ -208,11 +208,17 @@ export async function queryContractPage(
   const pageParams = new SqlParameters();
   const pageWhere = listConditions(query, pageParams).join(' AND ');
   const pageOrder = orderBy(query, pageParams);
-  const pageResult = await measure('page', () => connection.runAndReadAll(
-    `SELECT ${LIST_COLUMNS} FROM ${query.dataset} WHERE ${pageWhere} ORDER BY ${pageOrder}
-      LIMIT ${Math.trunc(limit)} OFFSET ${Math.trunc(offset)}`,
-    pageParams.values,
-  ));
+  const pageBounds = `LIMIT ${Math.trunc(limit)} OFFSET ${Math.trunc(offset)}`;
+  const orderAndPage = `WHERE ${pageWhere} ORDER BY ${pageOrder} ${pageBounds}`;
+  // O acervo guarda uma linha por chave. Selecionar as chaves primeiro evita
+  // ordenar levando os objetos, fornecedores e demais campos dos cartões.
+  const pageSql = read === 'page' && query.dataset === 'contratos' && query.sort === 'publishedDesc'
+    ? `WITH selecionados AS MATERIALIZED (
+        SELECT numero_controle_pncp FROM contratos ${orderAndPage}
+      ) SELECT ${LIST_COLUMNS} FROM contratos SEMI JOIN selecionados USING (numero_controle_pncp)
+        ORDER BY ${pageOrder}`
+    : `SELECT ${LIST_COLUMNS} FROM ${query.dataset} ${orderAndPage}`;
+  const pageResult = await measure('page', () => connection.runAndReadAll(pageSql, pageParams.values));
   const rows = pageResult.getRowObjectsJson() as unknown as ContractListRow[];
   if (read === 'page') {
     return { rows: rows.slice(0, query.perPage), ...pageLookahead(rows.length, query.page, query.perPage) };

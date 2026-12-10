@@ -59,7 +59,7 @@ export class ContractStoreUnavailableError extends Error {
 /** A busca passou do limite de tempo e foi interrompida. */
 export class ContractStoreTimeoutError extends Error {
   constructor() {
-    super('A busca de contratos demorou demais. Tente com mais filtros.');
+    super('A consulta de contratos demorou mais que o esperado. Tente de novo em instantes.');
     this.name = 'ContractStoreTimeoutError';
   }
 }
@@ -318,6 +318,7 @@ export class ContractStoreReader {
         reject,
         timer: setTimeout(() => {
           this.waiters.splice(this.waiters.indexOf(waiter), 1);
+          this.options.logger.info('Tempo limite na fila do acervo de contratos', { timeoutMs });
           reject(new ContractStoreTimeoutError());
         }, timeoutMs),
       };

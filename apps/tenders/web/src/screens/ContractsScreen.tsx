@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } fro
 import { Button } from '@ui/components/button';
 import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
 import { EmptyState } from '@ui/components/EmptyState';
+import { InfoBanner } from '@ui/components/InfoBanner';
 import { Select, ToggleGroup } from '@ui/components/form';
 import { ContractCard } from '../components/ContractCard';
 import { ScreenBoundary } from '../components/ScreenBoundary';
@@ -25,7 +26,7 @@ import { useSearchListPage } from '../hooks/useSearchListPage';
 import { fetchContracts } from '../services/contractsService';
 import { fetchContractSavedSearches } from '../services/contractSearchesService';
 import { tendersQueryKeys } from '../services/queryKeys';
-import { isContractStoreUpdating } from '../services/tendersApiError';
+import { isContractStoreUpdating, isTransientTenderReadError } from '../services/tendersApiError';
 import { CONTRACT_SORTS, type ContractListItem } from '../types';
 import {
   CONTRACT_URL_PARAM,
@@ -125,7 +126,8 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     savedSearchName: (id) => savedSearches.data?.find((search) => search.id === id)?.name,
   });
   const inSavedSearch = state.savedSearchId !== null;
-  const items = dates === null ? [] : results.data?.items ?? [];
+  const showingLastResult = dates !== null && results.data !== undefined && isTransientTenderReadError(results.error);
+  const items = dates === null || (results.error && !showingLastResult) ? [] : results.data?.items ?? [];
   const sortOptions = CONTRACT_SORTS.filter((sort) => sort !== 'relevance' || state.q.trim() !== '');
   const totalLabel = dates === null ? '0 contratos' :
     total === undefined ? undefined : `${total.toLocaleString('pt-BR')} ${total === 1 ? 'contrato' : 'contratos'}`;
@@ -185,9 +187,9 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   let content;
   if (dates !== null && results.isPending) {
     content = <LoadingBlock label="Buscando contratos…" />;
-  } else if (dates !== null && isContractStoreUpdating(results.error)) {
+  } else if (dates !== null && !showingLastResult && isContractStoreUpdating(results.error)) {
     content = <ContractsUpdating message={results.error?.message} onRetry={() => void results.refetch()} retrying={results.isFetching} />;
-  } else if (dates !== null && (results.error || !results.data)) {
+  } else if (dates !== null && !showingLastResult && (results.error || !results.data)) {
     content = (
       <LoadError
         title="Não foi possível buscar os contratos"
@@ -324,6 +326,16 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
             {(!supplierCnpj || items.length === 0) && sortControl}
           </div>
 
+          {showingLastResult && (
+            <div role="status">
+              <InfoBanner variant="warn">
+                Não foi possível atualizar. Exibindo a última consulta.
+                <Button type="button" size="sm" variant="secondary" disabled={results.isFetching} onClick={() => void results.refetch()}>
+                  {results.isFetching ? 'Atualizando…' : 'Tentar de novo'}
+                </Button>
+              </InfoBanner>
+            </div>
+          )}
           {supplierCnpj && pagination}
           {content}
           {!supplierCnpj && pagination}

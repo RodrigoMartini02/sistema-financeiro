@@ -1,6 +1,7 @@
 import type { Request, RequestHandler, Response } from 'express';
 import { sendRequestError } from '../utils/requestInput';
 import { ContractStoreTimeoutError, ContractStoreUnavailableError } from '../contractStore/reader';
+import { tenderErrorTiming } from '../utils/serverTiming';
 
 /** Códigos da resposta quando o armazém de contratos não pode responder (a tela mostra o estado "atualizando"). */
 export const CONTRACT_STORE_UPDATING_CODE = 'CONTRACT_STORE_UPDATING';
@@ -27,6 +28,8 @@ export function tenderRoute(
         return;
       }
       if (error instanceof ContractStoreTimeoutError) {
+        const timing = tenderErrorTiming(req);
+        if (timing) res.set('Server-Timing', timing);
         res.status(504).json({ success: false, code: CONTRACT_SEARCH_TIMEOUT_CODE, message: error.message });
         return;
       }

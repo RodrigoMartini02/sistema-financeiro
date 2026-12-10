@@ -42,3 +42,7 @@ export function tenderTiming(req: Request) {
 export function measureTenderRequest(req: Request): MeasureRead {
   return timedRequests.get(req)?.measure ?? untimedRead;
 }
+
+export function tenderErrorTiming(req: Request): string | undefined {
+  return timedRequests.get(req)?.header('request');
+}

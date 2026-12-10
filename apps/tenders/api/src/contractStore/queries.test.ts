@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { TenderContractRow } from '../collector/contractMapping';
 import { EMPTY_CONTRACT_CRITERIA, type ContractCriteria } from '../services/contractSearch';
+import { untimedRead } from '../utils/serverTiming';
 import { phraseContractCriteria } from './criteria';
 import {
   contractExists,
@@ -93,6 +94,22 @@ test('a página e a contagem de contratos podem ser lidas independentemente', as
   const exact = await store.reader.query((connection) => queryContractPage(connection, query, measure, 'total'));
   assert.deepEqual(phases, ['total']);
   assert.deepEqual(exact, { rows: [], total: 3 });
+});
+
+test('a página por publicação busca os cartões das chaves selecionadas e respeita os filtros', async () => {
+  const query = await baseQuery({
+    dataset: 'contratos', activeOn: null, excludeCommitments: true, sort: 'publishedDesc', perPage: 1,
+  }, { states: ['SP'] });
+  const first = await store.reader.query((connection) => queryContractPage(connection, query, untimedRead, 'page'));
+  const secondQuery = { ...query, page: 2 };
+  const second = await store.reader.query((connection) => queryContractPage(connection, secondQuery, untimedRead, 'page'));
+  assert.deepEqual(first.rows, (await page(query)).rows);
+  assert.deepEqual(keys(first.rows), [key(5)]);
+  assert.equal(first.hasNext, true);
+  assert.deepEqual(second.rows, (await page(secondQuery)).rows);
+  assert.deepEqual(keys(second.rows), [key(1)]);
+  assert.equal(second.hasNext, false);
+  assert.equal(second.total, 2);
 });
 
 test('vigentes: só quem vence de hoje em diante; "contratos" traz todos, até os sem vencimento por último', async () => {

@@ -33,9 +33,12 @@ export function isContractStoreUpdating(error: unknown): boolean {
   return error instanceof TendersApiError && error.code === CONTRACT_STORE_UPDATING_CODE;
 }
 
+export function isTransientTenderReadError(error: unknown): boolean {
+  return error instanceof TendersApiError && (error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500);
+}
+
 export const tenderReadRetry = {
-  retry: (failures: number, error: unknown) => failures < 5 && error instanceof TendersApiError &&
-    (error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500),
+  retry: (failures: number, error: unknown) => failures < 5 && isTransientTenderReadError(error),
   retryDelay: (attempt: number) => Math.min(30_000, 2_000 * 2 ** attempt),
 };
 
