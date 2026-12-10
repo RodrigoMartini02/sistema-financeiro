@@ -34,7 +34,7 @@ export function NoticeScreen() {
             }
           />
         ) : (
-          <NoticeDetailView key={noticeId} noticeId={noticeId} inDrawer={false} />
+          <NoticeDetailView key={noticeId} noticeId={noticeId} />
         )}
       </div>
     </section>

@@ -2,7 +2,7 @@ import { useQueries } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { LoadError, LoadingBlock } from '../components/LoadStates';
 import { TrackingBoard } from '../components/TrackingBoard';
-import { DetailDrawer } from '../components/DetailDrawer';
+import { Drawer } from '@ui/components/drawer';
 import { ListView } from '../components/ListView';
 import { NoticeDetailView } from '../components/NoticeDetailView';
 import { PageHeader } from '../components/PageHeader';
@@ -109,10 +109,9 @@ export function TrackingScreen() {
         {announcement}
       </p>
       {content}
-      <DetailDrawer id={id} ids={allNotices.map((notice) => notice.id)} title="Detalhe do edital"
-        onClose={closeDetail} onStep={(next) => navigate(detailLink(next), { replace: true, state: location.state })} pageFor={(next) => `/editais/${next}`}>
-        {id !== null && <NoticeDetailView noticeId={id} key={id} inDrawer />}
-      </DetailDrawer>
+      <Drawer open={id !== null} title="Detalhe do edital" onClose={closeDetail}>
+        {id !== null && <NoticeDetailView noticeId={id} key={id} />}
+      </Drawer>
     </section>
   );
 }

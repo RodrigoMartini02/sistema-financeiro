@@ -4,7 +4,7 @@ import { Clock, Loader2, SearchX, SlidersHorizontal } from 'lucide-react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
-import { DetailDrawer } from '../components/DetailDrawer';
+import { Drawer } from '@ui/components/drawer';
 import { ListPagination } from '../components/ListPagination';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState } from '@ui/components/EmptyState';
@@ -281,16 +281,15 @@ export function SearchScreen() {
         </div>
       </div>
 
-      <DetailDrawer id={noticeId} ids={items.map(noticeKey)} title="Detalhe do edital" onClose={closeNotice}
-        onStep={(id) => navigate(detailLinkFor(id), { replace: true, state: location.state })} pageFor={(id) => `/editais/${id}`}>
+      <Drawer open={noticeId !== null} title="Detalhe do edital" onClose={closeNotice}>
         {noticeId !== null && (
           <ScreenBoundary key={noticeId}>
             <Suspense fallback={<LoadingBlock label="Carregando detalhes do edital…" layout="detail" />}>
-              <NoticeDetailView noticeId={noticeId} inDrawer />
+              <NoticeDetailView noticeId={noticeId} />
             </Suspense>
           </ScreenBoundary>
         )}
-      </DetailDrawer>
+      </Drawer>
     </section>
   );
 }

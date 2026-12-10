@@ -46,10 +46,11 @@ function DownloadButton({ path, title }: { path: string; title: string }) {
   );
 }
 
-export function TenderDocumentList({ files, path, portalUrl }: {
-  files: TenderDocument[];
+export function TenderDocumentList({ files, path, portalUrl, directLinks = false }: {
+  files: (TenderDocument & { url?: string })[];
   path: string;
   portalUrl?: string | null;
+  directLinks?: boolean;
 }) {
   if (!files.length) {
     return (
@@ -64,12 +65,20 @@ export function TenderDocumentList({ files, path, portalUrl }: {
       {files.map((file) => {
         const title = file.title ?? file.typeName ?? `Documento ${file.sequence}`;
         const details = [file.typeName !== title ? file.typeName : null, file.publishedAt ? formatIsoDate(file.publishedAt) : null].filter(Boolean);
+        const directUrl = directLinks && file.downloadId && file.url?.startsWith('https://') ? file.url : undefined;
         return (
           <li key={file.downloadId ?? file.sequence} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
             <div className="flex min-w-0 flex-1 items-start gap-2">
               <FileText size={16} className="mt-0.5 shrink-0 text-slate-400" aria-hidden="true" />
               <div className="min-w-0">
-                <p className="break-words text-sm font-semibold text-slate-800 dark:text-slate-100">{title}</p>
+                <p className="break-words text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  {directUrl ? (
+                    <a href={directUrl} target="_blank" rel="noopener noreferrer"
+                      className="text-brand-700 underline underline-offset-2 dark:text-brand-300">
+                      {title}
+                    </a>
+                  ) : title}
+                </p>
                 {details.length > 0 && <p className="text-xs text-slate-500 dark:text-slate-400">{details.join(' · ')}</p>}
               </div>
             </div>

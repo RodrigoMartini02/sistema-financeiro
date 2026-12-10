@@ -9,7 +9,7 @@ import { formatMoneyValue } from '../utils/money';
 import type { BoardColumns } from '../utils/trackingBoard';
 import { CountdownBadge } from './CountdownBadge';
 import { MoveMenu } from './MoveMenu';
-import { NoticePlace } from './NoticeCard';
+import { NOTICE_CARD_CONTROLS, NOTICE_CARD_LINK, NoticePlace } from './NoticeCard';
 import { sentenceText } from '../utils/sentenceText';
 import type { To } from 'react-router-dom';
 
@@ -67,7 +67,7 @@ function BoardCard({ notice, status, moving, onMove, onDragStart, onDragEnd, det
       }}
       onDragEnd={onDragEnd}
       data-notice-id={notice.id}
-      className={`rounded-xl border border-l-4 border-slate-200 bg-white p-3 shadow-sm transition dark:border-slate-700 dark:bg-slate-800 ${DEADLINE_BORDERS[tone]} ${
+      className={`relative rounded-xl border border-l-4 border-slate-200 bg-white p-3 shadow-sm transition dark:border-slate-700 dark:bg-slate-800 ${NOTICE_CARD_CONTROLS} ${DEADLINE_BORDERS[tone]} ${
         moving ? 'opacity-60' : 'cursor-grab active:cursor-grabbing'
       }`}
     >
@@ -78,9 +78,10 @@ function BoardCard({ notice, status, moving, onMove, onDragStart, onDragEnd, det
       <Link
         to={detailLink}
         state={detailState}
+        data-notice-link
         draggable={false}
         title={notice.procurementObject}
-        className="mt-1.5 line-clamp-3 rounded text-sm font-semibold leading-snug text-slate-900 hover:text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-slate-100 dark:hover:text-brand-300"
+        className={`mt-1.5 line-clamp-3 text-sm font-semibold leading-snug text-slate-900 hover:text-brand-700 hover:underline dark:text-slate-100 dark:hover:text-brand-300 ${NOTICE_CARD_LINK}`}
       >
         {sentenceText(notice.procurementObject)}
       </Link>

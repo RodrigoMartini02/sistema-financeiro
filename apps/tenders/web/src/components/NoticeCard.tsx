@@ -10,6 +10,12 @@ import { sentenceText } from '../utils/sentenceText';
 import { ListCard, ListCardLine } from './ListCard';
 import { NoticeBadges } from './NoticeBadges';
 
+// Stretch the main link over the card and keep the other controls above it.
+export const NOTICE_CARD_CONTROLS =
+  '[&_:is(a,button,select):not([data-notice-link])]:relative [&_:is(a,button,select):not([data-notice-link])]:z-10';
+export const NOTICE_CARD_LINK =
+  'after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-brand-600';
+
 /** Órgão · Município/UF, com o que houver. */
 export function noticePlace(notice: Pick<NoticeListItem, 'agencyName' | 'cityName' | 'state'>): string {
   const city = [notice.cityName, notice.state].filter(Boolean).join('/');
@@ -41,6 +47,7 @@ interface NoticeCardProps {
 export function NoticeCard({ notice, detailLink, detailLinkState, footer }: NoticeCardProps) {
   return (
     <ListCard
+      className={NOTICE_CARD_CONTROLS}
       badges={
         <>
           <NoticeBadges notice={notice} />
@@ -50,8 +57,9 @@ export function NoticeCard({ notice, detailLink, detailLinkState, footer }: Noti
         <Link
           to={detailLink}
           state={detailLinkState}
+          data-notice-link
           title={notice.procurementObject}
-          className="line-clamp-2 rounded hover:text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:hover:text-brand-300"
+          className={`line-clamp-2 hover:text-brand-700 hover:underline dark:hover:text-brand-300 ${NOTICE_CARD_LINK}`}
         >
           {notice.highlightedExcerpt ? <HighlightedText text={sentenceText(notice.highlightedExcerpt)} /> : sentenceText(notice.procurementObject)}
         </Link>

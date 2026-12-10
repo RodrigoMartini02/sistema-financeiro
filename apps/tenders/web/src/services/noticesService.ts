@@ -5,7 +5,6 @@ import type {
   NoticeDetailList,
   NoticeFile,
   NoticeInterests,
-  NoticeItem,
   NoticeSearchResult,
   ListPart,
   TrackingHistoryEntry,
@@ -15,7 +14,7 @@ import type {
 import { tendersRequest, tendersSummaryRequest } from './tendersApi';
 import { withListRead } from '../utils/infiniteList';
 
-// Editais: busca, detalhe, itens e arquivos do PNCP, acompanhamento, histórico
+// Editais: busca, detalhe, arquivos do PNCP, acompanhamento, histórico
 // e favoritos.
 
 /** `apiQuery`: parâmetros da API já montados (utils/searchFilters → `toApiQuery`). */
@@ -32,10 +31,6 @@ export function fetchNotice(id: number): Promise<NoticeDetail> {
 
 export function replaceNoticeInterests(terms: string[]): Promise<NoticeInterests> {
   return tendersRequest<NoticeInterests>('/notices/interests', { method: 'PUT', body: JSON.stringify({ terms }) });
-}
-
-export function fetchNoticeItems(id: number): Promise<NoticeDetailList<NoticeItem>> {
-  return tendersRequest<NoticeDetailList<NoticeItem>>(`/notices/${id}/items`);
 }
 
 export function fetchNoticeFiles(id: number): Promise<NoticeDetailList<NoticeFile>> {

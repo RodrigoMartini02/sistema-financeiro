@@ -22,7 +22,6 @@ export const tendersQueryKeys = {
   noticeList: (apiQuery: string) => ['tenders', 'notices', LIST_PAGE, apiQuery] as const,
   notice: (id: number) => ['tenders', 'notices', 'detail', id] as const,
   noticeHistory: (id: number) => ['tenders', 'notices', 'history', id] as const,
-  noticeItems: (id: number) => ['tenders', 'notice-items', id] as const,
   noticeFiles: (id: number) => ['tenders', 'notice-files', id] as const,
   savedSearches: ['tenders', 'saved-searches'] as const,
   savedSearchesBySphere: (sphere: CatalogSphere) => ['tenders', 'saved-searches', sphere] as const,

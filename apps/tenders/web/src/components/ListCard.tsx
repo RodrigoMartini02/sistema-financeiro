@@ -10,6 +10,7 @@ export interface ListCardMetric {
 }
 
 interface ListCardProps {
+  className?: string;
   /** Selos, à esquerda do topo. Sem selos, a ação do topo fica ao lado do título. */
   badges?: ReactNode;
   /** Ação do canto (coração, menu de três pontos). */
@@ -39,7 +40,7 @@ export function ListCardLine({ children, lines = 1 }: { children: ReactNode; lin
   return <p className={LINE_CLASSES[lines]}>{children}</p>;
 }
 
-export function ListCard({ badges, topAction, title, context, metrics, footer, muted = false }: ListCardProps) {
+export function ListCard({ badges, topAction, title, context, metrics, footer, muted = false, className = '' }: ListCardProps) {
   const hasBadges = badges !== undefined && badges !== null && badges !== false;
   const border = muted
     ? 'border-dashed border-slate-300 dark:border-slate-600'
@@ -47,7 +48,7 @@ export function ListCard({ badges, topAction, title, context, metrics, footer, m
   const titleClass = 'min-w-0 text-sm font-semibold leading-snug text-slate-900 dark:text-slate-100';
 
   return (
-    <article className={`relative rounded-2xl border bg-white p-4 shadow-sm transition dark:bg-slate-800 ${border}`}>
+    <article className={`relative rounded-2xl border bg-white p-4 shadow-sm transition dark:bg-slate-800 ${border} ${className}`}>
       {hasBadges && (
         <div className="flex items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">{badges}</div>

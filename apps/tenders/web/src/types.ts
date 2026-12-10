@@ -141,7 +141,6 @@ export interface NoticeDetail {
   lastCollectedAt: string | null;
   tracking: TrackingView | null;
   isFavorite: boolean;
-  matchingSavedSearches: Array<{ id: number; name: string }>;
 }
 
 /** Resposta de favoritar e de tirar dos favoritos. */
@@ -165,19 +164,6 @@ export interface TrackingInput {
   note: string | null;
 }
 
-export interface NoticeItem {
-  number: number;
-  description: string | null;
-  kind: string | null;
-  quantity: number | null;
-  unit: string | null;
-  estimatedUnitValue: number | null;
-  estimatedTotalValue: number | null;
-  confidentialBudget: boolean;
-  situationName: string | null;
-  judgmentCriterionName: string | null;
-}
-
 export interface TenderDocument {
   sequence: number;
   title: string | null;
@@ -190,7 +176,7 @@ export interface NoticeFile extends TenderDocument {
   url: string;
 }
 
-/** Itens ou arquivos do PNCP, buscados sob demanda e guardados por 24 h na API. */
+/** Arquivos oficiais do edital retornados pela API. */
 export interface NoticeDetailList<T> {
   records: T[];
   /** false: o PNCP ainda não tem esta compra. */
