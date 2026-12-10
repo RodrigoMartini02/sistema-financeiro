@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { noticeCoverageCondition, type TenderReadScope } from '../config/coverage';
 import type { TendersDb } from '../collector/database';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
@@ -72,6 +72,14 @@ export type DashboardMainView = Pick<DashboardView, 'publications' | 'funnel' | 
   modalities: Array<Pick<ModalityCard, 'id' | 'name' | 'published30Days'>>;
 };
 
+export type DashboardActivityView = Pick<DashboardMainView, 'lastUpdateAt' | 'lastRunFailed'> & {
+  cards: Pick<DashboardMainView['cards'], 'closingIn7Days'>;
+};
+
+export type DashboardInsightsView = Pick<DashboardMainView, 'publications' | 'modalities' | 'funnel'> & {
+  cards: Omit<DashboardMainView['cards'], 'closingIn7Days'>;
+};
+
 interface TrackingByModality {
   modalityId: number | null;
   analyzing: number;
@@ -121,18 +129,22 @@ async function readFunnel(db: TendersDb, accountId: number, coverage?: TenderRea
 }
 
 async function readUpcomingPipelineCount(db: TendersDb, requester: Requester, today: string, coverage?: TenderReadScope) {
-  const [row] = await db.select({ total: count() }).from(searchedNotice)
+  const eligible = and(
+    noticeCoverageCondition(coverage, searchedNotice.governmentSphere),
+    openCondition,
+    lt(searchedNotice.proposalClosesAt, startOfBrasiliaDay(addCalendarDays(today, WEEK_DAYS))),
+  );
+  // Os dois conjuntos são disjuntos. Assim a consulta parte das linhas da conta.
+  const tracked = db.select({ total: count() }).from(tenderTrackings)
+    .innerJoin(searchedNotice, eq(tenderTrackings.noticeId, searchedNotice.id))
+    .where(and(eq(tenderTrackings.accountId, requester.accountId), inArray(tenderTrackings.status, [...UPCOMING_PIPELINE_STAGES]), eligible));
+  const favorites = db.select({ total: count() }).from(tenderFavorites)
+    .innerJoin(searchedNotice, eq(tenderFavorites.noticeId, searchedNotice.id))
     .leftJoin(tenderTrackings, and(eq(tenderTrackings.noticeId, searchedNotice.id), eq(tenderTrackings.accountId, requester.accountId)))
-    .leftJoin(tenderFavorites, and(eq(tenderFavorites.noticeId, searchedNotice.id), eq(tenderFavorites.accountId, requester.accountId),
-      eq(tenderFavorites.userId, requester.userId)))
-    .where(and(
-      noticeCoverageCondition(coverage, searchedNotice.governmentSphere),
-      openCondition,
-      lt(searchedNotice.proposalClosesAt, startOfBrasiliaDay(addCalendarDays(today, WEEK_DAYS))),
-      or(inArray(tenderTrackings.status, [...UPCOMING_PIPELINE_STAGES]),
-        and(isNull(tenderTrackings.status), sql`${tenderFavorites.noticeId} is not null`)),
-    ));
-  return row?.total ?? 0;
+    .where(and(eq(tenderFavorites.accountId, requester.accountId), eq(tenderFavorites.userId, requester.userId),
+      isNull(tenderTrackings.status), eligible));
+  const { rows: [row] } = await db.execute<{ total: string }>(sql`SELECT (${tracked}) + (${favorites}) AS total`);
+  return Number(row?.total ?? 0);
 }
 
 async function readDeadlineLoad(db: TendersDb, accountId: number, today: string, coverage?: TenderReadScope): Promise<DashboardView['deadlineLoad']> {
@@ -205,26 +217,41 @@ export function buildModalityCards(market: MarketCoreView, trackings: readonly T
 export async function readDashboardMain(
   db: TendersDb, requester: Requester, now: Date, coverage?: TenderReadScope, measure: MeasureRead = untimedRead,
 ): Promise<DashboardMainView> {
+  const [activity, insights] = await Promise.all([
+    readDashboardActivity(db, requester, now, coverage, measure),
+    readDashboardInsights(db, requester, now, coverage, measure),
+  ]);
+  return { ...activity, ...insights, cards: { ...activity.cards, ...insights.cards } };
+}
+
+export async function readDashboardActivity(
+  db: TendersDb, requester: Requester, now: Date, coverage?: TenderReadScope, measure: MeasureRead = untimedRead,
+): Promise<DashboardActivityView> {
   const today = brasiliaDate(now);
-  const [market, funnel, newToday, lastUpdate, closingIn7Days] = await Promise.all([
+  const [lastUpdate, closingIn7Days] = await Promise.all([
+    measure('last-update', () => readLastDataUpdate(db, coverage)),
+    measure('deadlines', () => readUpcomingPipelineCount(db, requester, today, coverage)),
+  ]);
+  return { ...lastUpdate, cards: { closingIn7Days } };
+}
+
+export async function readDashboardInsights(
+  db: TendersDb, requester: Requester, now: Date, coverage?: TenderReadScope, measure: MeasureRead = untimedRead,
+): Promise<DashboardInsightsView> {
+  const [market, funnel, newToday] = await Promise.all([
     measure('market', () => readMarketCore(db, now, coverage)),
     measure('funnel', () => readFunnel(db, requester.accountId, coverage)),
     measure('saved-searches', () => countNewOpenMatches(db, requester.accountId, requester.userId, coverage)),
-    measure('last-update', () => readLastDataUpdate(db, coverage)),
-    measure('deadlines', () => readUpcomingPipelineCount(db, requester, today, coverage)),
   ]);
   return {
     cards: {
       publishedYesterday: sum(Object.values(market.publications.daily.at(-1)?.byModality ?? {})),
       openNow: market.open.total,
       newToday,
-      closingIn7Days,
     },
     modalities: buildModalityCards(market, []).map(({ id, name, published30Days }) => ({ id, name, published30Days })),
     publications: market.publications,
     funnel,
-    lastUpdateAt: lastUpdate.lastUpdateAt,
-    lastRunFailed: lastUpdate.lastRunFailed,
   };
 }
 

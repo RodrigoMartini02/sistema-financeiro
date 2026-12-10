@@ -45,6 +45,13 @@ export interface Paginated<T> {
   totalPages: number;
 }
 
+export type ListPart = 'page' | 'total';
+export type DeferredTotal<T> = Omit<T, 'total' | 'totalPages'> & {
+  total?: number;
+  totalPages?: number;
+  hasNext?: boolean;
+};
+
 export interface NoticeTracking {
   status: TrackingStatus;
   updatedAt: string | null;
@@ -473,6 +480,14 @@ export interface DashboardView {
 export type DashboardMainView = Pick<DashboardView, 'publications' | 'funnel' | 'lastUpdateAt' | 'lastRunFailed'> & {
   cards: Pick<DashboardView['cards'], 'publishedYesterday' | 'openNow' | 'newToday' | 'closingIn7Days'>;
   modalities: Array<Pick<ModalityCard, 'id' | 'name' | 'published30Days'>>;
+};
+
+export type DashboardActivityView = Pick<DashboardMainView, 'lastUpdateAt' | 'lastRunFailed'> & {
+  cards: Pick<DashboardMainView['cards'], 'closingIn7Days'>;
+};
+
+export type DashboardInsightsView = Pick<DashboardMainView, 'publications' | 'modalities' | 'funnel'> & {
+  cards: Omit<DashboardMainView['cards'], 'closingIn7Days'>;
 };
 
 export interface Municipality {

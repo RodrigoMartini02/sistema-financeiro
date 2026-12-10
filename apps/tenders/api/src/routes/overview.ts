@@ -8,7 +8,7 @@ import { validate } from '../middleware/validation';
 import { userRateLimiter } from '../middleware/userRateLimiter';
 import { requireTenderPlatformAdmin, tenderAccessOf } from '../middleware/tenderAccess';
 import { listCollectionRuns, readCollectionOverview } from '../services/collectionOverview';
-import { readDashboard, readDashboardMain } from '../services/dashboard';
+import { readDashboard, readDashboardActivity, readDashboardInsights, readDashboardMain } from '../services/dashboard';
 import { readExpiringContracts } from '../services/dashboardContracts';
 import { readDomainLists } from '../services/domainLists';
 import { readSearchCoverage } from '../services/searchCoverage';
@@ -49,9 +49,12 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
       const scope = readCatalogSphere(req.query) ?? deps.coverage;
       const timing = tenderTiming(req);
       const requester = { accountId: access.account.id, userId: access.userId };
+      const now = deps.now();
+      const compact = req.query['section'] === 'activity' ? readDashboardActivity :
+        req.query['section'] === 'insights' ? readDashboardInsights : readDashboardMain;
       const data = req.query['compact'] === '1'
-        ? await readDashboardMain(deps.db, requester, deps.now(), scope, timing.measure)
-        : await readDashboard(deps.db, requester, deps.now(), scope);
+        ? await compact(deps.db, requester, now, scope, timing.measure)
+        : await readDashboard(deps.db, requester, now, scope);
       res.set('Server-Timing', timing.header('dashboard')).json({ success: true, data });
     }),
   );

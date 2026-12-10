@@ -1,22 +1,28 @@
 import type {
+  DeferredTotal,
   FavoriteView,
   NoticeDetail,
   NoticeDetailList,
   NoticeFile,
   NoticeItem,
   NoticeSearchResult,
+  ListPart,
   TrackingHistoryEntry,
   TrackingInput,
   TrackingView,
 } from '../types';
 import { tendersRequest, tendersSummaryRequest } from './tendersApi';
+import { withListRead } from '../utils/infiniteList';
 
 // Editais: busca, detalhe, itens e arquivos do PNCP, acompanhamento, histórico
 // e favoritos.
 
 /** `apiQuery`: parâmetros da API já montados (utils/searchFilters → `toApiQuery`). */
-export function fetchNotices(apiQuery: string, signal?: AbortSignal): Promise<NoticeSearchResult> {
-  return tendersSummaryRequest<NoticeSearchResult>(apiQuery ? `/notices?${apiQuery}` : '/notices', signal);
+export function fetchNotices(apiQuery: string, signal?: AbortSignal): Promise<NoticeSearchResult>;
+export function fetchNotices(apiQuery: string, signal: AbortSignal, read: ListPart): Promise<DeferredTotal<NoticeSearchResult>>;
+export function fetchNotices(apiQuery: string, signal?: AbortSignal, read?: ListPart): Promise<DeferredTotal<NoticeSearchResult>> {
+  const query = withListRead(apiQuery, read);
+  return tendersSummaryRequest<DeferredTotal<NoticeSearchResult>>(query ? `/notices?${query}` : '/notices', signal);
 }
 
 export function fetchNotice(id: number): Promise<NoticeDetail> {

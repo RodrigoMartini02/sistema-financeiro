@@ -3,6 +3,7 @@ import { body } from 'express-validator';
 import { validate } from '../middleware/validation';
 import { RequestInputError } from '../utils/requestInput';
 import { tenderTiming } from '../utils/serverTiming';
+import { listReadOf } from '../utils/listRead';
 import { TRACKING_STATUSES } from '../domains';
 import { tenderAccessOf } from '../middleware/tenderAccess';
 import {
@@ -50,7 +51,7 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
         throw new RequestInputError('Ordenar por relevância exige termos de busca.');
       }
       const result = await searchNotices(deps.db, { accountId: access.account.id, userId: access.userId },
-        { ...filters, criteria, newInMySearches: req.query['newInMySearches'] === 'true' }, scope, timing.measure);
+        { ...filters, criteria, newInMySearches: req.query['newInMySearches'] === 'true' }, scope, timing.measure, listReadOf(req.query['read']));
       res.set('Server-Timing', timing.header('notices')).json({
         success: true,
         data: {

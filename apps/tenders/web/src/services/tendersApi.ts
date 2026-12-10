@@ -86,14 +86,14 @@ export async function fetchTenderDownload(path: string): Promise<{ blob: Blob; f
 }
 
 /** Limita cada tentativa de leitura e respeita o cancelamento da tela. */
-export async function tendersSummaryRequest<T>(path: string, signal?: AbortSignal): Promise<T> {
+export async function tendersSummaryRequest<T>(path: string, signal?: AbortSignal, timeoutMs = SUMMARY_TIMEOUT_MS): Promise<T> {
   signal?.throwIfAborted();
   const controller = new AbortController();
   const cancel = () => controller.abort(signal?.reason);
   signal?.addEventListener('abort', cancel, { once: true });
   const timer = setTimeout(() => {
     controller.abort(new TendersApiError('A consulta demorou mais que o esperado. Tente de novo em instantes.', 408));
-  }, SUMMARY_TIMEOUT_MS);
+  }, timeoutMs);
   try {
     return await tendersRequest<T>(path, { signal: controller.signal });
   } finally {

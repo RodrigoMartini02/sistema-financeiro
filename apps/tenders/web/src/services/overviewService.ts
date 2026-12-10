@@ -1,11 +1,14 @@
-import type { DashboardMainView, DomainLists } from '../types';
+import type { DashboardActivityView, DashboardInsightsView, DashboardMainView, DomainLists } from '../types';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import { tendersRequest, tendersSummaryRequest } from './tendersApi';
 
 // Dashboard e listas de apoio (modalidades, UFs e municípios).
 
-export function fetchDashboard(sphere: CatalogSphere, signal: AbortSignal): Promise<DashboardMainView> {
-  return tendersSummaryRequest<DashboardMainView>(`/dashboard?${queryWithCatalogSphere('compact=1', sphere)}`, signal);
+export function fetchDashboard(sphere: CatalogSphere, signal: AbortSignal, section: 'activity'): Promise<DashboardActivityView | DashboardMainView>;
+export function fetchDashboard(sphere: CatalogSphere, signal: AbortSignal, section: 'insights'): Promise<DashboardInsightsView>;
+export function fetchDashboard(sphere: CatalogSphere, signal: AbortSignal, section: 'activity' | 'insights') {
+  const query = queryWithCatalogSphere(`compact=1&section=${section}`, sphere);
+  return tendersSummaryRequest<DashboardActivityView | DashboardMainView | DashboardInsightsView>(`/dashboard?${query}`, signal);
 }
 
 export interface SearchCoverage {

@@ -14,6 +14,7 @@ import type { TenderReadScope } from '../config/coverage';
 import { contractCoverageCondition, integerOf, sqlLiteral } from './duckdb';
 import { columnList, fromStoreRecord, isContractKey, type StoredContract } from './layout';
 import { untimedRead, type MeasureRead } from '../utils/serverTiming';
+import { pageLookahead, type ListRead } from '../utils/listRead';
 
 // As consultas que a API e os avisos fazem no armazém de contratos (plano
 // .plans/licitacoes-contratos-no-r2.md, Parte R2). Rodam numa conexão do leitor
@@ -176,35 +177,51 @@ function orderBy(query: ContractListQuery, params: SqlParameters): string {
  * página quando ela é a última (menos linhas que o tamanho da página); senão,
  * uma segunda consulta conta.
  */
+export function queryContractPage(
+  connection: DuckDBConnection, query: ContractListQuery, measure?: MeasureRead,
+): Promise<{ rows: ContractListRow[]; total: number }>;
+export function queryContractPage(
+  connection: DuckDBConnection, query: ContractListQuery, measure: MeasureRead, read: ListRead,
+): Promise<{ rows: ContractListRow[]; total?: number; hasNext?: boolean }>;
 export async function queryContractPage(
   connection: DuckDBConnection,
   query: ContractListQuery,
   measure: MeasureRead = untimedRead,
-): Promise<{ rows: ContractListRow[]; total: number }> {
+  read: ListRead = 'full',
+): Promise<{ rows: ContractListRow[]; total?: number; hasNext?: boolean }> {
   if (query.keys !== null && keyLiterals(query.keys) === '') {
     return { rows: [], total: 0 };
   }
+  const readTotal = async () => {
+    const countParams = new SqlParameters();
+    const countWhere = listConditions(query, countParams).join(' AND ');
+    const countResult = await measure('total', () => connection.runAndReadAll(
+      `SELECT count(*)::INTEGER FROM ${query.dataset} WHERE ${countWhere}`,
+      countParams.values,
+    ));
+    return integerOf(countResult.getRows()[0]?.[0]);
+  };
+  if (read === 'total') return { rows: [], total: await readTotal() };
+
   const offset = (query.page - 1) * query.perPage;
+  const limit = query.perPage + (read === 'page' ? 1 : 0);
   const pageParams = new SqlParameters();
   const pageWhere = listConditions(query, pageParams).join(' AND ');
   const pageOrder = orderBy(query, pageParams);
   const pageResult = await measure('page', () => connection.runAndReadAll(
     `SELECT ${LIST_COLUMNS} FROM ${query.dataset} WHERE ${pageWhere} ORDER BY ${pageOrder}
-      LIMIT ${Math.trunc(query.perPage)} OFFSET ${Math.trunc(offset)}`,
+      LIMIT ${Math.trunc(limit)} OFFSET ${Math.trunc(offset)}`,
     pageParams.values,
   ));
   const rows = pageResult.getRowObjectsJson() as unknown as ContractListRow[];
+  if (read === 'page') {
+    return { rows: rows.slice(0, query.perPage), ...pageLookahead(rows.length, query.page, query.perPage) };
+  }
   if (rows.length < query.perPage && (rows.length > 0 || offset === 0)) {
     return { rows, total: offset + rows.length };
   }
 
-  const countParams = new SqlParameters();
-  const countWhere = listConditions(query, countParams).join(' AND ');
-  const countResult = await measure('total', () => connection.runAndReadAll(
-    `SELECT count(*)::INTEGER FROM ${query.dataset} WHERE ${countWhere}`,
-    countParams.values,
-  ));
-  return { rows, total: integerOf(countResult.getRows()[0]?.[0]) };
+  return { rows, total: await readTotal() };
 }
 
 const EXPIRY_FILTER_DAYS = [30, 90, 180, 365] as const;

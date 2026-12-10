@@ -21,7 +21,7 @@ import { fetchNotices } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { fetchSavedSearches } from '../services/savedSearchesService';
 import type { TendersApiError } from '../services/tendersApiError';
-import { NOTICE_SORTS, type NoticeListItem, type NoticeSearchResult } from '../types';
+import { NOTICE_SORTS, type NoticeListItem } from '../types';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import { cnpjFromSearchText, cnpjPagePath } from '../utils/cnpj';
 import { formatIsoDate } from '../utils/dates';
@@ -94,15 +94,16 @@ export function SearchScreen() {
     queryFn: () => fetchSavedSearches(sphere),
     enabled: state.savedSearchId !== null,
   });
-  const { result: results, page, perPage, lastPage, changePaging } = useSearchListPage(apiQuery, tendersQueryKeys.noticeList, fetchNotices);
+  const { result: results, page, perPage, total, lastPage, hasNext, changePaging } =
+    useSearchListPage(apiQuery, tendersQueryKeys.noticeList, fetchNotices);
   useFirstContentMark(results.isSuccess && !results.isPlaceholderData);
   // Quantos o prazo mínimo deixou de fora (uma linha por página, só o total).
-  const closingSoon = useQuery<NoticeSearchResult, TendersApiError>({
-    queryKey: tendersQueryKeys.noticeSearch(closingSoonQuery ?? ''),
-    queryFn: () => fetchNotices(closingSoonQuery ?? ''),
-    enabled: closingSoonQuery !== null,
+  const closingSoon = useQuery<number, TendersApiError>({
+    queryKey: [...tendersQueryKeys.noticeSearch(closingSoonQuery ?? ''), 'total'],
+    queryFn: async ({ signal }) => (await fetchNotices(closingSoonQuery ?? '', signal, 'total')).total ?? 0,
+    enabled: closingSoonQuery !== null && results.isSuccess && !results.isPlaceholderData,
   });
-  const hiddenClosingSoon = closingSoonQuery !== null ? (closingSoon.data?.total ?? 0) : 0;
+  const hiddenClosingSoon = closingSoonQuery !== null ? (closingSoon.data ?? 0) : 0;
 
   const applyState = useCallback((next: SearchState) => {
     const nextParams = toSearchParams(next);
@@ -127,8 +128,7 @@ export function SearchScreen() {
   });
   const inSavedSearch = state.savedSearchId !== null;
   const items = results.data?.items ?? [];
-  const total = results.data?.total ?? 0;
-  const totalLabel = results.data ? `${total.toLocaleString('pt-BR')} ${total === 1 ? 'edital' : 'editais'}` : undefined;
+  const totalLabel = total === undefined ? undefined : `${total.toLocaleString('pt-BR')} ${total === 1 ? 'edital' : 'editais'}`;
   const sortOptions = NOTICE_SORTS.filter((sort) => sort !== 'relevance' || state.q.trim() !== '');
 
   const submitSearch = (event: FormEvent) => {
@@ -194,7 +194,7 @@ export function SearchScreen() {
         retrying={results.isFetching}
       />
     );
-  } else if (total === 0) {
+  } else if (items.length === 0) {
     content = (
       <EmptyState
         icon={SearchX}
@@ -310,7 +310,7 @@ export function SearchScreen() {
           )}
 
           {content}
-          <ListPagination page={page} perPage={perPage} lastPage={lastPage} pending={results.isPending || results.isPlaceholderData}
+          <ListPagination page={page} perPage={perPage} lastPage={lastPage} hasNext={hasNext} pending={results.isPending || results.isPlaceholderData}
             onChange={(paging) => {
               resultsHeader.current?.focus({ preventScroll: true });
               resultsHeader.current?.scrollIntoView({ block: 'start' });

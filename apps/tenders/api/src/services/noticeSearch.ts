@@ -1,4 +1,4 @@
-import { and, asc, count, eq, exists, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { noticeCoverageCondition, type TenderReadScope } from '../config/coverage';
 import type { TendersDb } from '../collector/database';
@@ -14,6 +14,7 @@ import {
 import { toBrasiliaIso } from './dates';
 import { ownNewSearchMatch } from './savedSearchMatches';
 import { untimedRead, type MeasureRead } from '../utils/serverTiming';
+import { pageLookahead, paginationTotals, type ListRead } from '../utils/listRead';
 
 const SITUATION_NAMES = new Map<number, string>(TENDER_SITUATIONS.map((situation) => [situation.id, situation.name]));
 
@@ -123,6 +124,9 @@ export interface Paginated<T> {
   total: number;
   totalPages: number;
 }
+
+export type ListResponse<T> = Omit<Paginated<T>, 'total' | 'totalPages'> &
+  Partial<Pick<Paginated<T>, 'total' | 'totalPages'>> & { hasNext?: boolean };
 
 /** Edital da busca, com o apelido `e` usado nas chamadas às funções do banco. */
 export const searchedNotice = alias(tenderNotices, 'e');
@@ -285,13 +289,21 @@ function sortOrder(sort: NoticeSort, consulta: SQL): SQL[] {
 }
 
 /** Busca paginada da tela, com o acompanhamento da conta e o favorito da pessoa em cada edital. */
+export function searchNotices(
+  db: TendersDb, requester: SearchRequester, filters: NoticeSearchFilters, coverage?: TenderReadScope, measure?: MeasureRead,
+): Promise<Paginated<NoticeListItem>>;
+export function searchNotices(
+  db: TendersDb, requester: SearchRequester, filters: NoticeSearchFilters, coverage: TenderReadScope | undefined,
+  measure: MeasureRead, read: ListRead,
+): Promise<ListResponse<NoticeListItem>>;
 export async function searchNotices(
   db: TendersDb,
   requester: SearchRequester,
   filters: NoticeSearchFilters,
   coverage?: TenderReadScope,
   measure: MeasureRead = untimedRead,
-): Promise<Paginated<NoticeListItem>> {
+  read: ListRead = 'full',
+): Promise<ListResponse<NoticeListItem>> {
   const tracking = accountTracking;
   const trackingOfAccount = and(eq(tracking.noticeId, searchedNotice.id), eq(tracking.accountId, requester.accountId));
   const favorite = favoriteOf(db, requester);
@@ -303,8 +315,17 @@ export async function searchNotices(
       ? sql<string | null>`ts_headline('licitacoes.pt_unaccent', ${searchedNotice.procurementObject}, ${consulta}, ${HEADLINE_OPTIONS})`
       : sql<string | null>`NULL`;
 
-  const [rows, totals] = await Promise.all([
-    measure('page', async () => db
+  const { page, perPage } = filters;
+  const readTotal = async () => {
+    const [result] = await db.select({ total: count() }).from(searchedNotice).leftJoin(tracking, trackingOfAccount).where(where);
+    return result?.total ?? 0;
+  };
+  if (read === 'total') {
+    const total = await measure('total', readTotal);
+    return { items: [], page, perPage, ...paginationTotals(total, perPage) };
+  }
+
+  const selectRows = (condition: SQL | undefined, order: SQL[], limit: number, offset: number) => db
       .select({
         id: searchedNotice.id,
         pncpControlNumber: searchedNotice.pncpControlNumber,
@@ -332,16 +353,29 @@ export async function searchNotices(
       })
       .from(searchedNotice)
       .leftJoin(tracking, trackingOfAccount)
-      .where(where)
-      .orderBy(...sortOrder(filters.sort, consulta))
-      .limit(filters.perPage)
-      .offset((filters.page - 1) * filters.perPage)),
-    measure('total', async () => db.select({ total: count() }).from(searchedNotice).leftJoin(tracking, trackingOfAccount).where(where)),
+      .where(condition)
+      .orderBy(...order)
+      .limit(limit)
+      .offset(offset);
+  const readRows = async () => {
+    const limit = read === 'page' ? perPage + 1 : perPage;
+    if (read !== 'page' || page !== 1 || filters.sort !== 'publishedDesc') {
+      return selectRows(where, sortOrder(filters.sort, consulta), limit, (page - 1) * perPage);
+    }
+    // Os editais sem data vêm por último. A primeira leitura pode usar a ordem do índice de publicação.
+    const published = await selectRows(and(where, isNotNull(searchedNotice.publishedAt)),
+      [desc(searchedNotice.publishedAt), asc(searchedNotice.id)], limit, 0);
+    if (published.length === limit || filters.publishedFrom || filters.publishedTo) return published;
+    return selectRows(where, sortOrder(filters.sort, consulta), limit, 0);
+  };
+  const [rows, exact] = await Promise.all([
+    measure('page', readRows),
+    read === 'full' ? measure('total', readTotal) : undefined,
   ]);
 
-  const total = totals[0]?.total ?? 0;
+  const lookahead = read === 'page' ? pageLookahead(rows.length, page, perPage) : undefined;
   return {
-    items: rows.map(({ trackingStatus, trackingUpdatedAt, ...row }) => ({
+    items: rows.slice(0, perPage).map(({ trackingStatus, trackingUpdatedAt, ...row }) => ({
       ...row,
       situationName: noticeSituationLabel(row.situationId, row.situationName),
       state: row.state?.trim() ?? null,
@@ -353,10 +387,10 @@ export async function searchNotices(
       isFavorite: row.isFavorite === true,
       highlightedExcerpt: row.highlightedExcerpt ?? null,
     })),
-    page: filters.page,
-    perPage: filters.perPage,
-    total,
-    totalPages: Math.ceil(total / filters.perPage),
+    page,
+    perPage,
+    ...paginationTotals(exact ?? lookahead?.total, perPage),
+    ...(lookahead ? { hasNext: lookahead.hasNext } : {}),
   };
 }
 

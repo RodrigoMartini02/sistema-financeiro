@@ -3,6 +3,7 @@ import { useQuery, type QueryKey } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { selectedTenderAccount } from '../services/session';
 import { isContractStoreUpdating, tenderForegroundRetry, type TendersApiError } from '../services/tendersApiError';
+import type { ListPart } from '../types';
 import { withPaging, type ApiPaging } from '../utils/infiniteList';
 import { MAX_LIST_PAGE, readListPaging, setListPaging } from '../utils/listPaging';
 
@@ -13,10 +14,10 @@ function unpagedQuery(query: string): string {
   return params.toString();
 }
 
-export function useSearchListPage<Page extends { page: number; totalPages: number }>(
+export function useSearchListPage<Page extends { page: number; items: unknown[]; total?: number; hasNext?: boolean }>(
   apiQuery: string,
   queryKey: (query: string) => QueryKey,
-  fetchPage: (query: string, signal: AbortSignal) => Promise<Page>,
+  fetchPage: (query: string, signal: AbortSignal, read: ListPart) => Promise<Page>,
   enabled = true,
 ) {
   const [params, setParams] = useSearchParams();
@@ -26,7 +27,7 @@ export function useSearchListPage<Page extends { page: number; totalPages: numbe
   const key = queryKey(query);
   const result = useQuery<Page, TendersApiError>({
     queryKey: [...key, account],
-    queryFn: ({ signal }) => fetchPage(query, signal),
+    queryFn: ({ signal }) => fetchPage(query, signal, 'page'),
     enabled,
     ...tenderForegroundRetry,
     staleTime: 30_000,
@@ -39,14 +40,30 @@ export function useSearchListPage<Page extends { page: number; totalPages: numbe
     refetchInterval: (current) => isContractStoreUpdating(current.state.error) ? 15_000 : false,
   });
 
+  const totalParams = new URLSearchParams(apiQuery);
+  totalParams.delete('page');
+  totalParams.delete('perPage');
+  totalParams.delete('sort');
+  totalParams.sort();
+  const totalQuery = totalParams.toString();
+  const count = useQuery({
+    queryKey: [...key.slice(0, 2), 'list-total', totalQuery, account],
+    queryFn: ({ signal }) => fetchPage(totalQuery, signal, 'total'),
+    enabled: enabled && result.isSuccess && !result.isPlaceholderData && result.data.total === undefined,
+    staleTime: 2 * 60_000,
+    retry: false,
+  });
+
   const page = result.data?.page ?? requestedPage;
-  const lastPage = result.data && Math.min(MAX_LIST_PAGE, Math.max(1, result.data.totalPages));
+  const total = result.data?.total ?? count.data?.total;
+  const lastPage = total === undefined ? undefined : Math.min(MAX_LIST_PAGE, Math.max(1, Math.ceil(total / perPage)));
+  const hasNext = page < MAX_LIST_PAGE && (result.data?.hasNext ?? (lastPage !== undefined && page < lastPage));
   useEffect(() => {
-    if (!enabled || result.isPlaceholderData || lastPage === undefined || requestedPage <= lastPage) return;
+    if (!enabled || !result.data || result.data.items.length > 0 || result.isPlaceholderData || lastPage === undefined || requestedPage <= lastPage) return;
     const next = new URLSearchParams(params);
     setListPaging(next, { page: lastPage, perPage });
     setParams(next, { replace: true });
-  }, [enabled, result.isPlaceholderData, requestedPage, lastPage, perPage, params, setParams]);
+  }, [enabled, result.data, result.isPlaceholderData, requestedPage, lastPage, perPage, params, setParams]);
 
   function changePaging(nextPaging: ApiPaging): void {
     const next = new URLSearchParams(params);
@@ -54,5 +71,5 @@ export function useSearchListPage<Page extends { page: number; totalPages: numbe
     setParams(next);
   }
 
-  return { result, page, perPage, lastPage, changePaging };
+  return { result, page, perPage, total, lastPage, hasNext, changePaging };
 }

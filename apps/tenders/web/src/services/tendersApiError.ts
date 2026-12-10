@@ -40,7 +40,8 @@ export const tenderReadRetry = {
 };
 
 export const tenderForegroundRetry = {
-  retry: (failures: number, error: unknown) => failures < 1 && !isContractStoreUpdating(error) && tenderReadRetry.retry(failures, error),
+  retry: (failures: number, error: unknown) => failures < 1 && error instanceof TendersApiError &&
+    error.status !== 408 && error.status !== 504 && !isContractStoreUpdating(error) && tenderReadRetry.retry(failures, error),
   retryDelay: 1_000,
 };
 

@@ -1,5 +1,5 @@
 import type { InfiniteData } from '@tanstack/react-query';
-import type { Paginated } from '../types';
+import type { ListPart, Paginated } from '../types';
 
 // Listas com rolagem infinita (plano .plans/licitacoes-lista-infinita.md): a API pagina por posição (`page` e
 // `perPage`), e a tela junta as páginas que já chegaram numa lista só, pedindo a próxima quando a pessoa chega
@@ -25,6 +25,13 @@ export function withPaging(apiQuery: string, paging: ApiPaging): string {
   const params = new URLSearchParams(apiQuery);
   params.set('page', String(paging.page));
   params.set('perPage', String(paging.perPage));
+  return params.toString();
+}
+
+export function withListRead(apiQuery: string, read: ListPart | undefined): string {
+  if (read === undefined) return apiQuery;
+  const params = new URLSearchParams(apiQuery);
+  params.set('read', read);
   return params.toString();
 }
 

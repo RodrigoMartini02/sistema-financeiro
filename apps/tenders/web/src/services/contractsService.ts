@@ -1,11 +1,16 @@
-import type { ContractAmendment, ContractDetail, ContractFavoriteView, ContractSearchResult, TenderDocument } from '../types';
+import type { ContractAmendment, ContractDetail, ContractFavoriteView, ContractSearchResult, DeferredTotal, ListPart, TenderDocument } from '../types';
 import { tendersRequest, tendersSummaryRequest } from './tendersApi';
+import { withListRead } from '../utils/infiniteList';
 
 // Contratos a vencer: busca, detalhe e favoritos da pessoa logada.
 
 /** `apiQuery`: parâmetros da API já montados (utils/contractFilters → `toContractApiQuery`). */
-export function fetchContracts(apiQuery: string, signal?: AbortSignal): Promise<ContractSearchResult> {
-  return tendersSummaryRequest<ContractSearchResult>(apiQuery ? `/contracts?${apiQuery}` : '/contracts', signal);
+export function fetchContracts(apiQuery: string, signal?: AbortSignal): Promise<ContractSearchResult>;
+export function fetchContracts(apiQuery: string, signal: AbortSignal, read: ListPart): Promise<DeferredTotal<ContractSearchResult>>;
+export function fetchContracts(apiQuery: string, signal?: AbortSignal, read?: ListPart): Promise<DeferredTotal<ContractSearchResult>> {
+  const query = withListRead(apiQuery, read);
+  // O leitor do servidor tem 20 s para concluir. Inclui tempo para autenticação e resposta.
+  return tendersSummaryRequest<DeferredTotal<ContractSearchResult>>(query ? `/contracts?${query}` : '/contracts', signal, 24_000);
 }
 
 /** `key`: a chave do contrato (número de controle do PNCP), com a barra codificada no caminho. */

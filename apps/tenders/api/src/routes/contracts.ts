@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { validate } from '../middleware/validation';
 import { RequestInputError } from '../utils/requestInput';
 import { tenderTiming } from '../utils/serverTiming';
+import { listReadOf } from '../utils/listRead';
 import { tenderAccessOf } from '../middleware/tenderAccess';
 import { addContractFavorite, getContractDetail, parseContractKey, removeContractFavorite } from '../services/contractDetail';
 import { getContractDocuments, getCurrentContractAmendments } from '../services/contractDocuments';
@@ -57,7 +58,7 @@ export function contractRoutes(deps: TendersApiDeps): Router {
       const result = await searchContracts({ ...deps, coverage }, requester, {
         ...filters, criteria, excludeCommitments: req.query['excludeCommitments'] === 'true',
         expiryCountsOnly: req.query['expiryCountsOnly'] === 'true',
-      }, timing.measure);
+      }, timing.measure, listReadOf(req.query['read']));
       res.set('Server-Timing', timing.header('contracts')).json({
         success: true,
         data: {

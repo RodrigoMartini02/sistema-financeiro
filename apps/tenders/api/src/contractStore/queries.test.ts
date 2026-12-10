@@ -71,6 +71,30 @@ async function baseQuery(overrides: Partial<ContractListQuery> = {}, criteria: P
 
 const page = async (query: ContractListQuery) => store.reader.query((connection) => queryContractPage(connection, query));
 
+test('a página e a contagem de contratos podem ser lidas independentemente', async () => {
+  const query = await baseQuery({ perPage: 2 });
+  const phases: string[] = [];
+  const measure = async <T>(name: string, read: () => Promise<T>) => {
+    phases.push(name);
+    return read();
+  };
+  const first = await store.reader.query((connection) => queryContractPage(connection, query, measure, 'page'));
+  assert.deepEqual(phases.splice(0), ['page']);
+  assert.deepEqual(keys(first.rows), [key(2), key(1)]);
+  assert.equal(first.hasNext, true);
+  assert.equal(first.total, undefined);
+
+  const last = await store.reader.query((connection) => queryContractPage(connection, { ...query, page: 2 }, measure, 'page'));
+  assert.deepEqual(phases.splice(0), ['page']);
+  assert.deepEqual(keys(last.rows), [key(3)]);
+  assert.equal(last.hasNext, false);
+  assert.equal(last.total, 3);
+
+  const exact = await store.reader.query((connection) => queryContractPage(connection, query, measure, 'total'));
+  assert.deepEqual(phases, ['total']);
+  assert.deepEqual(exact, { rows: [], total: 3 });
+});
+
 test('vigentes: só quem vence de hoje em diante; "contratos" traz todos, até os sem vencimento por último', async () => {
   const active = await page(await baseQuery());
   assert.deepEqual(keys(active.rows), [key(2), key(1), key(3)], 'pelo vencimento mais próximo');

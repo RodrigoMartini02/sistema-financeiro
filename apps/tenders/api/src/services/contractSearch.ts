@@ -10,8 +10,9 @@ import { postgresSearchPhrases } from '../contractStore/textSearch';
 import { CONTRACT_TYPES, type ContractSort, type SearchTermsMode } from '../domains';
 import { favoriteKeysAmong, listFavoriteKeys } from './contractFavorites';
 import { toBrasiliaIso } from './dates';
-import { termsQuery, type Paginated, type SearchRequester } from './noticeSearch';
+import { termsQuery, type ListResponse, type Paginated, type SearchRequester } from './noticeSearch';
 import { untimedRead, type MeasureRead } from '../utils/serverTiming';
+import { paginationTotals, type ListRead } from '../utils/listRead';
 
 // Busca de contratos da tela "Contratos a vencer" (planos
 // .plans/licitacoes-contratos-a-vencer.md, Parte B, e
@@ -191,12 +192,21 @@ function toListItem(row: ContractListRow, isFavorite: boolean, highlightedExcerp
  * armazém sem cópia pronta e o limite de tempo sobem como ContractStoreUnavailableError
  * e ContractStoreTimeoutError.
  */
+type ContractExpiryCounts = { expiryCounts?: Array<{ days: number; count: number }> };
+
+export function searchContracts(
+  context: ContractContext, requester: SearchRequester, filters: ContractSearchFilters, measure?: MeasureRead,
+): Promise<Paginated<ContractListItem> & ContractExpiryCounts>;
+export function searchContracts(
+  context: ContractContext, requester: SearchRequester, filters: ContractSearchFilters, measure: MeasureRead, read: ListRead,
+): Promise<ListResponse<ContractListItem> & ContractExpiryCounts>;
 export async function searchContracts(
   context: ContractContext,
   requester: SearchRequester,
   filters: ContractSearchFilters,
   measure: MeasureRead = untimedRead,
-): Promise<Paginated<ContractListItem> & { expiryCounts?: Array<{ days: number; count: number }> }> {
+  read: ListRead = 'full',
+): Promise<ListResponse<ContractListItem> & ContractExpiryCounts> {
   const sphere = sphereForScope(context.coverage);
   if (sphere && filters.spheres.length > 0 && !filters.spheres.includes(sphere)) {
     return { items: [], page: filters.page, perPage: filters.perPage, total: 0, totalPages: 0 };
@@ -231,18 +241,18 @@ export async function searchContracts(
     const expiryCounts = await context.contractStore.query((connection) => queryContractExpiryCounts(connection, query, today), measure);
     return { items: [], total: 0, totalPages: 0, page: filters.page, perPage: filters.perPage, expiryCounts };
   }
-  const { rows, total } = await context.contractStore.query((connection) => queryContractPage(connection, query, measure), measure);
+  const { rows, total, hasNext } = await context.contractStore.query((connection) => queryContractPage(connection, query, measure, read), measure);
+  const paging = { page: filters.page, perPage: filters.perPage, ...paginationTotals(total, filters.perPage) };
+  if (rows.length === 0) return { ...paging, items: [], hasNext };
 
   const [favorites, excerpts] = await Promise.all([
     measure('favorites', () => favoriteKeysAmong(context.db, requester, rows.map((row) => row.numero_controle_pncp))),
     measure('excerpts', () => highlightedExcerpts(context.db, filters.criteria, rows.map((row) => row.objeto))),
   ]);
   return {
+    ...paging,
     items: rows.map((row, index) => toListItem(row, favorites.has(row.numero_controle_pncp), excerpts[index] ?? null)),
-    page: filters.page,
-    perPage: filters.perPage,
-    total,
-    totalPages: Math.ceil(total / filters.perPage),
+    hasNext,
   };
 }
 

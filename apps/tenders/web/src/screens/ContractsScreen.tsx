@@ -87,7 +87,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     queryFn: fetchContractSavedSearches,
     enabled: state.savedSearchId !== null,
   });
-  const { result: results, page, perPage, lastPage, changePaging } = useSearchListPage(
+  const { result: results, page, perPage, total, lastPage, hasNext, changePaging } = useSearchListPage(
     searchQuery.toString(), tendersQueryKeys.contractList, fetchContracts, dates !== null,
   );
   useFirstContentMark(results.isSuccess && !results.isPlaceholderData && dates !== null);
@@ -126,9 +126,9 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   });
   const inSavedSearch = state.savedSearchId !== null;
   const items = dates === null ? [] : results.data?.items ?? [];
-  const total = dates === null ? 0 : results.data?.total ?? 0;
   const sortOptions = CONTRACT_SORTS.filter((sort) => sort !== 'relevance' || state.q.trim() !== '');
-  const totalLabel = results.isSuccess || dates === null ? `${total.toLocaleString('pt-BR')} ${total === 1 ? 'contrato' : 'contratos'}` : undefined;
+  const totalLabel = dates === null ? '0 contratos' :
+    total === undefined ? undefined : `${total.toLocaleString('pt-BR')} ${total === 1 ? 'contrato' : 'contratos'}`;
 
   const submitSearch = (event: FormEvent) => {
     event.preventDefault();
@@ -196,7 +196,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
         retrying={results.isFetching}
       />
     );
-  } else if (total === 0) {
+  } else if (items.length === 0) {
     content = (
       <EmptyState
         icon={SearchX}
@@ -240,7 +240,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   }
 
   const pagination = (
-    <ListPagination page={page} perPage={perPage} lastPage={lastPage} pending={dates !== null && (results.isPending || results.isPlaceholderData)}
+    <ListPagination page={page} perPage={perPage} lastPage={lastPage} hasNext={hasNext} pending={dates !== null && (results.isPending || results.isPlaceholderData)}
       onChange={(paging) => {
         if (!supplierCnpj) {
           resultsHeader.current?.focus({ preventScroll: true });
@@ -321,7 +321,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
               {totalLabel ?? 'Contratos'}
               {results.isFetching && !results.isPending && <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />}
             </p>
-            {(!supplierCnpj || total === 0) && sortControl}
+            {(!supplierCnpj || items.length === 0) && sortControl}
           </div>
 
           {supplierCnpj && pagination}
