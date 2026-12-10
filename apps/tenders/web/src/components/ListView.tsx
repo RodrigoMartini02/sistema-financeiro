@@ -21,11 +21,12 @@ interface ListColumn<Item> {
   className?: string;
 }
 
-export function CompactTable<Item>({ items, getKey, columns, label }: {
+export function CompactTable<Item>({ items, getKey, columns, label, rowAction }: {
   items: Item[];
   getKey: (item: Item) => string | number;
   columns: Array<ListColumn<Item>>;
   label: string;
+  rowAction?: { label: (item: Item) => string; run: (item: Item) => void };
 }) {
   return (
     <div className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
@@ -37,7 +38,19 @@ export function CompactTable<Item>({ items, getKey, columns, label }: {
             </button> : column.label}
           </th>)}</tr>
         </thead>
-        <tbody>{items.map((item) => <tr key={getKey(item)} className="border-t border-slate-100 dark:border-slate-700">
+        <tbody>{items.map((item) => <tr key={getKey(item)}
+          className={`border-t border-slate-100 dark:border-slate-700${rowAction ? ' cursor-pointer hover:bg-slate-50 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-brand-600 dark:hover:bg-slate-700/50' : ''}`}
+          tabIndex={rowAction ? 0 : undefined}
+          aria-label={rowAction?.label(item)}
+          onClick={rowAction && ((event) => {
+            if (event.target instanceof Element && event.target.closest('a, button, input, select, textarea, details')) return;
+            rowAction.run(item);
+          })}
+          onKeyDown={rowAction && ((event) => {
+            if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+            event.preventDefault();
+            rowAction.run(item);
+          })}>
           {columns.map((column) => <td key={column.key} className="px-3 py-2 align-top">{column.render(item)}</td>)}
         </tr>)}</tbody>
       </table>

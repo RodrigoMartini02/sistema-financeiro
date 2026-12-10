@@ -6,7 +6,7 @@ import { Button } from '@ui/components/button';
 import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
 import { EmptyState } from '@ui/components/EmptyState';
 import { Select } from '@ui/components/form';
-import { ContractCard } from '../components/ContractCard';
+import { ContractCardList } from '../components/ContractCardList';
 import { ScreenBoundary } from '../components/ScreenBoundary';
 import { ContractFiltersPanel } from '../components/ContractFiltersPanel';
 import { FilterChips, QuickFilterChips } from '../components/FilterChips';
@@ -192,16 +192,8 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
       />
     );
   } else {
-    const cards = (
-      <ul className="grid gap-3">
-        {items.map((contract) => (
-          <li key={contractListKey(contract)}>
-            <ContractCard contract={contract} todayIso={todayIso} detailLink={detailLinkFor(contract.pncpControlNumber)}
-              detailLinkState={CONTRACT_DRAWER_STATE} />
-          </li>
-        ))}
-      </ul>
-    );
+    const cards = <ContractCardList items={items} todayIso={todayIso} detailLinkFor={detailLinkFor}
+      detailLinkState={CONTRACT_DRAWER_STATE} />;
     content = supplierCnpj ? (
       <ListView screen="concorrente-contratos" label="Contratos" items={items} getKey={contractListKey}
         columns={[
@@ -290,7 +282,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
         {contractKey !== null && (
           <ScreenBoundary key={contractKey}>
             <Suspense fallback={<LoadingBlock label="Carregando detalhes do contrato…" layout="detail" />}>
-              <ContractDetailView contractKey={contractKey} inDrawer />
+              <ContractDetailView contractKey={contractKey} />
             </Suspense>
           </ScreenBoundary>
         )}

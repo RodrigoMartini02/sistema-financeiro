@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useQuery, type QueryKey } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, type NavigateOptions } from 'react-router-dom';
 import { selectedTenderAccount } from '../services/session';
 import { isContractStoreUpdating, isTransientTenderReadError, tenderForegroundRetry, type TendersApiError } from '../services/tendersApiError';
 import type { ListPart } from '../types';
@@ -58,10 +58,10 @@ export function useSearchListPage<Page extends { page: number; items: unknown[];
   const page = data?.page ?? requestedPage;
   const hasNext = page < MAX_LIST_PAGE && (data?.hasNext ?? (data?.total !== undefined && data.total > page * perPage));
 
-  function changePaging(nextPaging: ApiPaging): void {
+  function changePaging(nextPaging: ApiPaging, options?: NavigateOptions): void {
     const next = new URLSearchParams(params);
     setListPaging(next, nextPaging);
-    setParams(next);
+    setParams(next, options);
   }
 
   return { result, data, showingLastResult: transient && data !== undefined, page, perPage, hasNext, changePaging };

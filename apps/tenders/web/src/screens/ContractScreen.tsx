@@ -35,7 +35,7 @@ export function ContractScreen() {
             }
           />
         ) : (
-          <ContractDetailView key={contractKey} contractKey={contractKey} inDrawer={false} />
+          <ContractDetailView contractKey={contractKey} />
         )}
       </div>
     </section>
