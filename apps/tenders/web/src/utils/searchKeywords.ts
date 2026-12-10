@@ -1,11 +1,19 @@
 import { normalizeSearchText } from '@ui/utils/text';
 import type { SearchTermsMode } from '../types';
 
-export const SEARCH_SCOPE_PARAM = 'recorte';
+export interface SearchText {
+  q: string;
+  terms: string[];
+  termsMode: SearchTermsMode;
+}
+
+export function hasSearchText({ q, terms }: SearchText): boolean {
+  return q.trim().length > 0 || terms.length > 0;
+}
 
 type SearchSubmission =
   | { kind: 'keywords'; terms: string[] }
-  | { kind: 'query'; q: string; termsMode: SearchTermsMode }
+  | ({ kind: 'query' } & SearchText)
   | { kind: 'invalid'; message: string };
 
 const QUOTED_TEXT = /"(?:[^"]|"")*"/g;
@@ -22,22 +30,18 @@ export function uniqueSearchKeywords(values: readonly string[]): string[] {
   return [...terms.values()];
 }
 
-export function readContextSearchKeywords(q: string, termsMode: SearchTermsMode): string[] | undefined {
+export function readQuotedKeywords(q: string, termsMode: SearchTermsMode): string[] | undefined {
   if (termsMode !== 'OU' || !/^"[^"]*"(?:\s+"[^"]*")*$/.test(q)) return undefined;
   return Array.from(q.matchAll(/"([^"]*)"/g), ([, term]) => term);
 }
 
-function quotedQueryTerms(terms: readonly string[]): string {
-  return terms.map((term) => `"${term.replace(/"/g, ' ')}"`).join(' ');
-}
-
-function explicitQuery(q: string, termsMode: SearchTermsMode): SearchSubmission {
+function explicitQuery(q: string, terms: string[]): SearchSubmission {
   return q.length <= 500
-    ? { kind: 'query', q, termsMode }
+    ? { kind: 'query', q, terms, termsMode: terms.length > 0 ? 'OU' : 'E' }
     : { kind: 'invalid', message: 'A busca aceita até 500 caracteres.' };
 }
 
-export function parseSearchSubmission(text: string, contextual: boolean, selectedTerms: readonly string[] = []): SearchSubmission {
+export function parseSearchSubmission(text: string, selectedTerms: readonly string[] = []): SearchSubmission {
   const query = text.trim();
   const unquoted = query.replace(QUOTED_TEXT, '"');
   if ((query.match(/"/g)?.length ?? 0) % 2 !== 0) {
@@ -45,7 +49,7 @@ export function parseSearchSubmission(text: string, contextual: boolean, selecte
   }
   if (EXCLUSION.test(unquoted)) {
     const q = query.replace(/"(?:[^"]|"")*"|,/g, (match) => match === ',' ? ' ' : match);
-    return selectedTerms.length > 0 ? explicitQuery(`${quotedQueryTerms(selectedTerms)} ${q}`, 'OU') : explicitQuery(q, 'E');
+    return explicitQuery(q, [...selectedTerms]);
   }
 
   const entries = query.match(/(?:"(?:[^"]|"")*"|[^",])+/g) ?? [];
@@ -57,19 +61,5 @@ export function parseSearchSubmission(text: string, contextual: boolean, selecte
   if (terms.length > MAX_KEYWORDS) {
     return { kind: 'invalid', message: `A busca aceita até ${MAX_KEYWORDS} palavras-chave.` };
   }
-  if (!contextual) return { kind: 'keywords', terms };
-  return explicitQuery(quotedQueryTerms(terms), 'OU');
-}
-
-export function usesSearchInterests(params: URLSearchParams, filterParams: readonly string[]): boolean {
-  if (params.get('q')?.trim() || params.has('busca')) return false;
-  const scope = params.get(SEARCH_SCOPE_PARAM);
-  if (scope === 'ramo' || scope === 'todos') return scope === 'ramo';
-  return !filterParams.some((key) => params.has(key));
-}
-
-export function withSearchInterests(apiQuery: string): string {
-  const query = new URLSearchParams(apiQuery);
-  query.set('myInterests', 'true');
-  return query.toString();
+  return { kind: 'keywords', terms };
 }

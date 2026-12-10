@@ -24,7 +24,8 @@ import { fetchSavedSearches } from '../services/savedSearchesService';
 import { selectedTenderAccount } from '../services/session';
 import { NOTICE_SORTS, type NoticeListItem } from '../types';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
-import { SEARCH_SCOPE_PARAM, withSearchInterests } from '../utils/searchKeywords';
+import { hasSearchText } from '../utils/searchKeywords';
+import { DEFAULT_CONTRACT_SEARCH_STATE, toContractSearchParams } from '../utils/contractFilters';
 import { formatIsoDate } from '../utils/dates';
 import { setListPaging } from '../utils/listPaging';
 import { NOTICE_SORT_LABELS } from '../utils/labels';
@@ -37,7 +38,6 @@ import {
   parseSearchParams,
   toApiQuery,
   toSearchParams,
-  usesNoticeInterests,
   withFilters,
   withMinimumDeadline,
   type SearchState,
@@ -70,17 +70,16 @@ export function SearchScreen() {
   const state = useMemo(() => ({ ...parseSearchParams(new URLSearchParams(paramsText)), spheres: [] }), [paramsText]);
   const todayIso = getLocalTodayIso();
   const newInMySearches = params.get('minhasBuscas') === '1';
-  const useInterests = usesNoticeInterests(params);
   // A API recebe o estado com o prazo mínimo (hoje + 3 dias), salvo as exceções da regra.
   const { apiQuery, minimumFilterApplied } = useMemo(() => {
     const effective = newInMySearches ? { ...state, openOnly: true, hideDiscarded: false, includeClosingSoon: true } : withMinimumDeadline(state, todayIso);
     const query = new URLSearchParams(queryWithCatalogSphere(toApiQuery(effective), sphere));
     if (newInMySearches) query.set('newInMySearches', 'true');
     return {
-      apiQuery: useInterests ? withSearchInterests(query.toString()) : query.toString(),
+      apiQuery: query.toString(),
       minimumFilterApplied: !newInMySearches && effective !== state,
     };
-  }, [state, todayIso, sphere, newInMySearches, useInterests]);
+  }, [state, todayIso, sphere, newInMySearches]);
   const noticeId = positiveId(params.get(NOTICE_URL_PARAM));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const resultsHeader = useRef<HTMLDivElement>(null);
@@ -92,17 +91,16 @@ export function SearchScreen() {
     queryFn: () => fetchSavedSearches(sphere),
     enabled: state.savedSearchId !== null,
   });
-  const { result: results, data, showingLastResult, interests, page, perPage, hasNext, changePaging } =
+  const { result: results, data, showingLastResult, page, perPage, hasNext, changePaging } =
     useSearchListPage(apiQuery, tendersQueryKeys.noticeList, fetchNotices);
   useFirstContentMark(results.isSuccess && !results.isPlaceholderData);
 
-  const applyState = useCallback((next: SearchState, personalized = useInterests) => {
+  const applyState = useCallback((next: SearchState) => {
     const nextParams = toSearchParams(next);
     nextParams.set('sphere', sphere);
-    nextParams.set(SEARCH_SCOPE_PARAM, personalized ? 'ramo' : 'todos');
     setListPaging(nextParams, { page: 1, perPage });
     setParams(nextParams);
-  }, [setParams, sphere, perPage, useInterests]);
+  }, [setParams, sphere, perPage]);
 
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const closeNotice = useCallback(() => {
@@ -120,7 +118,7 @@ export function SearchScreen() {
     savedSearchName: (id) => savedSearches.data?.find((search) => search.id === id)?.name,
   });
   const items = data?.items ?? [];
-  const sortOptions = NOTICE_SORTS.filter((sort) => sort !== 'relevance' || state.q || interests?.terms.length);
+  const sortOptions = NOTICE_SORTS.filter((sort) => sort !== 'relevance' || hasSearchText(state));
 
   const detailLinkFor = (id: number) => {
     const next = new URLSearchParams(params);
@@ -176,6 +174,10 @@ export function SearchScreen() {
       />
     );
   } else if (items.length === 0) {
+    const contractParams = toContractSearchParams({
+      ...DEFAULT_CONTRACT_SEARCH_STATE, q: state.q, terms: state.terms, termsMode: state.termsMode,
+    });
+    contractParams.set('sphere', sphere);
     content = (
       <EmptyState
         icon={SearchX}
@@ -188,9 +190,7 @@ export function SearchScreen() {
                 Limpar filtros
               </Button>
             )}
-            <Link to={`/contratos?${new URLSearchParams(useInterests ? { sphere } : {
-              sphere, [SEARCH_SCOPE_PARAM]: 'todos', q: state.q, modo: state.termsMode.toLowerCase(),
-            })}`} className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Procurar em Contratos</Link>
+            <Link to={`/contratos?${contractParams}`} className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Procurar em Contratos</Link>
             <button type="button" className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300"
               onClick={() => {
                 const field = document.getElementById('tenders-local-search');
@@ -215,17 +215,12 @@ export function SearchScreen() {
   return (
     <section className="flex flex-col">
       <PageHeader title="Editais" subtitle={newInMySearches ? 'Editais novos nas suas buscas salvas.' : 'Encontre oportunidades e acompanhe as etapas em Meus editais.'}
-        action={newInMySearches ? <Link to={`/buscar?sphere=${sphere}&${SEARCH_SCOPE_PARAM}=todos`} className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver todos os editais</Link> : undefined} />
+        action={newInMySearches ? <Link to={`/buscar?sphere=${sphere}`} className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver todos os editais</Link> : undefined} />
       <TenderSearchForm
-        key={JSON.stringify([account, useInterests, state.q, state.termsMode, state.savedSearchId, newInMySearches])}
+        key={JSON.stringify([account, state.q, state.terms, state.termsMode, state.savedSearchId, newInMySearches])}
         label="Buscar editais por palavras-chave ou abrir um CNPJ"
-        appliedTerms={useInterests ? interests?.terms : undefined}
-        appliedText={useInterests ? undefined : state.q}
-        appliedTermsMode={state.termsMode}
-        onSearch={(q, termsMode, personal, hasInterests) => {
-          const next = withFilters(state, { q, termsMode, savedSearchId: null });
-          applyState(hasInterests ? { ...next, sort: state.sort } : next, personal);
-        }}
+        applied={state}
+        onSearch={(search) => applyState(withFilters(state, { ...search, savedSearchId: null }))}
       />
 
       <div className="mt-2 flex justify-end lg:hidden">

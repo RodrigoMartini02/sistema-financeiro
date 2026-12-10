@@ -1,10 +1,10 @@
-import { CONTRACT_SORTS, GOVERNMENT_SPHERE_IDS, type ContractSort, type SearchTermsMode } from '../types';
+import { CONTRACT_SORTS, GOVERNMENT_SPHERE_IDS, type ContractSort } from '../types';
 import { onlyDigits } from '@ui/utils/brazilDocuments';
 import { isCnpjFormat } from './cnpj';
 import { addDaysToIsoDate } from './dates';
 import { TERMS_MODE_LABELS, dateRangeLabel, formatCnpj, valueRangeLabel } from './labels';
 import { decimalToReais } from './money';
-import { usesSearchInterests } from './searchKeywords';
+import { hasSearchText, uniqueSearchKeywords, type SearchText } from './searchKeywords';
 import {
   MAX_PURCHASE_YEAR,
   MIN_PURCHASE_YEAR,
@@ -33,9 +33,7 @@ export const CONTRACT_VIGENCY_LABELS: Record<ContractVigency, string> = {
   encerrados: 'Encerrados',
 };
 
-export interface ContractSearchState {
-  q: string;
-  termsMode: SearchTermsMode;
+export interface ContractSearchState extends SearchText {
   states: string[];
   municipalityCodes: string[];
   agencyCnpjs: string[];
@@ -68,6 +66,7 @@ export interface ContractSearchState {
 
 export const DEFAULT_CONTRACT_SEARCH_STATE: ContractSearchState = {
   q: '',
+  terms: [],
   termsMode: 'E',
   states: [],
   municipalityCodes: [],
@@ -102,6 +101,7 @@ function defaultVigency(savedSearchId: number | null, favoritesOnly: boolean): C
 /** Parâmetros da URL de "Contratos a vencer", em português como os de Editais. */
 export const CONTRACT_URL_PARAMS = {
   q: 'q',
+  term: 'termo',
   termsMode: 'modo',
   state: 'uf',
   municipality: 'municipio',
@@ -128,10 +128,6 @@ export const CONTRACT_URL_PARAMS = {
 /** Contrato aberto no painel lateral da tela. */
 export const CONTRACT_URL_PARAM = 'contrato';
 
-export function usesContractInterests(params: URLSearchParams, supplierCnpj?: string): boolean {
-  return !supplierCnpj && !params.has('encerrados') && usesSearchInterests(params, Object.values(CONTRACT_URL_PARAMS));
-}
-
 const SORT_URL_VALUES: Record<ContractSort, string> = {
   expiryAsc: 'vencimento',
   publishedDesc: 'recentes',
@@ -152,7 +148,7 @@ function sortFor(sort: ContractSort, hasTerms: boolean, vigency: ContractVigency
 }
 
 /** URL → estado. Valor inválido ou repetido fica de fora; os padrões preenchem o resto. */
-export function parseContractSearchParams(params: URLSearchParams, supplierCnpj?: string): ContractSearchState {
+export function parseContractSearchParams(params: URLSearchParams): ContractSearchState {
   const P = CONTRACT_URL_PARAMS;
   const savedSearchId = positiveInt(params.get(P.savedSearch));
   const [publishedFrom, publishedTo] = datePair(dateParam(params.get(P.publishedFrom)), dateParam(params.get(P.publishedTo)));
@@ -170,6 +166,7 @@ export function parseContractSearchParams(params: URLSearchParams, supplierCnpj?
       ? {}
       : {
           q: (params.get(P.q) ?? '').trim(),
+          terms: uniqueSearchKeywords(params.getAll(P.term)),
           termsMode: params.get(P.termsMode)?.toUpperCase() === 'OU' ? ('OU' as const) : ('E' as const),
           states: uniqueValid(params.getAll(P.state), (value) => value.toUpperCase(), (value) => STATE_PATTERN.test(value)),
           municipalityCodes: uniqueValid(params.getAll(P.municipality), (value) => value, (value) => MUNICIPALITY_PATTERN.test(value)),
@@ -196,7 +193,7 @@ export function parseContractSearchParams(params: URLSearchParams, supplierCnpj?
     contractYear: contractYearParam(params.get(P.contractYear)),
     savedSearchId,
   };
-  return { ...state, sort: sortFor(sort, Boolean(state.q) || usesContractInterests(params, supplierCnpj), vigency) };
+  return { ...state, sort: sortFor(sort, hasSearchText(state), vigency) };
 }
 
 /** Estado → URL, sem os valores padrão. */
@@ -205,6 +202,7 @@ export function toContractSearchParams(state: ContractSearchState): URLSearchPar
   const params = new URLSearchParams();
   const q = state.q.trim();
   if (q) params.set(P.q, q);
+  state.terms.forEach((term) => params.append(P.term, term));
   if (state.termsMode !== 'E') params.set(P.termsMode, state.termsMode.toLowerCase());
   state.states.forEach((value) => params.append(P.state, value));
   state.municipalityCodes.forEach((value) => params.append(P.municipality, value));
@@ -236,10 +234,9 @@ export function toContractApiQuery(state: ContractSearchState): string {
     params.set('savedSearchId', String(state.savedSearchId));
   } else {
     const q = state.q.trim();
-    if (q) {
-      params.set('q', q);
-      params.set('termsMode', state.termsMode);
-    }
+    if (q) params.set('q', q);
+    state.terms.forEach((term) => params.append('term', term));
+    if (hasSearchText(state)) params.set('termsMode', state.termsMode);
     state.states.forEach((value) => params.append('state', value));
     state.municipalityCodes.forEach((value) => params.append('municipalityCode', value));
     state.agencyCnpjs.forEach((value) => params.append('agencyCnpj', value));
@@ -278,8 +275,7 @@ export function withContractFilters(state: ContractSearchState, changes: Partial
   if (next.vigency !== state.vigency && followsDefault) {
     next.sort = defaultContractSort(next.vigency);
   }
-  const keepsInterestSort = state.sort === 'relevance' && !state.q && changes.q === undefined;
-  return { ...next, sort: sortFor(next.sort, Boolean(next.q.trim()) || keepsInterestSort, next.vigency) };
+  return { ...next, sort: sortFor(next.sort, hasSearchText(next), next.vigency) };
 }
 
 /** "Limpar tudo": filtros e busca salva saem; a ordenação fica. */
@@ -368,9 +364,10 @@ export function contractFilterChips(state: ContractSearchState, lookups: Contrac
     add('savedSearch', `Busca salva: ${name}`, { savedSearchId: null });
   }
   const q = state.q.trim();
-  if (q) {
+  if (hasSearchText(state)) {
     const mode = state.termsMode === 'OU' ? ` (${TERMS_MODE_LABELS.OU.toLowerCase()})` : '';
-    add('q', `Busca: "${q}"${mode}`, { q: '', termsMode: 'E' });
+    const text = state.terms.length > 0 ? 'Busca por palavras-chave' : `Busca: "${q}"${mode}`;
+    add('q', text, { q: '', terms: [], termsMode: 'E' });
   }
   if (state.number) {
     add('number', `Número: ${state.number}`, { number: '' });

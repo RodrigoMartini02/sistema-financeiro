@@ -8,7 +8,7 @@ import { tendersQueryKeys } from '../services/queryKeys';
 import { ContractsScreen } from './ContractsScreen';
 import { SearchScreen } from './SearchScreen';
 
-test('Editais e Contratos exibem o campo Buscar com a mesma lista de palavras-chave', (context) => {
+test('Editais e Contratos exibem as etiquetas explícitas e abrem sem aplicar palavras salvas', (context) => {
   // O runner TSX usa o runtime JSX clássico nos componentes importados de packages/ui.
   const previousReact = Object.getOwnPropertyDescriptor(globalThis, 'React');
   Object.defineProperty(globalThis, 'React', { configurable: true, value: React });
@@ -18,21 +18,23 @@ test('Editais e Contratos exibem o campo Buscar com a mesma lista de palavras-ch
     else Reflect.deleteProperty(globalThis, 'React');
     client.clear();
   });
-  client.setQueryData(tendersQueryKeys.noticeInterests(null), {
+  client.setQueryData(tendersQueryKeys.noticeInterests(null, null), {
     terms: ['software', 'gestão escolar', 'GESTAO ESCOLAR'], updatedAt: '2026-12-10T12:00:00Z',
   });
 
   const { createElement } = React;
   for (const [path, screen] of [['/buscar', createElement(SearchScreen)], ['/contratos', createElement(ContractsScreen)]] as const) {
-    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client },
-      createElement(MemoryRouter, { initialEntries: [path] },
+    const render = (entry: string) => renderToStaticMarkup(createElement(QueryClientProvider, { client },
+      createElement(MemoryRouter, { initialEntries: [entry] },
         createElement(Routes, {},
           createElement(Route, { element: createElement(Outlet, { context: 'M' }) }, createElement(Route, { path, element: screen }))))));
-    assert.equal([...html.matchAll(/type="search"/g)].length, 1, path);
-    assert.match(html, /type="submit"[^>]*>Buscar<\/button>/);
-    assert.match(html, /aria-label="Remover software"/);
-    assert.match(html, /aria-label="Remover gestão escolar"/);
-    assert.doesNotMatch(html, /Remover GESTAO ESCOLAR/);
-    assert.doesNotMatch(html, /Palavras-chave do meu ramo|Nova palavra-chave|Todas as palavras|Qualquer palavra/);
+    const initial = render(path);
+    assert.equal([...initial.matchAll(/type="search"/g)].length, 1, path);
+    assert.match(initial, /type="submit"[^>]*>Buscar<\/button>/);
+    assert.match(initial, /Palavras salvas/);
+    assert.doesNotMatch(initial, /aria-label="Remover |meu ramo/i);
+    const explicit = render(`${path}?termo=gest%C3%A3o+escolar&modo=ou`);
+    assert.match(explicit, /aria-label="Remover gestão escolar"/);
+    assert.doesNotMatch(explicit, /Remover software|Remover GESTAO ESCOLAR/);
   }
 });

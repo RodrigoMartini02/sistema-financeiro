@@ -39,13 +39,12 @@ import {
   parseContractSearchParams,
   toContractApiQuery,
   toContractSearchParams,
-  usesContractInterests,
   withContractFilters,
   type ContractSearchState,
 } from '../utils/contractFilters';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import { selectedTenderAccount } from '../services/session';
-import { readContextSearchKeywords, SEARCH_SCOPE_PARAM, withSearchInterests } from '../utils/searchKeywords';
+import { hasSearchText, readQuotedKeywords } from '../utils/searchKeywords';
 import { contractKeyFromParam } from '../utils/contractKey';
 import { setListPaging } from '../utils/listPaging';
 import { CONTRACT_SORT_LABELS } from '../utils/labels';
@@ -67,18 +66,16 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   const location = useLocation();
   const navigate = useNavigate();
   const account = selectedTenderAccount();
-  const useInterests = usesContractInterests(params, supplierCnpj);
   const paramsText = params.toString();
   const state = useMemo(() => {
-    const parsed = parseContractSearchParams(new URLSearchParams(paramsText), supplierCnpj);
+    const parsed = parseContractSearchParams(new URLSearchParams(paramsText));
     return { ...parsed, spheres: [], supplierCnpjs: supplierCnpj ? [supplierCnpj] : parsed.supplierCnpjs };
   }, [paramsText, supplierCnpj]);
-  const contextKeywords = useMemo(() => supplierCnpj ? readContextSearchKeywords(state.q, state.termsMode) : undefined,
-    [supplierCnpj, state.q, state.termsMode]);
+  const legacyKeywords = supplierCnpj && state.terms.length === 0 ? readQuotedKeywords(state.q, state.termsMode) : undefined;
   const todayIso = getBrasiliaTodayIso();
   const dates = contractVigencyDates(state, todayIso);
   const apiQuery = queryWithCatalogSphere(toContractApiQuery({ ...state, ...dates }), sphere);
-  const searchQuery = new URLSearchParams(useInterests ? withSearchInterests(apiQuery) : apiQuery);
+  const searchQuery = new URLSearchParams(apiQuery);
   if (!state.contractTypes.length && !state.favoritesOnly) searchQuery.set('excludeCommitments', 'true');
   const contractKey = contractKeyFromParam(params.get(CONTRACT_URL_PARAM));
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -91,18 +88,17 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     queryFn: fetchContractSavedSearches,
     enabled: state.savedSearchId !== null,
   });
-  const { result: results, data, showingLastResult, interests, page, perPage, hasNext, changePaging } = useSearchListPage(
+  const { result: results, data, showingLastResult, page, perPage, hasNext, changePaging } = useSearchListPage(
     searchQuery.toString(), tendersQueryKeys.contractList, fetchContracts, dates !== null,
   );
   useFirstContentMark(results.isSuccess && !results.isPlaceholderData && dates !== null);
-  const applyState = useCallback((next: ContractSearchState, personal = useInterests) => {
+  const applyState = useCallback((next: ContractSearchState) => {
     const nextParams = toContractSearchParams(next);
     nextParams.set('sphere', sphere);
     setListPaging(nextParams, { page: 1, perPage });
     if (supplierCnpj) nextParams.set('aba', 'contratos');
-    else nextParams.set(SEARCH_SCOPE_PARAM, personal ? 'ramo' : 'todos');
     setParams(nextParams);
-  }, [setParams, sphere, supplierCnpj, perPage, useInterests]);
+  }, [setParams, sphere, supplierCnpj, perPage]);
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const closeContract = useCallback(() => {
     if ((location.state as ContractDrawerNavigation | null)?.contractDrawer) {
@@ -119,7 +115,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     savedSearchName: (id) => savedSearches.data?.find((search) => search.id === id)?.name,
   });
   const items = data?.items ?? [];
-  const sortOptions = CONTRACT_SORTS.filter((sort) => sort !== 'relevance' || state.q || interests?.terms.length);
+  const sortOptions = CONTRACT_SORTS.filter((sort) => sort !== 'relevance' || hasSearchText(state));
 
   const detailLinkFor = (key: string) => {
     const next = new URLSearchParams(params);
@@ -236,16 +232,10 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     <section className="flex flex-col">
       {!supplierCnpj && <PageHeader title="Contratos" subtitle="Consulte vigências e monitore os contratos de interesse." />}
       <TenderSearchForm
-        key={JSON.stringify([account, supplierCnpj, useInterests, state.q, state.termsMode, state.savedSearchId])}
+        key={JSON.stringify([account, supplierCnpj, state.q, state.terms, state.termsMode, state.savedSearchId])}
         label="Buscar contratos por palavras-chave ou abrir um CNPJ"
-        contextual={Boolean(supplierCnpj)}
-        appliedTerms={useInterests ? interests?.terms : contextKeywords}
-        appliedText={useInterests || contextKeywords ? undefined : state.q}
-        appliedTermsMode={state.termsMode}
-        onSearch={(q, termsMode, personal, hasInterests) => {
-          const next = withContractFilters(state, { q, termsMode, savedSearchId: null });
-          applyState(hasInterests ? { ...next, sort: state.sort } : next, personal);
-        }}
+        applied={legacyKeywords ? { q: '', terms: legacyKeywords, termsMode: state.termsMode } : state}
+        onSearch={(search) => applyState(withContractFilters(state, { ...search, savedSearchId: null }))}
       />
 
       <div className="mt-2 flex justify-end lg:hidden">

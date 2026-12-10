@@ -15,27 +15,24 @@ import {
   purchaseYearOptions,
   toApiQuery,
   toSearchParams,
-  usesNoticeInterests,
   withFilters,
   withMinimumDeadline,
   type SearchState,
 } from './searchFilters';
-import { withSearchInterests } from './searchKeywords';
-
-test('o recorte do ramo acompanha a entrada e os filtros escolhidos, e cede a links explícitos', () => {
-  for (const query of ['', 'sphere=M&pagina=2&edital=7', 'recorte=ramo&uf=SP']) {
-    assert.equal(usesNoticeInterests(new URLSearchParams(query)), true, query);
-  }
-  for (const query of ['recorte=todos&uf=SP', 'abertos=1', 'recorte=ramo&q=software', 'recorte=ramo&busca=7', 'minhasBuscas=1']) {
-    assert.equal(usesNoticeInterests(new URLSearchParams(query)), false, query);
-  }
-  const api = new URLSearchParams(withSearchInterests('state=SP&state=MG'));
-  assert.equal(api.get('myInterests'), 'true');
-  assert.deepEqual(api.getAll('state'), ['SP', 'MG']);
+test('links antigos de Editais usam a lista geral ou os critérios explícitos do endereço', () => {
+  const state = parseSearchParams(new URLSearchParams('recorte=ramo&uf=SP&ordem=relevancia'));
+  assert.deepEqual(state.terms, []);
+  assert.equal(state.sort, 'publishedDesc');
+  const api = new URLSearchParams(toApiQuery(state));
+  assert.equal(api.has('myInterests'), false);
+  assert.equal(api.get('state'), 'SP');
+  const explicit = parseSearchParams(new URLSearchParams('recorte=todos&q=software&modo=ou'));
+  assert.equal(new URLSearchParams(toApiQuery(explicit)).get('q'), 'software');
 });
 
 const FULL_STATE: SearchState = {
   q: 'software "licença de uso" -obra',
+  terms: [],
   termsMode: 'OU',
   states: ['SP', 'RJ'],
   municipalityCodes: ['3509502'],

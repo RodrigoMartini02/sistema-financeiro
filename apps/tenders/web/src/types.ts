@@ -93,7 +93,6 @@ export interface ParsedQuery {
 
 export interface NoticeSearchResult extends Paginated<NoticeListItem> {
   parsedQuery: ParsedQuery;
-  interests?: NoticeInterests;
 }
 
 export interface NoticeInterests {
@@ -276,7 +275,6 @@ export interface ContractListItem {
 
 export interface ContractSearchResult extends Paginated<ContractListItem> {
   parsedQuery: ParsedQuery;
-  interests?: NoticeInterests;
   expiryCounts?: Array<{ days: number; count: number }>;
 }
 

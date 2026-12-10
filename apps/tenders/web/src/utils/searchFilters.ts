@@ -5,7 +5,6 @@ import {
   TRACKING_FILTER_NONE,
   TRACKING_FILTERS,
   type NoticeSort,
-  type SearchTermsMode,
   type TrackingFilter,
 } from '../types';
 import { onlyDigits } from '@ui/utils/brazilDocuments';
@@ -19,7 +18,7 @@ import {
   valueRangeLabel,
 } from './labels';
 import { decimalToReais, isDecimalValue } from './money';
-import { usesSearchInterests } from './searchKeywords';
+import { hasSearchText, uniqueSearchKeywords, type SearchText } from './searchKeywords';
 
 // Estado da tela Editais (escopo, seção 9.4). Mora na URL, para o link ser
 // compartilhável e o voltar do navegador funcionar; os valores padrão ficam
@@ -43,9 +42,7 @@ export const MAX_PURCHASE_YEAR = 2100;
 /** Anos da lista: do próximo até tantos anos atrás. */
 const PURCHASE_YEARS_BACK = 4;
 
-export interface SearchState {
-  q: string;
-  termsMode: SearchTermsMode;
+export interface SearchState extends SearchText {
   states: string[];
   municipalityCodes: string[];
   agencyCnpjs: string[];
@@ -81,6 +78,7 @@ export interface SearchState {
 
 export const DEFAULT_SEARCH_STATE: SearchState = {
   q: '',
+  terms: [],
   termsMode: 'E',
   states: [],
   municipalityCodes: [],
@@ -109,6 +107,7 @@ export const DEFAULT_SEARCH_STATE: SearchState = {
 /** Parâmetros da URL de Editais, em português como o `?edital=`. */
 export const SEARCH_URL_PARAMS = {
   q: 'q',
+  term: 'termo',
   termsMode: 'modo',
   state: 'uf',
   municipality: 'municipio',
@@ -136,10 +135,6 @@ export const SEARCH_URL_PARAMS = {
 
 /** Edital aberto no painel lateral de Editais. */
 export const NOTICE_URL_PARAM = 'edital';
-export function usesNoticeInterests(params: URLSearchParams): boolean {
-  return params.get('minhasBuscas') !== '1' && usesSearchInterests(params, Object.values(SEARCH_URL_PARAMS));
-}
-
 const SORT_URL_VALUES: Record<NoticeSort, string> = {
   closingAsc: 'prazo',
   publishedDesc: 'recentes',
@@ -227,6 +222,7 @@ export function parseSearchParams(params: URLSearchParams): SearchState {
       ? {}
       : {
           q: (params.get(P.q) ?? '').trim(),
+          terms: uniqueSearchKeywords(params.getAll(P.term)),
           termsMode: params.get(P.termsMode)?.toUpperCase() === 'OU' ? ('OU' as const) : ('E' as const),
           states: uniqueValid(params.getAll(P.state), (value) => value.toUpperCase(), (value) => STATE_PATTERN.test(value)),
           municipalityCodes: uniqueValid(params.getAll(P.municipality), (value) => value, (value) => MUNICIPALITY_PATTERN.test(value)),
@@ -266,7 +262,7 @@ export function parseSearchParams(params: URLSearchParams): SearchState {
     purchaseYear: purchaseYearParam(params.get(P.purchaseYear)),
     savedSearchId,
   };
-  return { ...state, sort: sortFor(sort, Boolean(state.q) || usesNoticeInterests(params), state.openOnly) };
+  return { ...state, sort: sortFor(sort, hasSearchText(state), state.openOnly) };
 }
 
 /** Estado → URL, sem os valores padrão. */
@@ -275,6 +271,7 @@ export function toSearchParams(state: SearchState): URLSearchParams {
   const params = new URLSearchParams();
   const q = state.q.trim();
   if (q) params.set(P.q, q);
+  state.terms.forEach((term) => params.append(P.term, term));
   if (state.termsMode !== 'E') params.set(P.termsMode, state.termsMode.toLowerCase());
   state.states.forEach((value) => params.append(P.state, value));
   state.municipalityCodes.forEach((value) => params.append(P.municipality, value));
@@ -310,10 +307,9 @@ export function toApiQuery(state: SearchState): string {
     params.set('savedSearchId', String(state.savedSearchId));
   } else {
     const q = state.q.trim();
-    if (q) {
-      params.set('q', q);
-      params.set('termsMode', state.termsMode);
-    }
+    if (q) params.set('q', q);
+    state.terms.forEach((term) => params.append('term', term));
+    if (hasSearchText(state)) params.set('termsMode', state.termsMode);
     state.states.forEach((value) => params.append('state', value));
     state.municipalityCodes.forEach((value) => params.append('municipalityCode', value));
     state.agencyCnpjs.forEach((value) => params.append('agencyCnpj', value));
@@ -355,8 +351,7 @@ export function favoritesApiQuery(): string {
  */
 export function withFilters(state: SearchState, changes: Partial<SearchState>): SearchState {
   const next = { ...state, ...changes };
-  const keepsInterestSort = state.sort === 'relevance' && !state.q && changes.q === undefined;
-  return { ...next, sort: sortFor(next.sort, Boolean(next.q.trim()) || keepsInterestSort, next.openOnly), situations: next.openOnly ? [] : next.situations };
+  return { ...next, sort: sortFor(next.sort, hasSearchText(next), next.openOnly), situations: next.openOnly ? [] : next.situations };
 }
 
 /** "Limpar tudo": filtros e busca salva saem; a ordenação fica. */
@@ -448,9 +443,10 @@ export function filterChips(state: SearchState, lookups: ChipLookups = {}): Filt
     add('savedSearch', `Busca salva: ${name}`, { savedSearchId: null });
   }
   const q = state.q.trim();
-  if (q) {
+  if (hasSearchText(state)) {
     const mode = state.termsMode === 'OU' ? ` (${TERMS_MODE_LABELS.OU.toLowerCase()})` : '';
-    add('q', `Busca: "${q}"${mode}`, { q: '', termsMode: 'E' });
+    const text = state.terms.length > 0 ? 'Busca por palavras-chave' : `Busca: "${q}"${mode}`;
+    add('q', text, { q: '', terms: [], termsMode: 'E' });
   }
   if (state.number) {
     add('number', `Número: ${state.number}`, { number: '' });

@@ -11,7 +11,7 @@ import type {
   TrackingInput,
   TrackingView,
 } from '../types';
-import { tendersRequest, tendersSummaryRequest } from './tendersApi';
+import { tendersListRequest, tendersRequest } from './tendersApi';
 import { withListRead } from '../utils/infiniteList';
 
 // Editais: busca, detalhe, arquivos do PNCP, acompanhamento, histórico
@@ -22,15 +22,19 @@ export function fetchNotices(apiQuery: string, signal?: AbortSignal): Promise<No
 export function fetchNotices(apiQuery: string, signal: AbortSignal, read: ListPart): Promise<DeferredTotal<NoticeSearchResult>>;
 export function fetchNotices(apiQuery: string, signal?: AbortSignal, read?: ListPart): Promise<DeferredTotal<NoticeSearchResult>> {
   const query = withListRead(apiQuery, read);
-  return tendersSummaryRequest<DeferredTotal<NoticeSearchResult>>(query ? `/notices?${query}` : '/notices', signal);
+  return tendersListRequest<DeferredTotal<NoticeSearchResult>>('/notices', query, signal);
 }
 
 export function fetchNotice(id: number): Promise<NoticeDetail> {
   return tendersRequest<NoticeDetail>(`/notices/${id}`);
 }
 
-export function replaceNoticeInterests(terms: string[]): Promise<NoticeInterests> {
-  return tendersRequest<NoticeInterests>('/notices/interests', { method: 'PUT', body: JSON.stringify({ terms }) });
+export function fetchNoticeInterests(signal: AbortSignal): Promise<NoticeInterests> {
+  return tendersRequest<NoticeInterests>('/notices/interests', { signal });
+}
+
+export function changeNoticeInterests(operation: 'add' | 'remove', terms: string[]): Promise<NoticeInterests> {
+  return tendersRequest<NoticeInterests>('/notices/interests', { method: 'PATCH', body: JSON.stringify({ operation, terms }) });
 }
 
 export function fetchNoticeFiles(id: number): Promise<NoticeDetailList<NoticeFile>> {

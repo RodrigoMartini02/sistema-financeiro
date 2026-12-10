@@ -16,7 +16,7 @@ export const tendersQueryKeys = {
   access: ['tenders', 'access'] as const,
   unreadNotificationsCount: ['tenders', 'notifications', 'count'] as const,
   notices: ['tenders', 'notices'] as const,
-  noticeInterests: (account: string | null) => ['tenders', 'notice-interests', account] as const,
+  noticeInterests: (account: string | null, userId: number | null) => ['tenders', 'notice-interests', account, userId] as const,
   noticeSearch: (apiQuery: string) => ['tenders', 'notices', 'search', apiQuery] as const,
   noticeListPages: ['tenders', 'notices', LIST_PAGE] as const,
   noticeList: (apiQuery: string) => ['tenders', 'notices', LIST_PAGE, apiQuery] as const,
