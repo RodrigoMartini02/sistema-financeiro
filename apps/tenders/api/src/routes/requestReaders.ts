@@ -6,7 +6,7 @@ import type { ContractSavedSearchInput } from '../services/contractSavedSearches
 import type { ContractCriteria, ContractSearchFilters } from '../services/contractSearch';
 import { numberGroupsOf, type NoticeCriteria, type NoticeSearchFilters } from '../services/noticeSearch';
 import type { SavedSearchInput } from '../services/savedSearches';
-import { normalizeTerms, parseSearchText } from '../services/searchText';
+import { MAX_TERMS, normalizeTerms, parseSearchText } from '../services/searchText';
 import { DEFAULT_PER_PAGE } from './validators';
 
 // Leitura dos pedidos já validados (formato) em objetos tipados, com as
@@ -74,15 +74,23 @@ export function readPagination(query: RequestValues, defaultPerPage = DEFAULT_PE
   };
 }
 
+function readSearchText(query: RequestValues, keywords: readonly string[]) {
+  const parsed = parseSearchText(typeof query['q'] === 'string' ? query['q'] : '');
+  const terms = normalizeTerms([...keywords, ...parsed.terms]);
+  if (terms.length > MAX_TERMS) {
+    throw new RequestInputError(`A busca aceita até ${MAX_TERMS} termos.`);
+  }
+  return { terms, excludedTerms: parsed.excludedTerms };
+}
+
 export interface NoticeSearchRequest {
   filters: NoticeSearchFilters;
   savedSearchId: number | null;
 }
 
 /** `GET /notices`: `q` vira termos, frases e exclusões (modo E por padrão), como na busca salva. */
-export function readNoticeSearchRequest(query: RequestValues): NoticeSearchRequest {
-  const text = typeof query['q'] === 'string' ? query['q'] : '';
-  const { terms, excludedTerms } = parseSearchText(text);
+export function readNoticeSearchRequest(query: RequestValues, keywords: readonly string[] = []): NoticeSearchRequest {
+  const { terms, excludedTerms } = readSearchText(query, keywords);
   const termsMode: SearchTermsMode = query['termsMode'] === 'OU' ? 'OU' : 'E';
   const minValue = moneyOrNull(query['minValue']);
   const maxValue = moneyOrNull(query['maxValue']);
@@ -167,9 +175,8 @@ export interface ContractSearchRequest {
 }
 
 /** `GET /contracts`: `q` vira termos, frases e exclusões (modo E por padrão), como nos editais. */
-export function readContractSearchRequest(query: RequestValues): ContractSearchRequest {
-  const text = typeof query['q'] === 'string' ? query['q'] : '';
-  const { terms, excludedTerms } = parseSearchText(text);
+export function readContractSearchRequest(query: RequestValues, keywords: readonly string[] = []): ContractSearchRequest {
+  const { terms, excludedTerms } = readSearchText(query, keywords);
   const minValue = moneyOrNull(query['minValue']);
   const maxValue = moneyOrNull(query['maxValue']);
   assertValueRange(minValue, maxValue);

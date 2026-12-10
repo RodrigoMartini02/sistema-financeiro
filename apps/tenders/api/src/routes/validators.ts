@@ -131,7 +131,6 @@ function sharedSearchQueryValidators(): ValidationChain[] {
   return [
     query('q').optional().isString().isLength({ max: MAX_SEARCH_TEXT_LENGTH }).withMessage(`Busca com até ${MAX_SEARCH_TEXT_LENGTH} caracteres`),
     query('termsMode').optional().isIn([...SEARCH_TERMS_MODES]).withMessage('Modo dos termos: E ou OU'),
-    booleanQuery('myInterests'),
     listQuery('state', isState, 'UF inválida', MAX_STATES, (item) => item.toUpperCase()),
     listQuery('municipalityCode', isMunicipalityCode, 'Município inválido (código IBGE com 7 dígitos)', MAX_MUNICIPALITIES),
     listQuery('agencyCnpj', isCnpjFormat, 'CNPJ do órgão inválido (14 dígitos)', MAX_AGENCIES, normalizeCnpj),
@@ -187,6 +186,8 @@ function termsBody(field: string, label: string, min = 0, required = min > 0): V
       .withMessage(`Cada item de ${label} deve ter de ${MIN_TERM_LENGTH} a ${MAX_TERM_LENGTH} caracteres`),
   ];
 }
+
+export const searchKeywordsValidators = termsBody('terms', 'palavras-chave', 1);
 
 export const noticeInterestsValidators: ValidationChain[] = [
   body('operation').isIn(['add', 'remove']).withMessage('Escolha adicionar ou remover palavras-chave'),

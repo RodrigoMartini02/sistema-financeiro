@@ -6,6 +6,9 @@ import jwt from 'jsonwebtoken';
 import { createTendersApp, type TendersAppDependencies } from './app';
 import type { TendersDb } from './collector/database';
 import type { ContractStoreAccess } from './contractStore/reader';
+import { openTestContractStore, sampleContract } from './contractStore/storeTestSupport';
+import { accountMembers, accounts, users } from './db/identity';
+import { tenderContractFavorites } from './db/schema';
 import { signTendersToken } from './services/authTokens';
 import { CompanyLookupUnavailableError, CompanyNotFoundError, type CompanyLookup } from './services/companyLookup';
 
@@ -63,6 +66,59 @@ test('API própria: health usa sua verificação de banco, sem depender de contr
   }
 });
 
+test('Contratos abre pela página publicada e pesquisa até 30 etiquetas explícitas no corpo', async () => {
+  type ContractListResponse = { data: { items: { contractObject: string }[]; hasNext: boolean; parsedQuery: { terms: string[] } } };
+  const store = await openTestContractStore(Array.from({ length: 31 }, (_, index) =>
+    sampleContract(index + 1, index === 0 ? { contractObject: 'Contratação de software' } : {})));
+  try {
+    const deps = dependencies();
+    const db = {
+      select: () => ({
+        from: (table: unknown) => {
+          if (table === users) return { where: () => ({ limit: async () => [{ status: 'ativo', type: 'titular' }] }) };
+          if (table === accountMembers) return { where: () => ({ limit: async () => [] }) };
+          if (table === accounts) return {
+            innerJoin: () => ({ where: () => ({ orderBy: async () => [{ id: 5, name: 'Conta', type: 'empresa', hasAccess: true }] }) }),
+          };
+          assert.equal(table, tenderContractFavorites);
+          return { where: async () => [] };
+        },
+      }),
+      execute: async () => ({ rows: [{ ord: '1', frases: [' software '], trecho: null }] }),
+    } as unknown as TendersDb;
+    deps.api.db = db;
+    deps.auth.db = db;
+    deps.api.contractStore = store.reader;
+    await withApi(deps, async (url) => {
+      const token = signTendersToken({ id: 1, document: null, type: 'titular' }, AUTH_CONFIG);
+      const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+      const path = `${url}/api/tenders/contracts`;
+      const filters = 'accountId=5&catalogSphere=M&includeClosed=true&excludeCommitments=true&sort=publishedDesc&read=page&perPage=30';
+      const general = await fetch(`${path}?${filters}`, { headers });
+      assert.equal(general.status, 200);
+      assert.match(general.headers.get('server-timing') ?? '', /\binitial_page;/);
+      assert.doesNotMatch(general.headers.get('server-timing') ?? '', /\bduckdb;/);
+      const { data: page } = await general.json() as ContractListResponse;
+      assert.equal(page.items.length, 30);
+      assert.equal(page.hasNext, true);
+      assert.deepEqual(page.parsedQuery.terms, []);
+
+      const terms = ['software', ...Array.from({ length: 29 }, (_, i) => '漢'.repeat(78) + String(i).padStart(2, '0'))];
+      const search = `${path}/search?${filters}&termsMode=OU`;
+      const filtered = await fetch(search, { method: 'POST', headers, body: JSON.stringify({ terms }) });
+      assert.equal(filtered.status, 200);
+      const { data: result } = await filtered.json() as ContractListResponse;
+      assert.deepEqual(result.parsedQuery.terms, terms);
+      assert.deepEqual(result.items.map((item) => item.contractObject), ['Contratação de software']);
+      assert.doesNotMatch(filtered.headers.get('server-timing') ?? '', /\binitial_page;/);
+      const invalid = await fetch(search, { method: 'POST', headers, body: JSON.stringify({ terms: [...terms, 'outro termo'] }) });
+      assert.equal(invalid.status, 400);
+    });
+  } finally {
+    await store.close();
+  }
+});
+
 test('API própria: auth e webhook públicos, demais rotas autenticadas e admin confere o papel atual', async () => {
   await withApi(dependencies(), async (url) => {
     assert.equal((await fetch(`${url}/api/tenders/auth/login`, {
@@ -74,6 +130,11 @@ test('API própria: auth e webhook públicos, demais rotas autenticadas e admin 
     assert.equal((await fetch(`${url}/api/tenders/notices/interests`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{"terms":[]}',
     })).status, 401);
+    for (const path of ['notices', 'contracts']) {
+      assert.equal((await fetch(`${url}/api/tenders/${path}/search`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"terms":["limpeza"]}',
+      })).status, 401);
+    }
     assert.equal((await fetch(`${url}/api/auth/login`, { method: 'POST' })).status, 404);
 
     const financeToken = jwt.sign({ id: 1 }, AUTH_CONFIG.jwtSecret);

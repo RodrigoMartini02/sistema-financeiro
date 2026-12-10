@@ -22,8 +22,8 @@ import { officialDocumentDownloadId, officialDocumentOrThrow, parseOfficialDocum
 import { findOwnSavedSearch, savedSearchCriteria } from '../services/savedSearches';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
-import { readBoolean, readCatalogSphere, readNoticeSearchRequest } from './requestReaders';
-import { idParam, noticeInterestsValidators, noticeSearchValidators, replaceNoticeInterestsValidators } from './validators';
+import { readCatalogSphere, readNoticeSearchRequest } from './requestReaders';
+import { idParam, noticeInterestsValidators, noticeSearchValidators, replaceNoticeInterestsValidators, searchKeywordsValidators } from './validators';
 
 // Editais (escopo, seção 8.1): busca, detalhe, itens e arquivos do PNCP,
 // acompanhamento da conta e histórico. A exportação saiu do módulo (plano da Fase 2).
@@ -38,43 +38,35 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
   // GET /api/tenders/notices?q=&termsMode=&state=&municipalityCode=&agencyCnpj=&modality=&minValue=&maxValue=
   //   &includeWithoutValue=&publishedFrom=&publishedTo=&closingFrom=&closingTo=&openOnly=&trackingStatus=
   //   &hideDiscarded=&favoritesOnly=&number=&purchaseYear=&savedSearchId=&sort=&page=&perPage=
-  router.get(
-    '/',
-    [...noticeSearchValidators, validate],
-    tenderRoute('Tender notice search failed:', 'Não foi possível buscar os editais agora.', async (req, res) => {
-      const requester = requesterOf(req);
-      const timing = tenderTiming(req);
-      const { filters, savedSearchId } = readNoticeSearchRequest(req.query);
-      const scope = readCatalogSphere(req.query) ?? (filters.favoritesOnly ? 'national' : deps.coverage);
-      const newInMySearches = req.query['newInMySearches'] === 'true';
-      const useInterests = readBoolean(req.query['myInterests'], false) && savedSearchId === null && !req.query['q'] && !newInMySearches;
-      const interests = useInterests ? await timing.measure('interests', () => readNoticeInterests(deps.db, requester)) : undefined;
-      let criteria = filters.criteria;
-      if (savedSearchId !== null) {
-        const saved = await timing.measure('saved_search', () => findOwnSavedSearch(deps.db, requester, savedSearchId));
-        criteria = savedSearchCriteria(saved);
-      } else if (interests?.terms.length) {
-        criteria = { ...criteria, terms: interests.terms, termsMode: 'OU' };
-      }
-      if (filters.sort === 'relevance' && criteria.terms.length === 0) {
-        if (!interests) throw new RequestInputError('Ordenar por relevância exige termos de busca.');
-        filters.sort = filters.openOnly ? 'closingAsc' : 'publishedDesc';
-      }
-      const search = searchNotices(deps.db, requester, {
-        ...filters, criteria, newInMySearches, expandPositiveTerms: savedSearchId === null && !newInMySearches,
+  const list = tenderRoute('Tender notice search failed:', 'Não foi possível buscar os editais agora.', async (req, res) => {
+    const requester = requesterOf(req);
+    const timing = tenderTiming(req);
+    const { filters, savedSearchId } = readNoticeSearchRequest(req.query, req.method === 'POST' ? req.body.terms : []);
+    const scope = readCatalogSphere(req.query) ?? (filters.favoritesOnly ? 'national' : deps.coverage);
+    const newInMySearches = req.query['newInMySearches'] === 'true';
+    let criteria = filters.criteria;
+    if (savedSearchId !== null) {
+      const saved = await timing.measure('saved_search', () => findOwnSavedSearch(deps.db, requester, savedSearchId));
+      criteria = savedSearchCriteria(saved);
+    }
+    if (filters.sort === 'relevance' && criteria.terms.length === 0) {
+      throw new RequestInputError('Ordenar por relevância exige termos de busca.');
+    }
+    const search = searchNotices(deps.db, requester, {
+      ...filters, criteria, newInMySearches, expandPositiveTerms: savedSearchId === null && !newInMySearches,
+    },
+      scope, timing.measure, listReadOf(req.query['read']));
+    const result = await (req.method === 'POST' ? search.catch(protectNoticeTerms) : search);
+    res.set('Server-Timing', timing.header('notices')).json({
+      success: true,
+      data: {
+        ...result,
+        parsedQuery: { terms: criteria.terms, excludedTerms: criteria.excludedTerms, termsMode: criteria.termsMode },
       },
-        scope, timing.measure, listReadOf(req.query['read']));
-      const result = await (interests ? search.catch(protectNoticeTerms) : search);
-      res.set('Server-Timing', timing.header('notices')).json({
-        success: true,
-        data: {
-          ...result,
-          ...(interests && { interests }),
-          parsedQuery: { terms: criteria.terms, excludedTerms: criteria.excludedTerms, termsMode: criteria.termsMode },
-        },
-      });
-    }),
-  );
+    });
+  });
+  router.get('/', [...noticeSearchValidators, validate], list);
+  router.post('/search', [...noticeSearchValidators, ...searchKeywordsValidators, validate], list);
 
   router.get('/interests',
     tenderRoute('Tender notice interests failed:', 'Não foi possível carregar as palavras-chave.', async (req, res) => {

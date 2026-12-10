@@ -28,6 +28,7 @@ const timedRequests = new WeakMap<Request, ReturnType<typeof createServerTiming>
 const timedPaths = new Set([
   '/api/tenders/auth/login', '/api/tenders/auth/google',
   '/api/tenders/access', '/api/tenders/dashboard', '/api/tenders/notices', '/api/tenders/contracts',
+  '/api/tenders/notices/search', '/api/tenders/contracts/search',
 ]);
 
 export const startTenderTiming: RequestHandler = (req, _res, next) => {
