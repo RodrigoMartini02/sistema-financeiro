@@ -1,8 +1,8 @@
 import { Fragment, useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import { AlertCircle, ArrowLeft, Loader2, RefreshCw } from 'lucide-react';
-import { createAuthAdapter } from '../../services/authService';
-import { saveProductSession } from '../../services/session';
-import { consumeGoogleAttempt, googleOAuthUrl, googleReturnSolution } from '../../utils/authNavigation';
+import { createAuthAdapter, type GoogleLoginReturn } from '../../services/authService';
+import { openProductSession } from '../../services/session';
+import { GOOGLE_RETURN_PATH, googleOAuthUrl } from '../../utils/authNavigation';
 import { COMPANY_CLASSIFICATION_OPTIONS, formatRegistrationDocument } from '../../utils/companyRegistration';
 import { Button } from '@ui/components/button';
 import { IsoDateField } from '@ui/components/DateField';
@@ -14,6 +14,14 @@ import { isValidCnpj } from '@ui/utils/brazilDocuments';
 import type { StoredSessionUser } from '@ui/auth/session';
 
 type Mode = 'login' | 'register' | 'forgot' | 'verify' | 'reset';
+
+interface LoginPageProps {
+  initialMode?: Mode;
+  initialError?: string;
+  googleCompletion?: GoogleLoginReturn['completion'];
+  tone?: 'dark' | 'light';
+  context?: 'tenders';
+}
 
 function GoogleButton({ loading, disabled, onClick, tenders }: { loading: boolean; disabled: boolean; onClick: () => void; tenders?: boolean }) {
   return (
@@ -49,16 +57,16 @@ function Divider() {
 }
 
 /** `context="tenders"`: login do módulo de Licitações, com título próprio; o cadastro já nasce com o teste do módulo. */
-export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { initialMode?: Mode; tone?: 'dark' | 'light'; context?: 'tenders' }) {
+export function LoginPage({ initialMode = 'login', initialError = '', googleCompletion, tone = 'dark', context }: LoginPageProps) {
   const isTendersLogin = context === 'tenders';
   const solution = isTendersLogin ? 'tenders' : 'finance';
   const auth = useMemo(() => createAuthAdapter(solution), [solution]);
-  const signInInProgress = useRef(false);
+  const signInInProgress = useRef(Boolean(googleCompletion));
   const isMounted = useRef(true);
   const [mode, setMode] = useState<Mode>(initialMode);
   const [loading, setLoading] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [googleLoading, setGoogleLoading] = useState(Boolean(googleCompletion));
+  const [error, setError] = useState(initialError);
   const [loginFieldErrors, setLoginFieldErrors] = useState({ document: '', password: '' });
   const [loginDocument, setLoginDocument] = useState('');
   const [success, setSuccess] = useState('');
@@ -88,9 +96,7 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
 
   const saveSession = useCallback((token: string, user: StoredSessionUser) => {
     if (!isMounted.current) return;
-    const destination = saveProductSession(solution, token, user);
-    performance.mark('site-session-ready');
-    window.location.assign(destination);
+    openProductSession(solution, token, user);
   }, [solution]);
 
   // Trocar PF↔PJ reformata o que já foi digitado (CPF tem 11 dígitos, CNPJ
@@ -100,51 +106,26 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
     setRegisterDocumento((atual) => formatRegistrationDocument(atual, novoTipo));
   };
 
-  // Handle Google OAuth callback (code in URL)
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get('code');
-    const state = params.get('state');
-    const googleError = params.get('error');
-    if ((!code && !googleError) || signInInProgress.current || googleReturnSolution(state) !== solution) return;
-
-    // Clear the code from URL without reloading
-    const url = new URL(window.location.href);
-    url.searchParams.delete('code');
-    url.searchParams.delete('state');
-    url.searchParams.delete('scope');
-    url.searchParams.delete('authuser');
-    url.searchParams.delete('prompt');
-    url.searchParams.delete('error');
-    url.searchParams.delete('error_description');
-    window.history.replaceState(window.history.state, '', url.toString());
-
-    if (!consumeGoogleAttempt(solution, state)) {
-      setError('Este retorno do Google não é mais válido. Comece a entrada novamente.');
-      return;
-    }
-    if (googleError) {
-      setError('A entrada com Google foi cancelada. Tente de novo quando quiser.');
-      return;
-    }
-    if (!code) return;
-
-    signInInProgress.current = true;
-    setGoogleLoading(true);
-    setError('');
-    performance.mark('site-google-return');
-    auth.googleLogin(code, `${window.location.origin}/index.html`)
-      .then(({ token, usuario }) => saveSession(token, usuario))
-      .catch((err) => {
-        signInInProgress.current = false;
-        setGoogleLoading(false);
-        setError(err instanceof Error ? err.message : 'Erro ao autenticar com Google');
-      });
-  }, [auth, saveSession, solution]);
+    if (!googleCompletion) return;
+    let active = true;
+    const showError = (message: string) => {
+      if (!active) return;
+      signInInProgress.current = false;
+      setGoogleLoading(false);
+      setError(message);
+    };
+    void googleCompletion.then((result) => {
+      if (!active) return;
+      if ('error' in result) showError(result.error);
+      else saveSession(result.session.token, result.session.usuario);
+    }).catch(() => showError('Não foi possível abrir sua sessão. Tente entrar novamente.'));
+    return () => { active = false; };
+  }, [googleCompletion, saveSession]);
 
   const handleGoogleClick = () => {
     if (loading || signInInProgress.current) return;
-    const redirectUri = `${window.location.origin}/index.html`;
+    const redirectUri = window.location.origin + GOOGLE_RETURN_PATH;
     try {
       const address = googleOAuthUrl(solution, redirectUri, import.meta.env.VITE_GOOGLE_CLIENT_ID as string);
       signInInProgress.current = true;
@@ -351,10 +332,10 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
               {loading ? 'Entrando...' : 'Entrar'}
             </Button>
             <div className={isTendersLogin ? 'tenders-auth-links tenders-auth-login-links' : 'flex items-center justify-between'}>
-              <button type="button" onClick={() => { setMode('register'); setError(''); }} className={loginLinkClass}>
+              <button type="button" disabled={loading || googleLoading} onClick={() => { setMode('register'); setError(''); }} className={loginLinkClass}>
                 Criar nova conta
               </button>
-              <button type="button" onClick={() => { setMode('forgot'); setError(''); }} className={`${loginLinkClass} ml-auto`}>
+              <button type="button" disabled={loading || googleLoading} onClick={() => { setMode('forgot'); setError(''); }} className={`${loginLinkClass} ml-auto`}>
                 Esqueci minha senha
               </button>
             </div>

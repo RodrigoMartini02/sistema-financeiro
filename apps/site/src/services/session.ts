@@ -17,3 +17,10 @@ export function saveProductSession(solution: SiteSolution, token: string, user: 
   session.setSession(token, user);
   return destinationAfterAuth(solution, session.consumeLoginOrigin());
 }
+
+export function openProductSession(solution: SiteSolution, token: string, user: StoredSessionUser, replace = false): void {
+  const destination = saveProductSession(solution, token, user);
+  performance.mark('site-session-ready');
+  if (replace) window.location.replace(destination);
+  else window.location.assign(destination);
+}

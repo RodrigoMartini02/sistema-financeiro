@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { AppProvider } from '@ui/context/AppContext';
 import { ConfirmProvider } from '@ui/context/ConfirmContext';
@@ -13,12 +13,14 @@ import { StorefrontPage } from '@finance/screens/public/storefront/StorefrontPag
 import { StorefrontCartPage } from '@finance/screens/public/storefront/StorefrontCartPage';
 import { StorefrontCheckoutPage } from '@finance/screens/public/storefront/StorefrontCheckoutPage';
 import { StorefrontOrderPage } from '@finance/screens/public/storefront/StorefrontOrderPage';
-import { PublicLayout } from './screens/public/components/PublicLayout';
+import { PublicLayout, type LoginRequest } from './screens/public/components/PublicLayout';
 import { PublicSeo } from './screens/public/components/PublicSeo';
 import { CookieBanner } from './components/CookieBanner';
 import { InstallPwaBanner } from './components/InstallPwaBanner';
 import { UpdatePwaBanner } from '@ui/pwa/UpdatePwaBanner';
 import { trackPageView } from '@finance/services/analyticsService';
+import type { GoogleLoginReturn } from './services/authService';
+import { openProductSession } from './services/session';
 
 /** Vitrine de uma loja (link novo ou antigo) e as páginas dela: são da empresa, não do FINGERENCE. */
 function isStorefrontPath(pathname: string): boolean {
@@ -44,7 +46,7 @@ function PublicPageTracker() {
   return null;
 }
 
-function PublicSite() {
+function PublicSite({ initialLogin }: { initialLogin?: LoginRequest }) {
   return (
     <BrowserRouter>
       <MarketingSiteOnly>
@@ -53,9 +55,8 @@ function PublicSite() {
       </MarketingSiteOnly>
       <Routes>
         {/* Site da empresa (plano .plans/site-novo.md), dentro da moldura comum. */}
-        <Route element={<PublicLayout />}>
+        <Route element={<PublicLayout initialLogin={initialLogin} />}>
           <Route path="/" element={<HomePage />} />
-          {/* A volta do login com Google chega em /index.html. */}
           <Route path="/index.html" element={<HomePage />} />
           <Route path="/financas" element={<FinancePage />} />
           <Route path="/licitacoes" element={<TendersPage />} />
@@ -80,16 +81,54 @@ function PublicSite() {
   );
 }
 
-/** Site da empresa e vitrines públicas: index.html e as páginas geradas por rota. */
-export function SiteApp() {
+function PublicSiteProviders({ initialLogin }: { initialLogin?: LoginRequest }) {
   return (
     <AppProvider>
       <ConfirmProvider>
         <FirstAccessGuideProvider>
-          <PublicSite />
+          <PublicSite initialLogin={initialLogin} />
           <UpdatePwaBanner />
         </FirstAccessGuideProvider>
       </ConfirmProvider>
     </AppProvider>
   );
+}
+
+function TendersGoogleReturn({ completion }: Pick<GoogleLoginReturn, 'completion'>) {
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    void completion.then((result) => {
+      if (!active) return;
+      if ('error' in result) {
+        setError(result.error);
+        return;
+      }
+      openProductSession('tenders', result.session.token, result.session.usuario, true);
+    }).catch(() => {
+      if (active) setError('Não foi possível abrir sua sessão. Tente entrar novamente.');
+    });
+    return () => { active = false; };
+  }, [completion]);
+
+  if (error) {
+    return <PublicSiteProviders initialLogin={{ solution: 'tenders', mode: 'login', initialError: error }} />;
+  }
+  return (
+    <main className="grid min-h-dvh place-items-center bg-[#f8fbfb] p-4 text-slate-950">
+      <p role="status" className="text-center text-sm font-medium">Concluindo entrada em Licitações…</p>
+    </main>
+  );
+}
+
+/** Site da empresa e vitrines públicas, incl. a entrada de cada produto. */
+export function SiteApp({ googleLogin }: { googleLogin: GoogleLoginReturn | null }) {
+  if (googleLogin?.solution === 'tenders') {
+    return <TendersGoogleReturn completion={googleLogin.completion} />;
+  }
+  const initialLogin = googleLogin
+    ? { solution: 'finance', mode: 'login', googleCompletion: googleLogin.completion } satisfies LoginRequest
+    : undefined;
+  return <PublicSiteProviders initialLogin={initialLogin} />;
 }

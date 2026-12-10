@@ -28,38 +28,44 @@ interface GoogleUserInfo {
 export function createGoogleProfileReader(env: NodeJS.ProcessEnv, fetchImpl: typeof fetch = fetch): GoogleProfileReader {
   return async (code, redirectUri) => {
     const signal = AbortSignal.timeout(10_000);
-    const tokenResponse = await fetchImpl(GOOGLE_TOKEN_ENDPOINT, {
-      method: 'POST',
-      signal,
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        code,
-        client_id: env['GOOGLE_CLIENT_ID'] ?? '',
-        client_secret: env['GOOGLE_CLIENT_SECRET'] ?? '',
-        redirect_uri: redirectUri,
-        grant_type: 'authorization_code',
-      }),
-    });
-    const tokenData = (await tokenResponse.json()) as GoogleTokenResponse;
-    if (tokenData.error || !tokenData.access_token) {
-      // A resposta remota pode repetir o código ou dados do pedido. O cliente
-      // recebe só a mensagem fixa; o corpo externo não entra em erro nem log.
-      throw new RequestInputError('Não foi possível autenticar com o Google. Tente entrar de novo.');
-    }
+    try {
+      const tokenResponse = await fetchImpl(GOOGLE_TOKEN_ENDPOINT, {
+        method: 'POST',
+        signal,
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code,
+          client_id: env['GOOGLE_CLIENT_ID'] ?? '',
+          client_secret: env['GOOGLE_CLIENT_SECRET'] ?? '',
+          redirect_uri: redirectUri,
+          grant_type: 'authorization_code',
+        }),
+      });
+      const tokenData = (await tokenResponse.json()) as GoogleTokenResponse;
+      if (tokenData.error || !tokenData.access_token) {
+        // O corpo externo pode repetir dados do pedido.
+        throw new RequestInputError('Não foi possível autenticar com o Google. Tente entrar de novo.');
+      }
 
-    const userInfoResponse = await fetchImpl(GOOGLE_USERINFO_ENDPOINT, {
-      signal,
-      headers: { Authorization: `Bearer ${tokenData.access_token}` },
-    });
-    const googleUser = (await userInfoResponse.json()) as GoogleUserInfo;
-    if (!googleUser.email) {
-      throw new RequestInputError('Não foi possível obter o e-mail da conta Google.');
-    }
-    // E-mail que o Google não confirmou não prova que a pessoa é dona dele.
-    if (googleUser.verified_email === false) {
-      throw new RequestInputError('O Google ainda não confirmou o e-mail desta conta. Confirme-o e tente de novo.');
-    }
+      const userInfoResponse = await fetchImpl(GOOGLE_USERINFO_ENDPOINT, {
+        signal,
+        headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      });
+      const googleUser = (await userInfoResponse.json()) as GoogleUserInfo;
+      if (!googleUser.email) {
+        throw new RequestInputError('Não foi possível obter o e-mail da conta Google.');
+      }
+      // E-mail que o Google não confirmou não prova que a pessoa é dona dele.
+      if (googleUser.verified_email === false) {
+        throw new RequestInputError('O Google ainda não confirmou o e-mail desta conta. Confirme-o e tente de novo.');
+      }
 
-    return { email: googleUser.email.toLowerCase(), googleId: googleUser.id ?? null };
+      return { email: googleUser.email.toLowerCase(), googleId: googleUser.id ?? null };
+    } catch (error) {
+      if (signal.aborted) {
+        throw new RequestInputError('O Google demorou para responder. Tente entrar com Google novamente.', 504);
+      }
+      throw error;
+    }
   };
 }

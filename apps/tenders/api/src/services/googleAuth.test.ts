@@ -52,6 +52,20 @@ test('Google: resposta sem token também é recusada', async () => {
   await assertRejectsWith(createGoogleProfileReader(ENV, fetchImpl)('codigo', 'https://site/login'), /^Não foi possível autenticar com o Google\. Tente entrar de novo\.$/);
 });
 
+test('Google: tempo esgotado na leitura do perfil retorna 504 com mensagem fixa', async (context) => {
+  const controller = new AbortController();
+  context.mock.method(AbortSignal, 'timeout', () => controller.signal);
+  const fetchImpl: typeof fetch = async (url, init) => {
+    if (String(url).endsWith('/token')) return Response.json({ access_token: 'test-token' });
+    controller.abort(new DOMException('internal provider detail', 'TimeoutError'));
+    init?.signal?.throwIfAborted();
+    throw new Error('Expected an aborted request');
+  };
+  await assert.rejects(createGoogleProfileReader(ENV, fetchImpl)('test-code', 'https://site/login'),
+    (error: unknown) => error instanceof RequestInputError && error.status === 504 &&
+      error.message === 'O Google demorou para responder. Tente entrar com Google novamente.');
+});
+
 test('Google: sem e-mail no perfil, ou com e-mail que o Google não confirmou, não entra', async () => {
   const withoutEmail = fakeFetch({ access_token: 't' }, { id: 'g-1' });
   await assertRejectsWith(createGoogleProfileReader(ENV, withoutEmail.fetchImpl)('c', 'https://site/login'), /obter o e-mail/);

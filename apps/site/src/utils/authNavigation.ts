@@ -3,6 +3,7 @@ import type { SiteSolution } from '../brand';
 export const LOGIN_REQUEST_PARAM = 'entrar';
 export const FINANCE_LOGIN_ADDRESS = `/financas/?${LOGIN_REQUEST_PARAM}=1`;
 export const TENDERS_LOGIN_ADDRESS = `/licitacoes/?${LOGIN_REQUEST_PARAM}=1`;
+export const GOOGLE_RETURN_PATH = '/index.html';
 
 const GOOGLE_STATE_BY_SOLUTION: Record<SiteSolution, string> = {
   finance: 'google-oauth:finance',
@@ -33,8 +34,29 @@ function readGoogleAttempt(storage: Storage) {
   }
 }
 
-export function googleReturnSolution(state: string | null, storage = sessionStorage): SiteSolution | null {
-  return solutionFromGoogleState(state) ?? solutionFromGoogleState(readGoogleAttempt(storage)?.state ?? null);
+export function googleReturnSolution(state: string | null, storage?: Storage): SiteSolution | null {
+  return solutionFromGoogleState(state) ?? solutionFromGoogleState(readGoogleAttempt(storage ?? sessionStorage)?.state ?? null);
+}
+
+/** Read and remove callback parameters before mounting the public site or its analytics. */
+export function takeGoogleCallback({ location, history }: Pick<Window, 'location' | 'history'>) {
+  const url = new URL(location.href);
+  if (url.pathname !== GOOGLE_RETURN_PATH) return null;
+
+  const params = url.searchParams;
+  const state = params.get('state');
+  if (!params.has('code') && !params.has('error') && !solutionFromGoogleState(state)) return null;
+
+  const callback = {
+    state,
+    code: params.get('code'),
+    error: params.get('error'),
+    redirectUri: url.origin + GOOGLE_RETURN_PATH,
+  };
+  url.search = '';
+  url.hash = '';
+  history.replaceState(history.state, '', url);
+  return callback;
 }
 
 export function consumeGoogleAttempt(solution: SiteSolution, state: string | null, storage = sessionStorage, now = Date.now()): boolean {

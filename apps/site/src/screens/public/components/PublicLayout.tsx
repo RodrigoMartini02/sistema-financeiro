@@ -1,25 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavigationType, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import type { SiteSolution } from '../../../brand';
+import type { GoogleLoginReturn } from '../../../services/authService';
 import { sessionForSolution } from '../../../services/session';
-import { googleReturnSolution, LOGIN_REQUEST_PARAM } from '../../../utils/authNavigation';
+import { LOGIN_REQUEST_PARAM } from '../../../utils/authNavigation';
 import { publicPageFor } from '../../../utils/publicPages';
 import { LoginModal } from './LoginModal';
 import { PublicSiteContext, type PublicSiteActions } from './publicSiteContext';
 import { SiteFooter } from './SiteFooter';
 import { SiteHeader } from './SiteHeader';
 
-interface LoginRequest {
+export interface LoginRequest {
   solution: SiteSolution;
   mode: 'login' | 'register';
-}
-
-/** O retorno do Google abre o formulário da solução indicada no state conhecido. */
-function googleLoginReturn(): LoginRequest | null {
-  const params = new URLSearchParams(window.location.search);
-  if (!params.has('code') && !params.has('error')) return null;
-  const solution = googleReturnSolution(params.get('state'));
-  return solution ? { solution, mode: 'login' } : null;
+  initialError?: string;
+  googleCompletion?: GoogleLoginReturn['completion'];
 }
 
 /**
@@ -55,11 +50,11 @@ function useScrollOnNavigate() {
  * Moldura do site: cabeçalho, rodapé e o login de cada solução (plano
  * .plans/site-novo.md). As vitrines ficam fora dela.
  */
-export function PublicLayout() {
+export function PublicLayout({ initialLogin }: { initialLogin?: LoginRequest }) {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const pageSolution = publicPageFor(pathname).solution;
-  const [login, setLogin] = useState<LoginRequest | null>(googleLoginReturn);
+  const [login, setLogin] = useState<LoginRequest | null>(initialLogin ?? null);
 
   const openLogin = useCallback((request: LoginRequest, preserveOrigin = false) => {
     if (request.solution === 'finance' && !preserveOrigin) {
@@ -108,6 +103,8 @@ export function PublicLayout() {
         isOpen={login !== null}
         solution={login?.solution ?? 'finance'}
         initialMode={login?.mode ?? 'login'}
+        initialError={login?.initialError}
+        googleCompletion={login?.googleCompletion}
         onClose={closeLogin}
       />
     </PublicSiteContext.Provider>

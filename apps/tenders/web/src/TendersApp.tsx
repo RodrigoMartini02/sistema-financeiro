@@ -48,6 +48,12 @@ export function TendersApp() {
   });
 
   useEffect(() => {
+    if (state === 'ready' && performance.getEntriesByName('tenders-access-ready').length === 0) {
+      performance.mark('tenders-access-ready');
+    }
+  }, [state]);
+
+  useEffect(() => {
     if (state !== 'login' || redirecting.current) return;
     redirecting.current = true;
     queryClient.clear();

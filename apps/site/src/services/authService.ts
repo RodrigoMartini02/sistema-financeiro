@@ -1,9 +1,17 @@
 import type { StoredSessionUser } from '@ui/auth/session';
 import type { SiteSolution } from '../brand';
+import { consumeGoogleAttempt, googleReturnSolution, takeGoogleCallback } from '../utils/authNavigation';
 
 interface SessionPayload {
   token: string;
   usuario: StoredSessionUser;
+}
+
+type GoogleLoginResult = { session: SessionPayload } | { error: string };
+
+export interface GoogleLoginReturn {
+  solution: SiteSolution;
+  completion: Promise<GoogleLoginResult>;
 }
 
 interface AuthEnvelope<T> {
@@ -64,7 +72,8 @@ async function postAuth<T>(
   options?: Pick<RequestInit, 'signal' | 'credentials'>,
 ): Promise<T> {
   const prefix = solution === 'tenders' ? '/tenders/auth' : '/auth';
-  const signal = action === 'login' || action === 'google' ? AbortSignal.timeout(20_000) : options?.signal;
+  const isSignIn = action === 'login' || action === 'google';
+  const signal = isSignIn ? AbortSignal.timeout(20_000) : options?.signal;
   try {
     const response = await fetch(`${authApiBase(solution, configuredBase)}${prefix}/${action}`, {
       method: 'POST',
@@ -76,6 +85,7 @@ async function postAuth<T>(
       if (signal?.aborted || !(error instanceof TypeError)) throw error;
       throw new Error('Não foi possível falar com o servidor. Tente novamente.');
     });
+    if (isSignIn) performance.mark('site-auth-response');
     const payload = await response.json().catch(() => {
       signal?.throwIfAborted();
       throw new Error('Não foi possível ler a resposta do servidor. Tente de novo em instantes.');
@@ -85,10 +95,50 @@ async function postAuth<T>(
     }
     return (payload.data ?? payload) as T;
   } catch (error) {
-    if ((action === 'login' || action === 'google') && signal?.aborted) {
+    if (isSignIn && signal?.aborted) {
       throw new Error('A autenticação demorou mais que o esperado. Tente entrar novamente.');
     }
     throw error;
+  }
+}
+
+/** Start the request once per document, outside React effects. The caller owns navigation. */
+export function startGoogleLoginReturn(): GoogleLoginReturn | null {
+  const callback = takeGoogleCallback(window);
+  if (!callback) return null;
+  let solution: SiteSolution | null;
+  try {
+    solution = googleReturnSolution(callback.state);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'SecurityError') return null;
+    throw error;
+  }
+  if (!solution) return null;
+
+  return { solution, completion: finishGoogleLogin(solution, callback) };
+}
+
+async function finishGoogleLogin(
+  solution: SiteSolution,
+  { state, code, error, redirectUri }: NonNullable<ReturnType<typeof takeGoogleCallback>>,
+): Promise<GoogleLoginResult> {
+  try {
+    if (!consumeGoogleAttempt(solution, state)) {
+      return { error: 'Este retorno do Google não é mais válido. Comece a entrada novamente.' };
+    }
+    if (error === 'access_denied') {
+      return { error: 'A entrada com Google foi cancelada. Tente de novo quando quiser.' };
+    }
+    if (error !== null || !code) {
+      return { error: 'Não foi possível concluir a entrada com Google. Tente novamente.' };
+    }
+    performance.mark('site-google-return');
+    const session = await createAuthAdapter(solution).googleLogin(code, redirectUri);
+    return { session };
+  } catch (error) {
+    return { error: error instanceof Error && !(error instanceof DOMException)
+      ? error.message
+      : 'Não foi possível entrar com Google. Tente novamente.' };
   }
 }
 

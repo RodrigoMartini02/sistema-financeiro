@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { createAuthAdapter, lookupRegistrationCompany, resolveAuthApiBase } from './authService';
+import { createAuthAdapter, lookupRegistrationCompany, resolveAuthApiBase, startGoogleLoginReturn } from './authService';
 import { saveProductSession, sessionForSolution } from './session';
+import { googleOAuthUrl } from '../utils/authNavigation';
 
 function memoryStorage(): Storage {
   const values = new Map<string, string>();
@@ -16,10 +17,17 @@ function memoryStorage(): Storage {
 }
 
 function browserForTest(context: TestContext) {
+  const location = new URL('http://localhost:5173/');
   const properties = {
     localStorage: memoryStorage(),
     sessionStorage: memoryStorage(),
-    window: { location: { hostname: 'localhost', port: '5173' } },
+    window: {
+      location,
+      history: {
+        state: null,
+        replaceState: (_state: unknown, _unused: string, url: URL) => { location.href = url.href; },
+      },
+    },
   };
   for (const [key, value] of Object.entries(properties)) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, key);
@@ -29,7 +37,40 @@ function browserForTest(context: TestContext) {
       else Reflect.deleteProperty(globalThis, key);
     });
   }
+  return location;
 }
+
+test('Google: limpa a URL antes da troca e só usa o código uma vez', async (context) => {
+  const location = browserForTest(context);
+  const redirectUri = location.origin + '/index.html';
+  const request = new URL(googleOAuthUrl('tenders', redirectUri, 'test-client'));
+  const callback = new URL(redirectUri);
+  callback.searchParams.set('code', 'test-code');
+  callback.searchParams.set('state', request.searchParams.get('state')!);
+  callback.searchParams.set('scope', 'openid email');
+  callback.searchParams.set('iss', 'https://accounts.google.com');
+  callback.hash = 'callback';
+  location.href = callback.href;
+
+  const fetchMock = context.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    assert.equal(location.href, redirectUri);
+    assert.equal(url, '/api/tenders/auth/google');
+    assert.deepEqual(JSON.parse(String(options.body)), { code: 'test-code', redirect_uri: redirectUri });
+    return Response.json({ success: true, data: { token: 'test-token', usuario: { id: 1 } } });
+  });
+
+  const first = startGoogleLoginReturn();
+  assert.equal(first?.solution, 'tenders');
+  assert.equal(startGoogleLoginReturn(), null);
+  assert.deepEqual(await first?.completion, { session: { token: 'test-token', usuario: { id: 1 } } });
+
+  location.href = callback.href;
+  const replay = startGoogleLoginReturn();
+  assert.equal(replay?.solution, 'tenders');
+  assert.deepEqual(await replay?.completion, { error: 'Este retorno do Google não é mais válido. Comece a entrada novamente.' });
+  assert.equal(location.href, redirectUri);
+  assert.equal(fetchMock.mock.callCount(), 1);
+});
 
 test('pré-preenchimento do cadastro envia somente o CNPJ e permite cancelar a consulta', async (context) => {
   browserForTest(context);

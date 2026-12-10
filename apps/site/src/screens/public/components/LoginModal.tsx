@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 import { useEffect, useLayoutEffect } from 'react';
 import { SOLUTION_NAMES, type SiteSolution } from '../../../brand';
+import type { GoogleLoginReturn } from '../../../services/authService';
 import { LoginPage } from '../LoginPage';
 import { keepDialogTabFocus } from './dialogKeyboard';
 
@@ -12,10 +13,12 @@ interface LoginModalProps {
   /** Solução do login: em Licitações, o título é o dela e o cadastro já nasce com o teste dela. */
   solution: SiteSolution;
   initialMode?: LoginModalMode;
+  initialError?: string;
+  googleCompletion?: GoogleLoginReturn['completion'];
 }
 
 /** Login e cadastro sobre o site, na solução da página. */
-export function LoginModal({ isOpen, onClose, solution, initialMode = 'login' }: LoginModalProps) {
+export function LoginModal({ isOpen, onClose, solution, initialMode = 'login', initialError, googleCompletion }: LoginModalProps) {
   const isTenders = solution === 'tenders';
 
   useLayoutEffect(() => {
@@ -76,7 +79,14 @@ export function LoginModal({ isOpen, onClose, solution, initialMode = 'login' }:
           </button>
         </div>
 
-        <LoginPage key={solution} initialMode={initialMode} tone="light" context={solution === 'tenders' ? 'tenders' : undefined} />
+        <LoginPage
+          key={solution}
+          initialMode={initialMode}
+          initialError={initialError}
+          googleCompletion={googleCompletion}
+          tone="light"
+          context={solution === 'tenders' ? 'tenders' : undefined}
+        />
       </div>
     </div>
   );
