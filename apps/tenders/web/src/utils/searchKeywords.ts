@@ -1,3 +1,4 @@
+import { normalizeSearchText } from '@ui/utils/text';
 import type { SearchTermsMode } from '../types';
 
 export const SEARCH_SCOPE_PARAM = 'recorte';
@@ -9,19 +10,34 @@ type SearchSubmission =
 
 const QUOTED_TEXT = /"(?:[^"]|"")*"/g;
 const EXCLUSION = /(?:^|[\s,])-(?=\S)/;
+const MAX_KEYWORDS = 30;
 
-export function formatSearchKeywords(terms: readonly string[]): string {
-  return terms.map((term) => /[",]/.test(term) || EXCLUSION.test(term)
-    ? `"${term.replace(/"/g, '""')}"`
-    : term).join(', ');
+export function uniqueSearchKeywords(values: readonly string[]): string[] {
+  const terms = new Map<string, string>();
+  for (const value of values) {
+    const term = value.trim().replace(/\s+/g, ' ');
+    const key = normalizeSearchText(term);
+    if (key && !terms.has(key)) terms.set(key, term);
+  }
+  return [...terms.values()];
 }
 
-export function formatContextSearch(q: string, termsMode: SearchTermsMode): string {
-  if (termsMode !== 'OU' || !/^"[^"]*"(?:\s+"[^"]*")*$/.test(q)) return q;
-  return formatSearchKeywords(Array.from(q.matchAll(/"([^"]*)"/g), ([, term]) => term));
+export function readContextSearchKeywords(q: string, termsMode: SearchTermsMode): string[] | undefined {
+  if (termsMode !== 'OU' || !/^"[^"]*"(?:\s+"[^"]*")*$/.test(q)) return undefined;
+  return Array.from(q.matchAll(/"([^"]*)"/g), ([, term]) => term);
 }
 
-export function parseSearchSubmission(text: string, contextual: boolean): SearchSubmission {
+function quotedQueryTerms(terms: readonly string[]): string {
+  return terms.map((term) => `"${term.replace(/"/g, ' ')}"`).join(' ');
+}
+
+function explicitQuery(q: string, termsMode: SearchTermsMode): SearchSubmission {
+  return q.length <= 500
+    ? { kind: 'query', q, termsMode }
+    : { kind: 'invalid', message: 'A busca aceita até 500 caracteres.' };
+}
+
+export function parseSearchSubmission(text: string, contextual: boolean, selectedTerms: readonly string[] = []): SearchSubmission {
   const query = text.trim();
   const unquoted = query.replace(QUOTED_TEXT, '"');
   if ((query.match(/"/g)?.length ?? 0) % 2 !== 0) {
@@ -29,35 +45,20 @@ export function parseSearchSubmission(text: string, contextual: boolean): Search
   }
   if (EXCLUSION.test(unquoted)) {
     const q = query.replace(/"(?:[^"]|"")*"|,/g, (match) => match === ',' ? ' ' : match);
-    return q.length <= 500
-      ? { kind: 'query', q, termsMode: 'E' }
-      : { kind: 'invalid', message: 'A busca aceita até 500 caracteres.' };
+    return selectedTerms.length > 0 ? explicitQuery(`${quotedQueryTerms(selectedTerms)} ${q}`, 'OU') : explicitQuery(q, 'E');
   }
 
   const entries = query.match(/(?:"(?:[^"]|"")*"|[^",])+/g) ?? [];
-  const terms: string[] = [];
-  const seen = new Set<string>();
-  for (const entry of entries) {
-    const trimmed = entry.trim();
-    const term = trimmed.replace(/^"((?:[^"]|"")*)"$/, '$1').replace(/""/g, '"').trim().replace(/\s+/g, ' ');
-    const folded = term.toLocaleLowerCase('pt-BR');
-    if (term && !seen.has(folded)) {
-      terms.push(term);
-      seen.add(folded);
-    }
-  }
-  if ((query && terms.length === 0) || terms.some((term) => term.length < 2 || term.length > 80)) {
+  const pending = uniqueSearchKeywords(entries.map((entry) => entry.trim().replace(/^"((?:[^"]|"")*)"$/, '$1').replace(/""/g, '"')));
+  if ((query && pending.length === 0) || pending.some((term) => term.length < 2 || term.length > 80)) {
     return { kind: 'invalid', message: 'Cada palavra-chave deve ter de 2 a 80 caracteres.' };
   }
-  if (terms.length > 30) {
-    return { kind: 'invalid', message: 'A busca aceita até 30 palavras-chave.' };
+  const terms = uniqueSearchKeywords([...selectedTerms, ...pending]);
+  if (terms.length > MAX_KEYWORDS) {
+    return { kind: 'invalid', message: `A busca aceita até ${MAX_KEYWORDS} palavras-chave.` };
   }
   if (!contextual) return { kind: 'keywords', terms };
-
-  const q = terms.map((term) => `"${term.replace(/"/g, ' ')}"`).join(' ');
-  return q.length <= 500
-    ? { kind: 'query', q, termsMode: 'OU' }
-    : { kind: 'invalid', message: 'A busca aceita até 500 caracteres.' };
+  return explicitQuery(quotedQueryTerms(terms), 'OU');
 }
 
 export function usesSearchInterests(params: URLSearchParams, filterParams: readonly string[]): boolean {

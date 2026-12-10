@@ -128,6 +128,11 @@
   padding-block: 0;
 }
 
+.tenders-controls div.tenders-tag-field.tenders-primary-search {
+  min-height: var(--control-h-lg);
+  padding-block: 2px;
+}
+
 .tenders-controls :is(.tenders-date-action, .ui-password-action) {
   position: absolute;
   inset-inline-end: 3px;

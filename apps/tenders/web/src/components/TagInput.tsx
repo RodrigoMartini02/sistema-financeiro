@@ -1,17 +1,15 @@
-import { useId, useState, type KeyboardEvent } from 'react';
-import { ArrowUpRight, X } from 'lucide-react';
+import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { ArrowUpRight, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 export type TagParseResult = { value: string } | { error: string };
 
-interface TagInputProps {
+interface TagInputBaseProps {
   id?: string;
   /** Nome do campo para leitores de tela. */
   label: string;
   values: string[];
   onChange: (values: string[]) => void;
-  /** Confere e normaliza o texto digitado antes de virar etiqueta. */
-  parse: (text: string) => TagParseResult;
   /** Como a etiqueta aparece (ex.: CNPJ com pontuação). */
   format?: (value: string) => string;
   /** Para onde a etiqueta leva (ex.: a página do CNPJ); sem endereço, a etiqueta fica só com o "x". */
@@ -19,14 +17,27 @@ interface TagInputProps {
   /** Texto do atalho de `linkFor`, para leitores de tela e dica ("Abrir a página do CNPJ"). */
   linkLabel?: string;
   placeholder?: string;
-  maxItems: number;
-  maxItemsMessage: string;
-  /** A vírgula também fecha a etiqueta (termos); CNPJ só no Enter. */
-  commaSeparates?: boolean;
   invalid?: boolean;
   disabled?: boolean;
   inputMode?: 'numeric';
 }
+
+type TagInputProps = TagInputBaseProps & (
+  | {
+      search?: undefined;
+      parse: (text: string) => TagParseResult;
+      maxItems: number;
+      maxItemsMessage: string;
+      commaSeparates?: boolean;
+    }
+  | {
+      search: { text: string; onChange: (text: string) => void; onEnter: () => void; error?: string };
+      parse?: never;
+      maxItems?: never;
+      maxItemsMessage?: never;
+      commaSeparates?: never;
+    }
+);
 
 /**
  * Lista de etiquetas (termos, CNPJs): Enter (ou vírgula) acrescenta, o "x"
@@ -38,6 +49,7 @@ export function TagInput({
   label,
   values,
   onChange,
+  search,
   parse,
   format = (value) => value,
   linkFor,
@@ -51,36 +63,40 @@ export function TagInput({
   inputMode,
 }: TagInputProps) {
   const generatedId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const inputText = search?.text ?? text;
+  const error = search ? search.error : localError;
 
-  const add = (): boolean => {
-    if (!text.trim()) return true;
+  const add = () => {
+    if (search || !text.trim()) return;
     const result = parse(text);
     if ('error' in result) {
-      setError(result.error);
-      return false;
+      setLocalError(result.error);
+      return;
     }
     const key = result.value.toLocaleLowerCase('pt-BR');
     if (!values.some((existing) => existing.toLocaleLowerCase('pt-BR') === key)) {
       if (values.length >= maxItems) {
-        setError(maxItemsMessage);
-        return false;
+        setLocalError(maxItemsMessage);
+        return;
       }
       onChange([...values, result.value]);
     }
     setText('');
-    setError(null);
-    return true;
+    setLocalError(null);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
     if (event.key === 'Enter' || (commaSeparates && event.key === ',')) {
       event.preventDefault();
-      add();
+      if (search) search.onEnter();
+      else add();
       return;
     }
-    if (event.key === 'Backspace' && text === '' && values.length > 0) {
+    if (event.key === 'Backspace' && inputText === '' && values.length > 0) {
       onChange(values.slice(0, -1));
     }
   };
@@ -93,10 +109,12 @@ export function TagInput({
           'tenders-tag-field flex min-h-8 flex-wrap items-center gap-1 rounded-[10px] border bg-white px-1.5 py-1 transition',
           'focus-within:border-[#0891b2] focus-within:ring-[3px] focus-within:ring-[rgba(8,145,178,0.12)]',
           'dark:bg-slate-700 dark:focus-within:border-brand-400',
+          search ? 'tenders-primary-search gap-x-2 px-3' : '',
           invalid || error ? 'border-red-400' : 'border-[#d8e0e8] dark:border-slate-600',
           disabled ? 'cursor-not-allowed opacity-50' : '',
         ].join(' ')}
       >
+        {search && <Search size={18} className="shrink-0 text-slate-400" aria-hidden="true" />}
         {values.map((value) => {
           const linkPath = linkFor?.(value) ?? null;
           return (
@@ -118,7 +136,10 @@ export function TagInput({
               <button
                 type="button"
                 disabled={disabled}
-                onClick={() => onChange(values.filter((item) => item !== value))}
+                onClick={() => {
+                  onChange(values.filter((item) => item !== value));
+                  if (search) inputRef.current?.focus();
+                }}
                 aria-label={`Remover ${format(value)}`}
                 className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-brand-600 hover:bg-brand-100 dark:text-brand-300 dark:hover:bg-brand-500/20"
               >
@@ -128,24 +149,27 @@ export function TagInput({
           );
         })}
         <input
+          ref={inputRef}
           id={id}
-          type="text"
+          type={search ? 'search' : 'text'}
+          enterKeyHint={search ? 'enter' : undefined}
           inputMode={inputMode}
-          value={text}
+          value={inputText}
           disabled={disabled}
           onChange={(event) => {
-            setText(event.target.value);
-            setError(null);
+            if (search) search.onChange(event.target.value);
+            else {
+              setText(event.target.value);
+              setLocalError(null);
+            }
           }}
           onKeyDown={handleKeyDown}
-          onBlur={() => {
-            add();
-          }}
+          onBlur={search ? undefined : add}
           aria-label={label}
           aria-invalid={invalid || Boolean(error) || undefined}
           aria-describedby={error ? errorId : undefined}
-          placeholder={values.length === 0 ? placeholder : undefined}
-          className="h-6 min-w-0 flex-1 bg-transparent px-1 text-[13px] font-medium text-[#0f172a] placeholder-[#9db0bb] outline-none dark:text-slate-100 dark:placeholder-slate-500"
+          placeholder={search || values.length === 0 ? placeholder : undefined}
+          className={`h-6 min-w-0 flex-1 bg-transparent px-1 text-[13px] font-medium text-[#0f172a] placeholder-[#9db0bb] outline-none dark:text-slate-100 dark:placeholder-slate-500${search ? ' basis-28' : ''}`}
         />
       </div>
       {error && (

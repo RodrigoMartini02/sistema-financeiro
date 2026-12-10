@@ -37,9 +37,13 @@ function nonBlank(terms: readonly string[]): string[] {
   return terms.filter((term) => term.trim() !== '');
 }
 
-export async function phraseContractCriteria(provider: SearchPhrasesProvider, criteria: ContractCriteria): Promise<PhrasedContractCriteria> {
+export async function phraseContractCriteria(
+  provider: SearchPhrasesProvider,
+  criteria: ContractCriteria,
+  positiveTermsProvider = provider,
+): Promise<PhrasedContractCriteria> {
   const [termPhrases, excludedPhrases] = await Promise.all([
-    provider.toPhrases(nonBlank(criteria.terms)),
+    positiveTermsProvider.toPhrases(nonBlank(criteria.terms)),
     provider.toPhrases(nonBlank(criteria.excludedTerms)),
   ]);
   return { criteria, termPhrases, excludedPhrases };

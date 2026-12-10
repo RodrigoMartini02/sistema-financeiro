@@ -13,6 +13,7 @@ import {
 } from '../domains';
 import { toBrasiliaIso } from './dates';
 import { ownNewSearchMatch } from './savedSearchMatches';
+import { interactiveTermForms } from './searchText';
 import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 import { pageLookahead, paginationTotals, type ListRead } from '../utils/listRead';
 
@@ -76,6 +77,7 @@ export interface NoticeSearchFilters {
   /** Só os favoritos de quem busca (migration 0078). */
   favoritesOnly: boolean;
   newInMySearches?: boolean;
+  expandPositiveTerms?: boolean;
   /** Grupos de dígitos do "Número, processo ou controle PNCP" (`numberGroupsOf`); vazio = sem filtro. */
   numberGroups: string[];
   /** Ano da compra no PNCP; null = qualquer ano. */
@@ -138,18 +140,26 @@ const BRASILIA_TIME_ZONE = 'America/Sao_Paulo';
 const HEADLINE_OPTIONS = 'StartSel=<<, StopSel=>>, MinWords=15, MaxWords=35, MaxFragments=2, FragmentDelimiter=" … "';
 
 /** Consulta de texto pelos termos (com singular e plural); NULL quando não há termos. */
-export function termsQuery(terms: string[], mode: SearchTermsMode): SQL {
+export function termsQuery(terms: string[], mode: SearchTermsMode, expandPositiveTerms = false): SQL {
   if (terms.length === 0) {
     return sql`NULL::tsquery`;
   }
-  return sql`licitacoes.fn_tsquery_termos(${sql.param(terms)}::text[], ${mode})`;
+  const postgresQuery = (group: string[], groupMode: SearchTermsMode) =>
+    sql`licitacoes.fn_tsquery_termos(${sql.param(group)}::text[], ${groupMode})`;
+  if (!expandPositiveTerms) return postgresQuery(terms, mode);
+
+  const groups = terms.map(interactiveTermForms);
+  if (groups.every((group) => group.length === 1)) return postgresQuery(terms, mode);
+  if (mode === 'OU') return postgresQuery([...new Set(groups.flat())], mode);
+  // Cada flexão é alternativa do mesmo termo, inclusive numa consulta em modo E.
+  return sql`(${sql.join(groups.map((group) => postgresQuery(group, 'OU')), sql` && `)})`;
 }
 
 /** Critérios da busca, pela mesma função do banco que a busca salva usa. */
-export function criteriaCondition(criteria: NoticeCriteria): SQL {
+export function criteriaCondition(criteria: NoticeCriteria, query = termsQuery(criteria.terms, criteria.termsMode)): SQL {
   return sql`licitacoes.fn_edital_atende_criterios(
     ${noticeRow},
-    ${termsQuery(criteria.terms, criteria.termsMode)},
+    ${query},
     ${termsQuery(criteria.excludedTerms, 'OU')},
     ${sql.param(criteria.states)}::bpchar[],
     ${sql.param(criteria.cityIbgeCodes)}::text[],
@@ -217,9 +227,9 @@ function favoriteOf(db: TendersDb, requester: SearchRequester): SQL {
   );
 }
 
-function filterConditions(filters: NoticeSearchFilters, favorite: SQL): SQL[] {
+function filterConditions(filters: NoticeSearchFilters, favorite: SQL, query: SQL): SQL[] {
   const tracking = accountTracking;
-  const conditions: SQL[] = [criteriaCondition(filters.criteria)];
+  const conditions: SQL[] = [criteriaCondition(filters.criteria, query)];
   if (filters.openOnly) {
     conditions.push(openCondition);
   }
@@ -307,9 +317,9 @@ export async function searchNotices(
   const tracking = accountTracking;
   const trackingOfAccount = and(eq(tracking.noticeId, searchedNotice.id), eq(tracking.accountId, requester.accountId));
   const favorite = favoriteOf(db, requester);
-  const where = and(noticeCoverageCondition(coverage, searchedNotice.governmentSphere), ...filterConditions(filters, favorite),
+  const consulta = termsQuery(filters.criteria.terms, filters.criteria.termsMode, filters.expandPositiveTerms);
+  const where = and(noticeCoverageCondition(coverage, searchedNotice.governmentSphere), ...filterConditions(filters, favorite, consulta),
     filters.newInMySearches ? ownNewSearchMatch({ ...requester, onlyActive: true }) : undefined);
-  const consulta = termsQuery(filters.criteria.terms, filters.criteria.termsMode);
   const excerpt =
     filters.criteria.terms.length > 0
       ? sql<string | null>`ts_headline('licitacoes.pt_unaccent', ${searchedNotice.procurementObject}, ${consulta}, ${HEADLINE_OPTIONS})`

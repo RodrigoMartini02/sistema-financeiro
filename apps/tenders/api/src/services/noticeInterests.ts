@@ -3,7 +3,7 @@ import type { TendersDb } from '../collector/database';
 import { tenderNoticeInterests } from '../db/schema';
 import { RequestInputError } from '../utils/requestInput';
 import type { SearchRequester } from './noticeSearch';
-import { MAX_TERMS, normalizeTerms } from './searchText';
+import { keywordComparisonKey, MAX_TERMS, normalizeTerms } from './searchText';
 
 const fields = { terms: tenderNoticeInterests.terms, updatedAt: tenderNoticeInterests.updatedAt };
 
@@ -22,9 +22,19 @@ function ownInterests({ accountId, userId }: SearchRequester) {
   return and(eq(tenderNoticeInterests.accountId, accountId), eq(tenderNoticeInterests.userId, userId));
 }
 
+function normalizeInterestTerms(terms: readonly string[]): string[] {
+  const seen = new Set<string>();
+  return normalizeTerms(terms).filter((term) => {
+    const key = keywordComparisonKey(term);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export async function readNoticeInterests(db: TendersDb, requester: SearchRequester) {
   const [row] = await db.select(fields).from(tenderNoticeInterests).where(ownInterests(requester)).catch(protectNoticeTerms);
-  return row ?? { terms: [], updatedAt: null };
+  return row ? { ...row, terms: normalizeInterestTerms(row.terms) } : { terms: [], updatedAt: null };
 }
 
 export async function changeNoticeInterests(
@@ -33,7 +43,7 @@ export async function changeNoticeInterests(
   operation: 'add' | 'remove' | 'replace',
   terms: readonly string[],
 ) {
-  const incoming = normalizeTerms(terms);
+  const incoming = normalizeInterestTerms(terms);
   return db.transaction(async (tx) => {
     // A chave única serializa gravações concorrentes da primeira preferência.
     await tx.insert(tenderNoticeInterests).values({ accountId: requester.accountId, userId: requester.userId }).onConflictDoNothing();
@@ -42,10 +52,10 @@ export async function changeNoticeInterests(
     if (!current) throw new Error('Preferência de Editais indisponível para alteração.');
     let next = incoming;
     if (operation === 'add') {
-      next = normalizeTerms([...current.terms, ...incoming]);
+      next = normalizeInterestTerms([...current.terms, ...incoming]);
     } else if (operation === 'remove') {
-      const removed = new Set(incoming.map((term) => term.toLocaleLowerCase('pt-BR')));
-      next = current.terms.filter((term) => !removed.has(term.toLocaleLowerCase('pt-BR')));
+      const removed = new Set(incoming.map(keywordComparisonKey));
+      next = normalizeInterestTerms(current.terms).filter((term) => !removed.has(keywordComparisonKey(term)));
     }
     if (next.length > MAX_TERMS) {
       throw new RequestInputError(`Você pode cadastrar até ${MAX_TERMS} palavras-chave.`);

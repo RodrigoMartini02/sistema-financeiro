@@ -66,6 +66,7 @@ export function contractRoutes(deps: TendersApiDeps): Router {
       const search = searchContracts({ ...deps, coverage }, requester, {
         ...filters, criteria, excludeCommitments: req.query['excludeCommitments'] === 'true',
         expiryCountsOnly: req.query['expiryCountsOnly'] === 'true',
+        expandPositiveTerms: savedSearchId === null && !useSavedTerms,
       }, timing.measure, listReadOf(req.query['read']));
       const result = await (interests ? search.catch(protectNoticeTerms) : search);
       res.set('Server-Timing', timing.header('contracts')).json({

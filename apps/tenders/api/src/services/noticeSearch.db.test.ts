@@ -73,6 +73,34 @@ describe('busca de editais (banco local)', { skip: databaseTestsSkipReason }, ()
     });
   });
 
+  test('Capivari de Baixo: o pregão de gestão tributária entra com as flexões no filtro de município', async () => {
+    await withRollback(async (tx) => {
+      const account = await createTestAccount(tx, 'busca-capivari');
+      const requester = requesterOf(account);
+      const token = uniqueToken();
+      const data = { state: 'SC', cityIbgeCode: '4203956', proposalClosesAt: '2026-12-09T08:00:00-03:00' };
+      const notice = await insertTestNotice(tx, {
+        ...data, purchaseNumber: 'PE 42', processNumber: '109/2026',
+        procurementObject: `Licenciamento de solução informatizada de gestão tributária municipal ${token}`,
+      });
+      await insertTestNotice(tx, { ...data, procurementObject: `Licenciamento de gestão ambiental ${token}` });
+
+      const common = { cityIbgeCodes: [data.cityIbgeCode], termsMode: 'E' } as const;
+      const filters = (term: string, expandPositiveTerms = true) => filtersFor(token, { openOnly: false, expandPositiveTerms }, {
+        cityIbgeCodes: [...common.cityIbgeCodes], terms: [token, term], termsMode: common.termsMode,
+      });
+      for (const term of ['tributario', 'tributário', 'tributaria', 'tributária', 'gestão tributário']) {
+        const page = await searchNotices(tx, requester, filters(term), undefined, async (_name, work) => work(), 'page');
+        assert.deepEqual(page.items.map(({ id }) => id), [notice], term);
+        assert.match(page.items[0]?.highlightedExcerpt ?? '', /<<tributária>>/);
+      }
+      const count = await searchNotices(tx, requester, filters('tributario'), undefined, async (_name, work) => work(), 'total');
+      assert.equal(count.total, 1);
+      assert.deepEqual(await idsOf(tx, requester, filters('tributário gestão')), []);
+      assert.deepEqual(await idsOf(tx, requester, filters('tributario', false)), []);
+    });
+  });
+
   test('UF, modalidade, órgão, município, valor e "incluir sem valor"', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'busca-filtros');

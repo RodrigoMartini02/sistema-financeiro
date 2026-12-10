@@ -80,6 +80,29 @@ describe('busca de contratos no armazém (banco local)', { skip: databaseTestsSk
     });
   });
 
+  test('Contratos reconhece as flexões de gestão tributária por termo no DuckDB', async () => {
+    await withRollback(async (tx) => {
+      const account = await createTestAccount(tx, 'contrato-flexoes');
+      const requester = requesterOf(account);
+      const selected = sampleContract(1, { contractObject: 'Sistema de gestão tributária municipal', expiresOn: FUTURE, cityIbgeCode: '4203956' });
+      const wrongCity = sampleContract(2, { contractObject: 'Sistema de gestão tributária municipal', expiresOn: FUTURE, cityIbgeCode: '4205407' });
+      const other = sampleContract(3, { contractObject: 'Sistema de gestão ambiental municipal', expiresOn: FUTURE, cityIbgeCode: '4203956' });
+      await withContracts(tx, [selected, wrongCity, other], async (context) => {
+        const filters = (term: string, expandPositiveTerms = true) => filtersFor({
+          terms: [term, 'municipal'], termsMode: 'E', cityIbgeCodes: ['4203956'],
+        }, { expandPositiveTerms });
+        for (const term of ['tributario', 'tributário', 'tributaria', 'tributária', 'gestão tributário']) {
+          const result = await searchContracts(context, requester, filters(term));
+          assert.equal(result.total, 1, term);
+          assert.deepEqual(result.items.map((item) => item.pncpControlNumber), [keyOf(selected)], term);
+          assert.match(result.items[0]?.highlightedExcerpt ?? '', /<<tributária>>/);
+        }
+        assert.deepEqual(await keysFor(context, requester, filters('tributário gestão')), []);
+        assert.deepEqual(await keysFor(context, requester, filters('tributario', false)), []);
+      });
+    });
+  });
+
   test('singular e plural: o termo acha as duas formas, como na busca dos editais', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'contrato-plural');

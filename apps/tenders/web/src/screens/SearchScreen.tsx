@@ -25,7 +25,7 @@ import { selectedTenderAccount } from '../services/session';
 import type { TendersApiError } from '../services/tendersApiError';
 import { NOTICE_SORTS, type NoticeListItem } from '../types';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
-import { formatSearchKeywords, SEARCH_SCOPE_PARAM, withSearchInterests } from '../utils/searchKeywords';
+import { SEARCH_SCOPE_PARAM, withSearchInterests } from '../utils/searchKeywords';
 import { formatIsoDate } from '../utils/dates';
 import { setListPaging } from '../utils/listPaging';
 import { NOTICE_SORT_LABELS } from '../utils/labels';
@@ -233,7 +233,9 @@ export function SearchScreen() {
       <TenderSearchForm
         key={JSON.stringify([account, useInterests, state.q, state.termsMode, state.savedSearchId, newInMySearches])}
         label="Buscar editais por palavras-chave ou abrir um CNPJ"
-        appliedText={useInterests ? interests && formatSearchKeywords(interests.terms) : state.q}
+        appliedTerms={useInterests ? interests?.terms : undefined}
+        appliedText={useInterests ? undefined : state.q}
+        appliedTermsMode={state.termsMode}
         onSearch={(q, termsMode, personal, hasInterests) => {
           const next = withFilters(state, { q, termsMode, savedSearchId: null });
           applyState(hasInterests ? { ...next, sort: state.sort } : next, personal);

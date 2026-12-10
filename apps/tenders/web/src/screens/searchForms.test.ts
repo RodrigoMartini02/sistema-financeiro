@@ -19,7 +19,7 @@ test('Editais e Contratos exibem o campo Buscar com a mesma lista de palavras-ch
     client.clear();
   });
   client.setQueryData(tendersQueryKeys.noticeInterests(null), {
-    terms: ['software', 'gestão escolar'], updatedAt: '2026-12-10T12:00:00Z',
+    terms: ['software', 'gestão escolar', 'GESTAO ESCOLAR'], updatedAt: '2026-12-10T12:00:00Z',
   });
 
   const { createElement } = React;
@@ -30,7 +30,9 @@ test('Editais e Contratos exibem o campo Buscar com a mesma lista de palavras-ch
           createElement(Route, { element: createElement(Outlet, { context: 'M' }) }, createElement(Route, { path, element: screen }))))));
     assert.equal([...html.matchAll(/type="search"/g)].length, 1, path);
     assert.match(html, /type="submit"[^>]*>Buscar<\/button>/);
-    assert.match(html, /value="software, gestão escolar"/);
+    assert.match(html, /aria-label="Remover software"/);
+    assert.match(html, /aria-label="Remover gestão escolar"/);
+    assert.doesNotMatch(html, /Remover GESTAO ESCOLAR/);
     assert.doesNotMatch(html, /Palavras-chave do meu ramo|Nova palavra-chave|Todas as palavras|Qualquer palavra/);
   }
 });

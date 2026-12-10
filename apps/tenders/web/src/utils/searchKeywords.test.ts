@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { usesContractInterests } from './contractFilters';
-import { formatContextSearch, formatSearchKeywords, parseSearchSubmission } from './searchKeywords';
+import { parseSearchSubmission, readContextSearchKeywords, uniqueSearchKeywords } from './searchKeywords';
 
 test('a busca aplica a lista de termos e mantém frases e acentos', () => {
   assert.deepEqual(parseSearchSubmission('software, Sistemas, tributário, escolar, SOFTWARE', false), {
@@ -11,7 +11,19 @@ test('a busca aplica a lista de termos e mantém frases e acentos', () => {
     kind: 'keywords', terms: ['sistema de gestão escolar'],
   });
   const terms = ['gestão, educação', 'monitor 24"', 'obra -hospitalar'];
-  assert.deepEqual(parseSearchSubmission(formatSearchKeywords(terms), false), { kind: 'keywords', terms });
+  assert.deepEqual(parseSearchSubmission('"gestão, educação", "monitor 24""", "obra -hospitalar"', false), { kind: 'keywords', terms });
+});
+
+test('etiquetas e texto ainda digitado formam a lista sem duplicatas de caixa, acento ou espaços', () => {
+  assert.deepEqual(uniqueSearchKeywords(['licitação', 'LICITACAO', 'Gestão  Pública', 'gestao publica']), ['licitação', 'Gestão Pública']);
+  const chosen = parseSearchSubmission('gestão tributária,  LICITACAO', false, ['licitação']);
+  assert.deepEqual(chosen, { kind: 'keywords', terms: ['licitação', 'gestão tributária'] });
+  assert.deepEqual(parseSearchSubmission('software', false, ['licitação', 'gestão tributária']), {
+    kind: 'keywords', terms: ['licitação', 'gestão tributária', 'software'],
+  });
+  const full = Array.from({ length: 30 }, (_, index) => `termo${index}`);
+  assert.equal(parseSearchSubmission('TERMO0', false, full).kind, 'keywords');
+  assert.equal(parseSearchSubmission('termo31', false, full).kind, 'invalid');
 });
 
 test('a limpeza exige o campo vazio e exclusões mantêm a sintaxe anterior', () => {
@@ -22,13 +34,17 @@ test('a limpeza exige o campo vazio e exclusões mantêm a sintaxe anterior', ()
   assert.deepEqual(parseSearchSubmission('software "licença de uso" -hospitalar', false), {
     kind: 'query', q: 'software "licença de uso" -hospitalar', termsMode: 'E',
   });
+  assert.deepEqual(parseSearchSubmission('-hospitalar', false, ['software', 'gestão tributária']), {
+    kind: 'query', q: '"software" "gestão tributária" -hospitalar', termsMode: 'OU',
+  });
 });
 
 test('a busca na ficha do fornecedor é pontual e mantém a lista editável', () => {
   const query = parseSearchSubmission('sistema de gestão, escolar', true);
   assert.deepEqual(query, { kind: 'query', q: '"sistema de gestão" "escolar"', termsMode: 'OU' });
   if (query.kind !== 'query') throw new Error('Consulta contextual ausente');
-  assert.equal(formatContextSearch(query.q, query.termsMode), 'sistema de gestão, escolar');
+  assert.deepEqual(readContextSearchKeywords(query.q, query.termsMode), ['sistema de gestão', 'escolar']);
+  assert.equal(readContextSearchKeywords('"sistema de gestão" "escolar"', 'E'), undefined);
   assert.equal(usesContractInterests(new URLSearchParams(), '12345678000100'), false);
 });
 

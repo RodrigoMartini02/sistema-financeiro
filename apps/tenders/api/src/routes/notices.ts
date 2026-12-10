@@ -60,7 +60,9 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
         if (!interests) throw new RequestInputError('Ordenar por relevância exige termos de busca.');
         filters.sort = filters.openOnly ? 'closingAsc' : 'publishedDesc';
       }
-      const search = searchNotices(deps.db, requester, { ...filters, criteria, newInMySearches },
+      const search = searchNotices(deps.db, requester, {
+        ...filters, criteria, newInMySearches, expandPositiveTerms: savedSearchId === null && !newInMySearches,
+      },
         scope, timing.measure, listReadOf(req.query['read']));
       const result = await (interests ? search.catch(protectNoticeTerms) : search);
       res.set('Server-Timing', timing.header('notices')).json({

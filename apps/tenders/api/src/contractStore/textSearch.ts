@@ -1,6 +1,7 @@
 import { sql, type SQL } from 'drizzle-orm';
 import type { TenderContractRow } from '../collector/contractMapping';
 import type { TendersDb } from '../collector/database';
+import { interactiveTermForms } from '../services/searchText';
 import { contractOriginOf, type ContractSearchFields } from './layout';
 
 // Campos de busca dos contratos, sempre pelo Postgres: o dicionário de texto
@@ -84,24 +85,32 @@ export function postgresSearchFields(db: TendersDb): ContractSearchFieldsProvide
   };
 }
 
-export function postgresSearchPhrases(db: TendersDb): SearchPhrasesProvider {
+export function postgresSearchPhrases(db: TendersDb, expandPositiveTerms = false): SearchPhrasesProvider {
   return {
     async toPhrases(terms) {
       if (terms.length === 0) {
         return [];
       }
+      const groups = terms.map((term) => expandPositiveTerms ? interactiveTermForms(term) : [term]);
       // Frase sem radical (a sequência vazia é só "  ") não entra.
       const result = await db.execute<{ ord: string; frases: string[] }>(sql`
         SELECT t.ord::text AS ord,
                coalesce(array_agg(DISTINCT s.sequencia ORDER BY s.sequencia) FILTER (WHERE btrim(s.sequencia) <> ''), '{}') AS frases
-          FROM unnest(${sql.param([...terms])}::text[]) WITH ORDINALITY AS t(termo, ord)
+          FROM unnest(${sql.param(groups.flat())}::text[]) WITH ORDINALITY AS t(termo, ord)
           LEFT JOIN LATERAL (
             SELECT ${stemSequence(sql`f.frase`)} AS sequencia
               FROM unnest(licitacoes.fn_frases_termo(t.termo)) AS f(frase)
           ) s ON true
          GROUP BY t.ord
          ORDER BY t.ord`);
-      return result.rows.map((row) => row.frases);
+      if (!expandPositiveTerms) return result.rows.map((row) => row.frases);
+      let offset = 0;
+      return groups.map((group) => {
+        const rows = result.rows.slice(offset, offset + group.length);
+        offset += group.length;
+        // O original vem primeiro. Mantém o teto de frases da função do Postgres por termo.
+        return [...new Set(rows.flatMap((row) => row.frases))].slice(0, 16);
+      });
     },
   };
 }

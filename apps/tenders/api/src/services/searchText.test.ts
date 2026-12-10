@@ -1,11 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RequestInputError } from '../utils/requestInput';
-import { normalizeTerms, parseSearchText } from './searchText';
+import { interactiveTermForms, keywordComparisonKey, normalizeTerms, parseSearchText } from './searchText';
 
 test('palavras-chave preservam frases e removem as duplicatas digitadas em lote', () => {
   assert.deepEqual(normalizeTerms(['software', ' sistemas ', 'tributário', 'escolar', 'sistema  de gestão escolar', 'SOFTWARE']),
     ['software', 'sistemas', 'tributário', 'escolar', 'sistema de gestão escolar']);
+});
+
+test('a consulta interativa reconhece as flexões validadas e preserva a frase', () => {
+  assert.deepEqual(interactiveTermForms('TRIBUTÁRIO'), ['TRIBUTÁRIO', 'tributaria']);
+  assert.deepEqual(interactiveTermForms('tributárias'), ['tributárias', 'tributarios']);
+  assert.deepEqual(interactiveTermForms('gestão tributária'), ['gestão tributária', 'gestão tributario']);
+  assert.deepEqual(interactiveTermForms('processo licitatório'), ['processo licitatório', 'processo licitatoria']);
+  assert.deepEqual(interactiveTermForms('planejamento orçamentário'), ['planejamento orçamentário', 'planejamento orcamentaria']);
+  assert.deepEqual(interactiveTermForms('benefício previdenciário'), ['benefício previdenciário', 'benefício previdenciaria']);
+  assert.deepEqual(interactiveTermForms('diário de banco'), ['diário de banco']);
+  assert.deepEqual(interactiveTermForms('tributário orçamentário previdenciário licitatório').length, 4);
+  assert.equal(keywordComparisonKey(' LICITAÇÃO '), keywordComparisonKey('licitacao'));
 });
 
 test('palavras soltas viram termos; aspas viram frase; -palavra e -"frase" viram exclusão', () => {

@@ -80,6 +80,7 @@ export interface ContractSearchFilters {
   contractTypes: number[];
   excludeCommitments?: boolean;
   expiryCountsOnly?: boolean;
+  expandPositiveTerms?: boolean;
   /** Esfera do órgão (`GOVERNMENT_SPHERES`), em maiúsculas; vazio = todas. Filtro da tela: fica fora da busca salva. */
   spheres: string[];
   /** Grupos de dígitos do "Número, processo ou controle PNCP" (`numberGroupsOf`); vazio = sem filtro. */
@@ -147,14 +148,16 @@ export function contractTypeLabel(id: number | null, storedName: string | null):
  * ts_headline do Postgres (a regra do texto é a dele). Só as linhas da página
  * passam por aqui; sem termos, nenhum trecho.
  */
-async function highlightedExcerpts(db: TendersDb, criteria: ContractCriteria, objects: readonly string[]): Promise<Array<string | null>> {
+async function highlightedExcerpts(
+  db: TendersDb, criteria: ContractCriteria, objects: readonly string[], expandPositiveTerms: boolean | undefined,
+): Promise<Array<string | null>> {
   if (criteria.terms.length === 0 || objects.length === 0) {
     return objects.map(() => null);
   }
   const result = await db.execute<{ trecho: string | null }>(sql`
     SELECT ts_headline('licitacoes.pt_unaccent', t.objeto, q.consulta, ${HEADLINE_OPTIONS}) AS trecho
       FROM unnest(${sql.param([...objects])}::text[]) WITH ORDINALITY AS t(objeto, ord)
-     CROSS JOIN (SELECT ${termsQuery(criteria.terms, criteria.termsMode)} AS consulta) q
+     CROSS JOIN (SELECT ${termsQuery(criteria.terms, criteria.termsMode, expandPositiveTerms)} AS consulta) q
      ORDER BY t.ord`);
   return result.rows.map((row) => row.trecho ?? null);
 }
@@ -213,7 +216,9 @@ export async function searchContracts(
   }
   const spheres = sphere ? [sphere] : filters.spheres;
   const today = brasiliaDate(context.now());
-  const phrased = await measure('terms', () => phraseContractCriteria(postgresSearchPhrases(context.db), filters.criteria));
+  const phrases = postgresSearchPhrases(context.db);
+  const positivePhrases = filters.expandPositiveTerms ? postgresSearchPhrases(context.db, true) : phrases;
+  const phrased = await measure('terms', () => phraseContractCriteria(phrases, filters.criteria, positivePhrases));
   const keys = filters.favoritesOnly ? await measure('favorite_filter', () => listFavoriteKeys(context.db, requester)) : null;
   // Só os vigentes; "Só favoritos" mostra também os favoritos vencidos, e "Incluir encerrados", todos.
   const allContracts = filters.favoritesOnly || filters.includeClosed;
@@ -247,7 +252,7 @@ export async function searchContracts(
 
   const [favorites, excerpts] = await Promise.all([
     measure('favorites', () => favoriteKeysAmong(context.db, requester, rows.map((row) => row.numero_controle_pncp))),
-    measure('excerpts', () => highlightedExcerpts(context.db, filters.criteria, rows.map((row) => row.objeto))),
+    measure('excerpts', () => highlightedExcerpts(context.db, filters.criteria, rows.map((row) => row.objeto), filters.expandPositiveTerms)),
   ]);
   return {
     ...paging,

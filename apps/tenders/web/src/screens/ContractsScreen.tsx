@@ -46,7 +46,7 @@ import {
 } from '../utils/contractFilters';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import { selectedTenderAccount } from '../services/session';
-import { formatContextSearch, formatSearchKeywords, SEARCH_SCOPE_PARAM, withSearchInterests } from '../utils/searchKeywords';
+import { readContextSearchKeywords, SEARCH_SCOPE_PARAM, withSearchInterests } from '../utils/searchKeywords';
 import { contractKeyFromParam } from '../utils/contractKey';
 import { setListPaging } from '../utils/listPaging';
 import { CONTRACT_SORT_LABELS } from '../utils/labels';
@@ -74,6 +74,8 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     const parsed = parseContractSearchParams(new URLSearchParams(paramsText), supplierCnpj);
     return { ...parsed, spheres: [], supplierCnpjs: supplierCnpj ? [supplierCnpj] : parsed.supplierCnpjs };
   }, [paramsText, supplierCnpj]);
+  const contextKeywords = useMemo(() => supplierCnpj ? readContextSearchKeywords(state.q, state.termsMode) : undefined,
+    [supplierCnpj, state.q, state.termsMode]);
   const todayIso = getBrasiliaTodayIso();
   const dates = contractVigencyDates(state, todayIso);
   const apiQuery = queryWithCatalogSphere(toContractApiQuery({ ...state, ...dates }), sphere);
@@ -251,7 +253,9 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
         key={JSON.stringify([account, supplierCnpj, useInterests, state.q, state.termsMode, state.savedSearchId])}
         label="Buscar contratos por palavras-chave ou abrir um CNPJ"
         contextual={Boolean(supplierCnpj)}
-        appliedText={useInterests ? interests && formatSearchKeywords(interests.terms) : supplierCnpj ? formatContextSearch(state.q, state.termsMode) : state.q}
+        appliedTerms={useInterests ? interests?.terms : contextKeywords}
+        appliedText={useInterests || contextKeywords ? undefined : state.q}
+        appliedTermsMode={state.termsMode}
         onSearch={(q, termsMode, personal, hasInterests) => {
           const next = withContractFilters(state, { q, termsMode, savedSearchId: null });
           applyState(hasInterests ? { ...next, sort: state.sort } : next, personal);

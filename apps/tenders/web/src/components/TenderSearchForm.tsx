@@ -1,6 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Search } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { replaceNoticeInterests } from '../services/noticesService';
@@ -8,28 +7,37 @@ import { tendersQueryKeys } from '../services/queryKeys';
 import { getToken, selectedTenderAccount } from '../services/session';
 import type { NoticeInterests, SearchTermsMode } from '../types';
 import { cnpjFromSearchText, cnpjPagePath } from '../utils/cnpj';
-import { parseSearchSubmission } from '../utils/searchKeywords';
+import { parseSearchSubmission, uniqueSearchKeywords } from '../utils/searchKeywords';
+import { TagInput } from './TagInput';
 
 interface TenderSearchFormProps {
   label: string;
   appliedText?: string;
+  appliedTerms?: readonly string[];
+  appliedTermsMode: SearchTermsMode;
   contextual?: boolean;
   onSearch: (q: string, termsMode: SearchTermsMode, useInterests: boolean, hasInterests?: boolean) => void;
 }
 
-export function TenderSearchForm({ label, appliedText, contextual = false, onSearch }: TenderSearchFormProps) {
+interface SearchDraft {
+  terms?: string[];
+  text: string;
+}
+
+export function TenderSearchForm({ label, appliedText, appliedTerms, appliedTermsMode, contextual = false, onSearch }: TenderSearchFormProps) {
   const account = selectedTenderAccount();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [lastApplied, setLastApplied] = useState(appliedText ?? '');
-  const [draft, setDraft] = useState<string | null>(null);
+  const currentTerms = useMemo(() => appliedTerms && uniqueSearchKeywords(appliedTerms), [appliedTerms]);
+  const [lastApplied, setLastApplied] = useState(currentTerms ?? []);
+  const [draft, setDraft] = useState<SearchDraft | null>(null);
   const [validationError, setValidationError] = useState<string>();
-  const errorId = useId();
+  const [status, setStatus] = useState<string>();
   const latestSearch = useRef(onSearch);
   useLayoutEffect(() => { latestSearch.current = onSearch; }, [onSearch]);
   useEffect(() => {
-    if (appliedText !== undefined) setLastApplied(appliedText);
-  }, [appliedText]);
+    if (currentTerms !== undefined) setLastApplied(currentTerms);
+  }, [currentTerms]);
 
   const interestsKey = tendersQueryKeys.noticeInterests(account);
   const mutationKey = [...interestsKey, 'replace'];
@@ -64,19 +72,43 @@ export function TenderSearchForm({ label, appliedText, contextual = false, onSea
     },
   });
 
-  const text = draft ?? appliedText ?? lastApplied;
+  const terms = draft?.terms ?? currentTerms ?? lastApplied;
+  const text = draft?.text ?? appliedText ?? '';
   const error = validationError ?? save.error?.message;
+  function updateDraft(next: SearchDraft) {
+    setDraft(next);
+    setValidationError(undefined);
+    setStatus(undefined);
+    if (save.isError) save.reset();
+  }
+
+  function openCnpj(): boolean {
+    const cnpj = cnpjFromSearchText(text);
+    if (!cnpj) return false;
+    navigate(cnpjPagePath(cnpj));
+    return true;
+  }
+
+  function addKeywords() {
+    if (saving || !text.trim() || openCnpj()) return;
+    const submission = parseSearchSubmission(text, false, terms);
+    if (submission.kind === 'keywords') updateDraft({ terms: submission.terms, text: '' });
+    else if (submission.kind === 'invalid') setValidationError(submission.message);
+    else setStatus('Use Buscar para aplicar as exclusões.');
+  }
+
   function submitSearch(event: FormEvent) {
     event.preventDefault();
     if (queryClient.isMutating({ mutationKey })) return;
     setValidationError(undefined);
+    setStatus(undefined);
     save.reset();
-    const cnpj = cnpjFromSearchText(text);
-    if (cnpj) {
-      navigate(cnpjPagePath(cnpj));
+    if (openCnpj()) return;
+    if (draft === null && appliedText?.trim()) {
+      onSearch(appliedText, appliedTermsMode, false);
       return;
     }
-    const submission = parseSearchSubmission(text, contextual);
+    const submission = parseSearchSubmission(text, contextual, terms);
     if (submission.kind === 'invalid') {
       setValidationError(submission.message);
       return;
@@ -98,30 +130,26 @@ export function TenderSearchForm({ label, appliedText, contextual = false, onSea
 
   return (
     <form role="search" onSubmit={submitSearch}>
-      <div className="flex gap-2">
-        <label className="relative flex-1">
-          <span className="sr-only">{label}</span>
-          <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-          <input
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <TagInput
             id="tenders-local-search"
-            type="search"
-            value={text}
-            readOnly={saving}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setValidationError(undefined);
-              if (save.isError) save.reset();
+            label={label}
+            values={terms}
+            onChange={(values) => updateDraft({ terms: values, text })}
+            disabled={saving}
+            placeholder="Digite um termo e pressione Enter"
+            search={{
+              text, error, onEnter: addKeywords,
+              onChange: (value) => updateDraft({ terms: draft?.terms, text: value }),
             }}
-            aria-describedby={error ? errorId : undefined}
-            placeholder="Ex. software, sistemas, gestão escolar"
-            className="tenders-primary-search w-full border bg-white pl-11 pr-3 text-slate-900 shadow-sm dark:bg-slate-800 dark:text-slate-100"
           />
-        </label>
+          {status && !error && <p role="status" className="mt-1 text-xs text-slate-600 dark:text-slate-300">{status}</p>}
+        </div>
         <Button type="submit" className="tenders-primary-search" disabled={saving}>
           {saving ? 'Salvando…' : 'Buscar'}
         </Button>
       </div>
-      {error && <p id={errorId} role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{error}</p>}
     </form>
   );
 }
