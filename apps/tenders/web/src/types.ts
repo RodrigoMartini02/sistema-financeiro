@@ -93,6 +93,12 @@ export interface ParsedQuery {
 
 export interface NoticeSearchResult extends Paginated<NoticeListItem> {
   parsedQuery: ParsedQuery;
+  interests?: NoticeInterests;
+}
+
+export interface NoticeInterests {
+  terms: string[];
+  updatedAt: string | null;
 }
 
 export interface TrackingView extends NoticeTracking {

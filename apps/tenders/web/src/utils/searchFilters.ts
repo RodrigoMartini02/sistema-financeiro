@@ -136,6 +136,23 @@ export const SEARCH_URL_PARAMS = {
 
 /** Edital aberto no painel lateral de Editais. */
 export const NOTICE_URL_PARAM = 'edital';
+export const NOTICE_SCOPE_PARAM = 'recorte';
+
+export function usesNoticeInterests(params: URLSearchParams): boolean {
+  if (params.get(SEARCH_URL_PARAMS.q)?.trim() || params.has(SEARCH_URL_PARAMS.savedSearch) || params.get('minhasBuscas') === '1') {
+    return false;
+  }
+  const scope = params.get(NOTICE_SCOPE_PARAM);
+  if (scope === 'ramo' || scope === 'todos') return scope === 'ramo';
+  // Links com recortes anteriores conservam a consulta que pediram.
+  return !Object.values(SEARCH_URL_PARAMS).some((key) => params.has(key));
+}
+
+export function withNoticeInterests(apiQuery: string): string {
+  const query = new URLSearchParams(apiQuery);
+  query.set('myInterests', 'true');
+  return query.toString();
+}
 
 const SORT_URL_VALUES: Record<NoticeSort, string> = {
   closingAsc: 'prazo',

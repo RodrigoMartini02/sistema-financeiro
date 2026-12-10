@@ -324,6 +324,54 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
     });
   });
 
+  test('palavras-chave de Editais isolam a preferência e filtram a página e o total pelo mesmo recorte', async () => {
+    await withRollback(async (tx) => {
+      const account = await createTestAccount(tx, 'http-ramo');
+      const colleague = await addAccountMember(tx, account, 'http-ramo-colega', { access: true });
+      const otherAccount = await createTestAccount(tx, 'http-ramo-outra-conta');
+      const term = uniqueToken();
+      const phrase = `${uniqueToken()} de software`;
+      const first = await insertTestNotice(tx, { procurementObject: `Aquisição ${term}`, state: 'SP' });
+      const second = await insertTestNotice(tx, { procurementObject: `Aquisição ${phrase}`, state: 'SP' });
+      await insertTestNotice(tx, { procurementObject: `Aquisição ${phrase}`, state: 'MG' });
+
+      await withApi(tx, async (call) => {
+        const as = { id: account.ownerId, type: 'titular' as const };
+        const path = '/api/tenders/notices/interests';
+        const empty = await call<{ terms: string[] }>('GET', path, { as });
+        assert.equal(empty.status, 200);
+        assert.deepEqual(empty.body.data.terms, []);
+        assert.equal((await call('PATCH', path, { as, body: { operation: 'add', terms: [] } })).status, 400);
+
+        const saved = await call<{ terms: string[] }>('PATCH', path,
+          { as, body: { operation: 'add', terms: [term, `  ${phrase}  `, term.toUpperCase()] } });
+        assert.equal(saved.status, 200);
+        assert.deepEqual(saved.body.data.terms, [term, phrase]);
+        const read = await call<{ terms: string[] }>('GET', path, { as });
+        assert.deepEqual(read.body.data.terms, [term, phrase]);
+        const otherUser = await call<{ terms: string[] }>('GET', path, { as: { id: colleague, type: 'membro' } });
+        assert.equal(otherUser.status, 200);
+        assert.deepEqual(otherUser.body.data.terms, []);
+        assert.equal((await call('GET', `${path}?accountId=${otherAccount.accountId}`, { as })).status, 404);
+
+        const interestList = '/api/tenders/notices?myInterests=true&openOnly=false&state=SP&perPage=1';
+        const result = await call<SearchData & { hasNext: boolean; interests: { terms: string[] } }>('GET', `${interestList}&read=page`, { as });
+        assert.equal(result.status, 200);
+        assert.equal(result.body.data.hasNext, true);
+        assert.deepEqual(result.body.data.interests.terms, [term, phrase]);
+        const next = await call<SearchData>('GET', `${interestList}&read=page&page=2`, { as });
+        assert.deepEqual(new Set([...result.body.data.items, ...next.body.data.items].map(({ id }) => id)), new Set([first, second]));
+        const total = await call<SearchData>('GET', `${interestList}&read=total`, { as });
+        assert.equal(total.body.data.total, 2);
+
+        const explicit = await call<SearchData>('GET', `${interestList}&q=${term}`, { as });
+        assert.deepEqual(explicit.body.data.items.map(({ id }) => id), [first]);
+        const removed = await call<{ terms: string[] }>('PATCH', path, { as, body: { operation: 'remove', terms: [term, phrase] } });
+        assert.deepEqual(removed.body.data.terms, []);
+      });
+    });
+  });
+
   test('fluxo do titular: acesso, busca, busca salva, acompanhamento, histórico, notificações, painel e listas', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'http-fluxo');

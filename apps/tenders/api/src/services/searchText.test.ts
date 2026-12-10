@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RequestInputError } from '../utils/requestInput';
-import { parseSearchText } from './searchText';
+import { normalizeTerms, parseSearchText } from './searchText';
+
+test('palavras-chave preservam frases e removem as duplicatas digitadas em lote', () => {
+  assert.deepEqual(normalizeTerms(['software', ' sistemas ', 'tributário', 'escolar', 'sistema  de gestão escolar', 'SOFTWARE']),
+    ['software', 'sistemas', 'tributário', 'escolar', 'sistema de gestão escolar']);
+});
 
 test('palavras soltas viram termos; aspas viram frase; -palavra e -"frase" viram exclusão', () => {
   assert.deepEqual(parseSearchText('software "gestão tributária" -impressora -"material de limpeza"'), {

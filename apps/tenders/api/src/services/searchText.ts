@@ -25,6 +25,15 @@ function addUnique(target: string[], term: string): void {
   }
 }
 
+export function normalizeTerms(values: readonly string[]): string[] {
+  const terms: string[] = [];
+  for (const value of values) {
+    const term = value.trim().replace(/\s+/g, ' ');
+    if (term) addUnique(terms, term);
+  }
+  return terms;
+}
+
 /**
  * Termos com menos de 2 caracteres são ignorados (ex.: "a", "-"). Termo com
  * mais de 80 caracteres ou mais de 30 termos (ou exclusões) recusam a busca.

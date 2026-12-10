@@ -15,20 +15,25 @@ import {
   removeTracking,
   saveTracking,
 } from '../services/noticeDetail';
+import { changeNoticeInterests, protectNoticeTerms, readNoticeInterests } from '../services/noticeInterests';
 import { searchNotices } from '../services/noticeSearch';
 import { getNoticeFiles, getNoticeItems } from '../services/pncpDetails';
 import { officialDocumentDownloadId, officialDocumentOrThrow, parseOfficialDocumentId, sendOfficialDocument } from '../services/officialDocuments';
 import { findOwnSavedSearch, savedSearchCriteria } from '../services/savedSearches';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
-import { readCatalogSphere, readNoticeSearchRequest } from './requestReaders';
-import { idParam, noticeSearchValidators } from './validators';
+import { readBoolean, readCatalogSphere, readNoticeSearchRequest } from './requestReaders';
+import { idParam, noticeInterestsValidators, noticeSearchValidators } from './validators';
 
 // Editais (escopo, seção 8.1): busca, detalhe, itens e arquivos do PNCP,
 // acompanhamento da conta e histórico. A exportação saiu do módulo (plano da Fase 2).
 
 export function noticeRoutes(deps: TendersApiDeps): Router {
   const router = Router();
+  const requesterOf = (req: Parameters<typeof tenderAccessOf>[0]) => {
+    const { account, userId } = tenderAccessOf(req);
+    return { accountId: account.id, userId };
+  };
 
   // GET /api/tenders/notices?q=&termsMode=&state=&municipalityCode=&agencyCnpj=&modality=&minValue=&maxValue=
   //   &includeWithoutValue=&publishedFrom=&publishedTo=&closingFrom=&closingTo=&openOnly=&trackingStatus=
@@ -37,28 +42,49 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
     '/',
     [...noticeSearchValidators, validate],
     tenderRoute('Tender notice search failed:', 'Não foi possível buscar os editais agora.', async (req, res) => {
-      const access = tenderAccessOf(req);
+      const requester = requesterOf(req);
       const timing = tenderTiming(req);
       const { filters, savedSearchId } = readNoticeSearchRequest(req.query);
       const scope = readCatalogSphere(req.query) ?? (filters.favoritesOnly ? 'national' : deps.coverage);
-      const criteria =
-        savedSearchId === null
-          ? filters.criteria
-          : savedSearchCriteria(
-              await timing.measure('saved_search', () => findOwnSavedSearch(deps.db, { accountId: access.account.id, userId: access.userId }, savedSearchId)),
-            );
+      const newInMySearches = req.query['newInMySearches'] === 'true';
+      const useInterests = readBoolean(req.query['myInterests'], false) && savedSearchId === null && !req.query['q'] && !newInMySearches;
+      const interests = useInterests ? await timing.measure('interests', () => readNoticeInterests(deps.db, requester)) : undefined;
+      let criteria = filters.criteria;
+      if (savedSearchId !== null) {
+        const saved = await timing.measure('saved_search', () => findOwnSavedSearch(deps.db, requester, savedSearchId));
+        criteria = savedSearchCriteria(saved);
+      } else if (interests?.terms.length) {
+        criteria = { ...criteria, terms: interests.terms, termsMode: 'OU' };
+      }
       if (filters.sort === 'relevance' && criteria.terms.length === 0) {
         throw new RequestInputError('Ordenar por relevância exige termos de busca.');
       }
-      const result = await searchNotices(deps.db, { accountId: access.account.id, userId: access.userId },
-        { ...filters, criteria, newInMySearches: req.query['newInMySearches'] === 'true' }, scope, timing.measure, listReadOf(req.query['read']));
+      const search = searchNotices(deps.db, requester, { ...filters, criteria, newInMySearches },
+        scope, timing.measure, listReadOf(req.query['read']));
+      const result = await (interests ? search.catch(protectNoticeTerms) : search);
       res.set('Server-Timing', timing.header('notices')).json({
         success: true,
         data: {
           ...result,
+          ...(interests && { interests }),
           parsedQuery: { terms: criteria.terms, excludedTerms: criteria.excludedTerms, termsMode: criteria.termsMode },
         },
       });
+    }),
+  );
+
+  router.get('/interests',
+    tenderRoute('Tender notice interests failed:', 'Não foi possível carregar as palavras-chave.', async (req, res) => {
+      const data = await readNoticeInterests(deps.db, requesterOf(req));
+      res.json({ success: true, data });
+    }),
+  );
+
+  router.patch('/interests', [...noticeInterestsValidators, validate],
+    tenderRoute('Tender notice interests update failed:', 'Não foi possível salvar as palavras-chave.', async (req, res) => {
+      const operation = req.body.operation === 'remove' ? 'remove' : 'add';
+      const data = await changeNoticeInterests(deps.db, requesterOf(req), operation, req.body.terms);
+      res.json({ success: true, data });
     }),
   );
 

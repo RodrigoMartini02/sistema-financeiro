@@ -3,7 +3,7 @@ import test from 'node:test';
 import { NETWORK_ERROR_MESSAGE, tenderReadRetry, tendersErrorFrom, TendersApiError } from '../services/tendersApiError';
 import { expiredInfoFrom, resolveGateState } from './gateState';
 import { loggedUserName } from './loggedUser';
-import { NOT_FOUND_TITLE, menuRoutes, quickSearchPath, routeForPath } from './navigation';
+import { NOT_FOUND_TITLE, menuRoutes, routeForPath } from './navigation';
 
 test('entrada no módulo: cada situação de sessão e de /access', () => {
   assert.equal(resolveGateState({ hasToken: false, accessStatus: 'pending', errorStatus: null }), 'login');
@@ -64,24 +64,12 @@ test('título da barra pela rota; rota desconhecida não tem título de menu', (
   assert.equal(NOT_FOUND_TITLE, 'Página não encontrada');
 });
 
-test('busca rápida leva para Editais com o texto; vazio não navega', () => {
-  assert.equal(quickSearchPath('  software de gestão  '), '/buscar?q=software%20de%20gest%C3%A3o');
-  assert.equal(quickSearchPath('   '), null);
-});
-
 test('a leitura lenta repete falhas transitórias e preserva erros de entrada e permissões', () => {
   assert.equal(tenderReadRetry.retry(0, new TendersApiError('Rede', 0)), true);
   assert.equal(tenderReadRetry.retry(3, new TendersApiError('Atualizando', 503)), true);
   assert.equal(tenderReadRetry.retry(5, new TendersApiError('Atualizando', 503)), false);
   assert.equal(tenderReadRetry.retry(0, new TendersApiError('Acesso restrito', 403)), false);
   assert.deepEqual([0, 1, 2, 3, 4].map(tenderReadRetry.retryDelay), [2000, 4000, 8000, 16000, 30000]);
-});
-
-test('busca rápida: um CNPJ válido (com ou sem pontuação) leva à página dele; CNPJ com dígito errado segue como texto', () => {
-  assert.equal(quickSearchPath('22.493.902/0001-40'), '/cnpj/22493902000140');
-  assert.equal(quickSearchPath('  22493902000140 '), '/cnpj/22493902000140');
-  assert.equal(quickSearchPath('10337488000192'), '/buscar?q=10337488000192', 'dígito verificador errado: busca de texto');
-  assert.equal(quickSearchPath('22493902000140 limpeza'), '/buscar?q=22493902000140%20limpeza');
 });
 
 test('página do CNPJ: título da barra e fora do menu', () => {

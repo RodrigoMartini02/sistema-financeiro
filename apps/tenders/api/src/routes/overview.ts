@@ -1,11 +1,10 @@
 import { Router } from 'express';
-import { and, desc, eq, ilike, isNotNull, sql } from 'drizzle-orm';
-import { MUNICIPAL_SPHERE, noticeCoverageCondition } from '../config/coverage';
+import { desc, eq } from 'drizzle-orm';
+import { MUNICIPAL_SPHERE } from '../config/coverage';
 import { readDailyDelay } from '../collector/dailySchedule';
-import { tenderCollectionRuns, tenderNotices } from '../db/schema';
+import { tenderCollectionRuns } from '../db/schema';
 import { RequestInputError } from '../utils/requestInput';
 import { validate } from '../middleware/validation';
-import { userRateLimiter } from '../middleware/userRateLimiter';
 import { requireTenderPlatformAdmin, tenderAccessOf } from '../middleware/tenderAccess';
 import { listCollectionRuns, readCollectionOverview } from '../services/collectionOverview';
 import { readDashboard, readDashboardActivity, readDashboardInsights, readDashboardMain } from '../services/dashboard';
@@ -23,24 +22,6 @@ import { paginationQuery } from './validators';
 
 export function overviewRoutes(deps: TendersApiDeps): Router {
   const router = Router();
-
-  router.get('/search/agencies',
-    userRateLimiter({ max: 60, windowMs: 60_000, message: 'Muitas buscas seguidas. Tente novamente em instantes.' }),
-    tenderRoute('Tender agency suggestions failed:', 'Não foi possível buscar os órgãos agora.', async (req, res) => {
-      const term = typeof req.query['q'] === 'string' ? req.query['q'].trim() : '';
-      if (term.length < 3 || term.length > 100) throw new RequestInputError('Informe entre 3 e 100 caracteres.');
-      const scope = readCatalogSphere(req.query) ?? deps.coverage;
-      const pattern = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
-      const data = await deps.db.select({
-        cnpj: tenderNotices.agencyCnpj,
-        name: sql<string>`min(${tenderNotices.agencyName})`,
-      }).from(tenderNotices).where(and(
-        isNotNull(tenderNotices.agencyCnpj),
-        ilike(tenderNotices.agencyName, pattern),
-        noticeCoverageCondition(scope, tenderNotices.governmentSphere),
-      )).groupBy(tenderNotices.agencyCnpj).orderBy(sql`2`, tenderNotices.agencyCnpj).limit(4);
-      res.json({ success: true, data });
-    }));
 
   router.get(
     '/dashboard',

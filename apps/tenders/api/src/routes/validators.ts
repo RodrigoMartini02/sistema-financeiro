@@ -155,6 +155,7 @@ export const noticeSearchValidators: ValidationChain[] = [
   booleanQuery('openOnly'),
   listQuery('trackingStatus', (item) => (TRACKING_FILTERS as readonly string[]).includes(item), 'Status de acompanhamento inválido', TRACKING_FILTERS.length, (item) => item.toUpperCase()),
   booleanQuery('hideDiscarded'),
+  booleanQuery('myInterests'),
   yearQuery('purchaseYear'),
   query('sort').optional().isIn([...NOTICE_SORTS]).withMessage('Ordenação inválida'),
 ];
@@ -174,9 +175,11 @@ export const contractSearchValidators: ValidationChain[] = [
   query('sort').optional().isIn([...CONTRACT_SORTS]).withMessage('Ordenação inválida'),
 ];
 
-function termsBody(field: string, label: string): ValidationChain[] {
+function termsBody(field: string, label: string, min = 0): ValidationChain[] {
+  const list = body(field);
+  if (min === 0) list.optional();
   return [
-    body(field).optional().isArray({ max: MAX_TERMS }).withMessage(`Até ${MAX_TERMS} ${label}`),
+    list.isArray({ min, max: MAX_TERMS }).withMessage(min ? `Informe de ${min} a ${MAX_TERMS} ${label}` : `Até ${MAX_TERMS} ${label}`),
     body(`${field}.*`)
       .isString()
       .trim()
@@ -184,6 +187,11 @@ function termsBody(field: string, label: string): ValidationChain[] {
       .withMessage(`Cada item de ${label} deve ter de ${MIN_TERM_LENGTH} a ${MAX_TERM_LENGTH} caracteres`),
   ];
 }
+
+export const noticeInterestsValidators: ValidationChain[] = [
+  body('operation').isIn(['add', 'remove']).withMessage('Escolha adicionar ou remover palavras-chave'),
+  ...termsBody('terms', 'palavras-chave', 1),
+];
 
 /** Critérios em comum das buscas salvas de editais e de contratos (corpo). */
 function sharedCriteriaBodyValidators(): ValidationChain[] {

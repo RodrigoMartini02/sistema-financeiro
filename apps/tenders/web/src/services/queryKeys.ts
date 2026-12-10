@@ -14,10 +14,9 @@ export const tendersQueryKeys = {
   // Prefixo de todas as chaves do módulo: trocar a conta em uso invalida tudo.
   all: ['tenders'] as const,
   access: ['tenders', 'access'] as const,
-  globalSearch: (term: string, sphere: CatalogSphere, dataset: 'notices' | 'contracts' | 'agencies') =>
-    ['tenders', 'global-search', sphere, dataset, term] as const,
   unreadNotificationsCount: ['tenders', 'notifications', 'count'] as const,
   notices: ['tenders', 'notices'] as const,
+  noticeInterests: (account: string | null) => ['tenders', 'notice-interests', account] as const,
   noticeSearch: (apiQuery: string) => ['tenders', 'notices', 'search', apiQuery] as const,
   noticeListPages: ['tenders', 'notices', LIST_PAGE] as const,
   noticeList: (apiQuery: string) => ['tenders', 'notices', LIST_PAGE, apiQuery] as const,

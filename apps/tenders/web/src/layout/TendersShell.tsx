@@ -106,7 +106,6 @@ export function TendersShell({ access }: { access?: TenderAccess }) {
           unreadCount={unreadCount.data ?? 0}
           userName={userName}
           access={access}
-          sphere={sphere}
           openSettings={openSettings}
           onTogglePin={() => {
             writeMenuPinned(!pinned);

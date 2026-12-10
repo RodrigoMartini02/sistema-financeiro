@@ -3,7 +3,7 @@ import { useQuery, type QueryKey } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { selectedTenderAccount } from '../services/session';
 import { isContractStoreUpdating, tenderForegroundRetry, type TendersApiError } from '../services/tendersApiError';
-import type { ListPart } from '../types';
+import type { ListPart, NoticeInterests } from '../types';
 import { withPaging, type ApiPaging } from '../utils/infiniteList';
 import { MAX_LIST_PAGE, readListPaging, setListPaging } from '../utils/listPaging';
 
@@ -14,11 +14,12 @@ function unpagedQuery(query: string): string {
   return params.toString();
 }
 
-export function useSearchListPage<Page extends { page: number; items: unknown[]; total?: number; hasNext?: boolean }>(
+export function useSearchListPage<Page extends { page: number; items: unknown[]; total?: number; hasNext?: boolean; interests?: NoticeInterests }>(
   apiQuery: string,
   queryKey: (query: string) => QueryKey,
   fetchPage: (query: string, signal: AbortSignal, read: ListPart) => Promise<Page>,
   enabled = true,
+  revision?: string,
 ) {
   const [params, setParams] = useSearchParams();
   const { page: requestedPage, perPage } = readListPaging(params);
@@ -26,7 +27,7 @@ export function useSearchListPage<Page extends { page: number; items: unknown[];
   const account = selectedTenderAccount();
   const key = queryKey(query);
   const result = useQuery<Page, TendersApiError>({
-    queryKey: [...key, account],
+    queryKey: [...key, account, revision],
     queryFn: ({ signal }) => fetchPage(query, signal, 'page'),
     enabled,
     ...tenderForegroundRetry,
@@ -34,7 +35,7 @@ export function useSearchListPage<Page extends { page: number; items: unknown[];
     placeholderData: (previous, previousQuery) => {
       const previousKey = previousQuery?.queryKey;
       const previousSearch = previousKey?.[3];
-      if (previousKey?.[1] !== key[1] || previousKey?.[4] !== account || typeof previousSearch !== 'string') return undefined;
+      if (previousKey?.[1] !== key[1] || previousKey?.[4] !== account || previousKey?.[5] !== revision || typeof previousSearch !== 'string') return undefined;
       return unpagedQuery(previousSearch) === unpagedQuery(query) ? previous : undefined;
     },
     refetchInterval: (current) => isContractStoreUpdating(current.state.error) ? 15_000 : false,
@@ -47,7 +48,7 @@ export function useSearchListPage<Page extends { page: number; items: unknown[];
   totalParams.sort();
   const totalQuery = totalParams.toString();
   const count = useQuery({
-    queryKey: [...key.slice(0, 2), 'list-total', totalQuery, account],
+    queryKey: [...key.slice(0, 2), 'list-total', totalQuery, account, result.data?.interests?.updatedAt],
     queryFn: ({ signal }) => fetchPage(totalQuery, signal, 'total'),
     enabled: enabled && result.isSuccess && !result.isPlaceholderData && result.data.total === undefined,
     staleTime: 2 * 60_000,
@@ -55,7 +56,7 @@ export function useSearchListPage<Page extends { page: number; items: unknown[];
   });
 
   const page = result.data?.page ?? requestedPage;
-  const total = result.data?.total ?? count.data?.total;
+  const total = result.data?.total ?? (result.data?.interests?.updatedAt === count.data?.interests?.updatedAt ? count.data?.total : undefined);
   const lastPage = total === undefined ? undefined : Math.min(MAX_LIST_PAGE, Math.max(1, Math.ceil(total / perPage)));
   const hasNext = page < MAX_LIST_PAGE && (result.data?.hasNext ?? (lastPage !== undefined && page < lastPage));
   useEffect(() => {

@@ -16,10 +16,24 @@ import {
   purchaseYearOptions,
   toApiQuery,
   toSearchParams,
+  usesNoticeInterests,
   withFilters,
   withMinimumDeadline,
+  withNoticeInterests,
   type SearchState,
 } from './searchFilters';
+
+test('o recorte do ramo acompanha a entrada e os filtros escolhidos, e cede a links explícitos', () => {
+  for (const query of ['', 'sphere=M&pagina=2&edital=7', 'recorte=ramo&uf=SP']) {
+    assert.equal(usesNoticeInterests(new URLSearchParams(query)), true, query);
+  }
+  for (const query of ['recorte=todos&uf=SP', 'abertos=1', 'recorte=ramo&q=software', 'recorte=ramo&busca=7', 'minhasBuscas=1']) {
+    assert.equal(usesNoticeInterests(new URLSearchParams(query)), false, query);
+  }
+  const api = new URLSearchParams(withNoticeInterests('state=SP&state=MG'));
+  assert.equal(api.get('myInterests'), 'true');
+  assert.deepEqual(api.getAll('state'), ['SP', 'MG']);
+});
 
 const FULL_STATE: SearchState = {
   q: 'software "licença de uso" -obra',

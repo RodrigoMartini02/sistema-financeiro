@@ -250,6 +250,15 @@ export const tenderUsersWithAccess = tendersSchema
   })
   .existing();
 
+export const tenderNoticeInterests = tendersSchema.table('edital_preferencia', {
+  accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  userId: integer('usuario_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  terms: text('termos').array().notNull().default(sql`'{}'`),
+  updatedAt: timestampWithZone('atualizado_em').defaultNow().notNull(),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.accountId, table.userId] }),
+}));
+
 export const tenderSavedSearches = tendersSchema.table(
   'busca_salva',
   {

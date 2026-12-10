@@ -6,7 +6,7 @@ import type { ContractSavedSearchInput } from '../services/contractSavedSearches
 import type { ContractCriteria, ContractSearchFilters } from '../services/contractSearch';
 import { numberGroupsOf, type NoticeCriteria, type NoticeSearchFilters } from '../services/noticeSearch';
 import type { SavedSearchInput } from '../services/savedSearches';
-import { parseSearchText } from '../services/searchText';
+import { normalizeTerms, parseSearchText } from '../services/searchText';
 import { DEFAULT_PER_PAGE } from './validators';
 
 // Leitura dos pedidos já validados (formato) em objetos tipados, com as
@@ -53,18 +53,6 @@ function moneyOrNull(value: unknown): string | null {
     return null;
   }
   return typeof value === 'number' ? value.toFixed(2) : String(value).trim();
-}
-
-/** Termos aparados, com espaços simples e sem repetição (sem diferenciar maiúsculas). */
-function normalizeTerms(value: unknown): string[] {
-  const terms: string[] = [];
-  for (const raw of stringList(value)) {
-    const term = raw.replace(/\s+/g, ' ');
-    if (!terms.some((existing) => existing.toLocaleLowerCase('pt-BR') === term.toLocaleLowerCase('pt-BR'))) {
-      terms.push(term);
-    }
-  }
-  return terms;
 }
 
 function assertValueRange(minValue: string | null, maxValue: string | null): void {
@@ -149,9 +137,9 @@ export function readSavedSearchCriteria(body: RequestValues): NoticeCriteria {
   const minValue = moneyOrNull(body['minValue']);
   const maxValue = moneyOrNull(body['maxValue']);
   return {
-    terms: normalizeTerms(body['terms']),
+    terms: normalizeTerms(stringList(body['terms'])),
     termsMode: body['termsMode'] === 'E' ? 'E' : 'OU',
-    excludedTerms: normalizeTerms(body['excludedTerms']),
+    excludedTerms: normalizeTerms(stringList(body['excludedTerms'])),
     states: uniqueList(stringList(body['states']).map((state) => state.toUpperCase())),
     cityIbgeCodes: uniqueList(stringList(body['cityIbgeCodes'])),
     agencyCnpjs: uniqueList(stringList(body['agencyCnpjs'])),
@@ -235,9 +223,9 @@ export function readContractSearchRequest(query: RequestValues): ContractSearchR
 /** Critérios de uma busca salva de contratos (corpo do pedido); o modo padrão da busca salva é OU. */
 export function readContractSavedSearchCriteria(body: RequestValues): ContractCriteria {
   return {
-    terms: normalizeTerms(body['terms']),
+    terms: normalizeTerms(stringList(body['terms'])),
     termsMode: body['termsMode'] === 'E' ? 'E' : 'OU',
-    excludedTerms: normalizeTerms(body['excludedTerms']),
+    excludedTerms: normalizeTerms(stringList(body['excludedTerms'])),
     states: uniqueList(stringList(body['states']).map((state) => state.toUpperCase())),
     cityIbgeCodes: uniqueList(stringList(body['cityIbgeCodes'])),
     agencyCnpjs: uniqueList(stringList(body['agencyCnpjs'])),

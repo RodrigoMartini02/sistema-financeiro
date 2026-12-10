@@ -4,6 +4,7 @@ import type {
   NoticeDetail,
   NoticeDetailList,
   NoticeFile,
+  NoticeInterests,
   NoticeItem,
   NoticeSearchResult,
   ListPart,
@@ -27,6 +28,14 @@ export function fetchNotices(apiQuery: string, signal?: AbortSignal, read?: List
 
 export function fetchNotice(id: number): Promise<NoticeDetail> {
   return tendersRequest<NoticeDetail>(`/notices/${id}`);
+}
+
+export function fetchNoticeInterests(signal?: AbortSignal): Promise<NoticeInterests> {
+  return tendersSummaryRequest<NoticeInterests>('/notices/interests', signal);
+}
+
+export function changeNoticeInterests(change: { operation: 'add' | 'remove'; terms: string[] }): Promise<NoticeInterests> {
+  return tendersRequest<NoticeInterests>('/notices/interests', { method: 'PATCH', body: JSON.stringify(change) });
 }
 
 export function fetchNoticeItems(id: number): Promise<NoticeDetailList<NoticeItem>> {

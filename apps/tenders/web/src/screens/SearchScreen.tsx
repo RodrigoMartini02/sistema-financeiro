@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Clock, Loader2, Search, SearchX, SlidersHorizontal } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Clock, Loader2, Search, SearchX, SlidersHorizontal, X } from 'lucide-react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
@@ -8,7 +8,7 @@ import { DetailDrawer } from '../components/DetailDrawer';
 import { ListPagination } from '../components/ListPagination';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState } from '@ui/components/EmptyState';
-import { Select, ToggleGroup } from '@ui/components/form';
+import { Input, Select } from '@ui/components/form';
 import { getLocalTodayIso } from '@ui/utils/date';
 import { FilterChips } from '../components/FilterChips';
 import { LoadError, LoadingBlock, useFirstContentMark } from '../components/LoadStates';
@@ -17,18 +17,20 @@ import { ScreenBoundary } from '../components/ScreenBoundary';
 import { SearchFiltersPanel } from '../components/SearchFiltersPanel';
 import { useDomainLists, useDomainLookups } from '../hooks/useDomainLists';
 import { useSearchListPage } from '../hooks/useSearchListPage';
-import { fetchNotices } from '../services/noticesService';
+import { changeNoticeInterests, fetchNoticeInterests, fetchNotices } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { fetchSavedSearches } from '../services/savedSearchesService';
+import { getToken, selectedTenderAccount } from '../services/session';
 import type { TendersApiError } from '../services/tendersApiError';
 import { NOTICE_SORTS, type NoticeListItem } from '../types';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import { cnpjFromSearchText, cnpjPagePath } from '../utils/cnpj';
 import { formatIsoDate } from '../utils/dates';
 import { setListPaging } from '../utils/listPaging';
-import { NOTICE_SORT_LABELS, TERMS_MODE_LABELS } from '../utils/labels';
+import { NOTICE_SORT_LABELS } from '../utils/labels';
 import {
   MIN_DAYS_TO_CLOSE,
+  NOTICE_SCOPE_PARAM,
   NOTICE_URL_PARAM,
   clearAllFilters,
   closingSoonCountQuery,
@@ -37,8 +39,10 @@ import {
   parseSearchParams,
   toApiQuery,
   toSearchParams,
+  usesNoticeInterests,
   withFilters,
   withMinimumDeadline,
+  withNoticeInterests,
   type SearchState,
 } from '../utils/searchFilters';
 
@@ -64,27 +68,40 @@ export function SearchScreen() {
   const sphere = useOutletContext<CatalogSphere>();
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const account = selectedTenderAccount();
   const paramsText = params.toString();
   const state = useMemo(() => ({ ...parseSearchParams(new URLSearchParams(paramsText)), spheres: [] }), [paramsText]);
   const todayIso = getLocalTodayIso();
   const newInMySearches = params.get('minhasBuscas') === '1';
+  const useInterests = usesNoticeInterests(params);
+  const interestsKey = tendersQueryKeys.noticeInterests(account);
+  const preferences = useQuery({
+    queryKey: interestsKey,
+    queryFn: ({ signal }) => fetchNoticeInterests(signal),
+    enabled: false,
+  });
+  const interestsRevision = useInterests ? preferences.data?.updatedAt ?? undefined : undefined;
   // A API recebe o estado com o prazo mínimo (hoje + 3 dias), salvo as exceções da regra.
   const apiQuery = useMemo(() => {
     const effective = newInMySearches ? { ...state, openOnly: true, hideDiscarded: false, includeClosingSoon: true } : withMinimumDeadline(state, todayIso);
     const query = new URLSearchParams(queryWithCatalogSphere(toApiQuery(effective), sphere));
     if (newInMySearches) query.set('newInMySearches', 'true');
-    return query.toString();
-  }, [state, todayIso, sphere, newInMySearches]);
+    return useInterests ? withNoticeInterests(query.toString()) : query.toString();
+  }, [state, todayIso, sphere, newInMySearches, useInterests]);
   const closingSoonQuery = useMemo(() => {
     const query = newInMySearches ? null : closingSoonCountQuery(state, todayIso);
-    return query === null ? null : queryWithCatalogSphere(query, sphere);
-  }, [state, todayIso, sphere, newInMySearches]);
+    if (query === null) return null;
+    return queryWithCatalogSphere(useInterests ? withNoticeInterests(query) : query, sphere);
+  }, [state, todayIso, sphere, newInMySearches, useInterests]);
   const noticeId = positiveId(params.get(NOTICE_URL_PARAM));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [text, setText] = useState(state.q);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [interestDraft, setInterestDraft] = useState('');
   const resultsHeader = useRef<HTMLDivElement>(null);
 
-  // Busca trocada de fora (busca rápida da barra, chip, voltar): o campo acompanha.
+  // Ao limpar o filtro ou voltar no navegador, o campo acompanha a URL.
   useEffect(() => setText(state.q), [state.q]);
 
   const domains = useDomainLists();
@@ -95,22 +112,60 @@ export function SearchScreen() {
     enabled: state.savedSearchId !== null,
   });
   const { result: results, page, perPage, total, lastPage, hasNext, changePaging } =
-    useSearchListPage(apiQuery, tendersQueryKeys.noticeList, fetchNotices);
+    useSearchListPage(apiQuery, tendersQueryKeys.noticeList, fetchNotices, true, interestsRevision);
   useFirstContentMark(results.isSuccess && !results.isPlaceholderData);
   // Quantos o prazo mínimo deixou de fora (uma linha por página, só o total).
   const closingSoon = useQuery<number, TendersApiError>({
-    queryKey: [...tendersQueryKeys.noticeSearch(closingSoonQuery ?? ''), 'total'],
-    queryFn: async ({ signal }) => (await fetchNotices(closingSoonQuery ?? '', signal, 'total')).total ?? 0,
+    queryKey: [...tendersQueryKeys.noticeSearch(closingSoonQuery ?? ''), 'total', account, results.data?.interests?.updatedAt],
+    queryFn: async ({ signal }) => {
+      const count = await fetchNotices(closingSoonQuery ?? '', signal, 'total');
+      return count.interests?.updatedAt === results.data?.interests?.updatedAt ? count.total ?? 0 : 0;
+    },
     enabled: closingSoonQuery !== null && results.isSuccess && !results.isPlaceholderData,
   });
   const hiddenClosingSoon = closingSoonQuery !== null ? (closingSoon.data ?? 0) : 0;
 
-  const applyState = useCallback((next: SearchState) => {
+  const applyState = useCallback((next: SearchState, personalized = useInterests) => {
     const nextParams = toSearchParams(next);
     nextParams.set('sphere', sphere);
+    nextParams.set(NOTICE_SCOPE_PARAM, personalized ? 'ramo' : 'todos');
     setListPaging(nextParams, { page: 1, perPage });
     setParams(nextParams);
-  }, [setParams, sphere, perPage]);
+  }, [setParams, sphere, perPage, useInterests]);
+
+  const interestTerms = (results.data?.interests ?? preferences.data)?.terms;
+  const personalized = useInterests && Boolean(interestTerms?.length);
+  const saveInterests = useMutation({
+    mutationFn: changeNoticeInterests,
+    onMutate: () => getToken(),
+    onSuccess: async (data, _change, token) => {
+      if (getToken() !== token || selectedTenderAccount() !== account) return;
+      const interestLists = {
+        queryKey: tendersQueryKeys.notices,
+        predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+          typeof queryKey[3] === 'string' && new URLSearchParams(queryKey[3]).get('myInterests') === 'true',
+      };
+      await Promise.all([queryClient.cancelQueries(interestLists), queryClient.cancelQueries({ queryKey: interestsKey })]);
+      if (getToken() !== token || selectedTenderAccount() !== account) return;
+      queryClient.setQueryData(interestsKey, data);
+      void queryClient.invalidateQueries({ ...interestLists, refetchType: 'none' });
+    },
+  });
+
+  function changeInterests(operation: 'add' | 'remove', terms: string[]) {
+    const token = getToken();
+    saveInterests.mutate({ operation, terms }, {
+      onSuccess: () => {
+        if (getToken() !== token || selectedTenderAccount() !== account) return;
+        if (operation === 'add') setInterestDraft('');
+        if (useInterests) {
+          const next = new URLSearchParams(params);
+          setListPaging(next, { page: 1, perPage });
+          setParams(next, { replace: true });
+        }
+      },
+    });
+  }
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const closeNotice = useCallback(() => {
     if ((location.state as NoticeDrawerNavigation | null)?.noticeDrawer) {
@@ -126,7 +181,6 @@ export function SearchScreen() {
     ...lookups,
     savedSearchName: (id) => savedSearches.data?.find((search) => search.id === id)?.name,
   });
-  const inSavedSearch = state.savedSearchId !== null;
   const items = results.data?.items ?? [];
   const totalLabel = total === undefined ? undefined : `${total.toLocaleString('pt-BR')} ${total === 1 ? 'edital' : 'editais'}`;
   const sortOptions = NOTICE_SORTS.filter((sort) => sort !== 'relevance' || state.q.trim() !== '');
@@ -138,7 +192,7 @@ export function SearchScreen() {
       navigate(cnpjPagePath(cnpj));
       return;
     }
-    applyState(withFilters(state, { q: text.trim(), savedSearchId: null }));
+    applyState(withFilters(state, { q: text.trim(), termsMode: 'E', savedSearchId: null }), false);
   };
 
   const detailLinkFor = (id: number) => {
@@ -231,7 +285,7 @@ export function SearchScreen() {
   return (
     <section className="flex flex-col">
       <PageHeader title="Editais" subtitle={newInMySearches ? 'Editais novos nas suas buscas salvas.' : 'Encontre oportunidades e acompanhe as etapas em Meus editais.'}
-        action={newInMySearches ? <Link to="/buscar" className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver todos os editais</Link> : undefined} />
+        action={newInMySearches ? <Link to={`/buscar?sphere=${sphere}&${NOTICE_SCOPE_PARAM}=todos`} className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver todos os editais</Link> : undefined} />
       <form role="search" onSubmit={submitSearch} className="flex gap-2">
         <label className="relative flex-1">
           <span className="sr-only">Buscar editais por palavras-chave ou abrir um CNPJ</span>
@@ -251,15 +305,19 @@ export function SearchScreen() {
       </form>
 
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-        {!inSavedSearch && (
-          <ToggleGroup
-            value={state.termsMode}
-            onChange={(value) => applyState(withFilters(state, { termsMode: value === 'OU' ? 'OU' : 'E' }))}
-            options={[
-              { value: 'E', label: TERMS_MODE_LABELS.E },
-              { value: 'OU', label: TERMS_MODE_LABELS.OU },
-            ]}
-          />
+        <Button type="button" size="sm" variant="secondary" aria-expanded={editorOpen}
+          aria-controls="notice-interests" onClick={() => {
+            if (!editorOpen && !interestTerms) void preferences.refetch();
+            setEditorOpen(!editorOpen);
+          }}>
+          Palavras-chave do meu ramo{interestTerms?.length ? ` (${interestTerms.length})` : ''}
+        </Button>
+        {(personalized || (useInterests && results.isError)) && (
+          <Button type="button" size="sm" variant="secondary" onClick={() => applyState(state, false)}>Ver todos</Button>
+        )}
+        {!useInterests && interestTerms?.length !== 0 && (
+          <Button type="button" size="sm" variant="secondary"
+            onClick={() => applyState(withFilters(state, { q: '', termsMode: 'E', savedSearchId: null }), true)}>Ver meu ramo</Button>
         )}
         <Button
           type="button"
@@ -273,6 +331,42 @@ export function SearchScreen() {
         </Button>
       </div>
 
+      {editorOpen && (
+        <div id="notice-interests" className="mt-2 max-w-xl space-y-2 rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-800">
+          <form className="flex gap-2" onSubmit={(event) => {
+            event.preventDefault();
+            const terms = interestDraft.split(',').map((term) => term.trim()).filter(Boolean);
+            if (terms.length && !saveInterests.isPending) changeInterests('add', terms);
+          }}>
+            <Input aria-label="Nova palavra-chave" placeholder="Ex. software, sistema de gestão escolar" value={interestDraft}
+              onChange={(event) => setInterestDraft(event.target.value)} disabled={saveInterests.isPending} />
+            <Button type="submit" size="sm" disabled={!interestDraft.trim() || saveInterests.isPending}>Adicionar</Button>
+          </form>
+          {preferences.isFetching && !interestTerms && <p role="status" className="text-xs">Carregando palavras-chave…</p>}
+          {preferences.isError && !interestTerms && (
+            <p role="alert" className="text-xs text-red-700 dark:text-red-300">
+              {preferences.error.message}{' '}
+              <button type="button" className="underline" onClick={() => void preferences.refetch()}>Tentar de novo</button>
+            </p>
+          )}
+          {Boolean(interestTerms?.length) && (
+            <ul aria-label="Palavras-chave cadastradas" className="flex flex-wrap gap-2">
+              {interestTerms?.map((term) => (
+                <li key={term}>
+                  <button type="button" className="tenders-control-chip inline-flex max-w-full items-center gap-1 rounded-full px-2 py-1 text-xs"
+                    aria-label={`Remover ${term}`} disabled={saveInterests.isPending} onClick={() => changeInterests('remove', [term])}>
+                    {term}<X size={13} aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {saveInterests.isPending && <p role="status" className="text-xs">Salvando palavras-chave…</p>}
+          {saveInterests.isError && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{saveInterests.error.message}</p>}
+          {saveInterests.isSuccess && <p role="status" className="text-xs">Palavras-chave atualizadas.</p>}
+        </div>
+      )}
+
       <div className="mt-5 flex flex-1 items-start gap-6">
         <ResponsiveSearchFilters open={filtersOpen} onClose={closeFilters} subtitle={totalLabel} action="Ver os editais">
           {filtersPanel}
@@ -283,7 +377,7 @@ export function SearchScreen() {
 
           <div ref={resultsHeader} tabIndex={-1} className="flex scroll-mt-20 flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
-              {totalLabel ?? 'Editais'}
+              {totalLabel ?? 'Editais'}{personalized ? ' do meu ramo' : ''}
               {results.isFetching && !results.isPending && (
                 <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />
               )}

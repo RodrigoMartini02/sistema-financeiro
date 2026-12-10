@@ -1,8 +1,6 @@
 // Rotas e menu do app de Licitações (escopo, seção 9.3), relativas à base
 // `/licitacoes/app`. Os ícones ficam no menu; aqui só a parte testável.
 
-import { cnpjFromSearchText, cnpjPagePath } from './cnpj';
-
 export const TRACKING_PAGE_TITLE = 'Meus editais';
 
 export type TendersRouteKey =
@@ -79,14 +77,4 @@ export function routeForPath(pathname: string): TendersRoute | null {
       return pattern.test(path || '/');
     }) ?? null
   );
-}
-
-/**
- * Busca rápida da barra superior: um CNPJ válido leva à página dele; o resto, para Editais com o texto; vazio não navega.
- */
-export function quickSearchPath(text: string): string | null {
-  const query = text.trim();
-  if (!query) return null;
-  const cnpj = cnpjFromSearchText(query);
-  return cnpj ? cnpjPagePath(cnpj) : `/buscar?q=${encodeURIComponent(query)}`;
 }
