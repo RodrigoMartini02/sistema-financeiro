@@ -1,15 +1,12 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Clock, Loader2, Search, SearchX, SlidersHorizontal } from 'lucide-react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
 import { DetailDrawer } from '../components/DetailDrawer';
-import { ListView } from '../components/ListView';
 import { ListPagination } from '../components/ListPagination';
 import { PageHeader } from '../components/PageHeader';
-import { formatMoneyValue } from '../utils/money';
-import { sentenceText } from '../utils/sentenceText';
 import { EmptyState } from '@ui/components/EmptyState';
 import { Select, ToggleGroup } from '@ui/components/form';
 import { getLocalTodayIso } from '@ui/utils/date';
@@ -44,8 +41,6 @@ import {
   withMinimumDeadline,
   type SearchState,
 } from '../utils/searchFilters';
-
-// Editais: filtros na URL, lista com rolagem infinita e detalhe no painel lateral.
 
 /** Identifica o edital na lista. */
 const noticeKey = (notice: NoticeListItem) => notice.id;
@@ -85,6 +80,7 @@ export function SearchScreen() {
   const noticeId = positiveId(params.get(NOTICE_URL_PARAM));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [text, setText] = useState(state.q);
+  const resultsHeader = useRef<HTMLDivElement>(null);
 
   // Busca trocada de fora (busca rápida da barra, chip, voltar): o campo acompanha.
   useEffect(() => setText(state.q), [state.q]);
@@ -219,22 +215,13 @@ export function SearchScreen() {
     );
   } else {
     content = (
-      <ListView screen="editais" items={items} getKey={noticeKey} label="Editais"
-        columns={[
-          { key: 'object', label: 'Objeto', render: (notice) => <Link to={detailLinkFor(notice.id)} state={NOTICE_DRAWER_STATE} className="line-clamp-2 font-semibold hover:underline">{sentenceText(notice.procurementObject)}</Link> },
-          { key: 'agency', label: 'Órgão / UF', render: (notice) => [notice.agencyName, notice.state].filter(Boolean).join(' · ') },
-          { key: 'deadline', label: 'Encerramento', render: (notice) => formatIsoDate(notice.proposalClosesAt?.slice(0, 10) ?? ''), onSort: () => applyState(withFilters(state, { sort: 'closingAsc' })), sort: state.sort === 'closingAsc' ? 'ascending' : undefined },
-          { key: 'value', label: 'Valor', render: (notice) => formatMoneyValue(notice.estimatedTotalValue), onSort: () => applyState(withFilters(state, { sort: state.sort === 'valueDesc' ? 'valueAsc' : 'valueDesc' })), sort: state.sort === 'valueDesc' ? 'descending' : state.sort === 'valueAsc' ? 'ascending' : undefined },
-        ]}
-        toolbar={sortControl}
-        cards={<ul className="grid gap-3">
-          {items.map((notice) => (
-            <li key={noticeKey(notice)}>
-              <NoticeCard notice={notice} detailLink={detailLinkFor(notice.id)} detailLinkState={NOTICE_DRAWER_STATE} />
-            </li>
-          ))}
-        </ul>}
-      />
+      <ul className="grid gap-3">
+        {items.map((notice) => (
+          <li key={noticeKey(notice)}>
+            <NoticeCard notice={notice} detailLink={detailLinkFor(notice.id)} detailLinkState={NOTICE_DRAWER_STATE} />
+          </li>
+        ))}
+      </ul>
     );
   }
 
@@ -291,14 +278,14 @@ export function SearchScreen() {
         <div className="flex min-w-0 flex-1 flex-col gap-3 self-stretch">
           <FilterChips chips={chips} onRemove={applyState} onClearAll={() => applyState(clearAllFilters(state))} />
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div ref={resultsHeader} tabIndex={-1} className="flex scroll-mt-20 flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
               {totalLabel ?? 'Editais'}
               {results.isFetching && !results.isPending && (
                 <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />
               )}
             </p>
-            {total === 0 && sortControl}
+            {sortControl}
           </div>
 
           {hiddenClosingSoon > 0 && (
@@ -319,8 +306,13 @@ export function SearchScreen() {
             </p>
           )}
 
-          <ListPagination page={page} perPage={perPage} lastPage={lastPage} pending={results.isPending} onChange={changePaging} />
           {content}
+          <ListPagination page={page} perPage={perPage} lastPage={lastPage} pending={results.isPending}
+            onChange={(paging) => {
+              resultsHeader.current?.focus({ preventScroll: true });
+              resultsHeader.current?.scrollIntoView({ block: 'start' });
+              changePaging(paging);
+            }} />
         </div>
       </div>
 

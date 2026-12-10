@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Loader2, Search, SearchX, SlidersHorizontal } from 'lucide-react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
@@ -73,6 +73,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   const contractKey = contractKeyFromParam(params.get(CONTRACT_URL_PARAM));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [text, setText] = useState(state.q);
+  const resultsHeader = useRef<HTMLDivElement>(null);
 
   // Busca trocada de fora (chip, voltar): o campo acompanha.
   useEffect(() => setText(state.q), [state.q]);
@@ -210,8 +211,18 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
       />
     );
   } else {
-    content = (
-      <ListView screen={supplierCnpj ? 'concorrente-contratos' : 'contratos'} label="Contratos" items={items} getKey={contractListKey}
+    const cards = (
+      <ul className="grid gap-3">
+        {items.map((contract) => (
+          <li key={contractListKey(contract)}>
+            <ContractCard contract={contract} todayIso={todayIso} detailLink={detailLinkFor(contract.pncpControlNumber)}
+              detailLinkState={CONTRACT_DRAWER_STATE} />
+          </li>
+        ))}
+      </ul>
+    );
+    content = supplierCnpj ? (
+      <ListView screen="concorrente-contratos" label="Contratos" items={items} getKey={contractListKey}
         columns={[
           { key: 'object', label: 'Objeto', render: (contract) => <Link to={detailLinkFor(contract.pncpControlNumber)} state={CONTRACT_DRAWER_STATE} className="line-clamp-2 font-semibold hover:underline">{sentenceText(contract.contractObject)}</Link> },
           { key: 'agency', label: 'Órgão / UF', render: (contract) => [contract.agencyName, contract.state].filter(Boolean).join(' · ') },
@@ -220,17 +231,21 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
           { key: 'track', label: 'Monitorar', render: (contract) => <ContractFavoriteButton contract={contract} /> },
         ]}
         toolbar={sortControl}
-        cards={<ul className="grid gap-3">
-          {items.map((contract) => (
-            <li key={contractListKey(contract)}>
-              <ContractCard contract={contract} todayIso={todayIso} detailLink={detailLinkFor(contract.pncpControlNumber)}
-                detailLinkState={CONTRACT_DRAWER_STATE} />
-            </li>
-          ))}
-        </ul>}
+        cards={cards}
       />
-    );
+    ) : cards;
   }
+
+  const pagination = (
+    <ListPagination page={page} perPage={perPage} lastPage={lastPage} pending={dates !== null && results.isPending}
+      onChange={(paging) => {
+        if (!supplierCnpj) {
+          resultsHeader.current?.focus({ preventScroll: true });
+          resultsHeader.current?.scrollIntoView({ block: 'start' });
+        }
+        changePaging(paging);
+      }} />
+  );
 
   return (
     <section className="flex flex-col">
@@ -297,16 +312,18 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
             chip.key === 'favoritesOnly' ? { ...chip, label: 'Monitorados' } : chip)}
             onRemove={applyState} onClearAll={() => applyState(clearAllContractFilters(state))} />
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div ref={resultsHeader} tabIndex={supplierCnpj ? undefined : -1}
+            className="flex scroll-mt-20 flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
               {totalLabel ?? 'Contratos'}
               {results.isFetching && !results.isPending && <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />}
             </p>
-            {total === 0 && sortControl}
+            {(!supplierCnpj || total === 0) && sortControl}
           </div>
 
-          <ListPagination page={page} perPage={perPage} lastPage={lastPage} pending={dates !== null && results.isPending} onChange={changePaging} />
+          {supplierCnpj && pagination}
           {content}
+          {!supplierCnpj && pagination}
         </div>
       </div>
 
