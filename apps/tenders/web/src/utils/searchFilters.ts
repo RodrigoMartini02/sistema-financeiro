@@ -18,7 +18,6 @@ import {
   formatCnpj,
   valueRangeLabel,
 } from './labels';
-import { withPaging } from './infiniteList';
 import { decimalToReais, isDecimalValue } from './money';
 import { usesSearchInterests } from './searchKeywords';
 
@@ -394,22 +393,6 @@ export function withMinimumDeadline(state: SearchState, todayIso: string): Searc
   }
   const minimum = minimumClosingDate(todayIso);
   return state.closingFrom !== null && state.closingFrom >= minimum ? state : { ...state, closingFrom: minimum };
-}
-
-/**
- * Query da contagem dos editais que o prazo mínimo esconde: os que encerram
- * antes de hoje + 3 dias, dentro dos outros filtros, com uma linha por página.
- * null quando o prazo mínimo não vale ou não esconde nada.
- */
-export function closingSoonCountQuery(state: SearchState, todayIso: string): string | null {
-  if (!appliesMinimumDeadline(state, todayIso)) {
-    return null;
-  }
-  const minimum = minimumClosingDate(todayIso);
-  if (state.closingFrom !== null && state.closingFrom >= minimum) {
-    return null;
-  }
-  return withPaging(toApiQuery({ ...state, closingTo: addDaysToIsoDate(minimum, -1) }), { page: 1, perPage: 1 });
 }
 
 /**

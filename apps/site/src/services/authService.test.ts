@@ -239,7 +239,7 @@ test('entrar em Licitações preserva Finanças e a origem do assistente; entrar
   const finance = sessionForSolution('finance');
   finance.setSession('finance-token', { id: 1 });
   finance.setLoginOrigin('assistant');
-  assert.equal(saveProductSession('tenders', 'tenders-token', { id: 2 }), '/licitacoes/app');
+  assert.equal(saveProductSession('tenders', 'tenders-token', { id: 2 }), '/licitacoes/app/buscar');
   assert.equal(finance.getToken(), 'finance-token');
   assert.equal(saveProductSession('finance', 'new-finance-token', { id: 1 }), '/assistant.html');
   assert.equal(sessionForSolution('tenders').getToken(), 'tenders-token');

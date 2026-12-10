@@ -85,14 +85,15 @@ export function destinationAfterAuth(solution: SiteSolution, loginOrigin: string
   if (solution === 'finance') return loginOrigin === 'assistant' ? '/assistant.html' : '/app.html';
 
   const base = '/licitacoes/app';
-  if (!loginOrigin?.startsWith('/') || loginOrigin.startsWith('//') || /[\\\s]/.test(loginOrigin)) return base;
+  const defaultDestination = base + '/buscar';
+  if (!loginOrigin?.startsWith('/') || loginOrigin.startsWith('//') || /[\\\s]/.test(loginOrigin)) return defaultDestination;
   const url = new URL(loginOrigin, 'https://internal.invalid');
-  if (url.origin !== 'https://internal.invalid' || (url.pathname !== base && !url.pathname.startsWith(`${base}/`))) return base;
+  if (url.origin !== 'https://internal.invalid' || (url.pathname !== base && !url.pathname.startsWith(`${base}/`))) return defaultDestination;
   try {
     const segments = decodeURIComponent(url.pathname).split('/');
-    if (segments.some((segment) => segment === '.' || segment === '..' || segment.includes('\\'))) return base;
+    if (segments.some((segment) => segment === '.' || segment === '..' || segment.includes('\\'))) return defaultDestination;
   } catch (error) {
-    if (error instanceof URIError) return base;
+    if (error instanceof URIError) return defaultDestination;
     throw error;
   }
   return url.pathname + url.search + url.hash;

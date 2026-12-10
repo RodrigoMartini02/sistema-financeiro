@@ -1,5 +1,6 @@
 import { AlertCircle, DatabaseZap, RefreshCw } from 'lucide-react';
 import { Button } from '@ui/components/button';
+import { InfoBanner } from '@ui/components/InfoBanner';
 import { useEffect } from 'react';
 
 export function useFirstContentMark(ready: boolean) {
@@ -72,6 +73,19 @@ interface LoadErrorProps {
   message: string;
   onRetry?: () => void;
   retrying?: boolean;
+}
+
+export function RetainedListNotice({ message, onRetry, retrying }: Required<Pick<LoadErrorProps, 'message' | 'onRetry' | 'retrying'>>) {
+  return (
+    <div role="status">
+      <InfoBanner variant="warn">
+        {message}
+        <Button type="button" size="sm" variant="secondary" disabled={retrying} onClick={onRetry}>
+          {retrying ? 'Atualizando…' : 'Tentar de novo'}
+        </Button>
+      </InfoBanner>
+    </div>
+  );
 }
 
 export function LoadError({ title = 'Não foi possível carregar', message, onRetry, retrying = false }: LoadErrorProps) {

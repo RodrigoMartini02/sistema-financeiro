@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
 import type { ObjectStorage } from '../objectStorage';
 import { MANIFEST_KEY, STORE_DATASETS, type StoreDataset } from './layout';
+import { validInitialPage, type ContractInitialPage } from './initialPage';
 
 // Manifesto do armazém de contratos: a lista dos arquivos em uso de cada
 // conjunto e os totais. A gravação envia os arquivos novos antes e o manifesto
@@ -31,6 +32,7 @@ const manifestSchema = z.object({
     active: z.number().int().nonnegative(),
     withoutExpiry: z.number().int().nonnegative(),
   }),
+  initialPage: z.unknown().optional(),
   datasets: z.object({
     vigentes: z.array(fileSchema),
     contratos: z.array(fileSchema),
@@ -42,7 +44,7 @@ const manifestSchema = z.object({
 });
 
 export type ManifestFile = z.infer<typeof fileSchema>;
-export type StoreManifest = z.infer<typeof manifestSchema>;
+export type StoreManifest = Omit<z.infer<typeof manifestSchema>, 'initialPage'> & { initialPage?: ContractInitialPage };
 
 export class InvalidManifestError extends Error {
   constructor(message: string) {
@@ -63,7 +65,9 @@ export function parseManifest(body: Uint8Array): StoreManifest {
     const problems = parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ');
     throw new InvalidManifestError(`Manifesto do armazém de contratos fora do formato: ${problems}`);
   }
-  return parsed.data;
+  const { initialPage: candidate, ...manifest } = parsed.data;
+  const initialPage = validInitialPage(candidate, manifest.datasets.contratos);
+  return initialPage ? { ...manifest, initialPage } : manifest;
 }
 
 /** O manifesto em uso; null quando o armazém ainda não tem nenhuma publicação. */

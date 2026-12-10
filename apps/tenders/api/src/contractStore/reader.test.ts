@@ -3,8 +3,11 @@ import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { DuckDBConnection } from '@duckdb/node-api';
+import type { TendersDb } from '../collector/database';
 import type { ObjectStorage } from '../objectStorage';
 import { createMemoryStorage } from '../objectStorageTestSupport';
+import { EMPTY_CONTRACT_CRITERIA, searchContracts } from '../services/contractSearch';
+import { untimedRead } from '../utils/serverTiming';
 import { localPath } from './localCopy';
 import { manifestFiles, parseManifest } from './manifest';
 import { MANIFEST_KEY } from './layout';
@@ -45,6 +48,87 @@ test('sem cópia pronta, a busca recusa com ContractStoreUnavailableError', asyn
     await withReader(storage, directory, async (reader) => {
       assert.equal(reader.status().ready, false);
       await assert.rejects(count(reader, 'contratos'), ContractStoreUnavailableError);
+    });
+  });
+});
+
+test('a API de busca entrega a página publicada com favoritos enquanto o acervo ainda está sendo copiado', async (t) => {
+  await withTempDirectory(async (root) => {
+    const { storage, objects } = createMemoryStorage();
+    const municipal = Array.from({ length: 55 }, (_, index) => sampleContract(index + 1));
+    await publishWith(storage, join(root, 'gravador'), 1, async (writer) => {
+      await writer.upsert([
+        ...municipal,
+        sampleContract(56, { contractTypeId: 7, publishedAt: '2026-10-01T00:00:00' }),
+        sampleContract(57, { governmentSphere: ' f ' }),
+        sampleContract(58, { governmentSphere: 'E' }),
+      ]);
+    });
+    const manifest = parseManifest(objects.get(MANIFEST_KEY)!);
+    assert.equal(manifest.initialPage?.spheres.M.length, 51);
+    assert.deepEqual(manifest.initialPage?.spheres.F.map((row) => row.sequencial_contrato), [57]);
+    assert.deepEqual(manifest.initialPage?.spheres.E.map((row) => row.sequencial_contrato), [58]);
+    assert.equal(parseManifest(Buffer.from(JSON.stringify({
+      ...manifest,
+      revision: 'winners-only',
+    }))).initialPage?.contractsVersion, manifest.initialPage?.contractsVersion);
+    assert.equal(parseManifest(Buffer.from(JSON.stringify({
+      ...manifest,
+      initialPage: { ...manifest.initialPage, contractsVersion: 'f'.repeat(64) },
+    }))).initialPage, undefined);
+
+    let beginCopy!: () => void;
+    let finishCopy!: () => void;
+    const copyStarted = new Promise<void>((resolve) => { beginCopy = resolve; });
+    const copyAllowed = new Promise<void>((resolve) => { finishCopy = resolve; });
+    const delayedStorage: ObjectStorage = {
+      ...storage,
+      async downloadToFile(key, path) {
+        beginCopy();
+        await copyAllowed;
+        await storage.downloadToFile(key, path);
+      },
+    };
+    await withReader(delayedStorage, join(root, 'leitor'), async (reader) => {
+      const db = {
+        select: () => ({ from: () => ({ where: async () => [{ key: municipal[0]!.pncpControlNumber }] }) }),
+      } as unknown as TendersDb;
+      const context = { db, contractStore: reader, coverage: 'M' as const, now: () => new Date('2026-10-19T18:00:00Z') };
+      const requester = { accountId: 1, userId: 1 };
+      const filters = {
+        criteria: EMPTY_CONTRACT_CRITERIA, favoritesOnly: false, includeClosed: true, excludeCommitments: true,
+        publishedFrom: null, publishedTo: null, expiryFrom: null, expiryTo: null,
+        contractTypes: [], spheres: [], numberGroups: [], contractYear: null,
+        sort: 'publishedDesc' as const, page: 1, perPage: 30, allowInitialPage: true,
+      };
+
+      const refreshing = reader.refresh();
+      const startedAt = performance.now();
+      const opening = searchContracts(context, requester, filters, untimedRead, 'page');
+      await copyStarted;
+      let initial: Awaited<ReturnType<typeof searchContracts>>;
+      try {
+        assert.equal(reader.status().ready, false);
+        initial = await opening;
+        t.diagnostic(`Primeira página com a cópia bloqueada: ${Math.round(performance.now() - startedAt)} ms`);
+        assert.equal(initial.items.length, 30);
+        assert.equal(initial.items[0]?.isFavorite, true);
+        assert.equal(initial.items[1]?.isFavorite, false);
+        assert.equal(initial.hasNext, true);
+        assert.equal(reader.status().ready, false);
+        await assert.rejects(searchContracts(context, requester, { ...filters, page: 2 }, untimedRead, 'page'), ContractStoreUnavailableError);
+        await assert.rejects(searchContracts(context, requester, {
+          ...filters, criteria: { ...filters.criteria, states: ['SP'] },
+        }, untimedRead, 'page'), ContractStoreUnavailableError);
+      } finally {
+        finishCopy();
+        await refreshing;
+      }
+      const normal = await searchContracts(context, requester, { ...filters, allowInitialPage: false }, untimedRead, 'page');
+      assert.deepEqual(initial, normal);
+      const second = await searchContracts(context, requester, { ...filters, page: 2 }, untimedRead, 'page');
+      assert.equal(second.items.length, 25);
+      assert.equal(second.items[0]?.pncpControlNumber, municipal[30]!.pncpControlNumber);
     });
   });
 });

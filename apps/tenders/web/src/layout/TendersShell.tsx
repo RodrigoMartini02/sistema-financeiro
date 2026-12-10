@@ -8,7 +8,6 @@ import { ScreenBoundary } from '../components/ScreenBoundary';
 import { useLoggedUserName } from '../hooks/useLoggedUserName';
 import { useSettingsModal } from '../hooks/useSettingsModal';
 import type { TenderAccess } from '../hooks/useTenderAccess';
-import { useUnreadNotificationsCount } from '../hooks/useUnreadNotificationsCount';
 import { readMenuPinned, readSessionCatalogSphere, writeMenuPinned, writeSessionCatalogSphere } from '../services/session';
 import { CATALOG_SPHERES, catalogSphereFromUrl, parseCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import { NOT_FOUND_TITLE, menuRoutes, routeForPath, type TendersPermissions } from '../utils/navigation';
@@ -35,7 +34,6 @@ export function TendersShell({ access }: { access?: TenderAccess }) {
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [pinned, setPinned] = useState(readMenuPinned);
-  const unreadCount = useUnreadNotificationsCount(Boolean(access));
   const userName = useLoggedUserName();
   const settings = useSettingsModal(access?.permissions ?? pendingPermissions);
   const openSettings = access && settings.items.length > 0 ? () => settings.open() : undefined;
@@ -103,7 +101,6 @@ export function TendersShell({ access }: { access?: TenderAccess }) {
       <div className="min-w-0 flex-1">
         {access ? <TendersTopBar
           title={title}
-          unreadCount={unreadCount.data ?? 0}
           userName={userName}
           access={access}
           openSettings={openSettings}

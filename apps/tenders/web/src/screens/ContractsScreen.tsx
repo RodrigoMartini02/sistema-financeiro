@@ -5,7 +5,6 @@ import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } fro
 import { Button } from '@ui/components/button';
 import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
 import { EmptyState } from '@ui/components/EmptyState';
-import { InfoBanner } from '@ui/components/InfoBanner';
 import { Select } from '@ui/components/form';
 import { ContractCard } from '../components/ContractCard';
 import { ScreenBoundary } from '../components/ScreenBoundary';
@@ -20,14 +19,14 @@ import { ContractFavoriteButton } from '../components/FavoriteButton';
 import { formatMoneyValue } from '../utils/money';
 import { sentenceText } from '../utils/sentenceText';
 import { getBrasiliaTodayIso } from '../utils/dates';
-import { ContractsUpdating, LoadError, LoadingBlock, useFirstContentMark } from '../components/LoadStates';
+import { ContractsUpdating, LoadError, LoadingBlock, RetainedListNotice, useFirstContentMark } from '../components/LoadStates';
 import { SearchCoverageDetails } from '../components/SearchCoverageDetails';
 import { useDomainLists, useDomainLookups } from '../hooks/useDomainLists';
 import { useSearchListPage } from '../hooks/useSearchListPage';
 import { fetchContracts } from '../services/contractsService';
 import { fetchContractSavedSearches } from '../services/contractSearchesService';
 import { tendersQueryKeys } from '../services/queryKeys';
-import { isContractStoreUpdating, isTransientTenderReadError } from '../services/tendersApiError';
+import { isContractStoreUpdating } from '../services/tendersApiError';
 import { CONTRACT_SORTS, type ContractListItem } from '../types';
 import {
   CONTRACT_URL_PARAM,
@@ -92,21 +91,10 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     queryFn: fetchContractSavedSearches,
     enabled: state.savedSearchId !== null,
   });
-  const { result: results, interests, page, perPage, total, lastPage, hasNext, changePaging } = useSearchListPage(
+  const { result: results, data, showingLastResult, interests, page, perPage, hasNext, changePaging } = useSearchListPage(
     searchQuery.toString(), tendersQueryKeys.contractList, fetchContracts, dates !== null,
   );
   useFirstContentMark(results.isSuccess && !results.isPlaceholderData && dates !== null);
-  const countQuery = new URLSearchParams(searchQuery);
-  countQuery.delete('expiryTo');
-  countQuery.delete('expiryFrom');
-  countQuery.delete('sort');
-  countQuery.set('expiryCountsOnly', 'true');
-  const counts = useQuery({
-    queryKey: [...tendersQueryKeys.contractSearch(countQuery.toString()), account, 'expiry-counts', results.data?.interests?.updatedAt],
-    queryFn: ({ signal }) => fetchContracts(countQuery.toString(), signal),
-    enabled: state.vigency === 'vigentes' && results.isSuccess && !results.isPlaceholderData && dates !== null,
-    staleTime: 2 * 60_000,
-  });
   const applyState = useCallback((next: ContractSearchState, personal = useInterests) => {
     const nextParams = toContractSearchParams(next);
     nextParams.set('sphere', sphere);
@@ -130,11 +118,8 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     ...lookups,
     savedSearchName: (id) => savedSearches.data?.find((search) => search.id === id)?.name,
   });
-  const showingLastResult = dates !== null && results.data !== undefined && isTransientTenderReadError(results.error);
-  const items = dates === null || (results.error && !showingLastResult) ? [] : results.data?.items ?? [];
+  const items = data?.items ?? [];
   const sortOptions = CONTRACT_SORTS.filter((sort) => sort !== 'relevance' || state.q || interests?.terms.length);
-  const totalLabel = dates === null ? '0 contratos' :
-    total === undefined ? undefined : `${total.toLocaleString('pt-BR')} ${total === 1 ? 'contrato' : 'contratos'}`;
 
   const detailLinkFor = (key: string) => {
     const next = new URLSearchParams(params);
@@ -181,9 +166,9 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   let content;
   if (dates !== null && results.isPending) {
     content = <LoadingBlock label="Buscando contratos…" />;
-  } else if (dates !== null && !showingLastResult && isContractStoreUpdating(results.error)) {
+  } else if (dates !== null && !data && isContractStoreUpdating(results.error)) {
     content = <ContractsUpdating message={results.error?.message} onRetry={() => void results.refetch()} retrying={results.isFetching} />;
-  } else if (dates !== null && !showingLastResult && (results.error || !results.data)) {
+  } else if (dates !== null && !data) {
     content = (
       <LoadError
         title="Não foi possível buscar os contratos"
@@ -196,9 +181,10 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     content = (
       <EmptyState
         icon={SearchX}
-        title="Nenhum resultado no acervo para este recorte."
+        title={page > 1 ? 'Esta página está vazia.' : 'Nenhum resultado no acervo para este recorte.'}
         action={(
           <>
+            {page > 1 && <Button type="button" variant="secondary" size="sm" onClick={() => changePaging({ page: 1, perPage })}>Primeira página</Button>}
             {chips.length > 0 && (
               <Button type="button" variant="secondary" size="sm" onClick={() => applyState(clearAllContractFilters(state))}>
                 Limpar filtros
@@ -236,7 +222,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   }
 
   const pagination = (
-    <ListPagination page={page} perPage={perPage} lastPage={lastPage} hasNext={hasNext} pending={dates !== null && (results.isPending || results.isPlaceholderData)}
+    <ListPagination page={page} perPage={perPage} hasNext={hasNext} pending={dates !== null && (results.isPending || results.isPlaceholderData)}
       onChange={(paging) => {
         if (!supplierCnpj) {
           resultsHeader.current?.focus({ preventScroll: true });
@@ -270,7 +256,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
       </div>
 
       <div className="mt-5 flex flex-1 items-start gap-6">
-        <ResponsiveSearchFilters open={filtersOpen} onClose={closeFilters} subtitle={totalLabel} action="Ver os contratos">
+        <ResponsiveSearchFilters open={filtersOpen} onClose={closeFilters} action="Ver os contratos">
           {filtersPanel}
         </ResponsiveSearchFilters>
 
@@ -278,9 +264,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
           {state.vigency === 'vigentes' && <QuickFilterChips label="Prazo de vencimento"
             choices={EXPIRY_SHORTCUT_DAYS.map((days) => {
               const range = expiryWithinDays(days, todayIso);
-              return { id: days, label: `${days} dias`, count: counts.data?.interests?.updatedAt === results.data?.interests?.updatedAt
-                ? counts.data?.expiryCounts?.find((item) => item.days === days)?.count : undefined,
-                active: state.expiryFrom === range.expiryFrom && state.expiryTo === range.expiryTo };
+              return { id: days, label: `${days} dias`, active: state.expiryFrom === range.expiryFrom && state.expiryTo === range.expiryTo };
             })}
             onChange={(days) => {
               const range = expiryWithinDays(days, todayIso);
@@ -294,22 +278,17 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
           <div ref={resultsHeader} tabIndex={supplierCnpj ? undefined : -1}
             className="flex scroll-mt-20 flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
-              {totalLabel ?? 'Contratos'}
+              Contratos
               {results.isFetching && !results.isPending && <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />}
             </p>
             {(!supplierCnpj || items.length === 0) && sortControl}
           </div>
 
-          {showingLastResult && (
-            <div role="status">
-              <InfoBanner variant="warn">
-                Não foi possível atualizar. Exibindo a última consulta.
-                <Button type="button" size="sm" variant="secondary" disabled={results.isFetching} onClick={() => void results.refetch()}>
-                  {results.isFetching ? 'Atualizando…' : 'Tentar de novo'}
-                </Button>
-              </InfoBanner>
-            </div>
-          )}
+          {showingLastResult && <RetainedListNotice
+            message={isContractStoreUpdating(results.error)
+              ? 'O acervo está sendo preparado. Exibindo a última consulta.'
+              : 'Exibindo a última consulta. A atualização falhou.'}
+            onRetry={() => void results.refetch()} retrying={results.isFetching} />}
           {supplierCnpj && pagination}
           {content}
           {!supplierCnpj && pagination}

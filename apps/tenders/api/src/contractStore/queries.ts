@@ -10,8 +10,9 @@ import {
   type ContractListDataset,
   type PhrasedContractCriteria,
 } from './criteria';
-import type { TenderReadScope } from '../config/coverage';
+import { isCatalogSphere, type CatalogSphere, type TenderReadScope } from '../config/coverage';
 import { contractCoverageCondition, integerOf, sqlLiteral } from './duckdb';
+import { contractListRowSchema, INITIAL_CONTRACT_PAGE_ROWS, type ContractListRow } from './initialPage';
 import { columnList, fromStoreRecord, isContractKey, type StoredContract } from './layout';
 import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 import { pageLookahead, type ListRead } from '../utils/listRead';
@@ -26,52 +27,8 @@ import { pageLookahead, type ListRead } from '../utils/listRead';
 // têm o contrato, e com parâmetros, não.
 
 /** Colunas da lista, as mesmas em `vigentes` e em `contratos`. */
-const LIST_COLUMNS = [
-  'numero_controle_pncp',
-  'objeto',
-  'orgao_cnpj',
-  'orgao_razao_social',
-  'uf',
-  'municipio_nome',
-  'municipio_ibge',
-  'categoria_id',
-  'categoria_nome',
-  'tipo_contrato_id',
-  'tipo_contrato_nome',
-  'fornecedor_nome',
-  'fornecedor_documento',
-  'valor_global',
-  'vigencia_inicio',
-  'vigencia_fim_original',
-  'vencimento',
-  'data_publicacao_pncp',
-  'ano_contrato',
-  'sequencial_contrato',
-].join(', ');
-
-/** Linha da lista, com os nomes das colunas dos arquivos (DECIMAL e DATE chegam como texto). */
-export interface ContractListRow {
-  numero_controle_pncp: string;
-  objeto: string;
-  orgao_cnpj: string | null;
-  orgao_razao_social: string | null;
-  uf: string | null;
-  municipio_nome: string | null;
-  municipio_ibge: string | null;
-  categoria_id: number | null;
-  categoria_nome: string | null;
-  tipo_contrato_id: number | null;
-  tipo_contrato_nome: string | null;
-  fornecedor_nome: string | null;
-  fornecedor_documento: string | null;
-  valor_global: string | null;
-  vigencia_inicio: string | null;
-  vigencia_fim_original: string | null;
-  vencimento: string | null;
-  data_publicacao_pncp: string | null;
-  ano_contrato: number;
-  sequencial_contrato: number;
-}
+const LIST_COLUMNS = Object.keys(contractListRowSchema.shape).join(', ');
+const RECENT_CONTRACT_ORDER = 'data_publicacao_pncp DESC NULLS LAST, numero_controle_pncp ASC';
 
 export interface ContractListQuery {
   /**
@@ -100,6 +57,40 @@ export interface ContractListQuery {
   page: number;
   perPage: number;
 }
+
+/** Only the unfiltered first page can use the published rows. */
+export function initialContractPageSphere(query: ContractListQuery): CatalogSphere | undefined {
+  const [sphere] = query.spheres;
+  const { criteria } = query.phrased;
+  if (query.spheres.length !== 1 || !isCatalogSphere(sphere)
+    || query.dataset !== 'contratos' || query.sort !== 'publishedDesc' || query.page !== 1
+    || query.perPage >= INITIAL_CONTRACT_PAGE_ROWS || query.activeOn !== null || query.keys !== null
+    || !query.excludeCommitments || query.contractTypes.length > 0 || query.numberGroups.length > 0
+    || query.contractYear !== null || query.publishedFrom !== null || query.publishedBefore !== null
+    || query.expiryFrom !== null || query.expiryTo !== null
+    || criteria.terms.length > 0 || criteria.excludedTerms.length > 0 || criteria.states.length > 0
+    || criteria.cityIbgeCodes.length > 0 || criteria.agencyCnpjs.length > 0
+    || criteria.categories.length > 0 || criteria.supplierCnpjs.length > 0
+    || criteria.minValue !== null || criteria.maxValue !== null) {
+    return undefined;
+  }
+  return sphere;
+}
+
+/** Read the opening page from the files selected for the next publication. */
+export async function queryInitialContractRows(
+  connection: DuckDBConnection, source: string, sphere: CatalogSphere,
+): Promise<ContractListRow[]> {
+  const result = await connection.runAndReadAll(
+    `SELECT ${LIST_COLUMNS} FROM ${source}
+       WHERE upper(trim(esfera)) = $sphere AND tipo_contrato_id IS DISTINCT FROM $commitment
+       ORDER BY ${RECENT_CONTRACT_ORDER} LIMIT ${INITIAL_CONTRACT_PAGE_ROWS}`,
+    { sphere, commitment: COMMITMENT_CONTRACT_TYPE },
+  );
+  return result.getRowObjectsJson() as unknown as ContractListRow[];
+}
+
+export type { ContractListRow } from './initialPage';
 
 /** Os 4 campos de número: número do contrato + ano, processo + ano, controle do contrato e da compra. */
 const NUMBER_GROUP_COLUMNS = ['grupos_numero', 'grupos_processo', 'grupos_controle', 'grupos_compra'];
@@ -160,7 +151,7 @@ function orderBy(query: ContractListQuery, params: SqlParameters): string {
     case 'expiryAsc':
       return `vencimento ASC NULLS LAST, ${tieBreak}`;
     case 'publishedDesc':
-      return `data_publicacao_pncp DESC, ${tieBreak}`;
+      return RECENT_CONTRACT_ORDER;
     case 'valueDesc':
       return `valor_global DESC NULLS LAST, ${tieBreak}`;
     case 'valueAsc':

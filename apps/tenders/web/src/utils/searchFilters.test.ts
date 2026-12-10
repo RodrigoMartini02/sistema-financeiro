@@ -6,7 +6,6 @@ import {
   activeClosingShortcut,
   appliesMinimumDeadline,
   clearAllFilters,
-  closingSoonCountQuery,
   closingWithinDays,
   favoritesApiQuery,
   filterChips,
@@ -336,7 +335,6 @@ test('prazo mínimo: não vale com o filtro ligado, sem "só abertos", com acomp
   assert.equal(appliesMinimumDeadline({ ...OPEN_SEARCH_STATE, favoritesOnly: true }, TODAY), false);
   assert.equal(appliesMinimumDeadline({ ...OPEN_SEARCH_STATE, number: '352/2026' }, TODAY), false, 'com número, procura um edital certo');
   assert.equal(appliesMinimumDeadline({ ...OPEN_SEARCH_STATE, purchaseYear: 2026 }, TODAY), true, 'só o ano não muda a regra');
-  assert.equal(closingSoonCountQuery({ ...OPEN_SEARCH_STATE, favoritesOnly: true }, TODAY), null);
 });
 
 test('favoritos: só "1" na URL liga o filtro', () => {
@@ -345,20 +343,6 @@ test('favoritos: só "1" na URL liga o filtro', () => {
   assert.equal(parseSearchParams(params('')).favoritesOnly, false);
   assert.equal(toSearchParams(DEFAULT_SEARCH_STATE).get('favoritos'), null);
   assert.equal(parseSearchParams(params('busca=7&favoritos=1')).favoritesOnly, true, 'vale também com busca salva');
-});
-
-test('prazo mínimo: query da contagem dos que ficaram de fora', () => {
-  const hidden = new URLSearchParams(closingSoonCountQuery(withFilters(OPEN_SEARCH_STATE, { q: 'software' }), TODAY) ?? '');
-  assert.equal(hidden.get('q'), 'software');
-  assert.equal(hidden.get('closingFrom'), null);
-  assert.equal(hidden.get('closingTo'), '2026-10-08');
-  assert.equal(hidden.get('openOnly'), 'true');
-  assert.equal(hidden.get('perPage'), '1');
-  assert.equal(hidden.get('page'), '1');
-  const nextWeek = new URLSearchParams(closingSoonCountQuery(withFilters(OPEN_SEARCH_STATE, closingWithinDays(7, TODAY)), TODAY) ?? '');
-  assert.deepEqual([nextWeek.get('closingFrom'), nextWeek.get('closingTo')], [TODAY, '2026-10-08']);
-  assert.equal(closingSoonCountQuery({ ...OPEN_SEARCH_STATE, includeClosingSoon: true }, TODAY), null);
-  assert.equal(closingSoonCountQuery(withFilters(OPEN_SEARCH_STATE, { closingFrom: '2026-10-20' }), TODAY), null, 'nada escondido');
 });
 
 test('favoritos: a tela traz todos os favoritos, inclusive encerrados e descartados, pelo prazo', () => {

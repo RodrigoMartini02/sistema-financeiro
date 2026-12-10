@@ -8,6 +8,7 @@ import { Tabs } from '../components/Tabs';
 import { Select } from '@ui/components/form';
 import { formatMoneyValue } from '../utils/money';
 import { useMarkAllNotificationsRead, useMarkNotificationRead, useOpenNotification } from '../hooks/useNotificationActions';
+import { useUnreadNotificationsCount } from '../hooks/useUnreadNotificationsCount';
 import { fetchNotificationGroup, fetchNotifications, NOTIFICATION_CATEGORY_LABELS } from '../services/notificationsService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import type { TendersApiError } from '../services/tendersApiError';
@@ -80,12 +81,12 @@ function PanelNotification({ notification, onOpen }: { notification: TenderNotif
 }
 
 interface NotificationsBellProps {
-  unreadCount: number;
   buttonClassName: string;
 }
 
-export function NotificationsBell({ unreadCount, buttonClassName }: NotificationsBellProps) {
+export function NotificationsBell({ buttonClassName }: NotificationsBellProps) {
   const [open, setOpen] = useState(false);
+  const { data: unreadCount = 0 } = useUnreadNotificationsCount(open);
   const [tab, setTab] = useState<'all' | 'unread'>('all');
   const [category, setCategory] = useState('');
   const [page, setPage] = useState(1);

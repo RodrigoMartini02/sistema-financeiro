@@ -3,8 +3,7 @@ import { Select } from '@ui/components/form';
 import type { ApiPaging } from '../utils/infiniteList';
 import { LIST_PAGE_SIZES } from '../utils/listPaging';
 
-export function ListPagination({ page, perPage, lastPage, hasNext, pending, onChange }: ApiPaging & {
-  lastPage: number | undefined;
+export function ListPagination({ page, perPage, hasNext, pending, onChange }: ApiPaging & {
   hasNext: boolean;
   pending: boolean;
   onChange: (paging: ApiPaging) => void;
@@ -20,7 +19,7 @@ export function ListPagination({ page, perPage, lastPage, hasNext, pending, onCh
       </label>
       <Button type="button" variant="secondary" size="sm" disabled={pending || page <= 1}
         onClick={() => onChange({ page: page - 1, perPage })}>Anterior</Button>
-      <span aria-live="polite">Página {page}{lastPage === undefined ? '' : ` de ${lastPage}`}</span>
+      <span aria-live="polite">Página {page}</span>
       <Button type="button" variant="secondary" size="sm" disabled={pending || !hasNext}
         onClick={() => onChange({ page: page + 1, perPage })}>Próxima</Button>
     </nav>

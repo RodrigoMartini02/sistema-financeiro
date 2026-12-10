@@ -31,6 +31,8 @@ import {
 } from './layout';
 import { downloadManifestFiles, localPath, removeUnusedLocalFiles } from './localCopy';
 import { datasetFiles, manifestFiles, readManifest, serializeManifest, type ManifestFile, type StoreManifest } from './manifest';
+import { contractFilesVersion, validInitialPage, type ContractInitialPage } from './initialPage';
+import { queryInitialContractRows } from './queries';
 import type { ContractSearchFieldsProvider } from './textSearch';
 
 // Gravação do armazém de contratos (plano .plans/licitacoes-contratos-no-r2.md,
@@ -615,6 +617,7 @@ export class ContractStoreWriter {
     const contratos = await this.rewriteSlicedDataset('contratos', revision, written);
     const fornecedor = await this.rewriteSlicedDataset('fornecedor', revision, written);
     const { vigentes, totals } = await this.rewriteActiveDataset(revision, written, day);
+    const initialPage = await this.prepareInitialPage(contratos);
 
     const next: StoreManifest = {
       format: 1,
@@ -622,6 +625,7 @@ export class ContractStoreWriter {
       publishedAt: this.options.now().toISOString(),
       today: day,
       totals,
+      ...(initialPage && { initialPage }),
       // Os vencedores seguem como estavam: sem esta linha, a publicação de contratos os apagaria do manifesto e,
       // na limpeza, do bucket (plano .plans/licitacoes-vencedores.md).
       datasets: { vigentes, contratos, fornecedor, vencedores: this.manifest?.datasets.vencedores ?? [] },
@@ -668,6 +672,26 @@ export class ContractStoreWriter {
     };
     this.options.logger.info('Armazém de contratos publicado', { ...summary });
     return summary;
+  }
+
+  private async prepareInitialPage(files: readonly ManifestFile[]): Promise<ContractInitialPage | undefined> {
+    const contractsVersion = contractFilesVersion(files);
+    if (this.manifest?.initialPage?.contractsVersion === contractsVersion) return this.manifest.initialPage;
+
+    try {
+      await this.prepareWork('contract-initial-page');
+      // Newly uploaded parts have already been removed from the writer's temporary directory.
+      const source = this.currentRows(columnList('contratos'));
+      const M = await queryInitialContractRows(this.connection, source, 'M');
+      const E = await queryInitialContractRows(this.connection, source, 'E');
+      const F = await queryInitialContractRows(this.connection, source, 'F');
+      const initialPage = validInitialPage({ contractsVersion, spheres: { M, E, F } }, files);
+      if (!initialPage) this.options.logger.warn('A primeira página de contratos excedeu o tamanho ou o formato esperado');
+      return initialPage;
+    } catch {
+      this.options.logger.warn('A primeira página de contratos não pôde ser preparada');
+      return undefined;
+    }
   }
 
   async close(): Promise<void> {

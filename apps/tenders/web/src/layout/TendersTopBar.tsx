@@ -8,7 +8,6 @@ import type { TenderAccess } from '../hooks/useTenderAccess';
 
 interface TendersTopBarProps {
   title: string;
-  unreadCount: number;
   userName: string;
   access: TenderAccess;
   sphereControl: ReactNode;
@@ -30,7 +29,7 @@ function focusLocalSearch() {
   document.getElementById('tenders-local-search')?.focus();
 }
 
-export function TendersTopBar({ title, unreadCount, userName, access, sphereControl, openSettings, onTogglePin, pinned, onOpenMenu }: TendersTopBarProps) {
+export function TendersTopBar({ title, userName, access, sphereControl, openSettings, onTogglePin, pinned, onOpenMenu }: TendersTopBarProps) {
   const { theme, toggleTheme } = useAppContext();
   const location = useLocation();
   const path = location.pathname.replace(/\/$/, '');
@@ -79,7 +78,7 @@ export function TendersTopBar({ title, unreadCount, userName, access, sphereCont
           {theme === 'light' ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
         </button>
 
-        <NotificationsBell unreadCount={unreadCount} buttonClassName={iconButton} />
+        <NotificationsBell buttonClassName={iconButton} />
 
         <span className="hidden h-6 w-px shrink-0 bg-[rgba(14,196,216,0.15)] sm:block" aria-hidden="true" />
 

@@ -4,14 +4,14 @@ import { tendersRequest } from '../services/tendersApi';
 
 const POLL_INTERVAL_MS = 60 * 1000;
 
-/** Contador do sino: a cada 60 s e quando a aba volta ao foco (escopo, seção 9.4). */
+/** Atualiza a contagem enquanto o painel de notificações está aberto. */
 export function useUnreadNotificationsCount(enabled: boolean) {
   return useQuery({
     queryKey: tendersQueryKeys.unreadNotificationsCount,
-    queryFn: () => tendersRequest<{ unread: number }>('/notifications/count'),
+    queryFn: ({ signal }) => tendersRequest<{ unread: number }>('/notifications/count', { signal }),
     select: (data) => data.unread,
     enabled,
-    refetchInterval: POLL_INTERVAL_MS,
+    refetchInterval: enabled ? POLL_INTERVAL_MS : false,
     refetchOnWindowFocus: true,
   });
 }

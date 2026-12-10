@@ -7,6 +7,9 @@ import { openDuckDb, parquetSource } from './duckdb';
 import { CONTRACT_DATASETS, STORE_DATASETS, columnDefinitions, columnList, type StoreDataset } from './layout';
 import { downloadManifestFiles, localPath, removeUnusedLocalFiles } from './localCopy';
 import { datasetFiles, readManifest, type StoreManifest } from './manifest';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { CatalogSphere } from '../config/coverage';
+import type { ContractListRow } from './initialPage';
 import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 
 // Leitura do armazém de contratos no Web Service (plano
@@ -30,6 +33,7 @@ const DEFAULT_MEMORY_LIMIT_MB = 128;
 const DEFAULT_THREADS = 1;
 const DEFAULT_MAX_CONCURRENT_QUERIES = 2;
 const DEFAULT_QUERY_TIMEOUT_MS = 20_000;
+const INITIAL_PAGE_WAIT_MS = 2_000;
 
 export interface ContractStoreReaderOptions {
   storage: ObjectStorage;
@@ -82,7 +86,10 @@ export interface ContractStoreStatus {
 }
 
 /** O que as buscas e os avisos usam do armazém: consultar, e saber se já há cópia pronta. */
-export type ContractStoreAccess = Pick<ContractStoreReader, 'query' | 'status'>;
+export type ContractStoreAccess = Pick<ContractStoreReader, 'query' | 'status'> &
+  Partial<Pick<ContractStoreReader, 'readInitialPage'>>;
+
+type ListOperation = 'page' | 'total' | 'full' | 'expiry';
 
 interface Waiter {
   resolve: (connection: DuckDBConnection) => void;
@@ -93,6 +100,8 @@ interface Waiter {
 export class ContractStoreReader {
   private ready = false;
   private manifest: StoreManifest | null = null;
+  private incomingManifest: StoreManifest | null = null;
+  private readingManifest: Promise<StoreManifest | null> | null = null;
   private previousManifest: StoreManifest | null = null;
   private timer: NodeJS.Timeout | null = null;
   private stopped = false;
@@ -163,8 +172,19 @@ export class ContractStoreReader {
     return this.refreshing;
   }
 
+  async readInitialPage(sphere: CatalogSphere): Promise<readonly ContractListRow[] | undefined> {
+    if (!this.ready && !this.incomingManifest && this.readingManifest) {
+      await Promise.race([this.readingManifest.catch(() => null), delay(INITIAL_PAGE_WAIT_MS, undefined, { ref: false })]);
+    }
+    // Once a complete revision is in use, expose its first page until the views switch.
+    const manifest = this.ready ? this.manifest : this.incomingManifest;
+    return manifest?.initialPage?.spheres[sphere];
+  }
+
   /** Roda uma consulta numa das conexões da fila, com o limite de tempo. */
-  async query<T>(run: (connection: DuckDBConnection) => Promise<T>, measure: MeasureRead = untimedRead): Promise<T> {
+  async query<T>(
+    run: (connection: DuckDBConnection) => Promise<T>, measure: MeasureRead = untimedRead, operation?: ListOperation,
+  ): Promise<T> {
     if (!this.ready) {
       throw new ContractStoreUnavailableError();
     }
@@ -189,6 +209,7 @@ export class ContractStoreReader {
       const finishedAt = Date.now();
       if (finishedAt - startedAt >= 1_000) {
         this.options.logger.info('Consulta ao acervo de contratos', {
+          operation,
           queueMs: acquiredAt - startedAt,
           queryMs: finishedAt - acquiredAt,
           timedOut,
@@ -233,7 +254,7 @@ export class ContractStoreReader {
   private async doRefresh(): Promise<boolean> {
     const startedAt = Date.now();
     try {
-      let next = await readManifest(this.options.storage);
+      let next = await this.readNextManifest();
       for (let attempt = 0; attempt < 2; attempt += 1) {
         if (this.ready && next?.revision === this.manifest?.revision) {
           this.refreshFailed = false;
@@ -251,7 +272,7 @@ export class ContractStoreReader {
           // Duas publicações podem tornar os arquivos deste manifesto obsoletos
           // durante o download. Tenta a versão atual uma vez, mantendo a cópia válida.
           if (attempt === 0) {
-            const latest = await readManifest(this.options.storage);
+            const latest = await this.readNextManifest();
             if (latest?.revision !== next?.revision) {
               next = latest;
               continue;
@@ -273,6 +294,18 @@ export class ContractStoreReader {
       this.refreshFailed = true;
       this.options.logger.warn('Cópia dos contratos não atualizada agora', { error, ready: this.ready });
       return false;
+    }
+  }
+
+  private async readNextManifest(): Promise<StoreManifest | null> {
+    const reading = readManifest(this.options.storage);
+    this.readingManifest = reading;
+    try {
+      const manifest = await reading;
+      this.incomingManifest = manifest;
+      return manifest;
+    } finally {
+      this.readingManifest = null;
     }
   }
 

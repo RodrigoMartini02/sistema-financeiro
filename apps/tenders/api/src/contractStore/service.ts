@@ -52,7 +52,11 @@ export function startContractStore(settings: StorageSettings | null, logger: Col
     });
 
   return {
-    query: (run, measure) => (reader ? reader.query(run, measure) : Promise.reject(new ContractStoreUnavailableError())),
+    query: (run, measure, operation) => (reader ? reader.query(run, measure, operation) : Promise.reject(new ContractStoreUnavailableError())),
+    readInitialPage: async (sphere) => {
+      await starting;
+      return reader?.readInitialPage(sphere);
+    },
     status: () => reader?.status() ?? NOT_READY,
     close: async () => {
       closed = true;

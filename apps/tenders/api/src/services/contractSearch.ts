@@ -4,7 +4,7 @@ import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
 import { contractListDataset, phraseContractCriteria } from '../contractStore/criteria';
 import { contractOriginOf } from '../contractStore/layout';
-import { queryContractExpiryCounts, queryContractPage, type ContractListRow } from '../contractStore/queries';
+import { initialContractPageSphere, queryContractExpiryCounts, queryContractPage, type ContractListRow } from '../contractStore/queries';
 import type { ContractStoreAccess } from '../contractStore/reader';
 import { postgresSearchPhrases } from '../contractStore/textSearch';
 import { CONTRACT_TYPES, type ContractSort, type SearchTermsMode } from '../domains';
@@ -12,7 +12,7 @@ import { favoriteKeysAmong, listFavoriteKeys } from './contractFavorites';
 import { toBrasiliaIso } from './dates';
 import { termsQuery, type ListResponse, type Paginated, type SearchRequester } from './noticeSearch';
 import { untimedRead, type MeasureRead } from '../utils/serverTiming';
-import { paginationTotals, type ListRead } from '../utils/listRead';
+import { pageLookahead, paginationTotals, type ListRead } from '../utils/listRead';
 
 // Busca de contratos da tela "Contratos a vencer" (planos
 // .plans/licitacoes-contratos-a-vencer.md, Parte B, e
@@ -80,6 +80,7 @@ export interface ContractSearchFilters {
   contractTypes: number[];
   excludeCommitments?: boolean;
   expiryCountsOnly?: boolean;
+  allowInitialPage?: boolean;
   expandPositiveTerms?: boolean;
   /** Esfera do órgão (`GOVERNMENT_SPHERES`), em maiúsculas; vazio = todas. Filtro da tela: fica fora da busca salva. */
   spheres: string[];
@@ -243,10 +244,17 @@ export async function searchContracts(
       perPage: filters.perPage,
   };
   if (filters.expiryCountsOnly) {
-    const expiryCounts = await context.contractStore.query((connection) => queryContractExpiryCounts(connection, query, today), measure);
+    const expiryCounts = await context.contractStore.query((connection) => queryContractExpiryCounts(connection, query, today), measure, 'expiry');
     return { items: [], total: 0, totalPages: 0, page: filters.page, perPage: filters.perPage, expiryCounts };
   }
-  const { rows, total, hasNext } = await context.contractStore.query((connection) => queryContractPage(connection, query, measure, read), measure);
+  const initialSphere = read === 'page' && filters.allowInitialPage ? initialContractPageSphere(query) : undefined;
+  const readInitialPage = context.contractStore.readInitialPage?.bind(context.contractStore);
+  const initialRows = initialSphere && readInitialPage
+    ? await measure('initial_page', () => readInitialPage(initialSphere))
+    : undefined;
+  const { rows, total, hasNext } = initialRows
+    ? { rows: initialRows.slice(0, filters.perPage), ...pageLookahead(initialRows.length, filters.page, filters.perPage) }
+    : await context.contractStore.query((connection) => queryContractPage(connection, query, measure, read), measure, read);
   const paging = { page: filters.page, perPage: filters.perPage, ...paginationTotals(total, filters.perPage) };
   if (rows.length === 0) return { ...paging, items: [], hasNext };
 

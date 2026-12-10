@@ -11,7 +11,7 @@ import { EmptyState } from '@ui/components/EmptyState';
 import { Select } from '@ui/components/form';
 import { getLocalTodayIso } from '@ui/utils/date';
 import { FilterChips } from '../components/FilterChips';
-import { LoadError, LoadingBlock, useFirstContentMark } from '../components/LoadStates';
+import { LoadError, LoadingBlock, RetainedListNotice, useFirstContentMark } from '../components/LoadStates';
 import { NoticeCard } from '../components/NoticeCard';
 import { ScreenBoundary } from '../components/ScreenBoundary';
 import { SearchFiltersPanel } from '../components/SearchFiltersPanel';
@@ -22,7 +22,6 @@ import { fetchNotices } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { fetchSavedSearches } from '../services/savedSearchesService';
 import { selectedTenderAccount } from '../services/session';
-import type { TendersApiError } from '../services/tendersApiError';
 import { NOTICE_SORTS, type NoticeListItem } from '../types';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import { SEARCH_SCOPE_PARAM, withSearchInterests } from '../utils/searchKeywords';
@@ -33,7 +32,6 @@ import {
   MIN_DAYS_TO_CLOSE,
   NOTICE_URL_PARAM,
   clearAllFilters,
-  closingSoonCountQuery,
   filterChips,
   minimumClosingDate,
   parseSearchParams,
@@ -74,16 +72,14 @@ export function SearchScreen() {
   const newInMySearches = params.get('minhasBuscas') === '1';
   const useInterests = usesNoticeInterests(params);
   // A API recebe o estado com o prazo mínimo (hoje + 3 dias), salvo as exceções da regra.
-  const apiQuery = useMemo(() => {
+  const { apiQuery, minimumFilterApplied } = useMemo(() => {
     const effective = newInMySearches ? { ...state, openOnly: true, hideDiscarded: false, includeClosingSoon: true } : withMinimumDeadline(state, todayIso);
     const query = new URLSearchParams(queryWithCatalogSphere(toApiQuery(effective), sphere));
     if (newInMySearches) query.set('newInMySearches', 'true');
-    return useInterests ? withSearchInterests(query.toString()) : query.toString();
-  }, [state, todayIso, sphere, newInMySearches, useInterests]);
-  const closingSoonQuery = useMemo(() => {
-    const query = newInMySearches ? null : closingSoonCountQuery(state, todayIso);
-    if (query === null) return null;
-    return queryWithCatalogSphere(useInterests ? withSearchInterests(query) : query, sphere);
+    return {
+      apiQuery: useInterests ? withSearchInterests(query.toString()) : query.toString(),
+      minimumFilterApplied: !newInMySearches && effective !== state,
+    };
   }, [state, todayIso, sphere, newInMySearches, useInterests]);
   const noticeId = positiveId(params.get(NOTICE_URL_PARAM));
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -96,19 +92,9 @@ export function SearchScreen() {
     queryFn: () => fetchSavedSearches(sphere),
     enabled: state.savedSearchId !== null,
   });
-  const { result: results, interests, page, perPage, total, lastPage, hasNext, changePaging } =
+  const { result: results, data, showingLastResult, interests, page, perPage, hasNext, changePaging } =
     useSearchListPage(apiQuery, tendersQueryKeys.noticeList, fetchNotices);
   useFirstContentMark(results.isSuccess && !results.isPlaceholderData);
-  // Quantos o prazo mínimo deixou de fora (uma linha por página, só o total).
-  const closingSoon = useQuery<number, TendersApiError>({
-    queryKey: [...tendersQueryKeys.noticeSearch(closingSoonQuery ?? ''), account, 'closing-soon', results.data?.interests?.updatedAt],
-    queryFn: async ({ signal }) => {
-      const count = await fetchNotices(closingSoonQuery ?? '', signal, 'total');
-      return count.interests?.updatedAt === results.data?.interests?.updatedAt ? count.total ?? 0 : 0;
-    },
-    enabled: closingSoonQuery !== null && results.isSuccess && !results.isPlaceholderData,
-  });
-  const hiddenClosingSoon = closingSoonQuery !== null ? (closingSoon.data ?? 0) : 0;
 
   const applyState = useCallback((next: SearchState, personalized = useInterests) => {
     const nextParams = toSearchParams(next);
@@ -133,8 +119,7 @@ export function SearchScreen() {
     ...lookups,
     savedSearchName: (id) => savedSearches.data?.find((search) => search.id === id)?.name,
   });
-  const items = results.data?.items ?? [];
-  const totalLabel = total === undefined ? undefined : `${total.toLocaleString('pt-BR')} ${total === 1 ? 'edital' : 'editais'}`;
+  const items = data?.items ?? [];
   const sortOptions = NOTICE_SORTS.filter((sort) => sort !== 'relevance' || state.q || interests?.terms.length);
 
   const detailLinkFor = (id: number) => {
@@ -181,7 +166,7 @@ export function SearchScreen() {
   let content;
   if (results.isPending) {
     content = <LoadingBlock label="Buscando editais…" />;
-  } else if (results.error || !results.data) {
+  } else if (!data) {
     content = (
       <LoadError
         title="Não foi possível buscar os editais"
@@ -194,9 +179,10 @@ export function SearchScreen() {
     content = (
       <EmptyState
         icon={SearchX}
-        title="Nenhum resultado no acervo para este recorte."
+        title={page > 1 ? 'Esta página está vazia.' : 'Nenhum resultado no acervo para este recorte.'}
         action={(
           <>
+            {page > 1 && <Button type="button" variant="secondary" size="sm" onClick={() => changePaging({ page: 1, perPage })}>Primeira página</Button>}
             {chips.length > 0 && (
               <Button type="button" variant="secondary" size="sm" onClick={() => applyState(clearAllFilters(state))}>
                 Limpar filtros
@@ -250,7 +236,7 @@ export function SearchScreen() {
       </div>
 
       <div className="mt-5 flex flex-1 items-start gap-6">
-        <ResponsiveSearchFilters open={filtersOpen} onClose={closeFilters} subtitle={totalLabel} action="Ver os editais">
+        <ResponsiveSearchFilters open={filtersOpen} onClose={closeFilters} action="Ver os editais">
           {filtersPanel}
         </ResponsiveSearchFilters>
 
@@ -259,7 +245,7 @@ export function SearchScreen() {
 
           <div ref={resultsHeader} tabIndex={-1} className="flex scroll-mt-20 flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
-              {totalLabel ?? 'Editais'}
+              Editais
               {results.isFetching && !results.isPending && (
                 <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />
               )}
@@ -267,26 +253,26 @@ export function SearchScreen() {
             {sortControl}
           </div>
 
-          {hiddenClosingSoon > 0 && (
+          {minimumFilterApplied && (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
               <Clock size={14} className="shrink-0" aria-hidden="true" />
               <span>
-                {hiddenClosingSoon.toLocaleString('pt-BR')}{' '}
-                {hiddenClosingSoon === 1 ? 'edital encerra' : 'editais encerram'} antes de {formatIsoDate(minimumClosingDate(todayIso)).slice(0, 5)}{' '}
-                (menos de {MIN_DAYS_TO_CLOSE} dias) e não {hiddenClosingSoon === 1 ? 'aparece' : 'aparecem'} na lista.
+                Prazo mínimo de {MIN_DAYS_TO_CLOSE} dias. A lista inclui editais que encerram a partir de {formatIsoDate(minimumClosingDate(todayIso)).slice(0, 5)}.
               </span>
               <button
                 type="button"
                 onClick={() => applyState(withFilters(state, { includeClosingSoon: true }))}
                 className="tenders-control-chip rounded font-semibold underline underline-offset-2 hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600"
               >
-                Mostrar
+                Incluir prazos mais curtos
               </button>
             </p>
           )}
 
+          {showingLastResult && <RetainedListNotice message="Exibindo a última consulta. A atualização falhou."
+            onRetry={() => void results.refetch()} retrying={results.isFetching} />}
           {content}
-          <ListPagination page={page} perPage={perPage} lastPage={lastPage} hasNext={hasNext} pending={results.isPending || results.isPlaceholderData}
+          <ListPagination page={page} perPage={perPage} hasNext={hasNext} pending={results.isPending || results.isPlaceholderData}
             onChange={(paging) => {
               resultsHeader.current?.focus({ preventScroll: true });
               resultsHeader.current?.scrollIntoView({ block: 'start' });

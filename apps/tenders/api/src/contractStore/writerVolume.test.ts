@@ -149,6 +149,7 @@ test('ensaio de volume: aproximadamente 2 milhoes de contratos, publicacoes incr
         const summary = await writer.publish();
         assert.ok(summary);
         assert.deepEqual(summary.totals, fixture.totals);
+        assert.equal(writer.currentManifest?.initialPage?.spheres.M.length, 51);
         assert.equal((await stat(join(work, 'trabalho.duckdb'))).size, emptyDatabaseBytes);
         const activeBytesWritten = puts.slice(putsBefore).filter((entry) => entry.key.includes('/vigentes/')).reduce((sum, entry) => sum + entry.bytes, 0);
         assert.ok(activeBytesWritten < baselineActiveBytes / 5, 'uma alteracao regrava uma fracao dos vigentes');
@@ -163,6 +164,9 @@ test('ensaio de volume: aproximadamente 2 milhoes de contratos, publicacoes incr
       const growthPublication = await writer.publish();
       assert.ok(growthPublication);
       assert.deepEqual(growthPublication.totals, { contracts: CONTRACTS + growth.length, active: ACTIVE + growth.length, withoutExpiry: WITHOUT_EXPIRY });
+      const initialPage = writer.currentManifest?.initialPage;
+      assert.equal(initialPage?.spheres.M.length, 51);
+      const initialPageBytes = Buffer.byteLength(JSON.stringify(initialPage));
       const growthMetrics = { contractsAdded: growth.length, durationMs: Math.round(performance.now() - growthStartedAt), files: growthPublication.filesWritten, bytesWritten: growthPublication.bytesWritten };
       assert.equal((await writer.upsert(growth)).unchangedCount, growth.length);
       assert.equal(await writer.publish(), null, 'reler uma página confirmada não gera outra publicação');
@@ -172,13 +176,14 @@ test('ensaio de volume: aproximadamente 2 milhoes de contratos, publicacoes incr
       assert.equal(rollover?.totals.active, ACTIVE + growth.length - 1);
       assert.equal(rollover?.filesWritten, 0, 'o vencido era uma parte inteira; as outras partes continuam iguais');
       assert.equal(writer.currentManifest?.today, '2026-10-31');
+      assert.strictEqual(writer.currentManifest?.initialPage, initialPage);
       assert.equal(await writer.publish(), null);
       const measured = resourceBudget.summary();
       assert.ok(measured.peakBytes <= 1_600_000_000);
       context.diagnostic(JSON.stringify({
         scenario: 'synthetic-volume', contracts: CONTRACTS, active: ACTIVE, seedMs,
         publishedBytes: manifestFiles(fixture).reduce((sum, file) => sum + file.bytes, 0),
-        baselineActiveBytesPerFullRewrite: baselineActiveBytes, publicationMetrics, growthMetrics, resources: measured,
+        baselineActiveBytesPerFullRewrite: baselineActiveBytes, initialPageBytes, publicationMetrics, growthMetrics, resources: measured,
         durationMs: Math.round(performance.now() - startedAt),
         limitations: 'Dados sinteticos com textos unicos; medicao local, sem CPU limitada ou faturamento real do Render/R2. Referencia de regravacao integral em bytes, sem executar o algoritmo legado.',
       }));
