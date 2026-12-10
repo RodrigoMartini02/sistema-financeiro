@@ -5,11 +5,13 @@ import { FunnelCard } from '../components/DashboardBarCards';
 import { DashboardCard } from '../components/DashboardCard';
 import { DashboardPublications } from '../components/DashboardPublications';
 import { CountBars } from '../components/CountBars';
-import { LoadError, LoadingBlock } from '../components/LoadStates';
+import { LoadError, LoadingBlock, useFirstContentMark } from '../components/LoadStates';
 import { PageHeader } from '../components/PageHeader';
 import { useCompetitorSummaries } from '../hooks/useCompetitors';
 import { fetchDashboard } from '../services/overviewService';
 import { tendersQueryKeys } from '../services/queryKeys';
+import { tenderForegroundRetry, type TendersApiError } from '../services/tendersApiError';
+import type { DashboardMainView } from '../types';
 import type { CatalogSphere } from '../utils/catalogSphere';
 import { formatIsoDateTime } from '../utils/dates';
 
@@ -27,11 +29,13 @@ function SummaryTile({ label, count, to }: { label: string; count: number | null
 
 export function DashboardScreen() {
   const sphere = useOutletContext<CatalogSphere>();
-  const dashboard = useQuery({
+  const dashboard = useQuery<DashboardMainView, TendersApiError>({
     queryKey: tendersQueryKeys.dashboardView(sphere),
     queryFn: ({ signal }) => fetchDashboard(sphere, signal),
+    ...tenderForegroundRetry,
   });
   const competitors = useCompetitorSummaries(sphere, true);
+  useFirstContentMark(dashboard.isSuccess);
   const expiring = competitors.data?.items.reduce((sum, item) => sum + (item.expiring90Days ?? 0), 0) ?? null;
   if (dashboard.isPending || (dashboard.isFetching && !dashboard.data)) return <LoadingBlock label="Carregando o início…" layout="dashboard" />;
   if (dashboard.isError) return <LoadError title="Não foi possível carregar o início" message={dashboard.error.message} onRetry={() => void dashboard.refetch()} retrying={dashboard.isFetching} />;

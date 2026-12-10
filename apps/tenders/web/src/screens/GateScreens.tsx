@@ -1,4 +1,4 @@
-import { AlertCircle, Clock, Lock, RefreshCw } from 'lucide-react';
+import { Clock, Lock } from 'lucide-react';
 import { BillingPanel } from '../components/BillingPanel';
 import { logout } from '../services/session';
 import type { ExpiredSubscriptionInfo } from '../types';
@@ -17,9 +17,6 @@ function GateCard({ wide = false, children }: { wide?: boolean; children: React.
     </div>
   );
 }
-
-const primaryButton =
-  'inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 text-sm font-semibold text-white transition hover:bg-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600';
 const secondaryButton =
   'inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800';
 
@@ -76,23 +73,6 @@ export function ExpiredScreen({ info, message }: { info: ExpiredSubscriptionInfo
       <h1 className="mt-3 text-lg font-bold text-slate-900 dark:text-slate-100">A assinatura de Licitações venceu</h1>
       <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{message}</p>
       <GateActions />
-    </GateCard>
-  );
-}
-
-/** Falha ao conferir o acesso (rede ou servidor). */
-export function GateErrorScreen({ message, onRetry, retrying }: { message: string; onRetry: () => void; retrying: boolean }) {
-  return (
-    <GateCard>
-      <AlertCircle size={28} className="mx-auto text-red-500" aria-hidden="true" />
-      <h1 className="mt-3 text-lg font-bold text-slate-900 dark:text-slate-100">Não foi possível abrir Licitações</h1>
-      <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{message}</p>
-      <div className="mt-5 flex justify-center">
-        <button type="button" onClick={onRetry} disabled={retrying} className={`${primaryButton} disabled:opacity-60`}>
-          <RefreshCw size={16} className={retrying ? 'animate-spin' : ''} aria-hidden="true" />
-          Tentar de novo
-        </button>
-      </div>
     </GateCard>
   );
 }

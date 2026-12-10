@@ -1,6 +1,7 @@
 import cors from 'cors';
 import express, { type ErrorRequestHandler } from 'express';
 import { createTendersAuth, createTendersRoutes, type TendersApiDeps, type TendersAuthDeps } from './routes';
+import { startTenderTiming } from './utils/serverTiming';
 
 export interface TendersAppDependencies {
   api: TendersApiDeps;
@@ -44,6 +45,7 @@ export function createTendersApp({ api, auth, checkDatabase, env }: TendersAppDe
     credentials: true,
     exposedHeaders: ['Server-Timing', 'Content-Disposition'],
   }));
+  app.use(startTenderTiming);
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 

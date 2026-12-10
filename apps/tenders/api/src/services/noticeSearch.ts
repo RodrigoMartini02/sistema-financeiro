@@ -13,6 +13,7 @@ import {
 } from '../domains';
 import { toBrasiliaIso } from './dates';
 import { ownNewSearchMatch } from './savedSearchMatches';
+import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 
 const SITUATION_NAMES = new Map<number, string>(TENDER_SITUATIONS.map((situation) => [situation.id, situation.name]));
 
@@ -289,6 +290,7 @@ export async function searchNotices(
   requester: SearchRequester,
   filters: NoticeSearchFilters,
   coverage?: TenderReadScope,
+  measure: MeasureRead = untimedRead,
 ): Promise<Paginated<NoticeListItem>> {
   const tracking = accountTracking;
   const trackingOfAccount = and(eq(tracking.noticeId, searchedNotice.id), eq(tracking.accountId, requester.accountId));
@@ -302,7 +304,7 @@ export async function searchNotices(
       : sql<string | null>`NULL`;
 
   const [rows, totals] = await Promise.all([
-    db
+    measure('page', async () => db
       .select({
         id: searchedNotice.id,
         pncpControlNumber: searchedNotice.pncpControlNumber,
@@ -333,8 +335,8 @@ export async function searchNotices(
       .where(where)
       .orderBy(...sortOrder(filters.sort, consulta))
       .limit(filters.perPage)
-      .offset((filters.page - 1) * filters.perPage),
-    db.select({ total: count() }).from(searchedNotice).leftJoin(tracking, trackingOfAccount).where(where),
+      .offset((filters.page - 1) * filters.perPage)),
+    measure('total', async () => db.select({ total: count() }).from(searchedNotice).leftJoin(tracking, trackingOfAccount).where(where)),
   ]);
 
   const total = totals[0]?.total ?? 0;

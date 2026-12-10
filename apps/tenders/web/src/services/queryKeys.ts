@@ -57,8 +57,6 @@ export const tendersQueryKeys = {
   sanctions: ['tenders', 'sanctions'] as const,
   dashboard: ['tenders', 'dashboard'] as const,
   dashboardView: (sphere: CatalogSphere) => ['tenders', 'dashboard', 'view', sphere] as const,
-  /** Contratos que vencem, do Dashboard: lê o armazém, então tem consulta própria. */
-  dashboardContracts: (sphere: CatalogSphere) => ['tenders', 'dashboard', 'contracts', sphere] as const,
   domains: ['tenders', 'domains'] as const,
   /** Prefixo das notificações: listas e contador do sino. */
   notifications: ['tenders', 'notifications'] as const,

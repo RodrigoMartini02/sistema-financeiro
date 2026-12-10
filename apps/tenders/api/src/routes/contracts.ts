@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { validate } from '../middleware/validation';
 import { RequestInputError } from '../utils/requestInput';
+import { tenderTiming } from '../utils/serverTiming';
 import { tenderAccessOf } from '../middleware/tenderAccess';
 import { addContractFavorite, getContractDetail, parseContractKey, removeContractFavorite } from '../services/contractDetail';
 import { getContractDocuments, getCurrentContractAmendments } from '../services/contractDocuments';
@@ -34,16 +35,17 @@ export function contractRoutes(deps: TendersApiDeps): Router {
     [...contractSearchValidators, validate],
     tenderRoute('Tender contract search failed:', 'Não foi possível buscar os contratos agora.', async (req, res) => {
       const requester = requesterOf(req);
+      const timing = tenderTiming(req);
       const { filters, savedSearchId } = readContractSearchRequest(req.query);
       const coverage = readCatalogSphere(req.query) ?? (filters.favoritesOnly ? 'national' : deps.coverage);
       let criteria =
         savedSearchId === null
           ? filters.criteria
-          : contractSavedSearchCriteria(await findOwnContractSavedSearch(deps.db, requester, savedSearchId));
+          : contractSavedSearchCriteria(await timing.measure('saved_search', () => findOwnContractSavedSearch(deps.db, requester, savedSearchId)));
       if (savedSearchId === null && req.query['savedTerms'] === 'true') {
-        const terms = await listDefaultContractTerms(deps.db, requester);
+        const terms = await timing.measure('saved_search', () => listDefaultContractTerms(deps.db, requester));
         if (!terms.length) {
-          res.json({ success: true, data: { items: [], total: 0, totalPages: 0, page: filters.page, perPage: filters.perPage,
+          res.set('Server-Timing', timing.header('contracts')).json({ success: true, data: { items: [], total: 0, totalPages: 0, page: filters.page, perPage: filters.perPage,
             parsedQuery: { terms: [], termsMode: 'OU', excludedTerms: [] } } });
           return;
         }
@@ -55,8 +57,8 @@ export function contractRoutes(deps: TendersApiDeps): Router {
       const result = await searchContracts({ ...deps, coverage }, requester, {
         ...filters, criteria, excludeCommitments: req.query['excludeCommitments'] === 'true',
         expiryCountsOnly: req.query['expiryCountsOnly'] === 'true',
-      });
-      res.json({
+      }, timing.measure);
+      res.set('Server-Timing', timing.header('contracts')).json({
         success: true,
         data: {
           ...result,

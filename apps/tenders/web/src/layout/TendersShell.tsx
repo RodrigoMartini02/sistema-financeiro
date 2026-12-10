@@ -1,34 +1,45 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Outlet, useLocation, useSearchParams } from 'react-router-dom';
 import { Select } from '@ui/components/form';
 import { CONFIG_SCOPE_CLASS } from '@ui/components/configTokens';
 import { Z_MOBILE_NAV_OVERLAY } from '@ui/components/zIndex';
-import { SettingsModal } from '../components/settings/SettingsModal';
+import { LoadingBlock } from '../components/LoadStates';
+import { ScreenBoundary } from '../components/ScreenBoundary';
 import { useLoggedUserName } from '../hooks/useLoggedUserName';
 import { useSettingsModal } from '../hooks/useSettingsModal';
 import type { TenderAccess } from '../hooks/useTenderAccess';
 import { useUnreadNotificationsCount } from '../hooks/useUnreadNotificationsCount';
 import { readMenuPinned, readSessionCatalogSphere, writeMenuPinned, writeSessionCatalogSphere } from '../services/session';
 import { CATALOG_SPHERES, catalogSphereFromUrl, parseCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
-import { NOT_FOUND_TITLE, menuRoutes, routeForPath } from '../utils/navigation';
+import { NOT_FOUND_TITLE, menuRoutes, routeForPath, type TendersPermissions } from '../utils/navigation';
 import { LIST_PAGE_PARAM } from '../utils/listPaging';
 import { TendersSidebar } from './TendersSidebar';
 import { TendersTopBar } from './TendersTopBar';
+
+const SettingsModal = lazy(() => import('../components/settings/SettingsModal').then(({ SettingsModal }) => ({ default: SettingsModal })));
+const pendingPermissions: TendersPermissions = {
+  manageTeam: false,
+  manageCompany: false,
+  manageBilling: false,
+  manageVaultPeople: false,
+  viewCollectionRuns: false,
+  manageEnabledAccounts: false,
+};
 
 // Moldura do módulo (escopo, seção 9.3). Responsivo: a partir de 1280 px o
 // menu completo; de 768 a 1279 px, recolhido em ícones; abaixo de 768 px,
 // gaveta aberta pela barra superior. As Configurações abrem em modal sobre a
 // página atual (parâmetro `?config=`), pelo botão do menu lateral.
 
-export function TendersShell({ access }: { access: TenderAccess }) {
+export function TendersShell({ access }: { access?: TenderAccess }) {
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [pinned, setPinned] = useState(readMenuPinned);
-  const unreadCount = useUnreadNotificationsCount(true);
+  const unreadCount = useUnreadNotificationsCount(Boolean(access));
   const userName = useLoggedUserName();
-  const settings = useSettingsModal(access.permissions);
-  const openSettings = settings.items.length > 0 ? () => settings.open() : undefined;
-  const routes = menuRoutes(access.permissions);
+  const settings = useSettingsModal(access?.permissions ?? pendingPermissions);
+  const openSettings = access && settings.items.length > 0 ? () => settings.open() : undefined;
+  const routes = access ? menuRoutes(access.permissions) : [];
   const route = routeForPath(location.pathname);
   const title = route?.title ?? NOT_FOUND_TITLE;
   const [searchParams, setSearchParams] = useSearchParams();
@@ -62,6 +73,10 @@ export function TendersShell({ access }: { access: TenderAccess }) {
   }, [title]);
 
   useEffect(() => {
+    if (performance.getEntriesByName('tenders-shell').length === 0) performance.mark('tenders-shell');
+  }, []);
+
+  useEffect(() => {
     if (!drawerOpen) return;
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setDrawerOpen(false);
@@ -76,7 +91,7 @@ export function TendersShell({ access }: { access: TenderAccess }) {
         <TendersSidebar routes={routes} labels={pinned ? 'always' : 'responsive'} onOpenSettings={openSettings} onNavigate={navigateFromMenu} />
       </aside>
 
-      {drawerOpen && (
+      {access && drawerOpen && (
         <div className={`fixed inset-0 md:hidden ${Z_MOBILE_NAV_OVERLAY}`}>
           <div className="absolute inset-0 bg-[#040E12]/60 backdrop-blur-sm" onClick={() => setDrawerOpen(false)} aria-hidden="true" />
           <aside aria-label="Menu" className="absolute inset-y-0 left-0 flex w-64 flex-col shadow-2xl">
@@ -86,7 +101,7 @@ export function TendersShell({ access }: { access: TenderAccess }) {
       )}
 
       <div className="min-w-0 flex-1">
-        <TendersTopBar
+        {access ? <TendersTopBar
           title={title}
           unreadCount={unreadCount.data ?? 0}
           userName={userName}
@@ -107,21 +122,35 @@ export function TendersShell({ access }: { access: TenderAccess }) {
             </Select>
           }
           onOpenMenu={() => setDrawerOpen(true)}
-        />
+        /> : (
+          <header className="sticky top-0 z-30 flex h-16 items-center border-b border-white/10 bg-[#0D2E3C] px-4 text-sm font-semibold text-white lg:px-8">
+            {title}
+          </header>
+        )}
         {/* Tokens de tela (claro e escuro) do `.config-scope`, os mesmos que o EmptyState usa. */}
         <main className={`${CONFIG_SCOPE_CLASS} px-4 py-6 sm:px-6 lg:px-8`}>
-          <Outlet context={sphere} />
+          <ScreenBoundary key={location.pathname}>
+            <Suspense fallback={<LoadingBlock label={`Carregando ${title}…`} />}>
+              <Outlet context={sphere} />
+            </Suspense>
+          </ScreenBoundary>
         </main>
       </div>
 
-      <SettingsModal
-        open={settings.isOpen}
-        items={settings.items}
-        activeItem={settings.activeItem}
-        accountId={access.account.id}
-        onSelect={settings.select}
-        onClose={settings.close}
-      />
+      {access && settings.isOpen && (
+        <ScreenBoundary>
+          <Suspense fallback={<p role="status" className="fixed bottom-4 right-4 z-50 rounded-lg bg-slate-950 px-4 py-2 text-sm text-white">Carregando configurações…</p>}>
+            <SettingsModal
+              open
+              items={settings.items}
+              activeItem={settings.activeItem}
+              accountId={access.account.id}
+              onSelect={settings.select}
+              onClose={settings.close}
+            />
+          </Suspense>
+        </ScreenBoundary>
+      )}
     </div>
   );
 }

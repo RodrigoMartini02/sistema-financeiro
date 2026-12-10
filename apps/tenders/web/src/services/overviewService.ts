@@ -1,4 +1,4 @@
-import type { DashboardMainView, DomainLists, ExpiringContractsView } from '../types';
+import type { DashboardMainView, DomainLists } from '../types';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import { tendersRequest, tendersSummaryRequest } from './tendersApi';
 
@@ -24,9 +24,4 @@ export function fetchSearchCoverage(query: string): Promise<SearchCoverage> {
 
 export function fetchDomainLists(): Promise<DomainLists> {
   return tendersRequest<DomainLists>('/domains');
-}
-
-/** Contratos que vencem em 30, 60 e 90 dias (lê o armazém de contratos, por isso fica fora do painel). */
-export function fetchExpiringContracts(sphere: CatalogSphere): Promise<ExpiringContractsView> {
-  return tendersRequest<ExpiringContractsView>(`/dashboard/contracts?${queryWithCatalogSphere('', sphere)}`);
 }

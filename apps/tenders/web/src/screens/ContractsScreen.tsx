@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Loader2, Search, SearchX, SlidersHorizontal } from 'lucide-react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
@@ -7,7 +7,7 @@ import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
 import { EmptyState } from '@ui/components/EmptyState';
 import { Select, ToggleGroup } from '@ui/components/form';
 import { ContractCard } from '../components/ContractCard';
-import { ContractDetailView } from '../components/ContractDetailView';
+import { ScreenBoundary } from '../components/ScreenBoundary';
 import { ContractFiltersPanel } from '../components/ContractFiltersPanel';
 import { FilterChips, QuickFilterChips } from '../components/FilterChips';
 import { DetailDrawer } from '../components/DetailDrawer';
@@ -18,7 +18,7 @@ import { ContractFavoriteButton } from '../components/FavoriteButton';
 import { formatMoneyValue } from '../utils/money';
 import { sentenceText } from '../utils/sentenceText';
 import { getBrasiliaTodayIso } from '../utils/dates';
-import { ContractsUpdating, LoadError, LoadingBlock } from '../components/LoadStates';
+import { ContractsUpdating, LoadError, LoadingBlock, useFirstContentMark } from '../components/LoadStates';
 import { SearchCoverageDetails } from '../components/SearchCoverageDetails';
 import { useDomainLists, useDomainLookups } from '../hooks/useDomainLists';
 import { useSearchListPage } from '../hooks/useSearchListPage';
@@ -45,6 +45,8 @@ import { cnpjFromSearchText, cnpjPagePath } from '../utils/cnpj';
 import { contractKeyFromParam } from '../utils/contractKey';
 import { setListPaging } from '../utils/listPaging';
 import { CONTRACT_SORT_LABELS, TERMS_MODE_LABELS } from '../utils/labels';
+
+const ContractDetailView = lazy(() => import('../components/ContractDetailView').then(({ ContractDetailView }) => ({ default: ContractDetailView })));
 
 /** Identifica o contrato na lista. */
 const contractListKey = (contract: ContractListItem) => contract.pncpControlNumber;
@@ -88,6 +90,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   const { result: results, page, perPage, lastPage, changePaging } = useSearchListPage(
     searchQuery.toString(), tendersQueryKeys.contractList, fetchContracts, dates !== null,
   );
+  useFirstContentMark(results.isSuccess && !results.isPlaceholderData && dates !== null);
   const countQuery = new URLSearchParams(searchQuery);
   countQuery.delete('expiryTo');
   countQuery.delete('expiryFrom');
@@ -96,7 +99,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   const counts = useQuery({
     queryKey: tendersQueryKeys.contractSearch(countQuery.toString()),
     queryFn: () => fetchContracts(countQuery.toString()),
-    enabled: state.vigency === 'vigentes' && results.isSuccess && dates !== null,
+    enabled: state.vigency === 'vigentes' && results.isSuccess && !results.isPlaceholderData && dates !== null,
     staleTime: 2 * 60_000,
   });
   const applyState = useCallback((next: ContractSearchState) => {
@@ -237,7 +240,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   }
 
   const pagination = (
-    <ListPagination page={page} perPage={perPage} lastPage={lastPage} pending={dates !== null && results.isPending}
+    <ListPagination page={page} perPage={perPage} lastPage={lastPage} pending={dates !== null && (results.isPending || results.isPlaceholderData)}
       onChange={(paging) => {
         if (!supplierCnpj) {
           resultsHeader.current?.focus({ preventScroll: true });
@@ -329,7 +332,13 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
 
       <DetailDrawer id={contractKey} ids={items.map(contractListKey)} title="Detalhe do contrato" onClose={closeContract}
         onStep={(key) => navigate(detailLinkFor(key), { replace: true, state: location.state })} pageFor={(key) => `/contratos/${encodeURIComponent(key)}`}>
-        {contractKey !== null && <ContractDetailView key={contractKey} contractKey={contractKey} inDrawer />}
+        {contractKey !== null && (
+          <ScreenBoundary key={contractKey}>
+            <Suspense fallback={<LoadingBlock label="Carregando detalhes do contrato…" layout="detail" />}>
+              <ContractDetailView contractKey={contractKey} inDrawer />
+            </Suspense>
+          </ScreenBoundary>
+        )}
       </DetailDrawer>
     </section>
   );

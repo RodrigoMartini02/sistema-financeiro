@@ -7,6 +7,7 @@ import { openDuckDb, parquetSource } from './duckdb';
 import { CONTRACT_DATASETS, STORE_DATASETS, columnDefinitions, columnList, type StoreDataset } from './layout';
 import { downloadManifestFiles, localPath, removeUnusedLocalFiles } from './localCopy';
 import { datasetFiles, readManifest, type StoreManifest } from './manifest';
+import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 
 // Leitura do armazém de contratos no Web Service (plano
 // .plans/licitacoes-contratos-no-r2.md, Parte R1): uma cópia local dos
@@ -163,13 +164,13 @@ export class ContractStoreReader {
   }
 
   /** Roda uma consulta numa das conexões da fila, com o limite de tempo. */
-  async query<T>(run: (connection: DuckDBConnection) => Promise<T>): Promise<T> {
+  async query<T>(run: (connection: DuckDBConnection) => Promise<T>, measure: MeasureRead = untimedRead): Promise<T> {
     if (!this.ready) {
       throw new ContractStoreUnavailableError();
     }
     const timeoutMs = this.options.queryTimeoutMs ?? DEFAULT_QUERY_TIMEOUT_MS;
     const startedAt = Date.now();
-    const connection = await this.acquire(timeoutMs);
+    const connection = await measure('duckdb_queue', () => this.acquire(timeoutMs));
     const acquiredAt = Date.now();
     this.activeQueries += 1;
     let timedOut = false;
@@ -178,7 +179,7 @@ export class ContractStoreReader {
       connection.interrupt();
     }, Math.max(1, timeoutMs - (Date.now() - startedAt)));
     try {
-      return await run(connection);
+      return await measure('duckdb', () => run(connection));
     } catch (error) {
       if (timedOut) {
         throw new ContractStoreTimeoutError();

@@ -72,6 +72,13 @@ test('login público: cada solução usa sua API sem enviar o token da outra', a
   assert.equal(tenders.getToken(), 'tenders-token');
 });
 
+test('login público: uma falha de rede apresenta mensagem em português', async (context) => {
+  browserForTest(context);
+  context.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Failed to fetch'); });
+  await assert.rejects(createAuthAdapter('tenders').login('tenders@example.test', 'password'),
+    { message: 'Não foi possível falar com o servidor. Tente novamente.' });
+});
+
 test('login público: APIs configuradas por produto preservam prefixos, callback Google e sessões', async (context) => {
   browserForTest(context);
   sessionForSolution('finance').setSession('finance-token', { id: 1 });

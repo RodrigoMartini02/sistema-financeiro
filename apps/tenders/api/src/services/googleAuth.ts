@@ -27,8 +27,10 @@ interface GoogleUserInfo {
 /** Credenciais do app no Google (GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET), as mesmas de Finanças. */
 export function createGoogleProfileReader(env: NodeJS.ProcessEnv, fetchImpl: typeof fetch = fetch): GoogleProfileReader {
   return async (code, redirectUri) => {
+    const signal = AbortSignal.timeout(10_000);
     const tokenResponse = await fetchImpl(GOOGLE_TOKEN_ENDPOINT, {
       method: 'POST',
+      signal,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         code,
@@ -46,6 +48,7 @@ export function createGoogleProfileReader(env: NodeJS.ProcessEnv, fetchImpl: typ
     }
 
     const userInfoResponse = await fetchImpl(GOOGLE_USERINFO_ENDPOINT, {
+      signal,
       headers: { Authorization: `Bearer ${tokenData.access_token}` },
     });
     const googleUser = (await userInfoResponse.json()) as GoogleUserInfo;

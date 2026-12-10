@@ -9,14 +9,14 @@ import type {
   TrackingInput,
   TrackingView,
 } from '../types';
-import { tendersRequest } from './tendersApi';
+import { tendersRequest, tendersSummaryRequest } from './tendersApi';
 
 // Editais: busca, detalhe, itens e arquivos do PNCP, acompanhamento, histórico
 // e favoritos.
 
 /** `apiQuery`: parâmetros da API já montados (utils/searchFilters → `toApiQuery`). */
-export function fetchNotices(apiQuery: string): Promise<NoticeSearchResult> {
-  return tendersRequest<NoticeSearchResult>(apiQuery ? `/notices?${apiQuery}` : '/notices');
+export function fetchNotices(apiQuery: string, signal?: AbortSignal): Promise<NoticeSearchResult> {
+  return tendersSummaryRequest<NoticeSearchResult>(apiQuery ? `/notices?${apiQuery}` : '/notices', signal);
 }
 
 export function fetchNotice(id: number): Promise<NoticeDetail> {

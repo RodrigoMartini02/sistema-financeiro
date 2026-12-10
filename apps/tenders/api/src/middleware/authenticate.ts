@@ -6,6 +6,7 @@ import { users } from '../db/identity';
 import { blockedAccessMessage } from '../services/authMessages';
 import { verifyTendersToken, type TendersAuthConfig } from '../services/authTokens';
 import { logAuthFailure } from '../utils/authLogging';
+import { measureTenderRequest } from '../utils/serverTiming';
 
 /**
  * Quem fez o pedido. Tipo e documento vêm do banco a cada pedido (o token só diz quem é): quem foi rebaixado,
@@ -38,11 +39,11 @@ export function createTendersAuthenticate(db: TendersDb, config: Pick<TendersAut
 
       const decoded = verifyTendersToken(token, config);
 
-      const [user] = await db
+      const [user] = await measureTenderRequest(req)('session', async () => db
         .select({ status: users.status, type: users.type, document: users.document })
         .from(users)
         .where(eq(users.id, decoded.id))
-        .limit(1);
+        .limit(1));
       if (!user) {
         res.status(401).json({ success: false, message: 'Sessão inválida. Entre de novo.' });
         return;

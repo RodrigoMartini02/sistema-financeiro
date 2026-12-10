@@ -340,6 +340,10 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           manageTeam: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: false, manageEnabledAccounts: false,
         });
         assert.equal(access.body.data.subscription?.situation, 'cortesia');
+        const compactAccess = await call<Omit<AccessData, 'subscription'>>('GET', '/api/tenders/access?compact=1', { as });
+        assert.equal(compactAccess.status, 200);
+        const { subscription: _subscription, ...context } = access.body.data;
+        assert.deepEqual(compactAccess.body.data, context);
 
         const search = await call<SearchData>('GET', `/api/tenders/notices?q=${encodeURIComponent(`${token} licitação`)}&state=MA`, { as });
         assert.equal(search.status, 200);

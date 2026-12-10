@@ -30,7 +30,7 @@ export function TendersUserMenu({ userName, access, openSettings }: TendersUserM
   const profile = useOwnerProfile(profileOpen && access.permissions.manageTeam);
   const email = getUser()?.email;
   const switchAccount = useMutation({
-    mutationFn: (accountId: number) => tendersRequest<TenderAccess>(`/access?accountId=${accountId}`),
+    mutationFn: (accountId: number) => tendersRequest<TenderAccess>(`/access?compact=1&accountId=${accountId}`),
     onSuccess: ({ account }) => {
       selectTenderAccount(account.id);
       // Recarregar desmonta todas as queries e descarta os dados privados do contexto anterior.

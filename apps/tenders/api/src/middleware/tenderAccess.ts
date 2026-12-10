@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { TendersDb } from '../collector/database';
 import { resolveTenderAccess, type TenderAccess } from '../services/access';
+import { measureTenderRequest } from '../utils/serverTiming';
 
 declare global {
   namespace Express {
@@ -58,7 +59,8 @@ export function createRequireTenderAccess(db: TendersDb) {
     }
 
     try {
-      const result = await resolveTenderAccess(db, req.tendersUser, requestedAccountId);
+      const requester = req.tendersUser;
+      const result = await measureTenderRequest(req)('authorization', () => resolveTenderAccess(db, requester, requestedAccountId));
       if (!result.allowed) {
         if (result.reason === 'memberWithoutAccess') {
           res.status(403).json({ success: false, message: MEMBER_WITHOUT_ACCESS });

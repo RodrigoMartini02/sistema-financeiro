@@ -1,4 +1,4 @@
-import type { DashboardMainView, DashboardView, ExpiringContractsView, ModalityCard } from '../types';
+import type { DashboardMainView, DashboardView, ModalityCard } from '../types';
 import { cnpjLinkPath } from './cnpj';
 import { addDaysToIsoDate, formatIsoDate } from './dates';
 import { formatCnpj } from './labels';
@@ -219,28 +219,4 @@ export function agencyItems(topAgencies: DashboardView['topAgencies']): CountIte
 /** Os editais abertos por UF das buscas salvas. */
 export function stateItems(openByState: DashboardView['openByState']): CountItem[] {
   return openByState.map((item) => ({ key: item.state, label: item.state, count: item.count }));
-}
-
-/** Contratos que vencem em 30, 60 e 90 dias; as janelas são acumuladas (a de 60 dias inclui a de 30). */
-export function expiringWindowItems(view: Pick<ExpiringContractsView, 'within30Days' | 'within60Days' | 'within90Days'>): CountItem[] {
-  return [
-    { key: '30', label: 'Até 30 dias', count: view.within30Days },
-    { key: '60', label: 'Até 60 dias', count: view.within60Days },
-    { key: '90', label: 'Até 90 dias', count: view.within90Days },
-  ];
-}
-
-/** Os contratos que vencem em até 90 dias, por categoria. */
-export function expiringCategoryItems(byCategory: ExpiringContractsView['byCategory']): CountItem[] {
-  return byCategory.map((item) => ({
-    key: String(item.categoryId ?? 'none'),
-    label: item.categoryName ?? 'Sem categoria',
-    count: item.count,
-  }));
-}
-
-/** Texto do card de contratos que vencem: as janelas maiores, ou o que falta para ele ter número. */
-export function expiringHint(view: Pick<ExpiringContractsView, 'within60Days' | 'within90Days' | 'sources'>): string {
-  if (view.sources.savedSearches === 0 && view.sources.favorites === 0) return 'Salve uma busca de contratos para acompanhar';
-  return `Em 60 dias: ${view.within60Days.toLocaleString('pt-BR')} · em 90: ${view.within90Days.toLocaleString('pt-BR')}`;
 }

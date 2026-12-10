@@ -7,9 +7,6 @@ import {
   buildPublicationChart,
   coverageNote,
   deadlineWeekItems,
-  expiringCategoryItems,
-  expiringHint,
-  expiringWindowItems,
   funnelItems,
   modalityColorIndex,
   modalityLink,
@@ -145,21 +142,4 @@ test('esfera, órgãos, UF e contratos que vencem', () => {
 
   assert.deepEqual(stateItems([{ state: 'SP', count: 4 }]), [{ key: 'SP', label: 'SP', count: 4 }]);
 
-  assert.deepEqual(expiringWindowItems({ within30Days: 2, within60Days: 5, within90Days: 9 }).map((item) => [item.label, item.count]), [
-    ['Até 30 dias', 2],
-    ['Até 60 dias', 5],
-    ['Até 90 dias', 9],
-  ]);
-  assert.deepEqual(
-    expiringCategoryItems([
-      { categoryId: 7, categoryName: 'Obras', count: 3 },
-      { categoryId: null, categoryName: null, count: 1 },
-    ]),
-    [
-      { key: '7', label: 'Obras', count: 3 },
-      { key: 'none', label: 'Sem categoria', count: 1 },
-    ],
-  );
-  assert.equal(expiringHint({ within60Days: 0, within90Days: 0, sources: { savedSearches: 0, favorites: 0 } }), 'Salve uma busca de contratos para acompanhar');
-  assert.equal(expiringHint({ within60Days: 5, within90Days: 1200, sources: { savedSearches: 1, favorites: 0 } }), 'Em 60 dias: 5 · em 90: 1.200');
 });

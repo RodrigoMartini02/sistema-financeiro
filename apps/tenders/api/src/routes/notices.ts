@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { body } from 'express-validator';
 import { validate } from '../middleware/validation';
 import { RequestInputError } from '../utils/requestInput';
+import { tenderTiming } from '../utils/serverTiming';
 import { TRACKING_STATUSES } from '../domains';
 import { tenderAccessOf } from '../middleware/tenderAccess';
 import {
@@ -36,20 +37,21 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
     [...noticeSearchValidators, validate],
     tenderRoute('Tender notice search failed:', 'Não foi possível buscar os editais agora.', async (req, res) => {
       const access = tenderAccessOf(req);
+      const timing = tenderTiming(req);
       const { filters, savedSearchId } = readNoticeSearchRequest(req.query);
       const scope = readCatalogSphere(req.query) ?? (filters.favoritesOnly ? 'national' : deps.coverage);
       const criteria =
         savedSearchId === null
           ? filters.criteria
           : savedSearchCriteria(
-              await findOwnSavedSearch(deps.db, { accountId: access.account.id, userId: access.userId }, savedSearchId),
+              await timing.measure('saved_search', () => findOwnSavedSearch(deps.db, { accountId: access.account.id, userId: access.userId }, savedSearchId)),
             );
       if (filters.sort === 'relevance' && criteria.terms.length === 0) {
         throw new RequestInputError('Ordenar por relevância exige termos de busca.');
       }
       const result = await searchNotices(deps.db, { accountId: access.account.id, userId: access.userId },
-        { ...filters, criteria, newInMySearches: req.query['newInMySearches'] === 'true' }, scope);
-      res.json({
+        { ...filters, criteria, newInMySearches: req.query['newInMySearches'] === 'true' }, scope, timing.measure);
+      res.set('Server-Timing', timing.header('notices')).json({
         success: true,
         data: {
           ...result,

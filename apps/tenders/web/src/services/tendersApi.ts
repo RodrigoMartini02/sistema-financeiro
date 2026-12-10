@@ -13,12 +13,11 @@ interface ApiEnvelope<T> {
 
 const SUMMARY_TIMEOUT_MS = 15_000;
 
-async function apiResponse(apiPath: string, init: RequestInit): Promise<Response> {
+async function apiResponse(apiPath: string, init: RequestInit, token: string | null): Promise<Response> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const token = getToken();
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }
@@ -40,10 +39,11 @@ async function readJson(response: Response, init: RequestInit): Promise<unknown>
 
 /** Pedido à API (`apiPath` a partir de /api, ex.: `/tenders/access`). Devolve `data`. */
 export async function apiJson<T>(apiPath: string, init: RequestInit = {}): Promise<T> {
-  const response = await apiResponse(apiPath, init);
+  const token = getToken();
+  const response = await apiResponse(apiPath, init, token);
   const payload = await readJson(response, init);
   if (response.status === 401) {
-    logout();
+    if (token && token === getToken()) logout();
     throw tendersErrorFrom(401, payload);
   }
   const envelope = payload && typeof payload === 'object' ? payload as ApiEnvelope<T> : null;
@@ -69,10 +69,11 @@ export function tendersRequest<T>(path: string, init: RequestInit = {}): Promise
 
 export async function fetchTenderDownload(path: string): Promise<{ blob: Blob; filename: string }> {
   const init: RequestInit = { signal: AbortSignal.timeout(60_000), redirect: 'error' };
-  const response = await apiResponse(tendersPath(path), init);
+  const token = getToken();
+  const response = await apiResponse(tendersPath(path), init, token);
   if (!response.ok) {
     const payload = await readJson(response, init);
-    if (response.status === 401) logout();
+    if (response.status === 401 && token && token === getToken()) logout();
     throw tendersErrorFrom(response.status, payload);
   }
   const disposition = response.headers.get('content-disposition') ?? '';
@@ -84,12 +85,12 @@ export async function fetchTenderDownload(path: string): Promise<{ blob: Blob; f
   return { blob, filename };
 }
 
-/** Limita cada tentativa do resumo e encerra a leitura se a tela cancelar a consulta. */
-export async function tendersSummaryRequest<T>(path: string, signal: AbortSignal): Promise<T> {
-  signal.throwIfAborted();
+/** Limita cada tentativa de leitura e respeita o cancelamento da tela. */
+export async function tendersSummaryRequest<T>(path: string, signal?: AbortSignal): Promise<T> {
+  signal?.throwIfAborted();
   const controller = new AbortController();
-  const cancel = () => controller.abort(signal.reason);
-  signal.addEventListener('abort', cancel, { once: true });
+  const cancel = () => controller.abort(signal?.reason);
+  signal?.addEventListener('abort', cancel, { once: true });
   const timer = setTimeout(() => {
     controller.abort(new TendersApiError('A consulta demorou mais que o esperado. Tente de novo em instantes.', 408));
   }, SUMMARY_TIMEOUT_MS);
@@ -97,6 +98,6 @@ export async function tendersSummaryRequest<T>(path: string, signal: AbortSignal
     return await tendersRequest<T>(path, { signal: controller.signal });
   } finally {
     clearTimeout(timer);
-    signal.removeEventListener('abort', cancel);
+    signal?.removeEventListener('abort', cancel);
   }
 }

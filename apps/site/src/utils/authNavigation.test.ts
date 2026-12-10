@@ -1,23 +1,58 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { destinationAfterAuth, googleOAuthUrl, googleStateForSolution, solutionFromGoogleState } from './authNavigation';
+import { consumeGoogleAttempt, destinationAfterAuth, googleOAuthUrl, googleReturnSolution, solutionFromGoogleState } from './authNavigation';
 
-test('Google: o state distingue as soluções e só valores conhecidos abrem o retorno', () => {
+function memoryStorage(): Storage {
+  const data = new Map<string, string>();
+  return {
+    get length() { return data.size; },
+    clear: () => data.clear(),
+    getItem: (key) => data.get(key) ?? null,
+    key: (index) => [...data.keys()][index] ?? null,
+    removeItem: (key) => { data.delete(key); },
+    setItem: (key, value) => { data.set(key, value); },
+  };
+}
+
+test('Google: o retorno precisa de uma tentativa válida, na mesma aba e de uso único', () => {
+  const storage = memoryStorage();
   for (const solution of ['finance', 'tenders'] as const) {
-    const url = new URL(googleOAuthUrl(solution, 'https://fingerence.com.br/index.html', 'client-id'));
+    const url = new URL(googleOAuthUrl(solution, 'https://fingerence.com.br/index.html', 'client-id', storage, 1_000));
+    const state = url.searchParams.get('state');
     assert.equal(url.origin, 'https://accounts.google.com');
     assert.equal(url.searchParams.get('redirect_uri'), 'https://fingerence.com.br/index.html');
-    assert.equal(url.searchParams.get('state'), googleStateForSolution(solution));
-    assert.equal(solutionFromGoogleState(url.searchParams.get('state')), solution);
+    assert.equal(googleReturnSolution(state, storage), solution);
+    assert.equal(consumeGoogleAttempt(solution, `google-oauth:${solution}`, storage, 2_000), false);
+    assert.equal(consumeGoogleAttempt(solution, state, memoryStorage(), 2_000), false);
+    assert.equal(consumeGoogleAttempt(solution, state, storage, 2_000), true);
+    assert.equal(consumeGoogleAttempt(solution, state, storage, 2_000), false);
   }
   assert.equal(solutionFromGoogleState(null), null);
   assert.equal(solutionFromGoogleState('google-oauth'), null);
   assert.equal(solutionFromGoogleState('google-oauth:other'), null);
 });
 
-test('destino: Finanças distingue app e assistente, Licitações sempre abre seu próprio app', () => {
+test('Google: uma nova tentativa substitui a anterior e a tentativa expirada é rejeitada', () => {
+  const storage = memoryStorage();
+  const start = () => new URL(googleOAuthUrl('tenders', 'https://fingerence.com.br/index.html', 'client-id', storage, 1_000)).searchParams.get('state');
+  const oldState = start();
+  const state = start();
+  assert.notEqual(oldState, state);
+  assert.equal(consumeGoogleAttempt('tenders', oldState, storage, 2_000), false);
+  assert.equal(consumeGoogleAttempt('tenders', state, storage, 601_001), false);
+});
+
+test('destino: Finanças distingue app e assistente, Licitações aceita somente caminhos internos do app', () => {
   assert.equal(destinationAfterAuth('finance', null), '/app.html');
   assert.equal(destinationAfterAuth('finance', 'assistant'), '/assistant.html');
   assert.equal(destinationAfterAuth('finance', 'tenders'), '/app.html');
   assert.equal(destinationAfterAuth('tenders', 'assistant'), '/licitacoes/app');
+  assert.equal(destinationAfterAuth('tenders', '/licitacoes/app/contratos?pagina=2#lista'), '/licitacoes/app/contratos?pagina=2#lista');
+  assert.equal(destinationAfterAuth('tenders', '/licitacoes/app?config=assinatura'), '/licitacoes/app?config=assinatura');
+  const contract = '/licitacoes/app/contratos/11222333000181-2-000001%2F2026';
+  assert.equal(destinationAfterAuth('tenders', contract), contract);
+  assert.equal(destinationAfterAuth('tenders', '/licitacoes/app/../?entrar=1'), '/licitacoes/app');
+  assert.equal(destinationAfterAuth('tenders', '/licitacoes/app/%2f%5c'), '/licitacoes/app');
+  assert.equal(destinationAfterAuth('tenders', '/licitacoes/app/%2f..%2f..%2fconta'), '/licitacoes/app');
+  assert.equal(destinationAfterAuth('tenders', '//example.com/licitacoes/app/contratos'), '/licitacoes/app');
 });

@@ -15,6 +15,5 @@ export function sessionForSolution(solution: SiteSolution) {
 export function saveProductSession(solution: SiteSolution, token: string, user: StoredSessionUser): string {
   const session = sessionForSolution(solution);
   session.setSession(token, user);
-  const origin = solution === 'finance' ? session.consumeLoginOrigin() : null;
-  return destinationAfterAuth(solution, origin);
+  return destinationAfterAuth(solution, session.consumeLoginOrigin());
 }

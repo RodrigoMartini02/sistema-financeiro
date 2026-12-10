@@ -1,5 +1,12 @@
 import { AlertCircle, DatabaseZap, RefreshCw } from 'lucide-react';
 import { Button } from '@ui/components/button';
+import { useEffect } from 'react';
+
+export function useFirstContentMark(ready: boolean) {
+  useEffect(() => {
+    if (ready && performance.getEntriesByName('tenders-first-content').length === 0) performance.mark('tenders-first-content');
+  }, [ready]);
+}
 
 // Carregando e erro dentro das telas do módulo. O LoadingState de packages/ui (components/states)
 // ocupa a tela inteira e o ErrorState não tem o tema escuro nem "tentar de novo".

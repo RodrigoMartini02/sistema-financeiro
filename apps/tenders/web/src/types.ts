@@ -475,16 +475,6 @@ export type DashboardMainView = Pick<DashboardView, 'publications' | 'funnel' | 
   modalities: Array<Pick<ModalityCard, 'id' | 'name' | 'published30Days'>>;
 };
 
-/** Contratos que vencem em 30, 60 e 90 dias (janelas acumuladas), das buscas de contratos ativas e dos favoritos. */
-export interface ExpiringContractsView {
-  within30Days: number;
-  within60Days: number;
-  within90Days: number;
-  /** Os que vencem em até 90 dias, por categoria; categoryId nulo: contrato sem categoria. */
-  byCategory: Array<{ categoryId: number | null; categoryName: string | null; count: number }>;
-  sources: { savedSearches: number; favorites: number };
-}
-
 export interface Municipality {
   code: string;
   name: string;

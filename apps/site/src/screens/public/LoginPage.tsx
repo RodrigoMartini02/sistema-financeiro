@@ -1,8 +1,8 @@
-import { Fragment, useState, useEffect, useId, useMemo, useRef } from 'react';
+import { Fragment, useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import { AlertCircle, ArrowLeft, Loader2, RefreshCw } from 'lucide-react';
 import { createAuthAdapter } from '../../services/authService';
 import { saveProductSession } from '../../services/session';
-import { googleOAuthUrl, solutionFromGoogleState } from '../../utils/authNavigation';
+import { consumeGoogleAttempt, googleOAuthUrl, googleReturnSolution } from '../../utils/authNavigation';
 import { COMPANY_CLASSIFICATION_OPTIONS, formatRegistrationDocument } from '../../utils/companyRegistration';
 import { Button } from '@ui/components/button';
 import { IsoDateField } from '@ui/components/DateField';
@@ -15,12 +15,12 @@ import type { StoredSessionUser } from '@ui/auth/session';
 
 type Mode = 'login' | 'register' | 'forgot' | 'verify' | 'reset';
 
-function GoogleButton({ loading, onClick, tenders }: { loading: boolean; onClick: () => void; tenders?: boolean }) {
+function GoogleButton({ loading, disabled, onClick, tenders }: { loading: boolean; disabled: boolean; onClick: () => void; tenders?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={loading}
+      disabled={disabled || loading}
       className={`site-neon-google-button flex w-full items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 active:bg-slate-100 transition disabled:opacity-50 ${tenders ? 'tenders-auth-button tenders-auth-google' : ''}`}
     >
       {loading ? (
@@ -53,7 +53,8 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
   const isTendersLogin = context === 'tenders';
   const solution = isTendersLogin ? 'tenders' : 'finance';
   const auth = useMemo(() => createAuthAdapter(solution), [solution]);
-  const googleStarted = useRef(false);
+  const signInInProgress = useRef(false);
+  const isMounted = useRef(true);
   const [mode, setMode] = useState<Mode>(initialMode);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -75,14 +76,22 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
   const passwordId = `${id}-login-password`;
 
   useEffect(() => {
+    isMounted.current = true;
+    return () => { isMounted.current = false; };
+  }, []);
+
+  useEffect(() => {
     if (isTendersLogin && (mode === 'login' || mode === 'register')) {
       headingRef.current?.focus();
     }
   }, [isTendersLogin, mode]);
 
-  const saveSession = (token: string, user: StoredSessionUser) => {
-    window.location.href = saveProductSession(solution, token, user);
-  };
+  const saveSession = useCallback((token: string, user: StoredSessionUser) => {
+    if (!isMounted.current) return;
+    const destination = saveProductSession(solution, token, user);
+    performance.mark('site-session-ready');
+    window.location.assign(destination);
+  }, [solution]);
 
   // Trocar PF↔PJ reformata o que já foi digitado (CPF tem 11 dígitos, CNPJ
   // 14 — o excedente é descartado pelo próprio formatador).
@@ -96,10 +105,8 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
     const params = new URLSearchParams(window.location.search);
     const code = params.get('code');
     const state = params.get('state');
-    if (solutionFromGoogleState(state) !== solution || googleStarted.current) return;
     const googleError = params.get('error');
-    if (!code && !googleError) return;
-    googleStarted.current = true;
+    if ((!code && !googleError) || signInInProgress.current || googleReturnSolution(state) !== solution) return;
 
     // Clear the code from URL without reloading
     const url = new URL(window.location.href);
@@ -110,33 +117,52 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
     url.searchParams.delete('prompt');
     url.searchParams.delete('error');
     url.searchParams.delete('error_description');
-    window.history.replaceState({}, '', url.toString());
+    window.history.replaceState(window.history.state, '', url.toString());
 
+    if (!consumeGoogleAttempt(solution, state)) {
+      setError('Este retorno do Google não é mais válido. Comece a entrada novamente.');
+      return;
+    }
     if (googleError) {
       setError('A entrada com Google foi cancelada. Tente de novo quando quiser.');
       return;
     }
     if (!code) return;
 
+    signInInProgress.current = true;
     setGoogleLoading(true);
     setError('');
+    performance.mark('site-google-return');
     auth.googleLogin(code, `${window.location.origin}/index.html`)
-      .then(({ token, usuario }) => {
-        window.location.href = saveProductSession(solution, token, usuario);
-      })
+      .then(({ token, usuario }) => saveSession(token, usuario))
       .catch((err) => {
+        signInInProgress.current = false;
         setGoogleLoading(false);
         setError(err instanceof Error ? err.message : 'Erro ao autenticar com Google');
       });
-  }, [auth, solution]);
+  }, [auth, saveSession, solution]);
 
   const handleGoogleClick = () => {
+    if (loading || signInInProgress.current) return;
     const redirectUri = `${window.location.origin}/index.html`;
-    window.location.href = googleOAuthUrl(solution, redirectUri, import.meta.env.VITE_GOOGLE_CLIENT_ID as string);
+    try {
+      const address = googleOAuthUrl(solution, redirectUri, import.meta.env.VITE_GOOGLE_CLIENT_ID as string);
+      signInInProgress.current = true;
+      setGoogleLoading(true);
+      performance.mark('site-google-sign-in');
+      window.location.assign(address);
+    } catch {
+      signInInProgress.current = false;
+      setGoogleLoading(false);
+      setError('Não foi possível iniciar a entrada com Google. Tente novamente.');
+    }
   };
 
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (signInInProgress.current) return;
+    signInInProgress.current = true;
+    performance.mark('site-password-sign-in');
     setError(''); setLoading(true);
     setLoginFieldErrors({ document: '', password: '' });
     const fd = new FormData(e.currentTarget);
@@ -144,6 +170,8 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
       const { token, usuario } = await auth.login(fd.get('documento') as string, fd.get('senha') as string);
       saveSession(token, usuario);
     } catch (err) {
+      signInInProgress.current = false;
+      setLoading(false);
       const message = err instanceof Error ? err.message : 'Erro ao entrar';
       if (isTendersLogin && message === 'Senha incorreta') {
         setLoginFieldErrors({ document: '', password: message });
@@ -152,7 +180,7 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
       } else {
         setError(message);
       }
-    } finally { setLoading(false); }
+    }
   };
 
   const handleRegister = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -272,16 +300,6 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
   const tendersControl = isTendersLogin && (mode === 'login' || mode === 'register');
   const loginLinkClass = isTendersLogin ? 'tenders-auth-link' : `${textButtonClass} text-sm text-slate-500 hover:text-brand-600 dark:text-site-textMuted dark:hover:text-site-accent transition-colors`;
 
-  // Show full-screen Google loading while processing OAuth callback
-  if (googleLoading) {
-    return (
-      <div className="flex flex-col items-center justify-center gap-4 py-12">
-        <Loader2 size={32} className="animate-spin text-brand-600 dark:text-site-accent" />
-        <p className="text-sm font-semibold text-slate-700 dark:text-site-textSub">Autenticando com Google...</p>
-      </div>
-    );
-  }
-
   return (
     <div className={tendersControl ? 'tenders-auth-controls' : undefined}>
       <p className="text-xs font-semibold uppercase tracking-wide text-brand-600 dark:text-site-accent">Acesso</p>
@@ -329,7 +347,7 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
                 onInvalid={isTendersLogin ? () => setLoginFieldErrors((fields) => ({ ...fields, password: 'Informe a senha.' })) : undefined}
                 onChange={isTendersLogin ? () => setLoginFieldErrors((fields) => fields.password ? { ...fields, password: '' } : fields) : undefined} />
             </Field>
-            <Button type="submit" disabled={loading} className={`${submitButtonClass} w-full justify-center ${isTendersLogin ? 'tenders-auth-button' : ''}`}>
+            <Button type="submit" disabled={loading || googleLoading} className={`${submitButtonClass} w-full justify-center ${isTendersLogin ? 'tenders-auth-button' : ''}`}>
               {loading ? 'Entrando...' : 'Entrar'}
             </Button>
             <div className={isTendersLogin ? 'tenders-auth-links tenders-auth-login-links' : 'flex items-center justify-between'}>
@@ -342,7 +360,7 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
             </div>
           </form>
           <Divider />
-          <GoogleButton loading={googleLoading} onClick={handleGoogleClick} tenders={isTendersLogin} />
+          <GoogleButton loading={googleLoading} disabled={loading} onClick={handleGoogleClick} tenders={isTendersLogin} />
         </div>
       )}
 
@@ -362,7 +380,7 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
             onTerms={setModalTermos}
           />
           <Divider />
-          <GoogleButton loading={googleLoading} onClick={handleGoogleClick} tenders />
+          <GoogleButton loading={googleLoading} disabled={loading} onClick={handleGoogleClick} tenders />
         </div>
       )}
 
@@ -446,7 +464,7 @@ export function LoginPage({ initialMode = 'login', tone = 'dark', context }: { i
             </button>
           </form>
           <Divider />
-          <GoogleButton loading={googleLoading} onClick={handleGoogleClick} />
+          <GoogleButton loading={googleLoading} disabled={loading} onClick={handleGoogleClick} />
         </div>
       )}
 

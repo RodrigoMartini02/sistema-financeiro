@@ -4,7 +4,7 @@ import type { ApiPaging } from '../utils/infiniteList';
 import { LIST_PAGE_SIZES } from '../utils/listPaging';
 
 export function ListPagination({ page, perPage, lastPage, pending, onChange }: ApiPaging & {
-  lastPage: number;
+  lastPage: number | undefined;
   pending: boolean;
   onChange: (paging: ApiPaging) => void;
 }) {
@@ -19,8 +19,8 @@ export function ListPagination({ page, perPage, lastPage, pending, onChange }: A
       </label>
       <Button type="button" variant="secondary" size="sm" disabled={pending || page <= 1}
         onClick={() => onChange({ page: page - 1, perPage })}>Anterior</Button>
-      <span aria-live="polite">Página {page}{pending ? '' : ` de ${lastPage}`}</span>
-      <Button type="button" variant="secondary" size="sm" disabled={pending || page >= lastPage}
+      <span aria-live="polite">Página {page}{lastPage === undefined ? '' : ` de ${lastPage}`}</span>
+      <Button type="button" variant="secondary" size="sm" disabled={pending || lastPage === undefined || page >= lastPage}
         onClick={() => onChange({ page: page + 1, perPage })}>Próxima</Button>
     </nav>
   );

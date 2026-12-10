@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Clock, Loader2, Search, SearchX, SlidersHorizontal } from 'lucide-react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
@@ -11,9 +11,9 @@ import { EmptyState } from '@ui/components/EmptyState';
 import { Select, ToggleGroup } from '@ui/components/form';
 import { getLocalTodayIso } from '@ui/utils/date';
 import { FilterChips } from '../components/FilterChips';
-import { LoadError, LoadingBlock } from '../components/LoadStates';
+import { LoadError, LoadingBlock, useFirstContentMark } from '../components/LoadStates';
 import { NoticeCard } from '../components/NoticeCard';
-import { NoticeDetailView } from '../components/NoticeDetailView';
+import { ScreenBoundary } from '../components/ScreenBoundary';
 import { SearchFiltersPanel } from '../components/SearchFiltersPanel';
 import { useDomainLists, useDomainLookups } from '../hooks/useDomainLists';
 import { useSearchListPage } from '../hooks/useSearchListPage';
@@ -41,6 +41,8 @@ import {
   withMinimumDeadline,
   type SearchState,
 } from '../utils/searchFilters';
+
+const NoticeDetailView = lazy(() => import('../components/NoticeDetailView').then(({ NoticeDetailView }) => ({ default: NoticeDetailView })));
 
 /** Identifica o edital na lista. */
 const noticeKey = (notice: NoticeListItem) => notice.id;
@@ -93,6 +95,7 @@ export function SearchScreen() {
     enabled: state.savedSearchId !== null,
   });
   const { result: results, page, perPage, lastPage, changePaging } = useSearchListPage(apiQuery, tendersQueryKeys.noticeList, fetchNotices);
+  useFirstContentMark(results.isSuccess && !results.isPlaceholderData);
   // Quantos o prazo mínimo deixou de fora (uma linha por página, só o total).
   const closingSoon = useQuery<NoticeSearchResult, TendersApiError>({
     queryKey: tendersQueryKeys.noticeSearch(closingSoonQuery ?? ''),
@@ -307,7 +310,7 @@ export function SearchScreen() {
           )}
 
           {content}
-          <ListPagination page={page} perPage={perPage} lastPage={lastPage} pending={results.isPending}
+          <ListPagination page={page} perPage={perPage} lastPage={lastPage} pending={results.isPending || results.isPlaceholderData}
             onChange={(paging) => {
               resultsHeader.current?.focus({ preventScroll: true });
               resultsHeader.current?.scrollIntoView({ block: 'start' });
@@ -318,7 +321,13 @@ export function SearchScreen() {
 
       <DetailDrawer id={noticeId} ids={items.map(noticeKey)} title="Detalhe do edital" onClose={closeNotice}
         onStep={(id) => navigate(detailLinkFor(id), { replace: true, state: location.state })} pageFor={(id) => `/editais/${id}`}>
-        {noticeId !== null && <NoticeDetailView key={noticeId} noticeId={noticeId} inDrawer />}
+        {noticeId !== null && (
+          <ScreenBoundary key={noticeId}>
+            <Suspense fallback={<LoadingBlock label="Carregando detalhes do edital…" layout="detail" />}>
+              <NoticeDetailView noticeId={noticeId} inDrawer />
+            </Suspense>
+          </ScreenBoundary>
+        )}
       </DetailDrawer>
     </section>
   );

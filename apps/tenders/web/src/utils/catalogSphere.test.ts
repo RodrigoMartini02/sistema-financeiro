@@ -15,6 +15,5 @@ test('mudar de esfera substitui o recorte e separa os caches das telas', () => {
   assert.equal(municipal, 'q=asfalto&catalogSphere=M');
   assert.equal(queryWithCatalogSphere(municipal, 'E'), 'q=asfalto&catalogSphere=E');
   assert.notDeepEqual(tendersQueryKeys.dashboardView('E'), tendersQueryKeys.dashboardView('M'));
-  assert.notDeepEqual(tendersQueryKeys.dashboardContracts('E'), tendersQueryKeys.dashboardContracts('F'));
   assert.notDeepEqual(tendersQueryKeys.competitorSummary('M'), tendersQueryKeys.competitorSummary('F'));
 });

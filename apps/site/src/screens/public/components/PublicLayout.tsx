@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavigationType, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import type { SiteSolution } from '../../../brand';
 import { sessionForSolution } from '../../../services/session';
-import { LOGIN_REQUEST_PARAM, solutionFromGoogleState } from '../../../utils/authNavigation';
+import { googleReturnSolution, LOGIN_REQUEST_PARAM } from '../../../utils/authNavigation';
 import { publicPageFor } from '../../../utils/publicPages';
 import { LoginModal } from './LoginModal';
 import { PublicSiteContext, type PublicSiteActions } from './publicSiteContext';
@@ -17,8 +17,9 @@ interface LoginRequest {
 /** O retorno do Google abre o formulário da solução indicada no state conhecido. */
 function googleLoginReturn(): LoginRequest | null {
   const params = new URLSearchParams(window.location.search);
-  const solution = solutionFromGoogleState(params.get('state'));
-  return solution && (params.has('code') || params.has('error')) ? { solution, mode: 'login' } : null;
+  if (!params.has('code') && !params.has('error')) return null;
+  const solution = googleReturnSolution(params.get('state'));
+  return solution ? { solution, mode: 'login' } : null;
 }
 
 /**

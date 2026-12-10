@@ -13,6 +13,7 @@ import {
 import type { TenderReadScope } from '../config/coverage';
 import { contractCoverageCondition, integerOf, sqlLiteral } from './duckdb';
 import { columnList, fromStoreRecord, isContractKey, type StoredContract } from './layout';
+import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 
 // As consultas que a API e os avisos fazem no armazém de contratos (plano
 // .plans/licitacoes-contratos-no-r2.md, Parte R2). Rodam numa conexão do leitor
@@ -178,6 +179,7 @@ function orderBy(query: ContractListQuery, params: SqlParameters): string {
 export async function queryContractPage(
   connection: DuckDBConnection,
   query: ContractListQuery,
+  measure: MeasureRead = untimedRead,
 ): Promise<{ rows: ContractListRow[]; total: number }> {
   if (query.keys !== null && keyLiterals(query.keys) === '') {
     return { rows: [], total: 0 };
@@ -186,11 +188,11 @@ export async function queryContractPage(
   const pageParams = new SqlParameters();
   const pageWhere = listConditions(query, pageParams).join(' AND ');
   const pageOrder = orderBy(query, pageParams);
-  const pageResult = await connection.runAndReadAll(
+  const pageResult = await measure('page', () => connection.runAndReadAll(
     `SELECT ${LIST_COLUMNS} FROM ${query.dataset} WHERE ${pageWhere} ORDER BY ${pageOrder}
       LIMIT ${Math.trunc(query.perPage)} OFFSET ${Math.trunc(offset)}`,
     pageParams.values,
-  );
+  ));
   const rows = pageResult.getRowObjectsJson() as unknown as ContractListRow[];
   if (rows.length < query.perPage && (rows.length > 0 || offset === 0)) {
     return { rows, total: offset + rows.length };
@@ -198,10 +200,10 @@ export async function queryContractPage(
 
   const countParams = new SqlParameters();
   const countWhere = listConditions(query, countParams).join(' AND ');
-  const countResult = await connection.runAndReadAll(
+  const countResult = await measure('total', () => connection.runAndReadAll(
     `SELECT count(*)::INTEGER FROM ${query.dataset} WHERE ${countWhere}`,
     countParams.values,
-  );
+  ));
   return { rows, total: integerOf(countResult.getRows()[0]?.[0]) };
 }
 

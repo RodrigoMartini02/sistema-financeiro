@@ -5,6 +5,7 @@ import { asc, eq } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import { users } from '../db/identity';
 import { RequestInputError } from '../utils/requestInput';
+import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 import { blockedAccessMessage } from './authMessages';
 import type { GoogleProfile } from './googleAuth';
 import { pickLoginByDocument } from './loginDocument';
@@ -53,12 +54,12 @@ async function findByLogin(db: TendersDb, identifier: string): Promise<UserRow |
 }
 
 /** Entra com a senha: 401 para quem não existe ou erra a senha, 403 para a conta bloqueada ou desativada. */
-export async function signInWithPassword(db: TendersDb, identifier: string, password: string): Promise<SignedInUser> {
-  const user = await findByLogin(db, identifier);
+export async function signInWithPassword(db: TendersDb, identifier: string, password: string, measure: MeasureRead = untimedRead): Promise<SignedInUser> {
+  const user = await measure('identity', () => findByLogin(db, identifier));
   if (!user) {
     throw new RequestInputError('CPF, CNPJ ou e-mail não cadastrado', 401);
   }
-  if (!(await bcrypt.compare(password, user.password))) {
+  if (!(await measure('password', () => bcrypt.compare(password, user.password)))) {
     throw new RequestInputError('Senha incorreta', 401);
   }
   // O status só aparece para quem sabe a senha.

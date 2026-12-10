@@ -9,18 +9,44 @@ const GOOGLE_STATE_BY_SOLUTION: Record<SiteSolution, string> = {
   tenders: 'google-oauth:tenders',
 };
 
-/** O retorno do Google identifica a solução sem depender da sessão de outra. */
-export function googleStateForSolution(solution: SiteSolution): string {
-  return GOOGLE_STATE_BY_SOLUTION[solution];
-}
+const GOOGLE_ATTEMPT_KEY = 'site.googleLoginAttempt';
+const GOOGLE_ATTEMPT_TTL_MS = 10 * 60_000;
 
 export function solutionFromGoogleState(state: string | null): SiteSolution | null {
-  if (state === GOOGLE_STATE_BY_SOLUTION.finance) return 'finance';
-  if (state === GOOGLE_STATE_BY_SOLUTION.tenders) return 'tenders';
+  // Identifica o formulário, inclusive para recusar um retorno de um build anterior.
+  if (state === GOOGLE_STATE_BY_SOLUTION.finance || state?.startsWith(`${GOOGLE_STATE_BY_SOLUTION.finance}:`)) return 'finance';
+  if (state === GOOGLE_STATE_BY_SOLUTION.tenders || state?.startsWith(`${GOOGLE_STATE_BY_SOLUTION.tenders}:`)) return 'tenders';
   return null;
 }
 
-export function googleOAuthUrl(solution: SiteSolution, redirectUri: string, clientId: string): string {
+function readGoogleAttempt(storage: Storage) {
+  const value = storage.getItem(GOOGLE_ATTEMPT_KEY);
+  if (!value) return null;
+  try {
+    const attempt = JSON.parse(value) as { state?: unknown; expiresAt?: unknown } | null;
+    return typeof attempt?.state === 'string' && typeof attempt.expiresAt === 'number'
+      ? { state: attempt.state, expiresAt: attempt.expiresAt }
+      : null;
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
+export function googleReturnSolution(state: string | null, storage = sessionStorage): SiteSolution | null {
+  return solutionFromGoogleState(state) ?? solutionFromGoogleState(readGoogleAttempt(storage)?.state ?? null);
+}
+
+export function consumeGoogleAttempt(solution: SiteSolution, state: string | null, storage = sessionStorage, now = Date.now()): boolean {
+  const attempt = readGoogleAttempt(storage);
+  if (!attempt || attempt.state !== state || solutionFromGoogleState(state) !== solution) return false;
+  storage.removeItem(GOOGLE_ATTEMPT_KEY);
+  return attempt.expiresAt > now;
+}
+
+export function googleOAuthUrl(solution: SiteSolution, redirectUri: string, clientId: string, storage = sessionStorage, now = Date.now()): string {
+  const state = `${GOOGLE_STATE_BY_SOLUTION[solution]}:${crypto.randomUUID()}`;
+  storage.setItem(GOOGLE_ATTEMPT_KEY, JSON.stringify({ state, expiresAt: now + GOOGLE_ATTEMPT_TTL_MS }));
   const params = new URLSearchParams({
     client_id: clientId,
     redirect_uri: redirectUri,
@@ -28,12 +54,24 @@ export function googleOAuthUrl(solution: SiteSolution, redirectUri: string, clie
     scope: 'openid email profile',
     access_type: 'offline',
     prompt: 'select_account',
-    state: googleStateForSolution(solution),
+    state,
   });
   return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
 }
 
-export function destinationAfterAuth(solution: SiteSolution, financeOrigin: string | null): string {
-  if (solution === 'tenders') return '/licitacoes/app';
-  return financeOrigin === 'assistant' ? '/assistant.html' : '/app.html';
+export function destinationAfterAuth(solution: SiteSolution, loginOrigin: string | null): string {
+  if (solution === 'finance') return loginOrigin === 'assistant' ? '/assistant.html' : '/app.html';
+
+  const base = '/licitacoes/app';
+  if (!loginOrigin?.startsWith('/') || loginOrigin.startsWith('//') || /[\\\s]/.test(loginOrigin)) return base;
+  const url = new URL(loginOrigin, 'https://internal.invalid');
+  if (url.origin !== 'https://internal.invalid' || (url.pathname !== base && !url.pathname.startsWith(`${base}/`))) return base;
+  try {
+    const segments = decodeURIComponent(url.pathname).split('/');
+    if (segments.some((segment) => segment === '.' || segment === '..' || segment.includes('\\'))) return base;
+  } catch (error) {
+    if (error instanceof URIError) return base;
+    throw error;
+  }
+  return url.pathname + url.search + url.hash;
 }

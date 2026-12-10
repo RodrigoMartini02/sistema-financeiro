@@ -11,6 +11,7 @@ import { CONTRACT_TYPES, type ContractSort, type SearchTermsMode } from '../doma
 import { favoriteKeysAmong, listFavoriteKeys } from './contractFavorites';
 import { toBrasiliaIso } from './dates';
 import { termsQuery, type Paginated, type SearchRequester } from './noticeSearch';
+import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 
 // Busca de contratos da tela "Contratos a vencer" (planos
 // .plans/licitacoes-contratos-a-vencer.md, Parte B, e
@@ -194,6 +195,7 @@ export async function searchContracts(
   context: ContractContext,
   requester: SearchRequester,
   filters: ContractSearchFilters,
+  measure: MeasureRead = untimedRead,
 ): Promise<Paginated<ContractListItem> & { expiryCounts?: Array<{ days: number; count: number }> }> {
   const sphere = sphereForScope(context.coverage);
   if (sphere && filters.spheres.length > 0 && !filters.spheres.includes(sphere)) {
@@ -201,8 +203,8 @@ export async function searchContracts(
   }
   const spheres = sphere ? [sphere] : filters.spheres;
   const today = brasiliaDate(context.now());
-  const phrased = await phraseContractCriteria(postgresSearchPhrases(context.db), filters.criteria);
-  const keys = filters.favoritesOnly ? await listFavoriteKeys(context.db, requester) : null;
+  const phrased = await measure('terms', () => phraseContractCriteria(postgresSearchPhrases(context.db), filters.criteria));
+  const keys = filters.favoritesOnly ? await measure('favorite_filter', () => listFavoriteKeys(context.db, requester)) : null;
   // Só os vigentes; "Só favoritos" mostra também os favoritos vencidos, e "Incluir encerrados", todos.
   const allContracts = filters.favoritesOnly || filters.includeClosed;
 
@@ -226,14 +228,14 @@ export async function searchContracts(
       perPage: filters.perPage,
   };
   if (filters.expiryCountsOnly) {
-    const expiryCounts = await context.contractStore.query((connection) => queryContractExpiryCounts(connection, query, today));
+    const expiryCounts = await context.contractStore.query((connection) => queryContractExpiryCounts(connection, query, today), measure);
     return { items: [], total: 0, totalPages: 0, page: filters.page, perPage: filters.perPage, expiryCounts };
   }
-  const { rows, total } = await context.contractStore.query((connection) => queryContractPage(connection, query));
+  const { rows, total } = await context.contractStore.query((connection) => queryContractPage(connection, query, measure), measure);
 
   const [favorites, excerpts] = await Promise.all([
-    favoriteKeysAmong(context.db, requester, rows.map((row) => row.numero_controle_pncp)),
-    highlightedExcerpts(context.db, filters.criteria, rows.map((row) => row.objeto)),
+    measure('favorites', () => favoriteKeysAmong(context.db, requester, rows.map((row) => row.numero_controle_pncp))),
+    measure('excerpts', () => highlightedExcerpts(context.db, filters.criteria, rows.map((row) => row.objeto))),
   ]);
   return {
     items: rows.map((row, index) => toListItem(row, favorites.has(row.numero_controle_pncp), excerpts[index] ?? null)),

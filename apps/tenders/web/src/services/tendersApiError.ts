@@ -39,6 +39,11 @@ export const tenderReadRetry = {
   retryDelay: (attempt: number) => Math.min(30_000, 2_000 * 2 ** attempt),
 };
 
+export const tenderForegroundRetry = {
+  retry: (failures: number, error: unknown) => failures < 1 && !isContractStoreUpdating(error) && tenderReadRetry.retry(failures, error),
+  retryDelay: 1_000,
+};
+
 /** Mensagem genérica da validação de formato da API; a tela mostra a do primeiro campo. */
 const VALIDATION_ERROR_MESSAGE = 'Validation error';
 

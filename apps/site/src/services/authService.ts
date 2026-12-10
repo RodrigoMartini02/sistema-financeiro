@@ -64,23 +64,32 @@ async function postAuth<T>(
   options?: Pick<RequestInit, 'signal' | 'credentials'>,
 ): Promise<T> {
   const prefix = solution === 'tenders' ? '/tenders/auth' : '/auth';
-  const response = await fetch(`${authApiBase(solution, configuredBase)}${prefix}/${action}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    ...options,
-  });
-
-  let payload: AuthEnvelope<T>;
+  const signal = action === 'login' || action === 'google' ? AbortSignal.timeout(20_000) : options?.signal;
   try {
-    payload = await response.json() as AuthEnvelope<T>;
-  } catch {
-    throw new Error('Não foi possível ler a resposta do servidor. Tente de novo em instantes.');
+    const response = await fetch(`${authApiBase(solution, configuredBase)}${prefix}/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      ...options,
+      ...(signal ? { signal } : {}),
+    }).catch((error: unknown) => {
+      if (signal?.aborted || !(error instanceof TypeError)) throw error;
+      throw new Error('Não foi possível falar com o servidor. Tente novamente.');
+    });
+    const payload = await response.json().catch(() => {
+      signal?.throwIfAborted();
+      throw new Error('Não foi possível ler a resposta do servidor. Tente de novo em instantes.');
+    }) as AuthEnvelope<T>;
+    if (!response.ok || payload.success === false) {
+      throw new Error(payload.message ?? 'Não foi possível concluir a requisição');
+    }
+    return (payload.data ?? payload) as T;
+  } catch (error) {
+    if ((action === 'login' || action === 'google') && signal?.aborted) {
+      throw new Error('A autenticação demorou mais que o esperado. Tente entrar novamente.');
+    }
+    throw error;
   }
-  if (!response.ok || payload.success === false) {
-    throw new Error(payload.message ?? 'Não foi possível concluir a requisição');
-  }
-  return (payload.data ?? payload) as T;
 }
 
 export function lookupRegistrationCompany(documento: string, signal: AbortSignal) {

@@ -13,6 +13,7 @@ import { registerCompany } from '../services/registration';
 import { RequestInputError, readRecord } from '../utils/requestInput';
 import { logAuthFailure } from '../utils/authLogging';
 import { authRoute } from './authHandler';
+import { tenderTiming } from '../utils/serverTiming';
 import type { TendersAuthDeps } from './deps';
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -78,9 +79,10 @@ export function createTendersAuth(deps: TendersAuthDeps, companyLookup: CompanyL
       validate,
     ],
     authRoute('login', 'Não foi possível entrar agora. Tente de novo em instantes.', async (req, res) => {
-      const user = await signInWithPassword(deps.db, req.body.documento, req.body.senha);
+      const timing = tenderTiming(req);
+      const user = await signInWithPassword(deps.db, req.body.documento, req.body.senha, timing.measure);
       const token = signTendersToken(user, deps.config);
-      res.json({ success: true, message: 'Login successful', data: sessionBody(user, token) });
+      res.set('Server-Timing', timing.header('login')).json({ success: true, message: 'Login successful', data: sessionBody(user, token) });
     }),
   );
 
@@ -152,6 +154,7 @@ export function createTendersAuth(deps: TendersAuthDeps, companyLookup: CompanyL
   authRoutes.post(
     '/google',
     authRoute('google', 'Não foi possível entrar com o Google agora. Tente de novo em instantes.', async (req, res) => {
+      const timing = tenderTiming(req);
       const { code, redirect_uri: redirectUri } = readRecord(req.body, 'Pedido inválido');
       if (typeof code !== 'string' || code === '') {
         throw new RequestInputError('O Google não enviou a autorização. Tente entrar de novo.');
@@ -159,9 +162,9 @@ export function createTendersAuth(deps: TendersAuthDeps, companyLookup: CompanyL
       if (typeof redirectUri !== 'string' || redirectUri === '') {
         throw new RequestInputError('Endereço de retorno do Google ausente. Tente entrar de novo.');
       }
-      const profile = await deps.readGoogleProfile(code, redirectUri);
-      const user = await signInWithGoogle(deps.db, profile);
-      res.json({ success: true, data: sessionBody(user, signTendersToken(user, deps.config)) });
+      const profile = await timing.measure('provider', () => deps.readGoogleProfile(code, redirectUri));
+      const user = await timing.measure('identity', () => signInWithGoogle(deps.db, profile));
+      res.set('Server-Timing', timing.header('login')).json({ success: true, data: sessionBody(user, signTendersToken(user, deps.config)) });
     }),
   );
 

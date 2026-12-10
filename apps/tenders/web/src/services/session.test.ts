@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { afterEach } from 'node:test';
-import { getToken, logout, readSessionCatalogSphere, setSession, writeSessionCatalogSphere } from './session';
+import { getToken, logout, readSessionCatalogSphere, setSession, subscribeToSession, writeSessionCatalogSphere } from './session';
 import { tendersRequest } from './tendersApi';
 import { readLoggedUserName } from '../utils/loggedUser';
 
@@ -50,6 +50,31 @@ test('esfera é mantida na sessão atual e volta para Municipal no login seguint
   logout();
   setSession('segundo', user);
   assert.equal(readSessionCatalogSphere(), 'M');
+});
+
+test('um 401 tardio só encerra a sessão usada naquele pedido', async (context) => {
+  installStorages({}, {});
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { location: { hostname: 'localhost', port: '5173' } } });
+  let respond: (response: Response) => void = () => {};
+  context.mock.method(globalThis, 'fetch', () => new Promise<Response>((resolve) => { respond = resolve; }));
+
+  setSession('old', { id: 1 });
+  const oldRequest = tendersRequest('/access');
+  setSession('new', { id: 2 });
+  respond(Response.json({}, { status: 401 }));
+  await assert.rejects(oldRequest);
+  assert.equal(getToken(), 'new');
+
+  const transitions: Array<string | null> = [];
+  const unsubscribe = subscribeToSession(() => transitions.push(getToken()));
+  try {
+    const currentRequest = tendersRequest('/access');
+    respond(Response.json({}, { status: 401 }));
+    await assert.rejects(currentRequest);
+    assert.deepEqual(transitions, [null]);
+  } finally {
+    unsubscribe();
+  }
 });
 
 test('sessão de Licitações: o token da aba vale antes do guardado no navegador', () => {

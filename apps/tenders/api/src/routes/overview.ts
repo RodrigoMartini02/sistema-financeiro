@@ -13,7 +13,7 @@ import { readExpiringContracts } from '../services/dashboardContracts';
 import { readDomainLists } from '../services/domainLists';
 import { readSearchCoverage } from '../services/searchCoverage';
 import { readSubscription } from '../services/subscription';
-import { createServerTiming } from '../utils/serverTiming';
+import { tenderTiming } from '../utils/serverTiming';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 import { readCatalogSphere, readPagination } from './requestReaders';
@@ -47,7 +47,7 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
     tenderRoute('Tender dashboard failed:', 'Não foi possível carregar o painel agora.', async (req, res) => {
       const access = tenderAccessOf(req);
       const scope = readCatalogSphere(req.query) ?? deps.coverage;
-      const timing = createServerTiming();
+      const timing = tenderTiming(req);
       const requester = { accountId: access.account.id, userId: access.userId };
       const data = req.query['compact'] === '1'
         ? await readDashboardMain(deps.db, requester, deps.now(), scope, timing.measure)
@@ -127,7 +127,11 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
     '/access',
     tenderRoute('Tender access read failed:', 'Não foi possível carregar o acesso agora.', async (req, res) => {
       const access = tenderAccessOf(req);
-      res.json({
+      const timing = tenderTiming(req);
+      const billing = req.query['compact'] === '1' ? {} : {
+        subscription: await timing.measure('billing', () => readSubscription(deps.db, access.account.id, deps.now())),
+      };
+      res.set('Server-Timing', timing.header('access')).json({
         success: true,
         data: {
           account: access.account,
@@ -146,7 +150,7 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
             manageEnabledAccounts: access.isPlatformAdmin,
           },
           accounts: access.availableAccounts,
-          subscription: await readSubscription(deps.db, access.account.id, deps.now()),
+          ...billing,
         },
       });
     }),
