@@ -11,6 +11,8 @@ import type { SupplierPersonType } from '../domains';
 import { contractPncpLink, contractTypeLabel, type ContractContext } from './contractSearch';
 import { toBrasiliaIso } from './dates';
 import type { SearchRequester } from './noticeSearch';
+import type { ObjectStorage } from '../objectStorage';
+import { municipalCatalogIndex, municipalRecordMatchesContract, type MunicipalArchiveRecord, type MunicipalValueBasis } from '../contractStore/municipalRecords';
 
 // Detalhe do contrato e favoritos (planos .plans/licitacoes-contratos-a-vencer.md,
 // Parte B, e .plans/licitacoes-contratos-no-r2.md, Parte R2). O contrato é
@@ -28,6 +30,12 @@ export interface ContractAmendmentView {
   endDate: string | null;
   addedValue: number | null;
   changesTerm: boolean;
+  id?: string;
+  effectiveFrom?: string;
+  reduction?: number;
+  periodValue?: number;
+  updatedTotal?: number;
+  valueBasis?: typeof MunicipalValueBasis[keyof typeof MunicipalValueBasis];
 }
 
 export interface ContractDetail {
@@ -68,6 +76,8 @@ export interface ContractDetail {
   isExtended: boolean;
   /** Termos conferidos no PNCP; null = sem sinal de alteração (termos não consultados). */
   amendments: ContractAmendmentView[] | null;
+  refreshAmendments?: boolean;
+  archivedOriginFiles?: boolean;
   publishedAt: string | null;
   pncpUpdatedAt: string | null;
   lastCollectedAt: string | null;
@@ -146,6 +156,31 @@ export function toAmendmentView(term: ContractTermSummary): ContractAmendmentVie
   return { ...term, addedValue: term.addedValue === null ? null : Number(term.addedValue) };
 }
 
+export function mergeMunicipalAmendments(existing: ContractAmendmentView[], record?: MunicipalArchiveRecord): ContractAmendmentView[] {
+  if (!record) return existing;
+  const bySequence = new Map(existing.filter((term) => term.sequence !== null).map((term) => [term.sequence, term]));
+  const coveredSequences = new Set(record.terms.flatMap((term) => term.pncpSequence === undefined ? [] : [term.pncpSequence]));
+  const municipal = record.terms.map((term): ContractAmendmentView => {
+    const previous = bySequence.get(term.pncpSequence ?? null);
+    return {
+      id: term.id,
+      type: term.label,
+      number: term.number ?? previous?.number ?? null,
+      sequence: term.pncpSequence ?? null,
+      signedAt: term.signedAt ?? previous?.signedAt ?? null,
+      endDate: term.effectiveUntil ?? previous?.endDate ?? null,
+      addedValue: term.increase === undefined ? (term.verified ? null : previous?.addedValue ?? null) : Number(term.increase),
+      changesTerm: term.changesTerm ?? previous?.changesTerm ?? false,
+      ...(term.effectiveFrom === undefined ? {} : { effectiveFrom: term.effectiveFrom }),
+      ...(term.reduction === undefined ? {} : { reduction: Number(term.reduction) }),
+      ...(term.periodValue === undefined ? {} : { periodValue: Number(term.periodValue) }),
+      ...(term.updatedTotal === undefined ? {} : { updatedTotal: Number(term.updatedTotal) }),
+      ...(term.valueBasis === undefined ? {} : { valueBasis: term.valueBasis }),
+    };
+  });
+  return [...existing.filter((term) => term.sequence === null || !coveredSequences.has(term.sequence)), ...municipal];
+}
+
 export async function readRequiredContract(context: Pick<ContractContext, 'contractStore'>, key: string) {
   const data = await context.contractStore.query((connection) => readContract(connection, key));
   if (!data) {
@@ -154,8 +189,14 @@ export async function readRequiredContract(context: Pick<ContractContext, 'contr
   return data;
 }
 
-export async function getContractDetail(context: ContractContext, requester: SearchRequester, key: string): Promise<ContractDetail> {
-  const data = await readRequiredContract(context, key);
+export async function getContractDetail(
+  context: ContractContext & { userFiles?: ObjectStorage | null }, requester: SearchRequester, key: string,
+): Promise<ContractDetail> {
+  const [data, catalog] = await Promise.all([
+    readRequiredContract(context, key), municipalCatalogIndex(context.userFiles),
+  ]);
+  const stored = catalog?.contracts.get(key);
+  const municipal = stored && municipalRecordMatchesContract(stored, data) ? stored : undefined;
   const origin = contractOriginOf(data.pncpControlNumber);
   const municipalReference = origin === 'MUNICIPAL' ? parseMunicipalNoticeReference(data.purchaseControlNumber) : null;
   const purchaseControlNumber = municipalReference ? null : data.purchaseControlNumber;
@@ -163,7 +204,7 @@ export async function getContractDetail(context: ContractContext, requester: Sea
   const [originNoticeId, isFavorite, originalFile] = await Promise.all([
     readOriginNoticeId(context.db, purchaseControlNumber, municipalReference),
     isFavoriteOf(context.db, requester, key),
-    sacopLink ? readSacopDocuments(sacopLink, 'contracts')
+    sacopLink && !municipal ? readSacopDocuments(sacopLink, 'contracts')
       .then((files) => files.find(({ kind }) => /^(?:contrato|termo de contrato|instrumento contratual|carta-contrato)$/i.test(kind?.trim() ?? ''))?.url)
       .catch(() => undefined) : undefined,
   ]);
@@ -174,7 +215,7 @@ export async function getContractDetail(context: ContractContext, requester: Sea
     purchaseControlNumber,
     contractYear: data.contractYear,
     contractSequence: data.contractSequence,
-    contractNumber: data.contractNumber,
+    contractNumber: municipal?.contractNumber ?? data.contractNumber,
     processNumber: data.processNumber,
     agencyCnpj: data.agencyCnpj,
     agencyName: data.agencyName,
@@ -200,7 +241,11 @@ export async function getContractDetail(context: ContractContext, requester: Sea
     originalTermEnd: data.originalTermEnd,
     expiresOn: data.expiresOn,
     isExtended: data.expiresOn !== data.originalTermEnd,
-    amendments: data.amendments?.map(toAmendmentView) ?? null,
+    amendments: municipal || data.amendments ? mergeMunicipalAmendments(data.amendments?.map(toAmendmentView) ?? [], municipal) : null,
+    ...(municipal ? {
+      refreshAmendments: !municipal.complete && data.amendments === null,
+      archivedOriginFiles: municipal.originFiles.length > 0,
+    } : {}),
     publishedAt: toBrasiliaIso(data.publishedAt),
     pncpUpdatedAt: toBrasiliaIso(data.pncpUpdatedAt),
     lastCollectedAt: toBrasiliaIso(data.lastCollectedAt),

@@ -12,6 +12,7 @@ import { runFederalCycle, runFederalLoad } from './federalRuns';
 import { runLocalRecovery } from './localRecovery';
 import { errorMessage } from './logger';
 import { runMunicipalHistory } from './municipalRuns';
+import { runMunicipalRecordsImport } from './municipalRecordRuns';
 import { municipalHistoryWindows, municipalWindowKey, MunicipalSource, parseMunicipalWindow, type MunicipalDataset, type MunicipalWindow } from './municipalSources';
 import { runNoticesPayloadExport } from './noticePayloadExport';
 import { renderProbeReport, runResultProbe } from './resultProbe';
@@ -56,6 +57,7 @@ export const CLI_COMMANDS = [
   'incremental',
   'notices-repair',
   'municipal-history',
+  'municipal-records-import',
   'local-recovery',
   'deadline-reminders',
   'reprocess-notifications',
@@ -94,6 +96,7 @@ export type CliCommand =
   | { name: 'reprocess-notifications'; since: string }
   | { name: 'contracts-repair' | 'notices-repair'; from: string; to: string }
   | { name: 'municipal-history'; window: MunicipalWindow; dataset: MunicipalDataset }
+  | { name: 'municipal-records-import'; input: string; maxMinutes: number }
   | { name: 'local-recovery'; from: string; to: string; apply: boolean; maxMinutes: number; sources: MunicipalSource[]; pilotSphere?: PilotSphere }
   | { name: 'collect'; modality: number; state: BrazilianState | null; maxPages: number | null }
   | { name: 'contracts-backfill' | 'winners-backfill'; from: string | null; to: string | null; maxMinutes: number | null }
@@ -146,6 +149,7 @@ const USAGE = [
   '  sweep | incremental | deadline-reminders | cleanup | status',
   '  notices-repair --from AAAA-MM-DD --to AAAA-MM-DD',
   '  municipal-history --window fonte:IBGE:ano --dataset notices|contracts',
+  '  municipal-records-import --input lote.json [--max-minutes N]',
   '  local-recovery --from AAAA-MM-DD --to AAAA-MM-DD [--mode plan|apply] [--max-minutes N] [--history-source fonte[,fonte]] [--sphere E|F]',
   '  reprocess-notifications --since AAAA-MM-DD',
   '  collect --modality N [--state UF] [--max-pages N]',
@@ -180,6 +184,7 @@ const CLI_OPTIONS = {
   amostra: { type: 'string' },
   'cpf-env': { type: 'string' },
   window: { type: 'string' },
+  input: { type: 'string' },
   dataset: { type: 'string' },
   mode: { type: 'string' },
   'history-source': { type: 'string' },
@@ -192,6 +197,7 @@ const OPTIONS_BY_COMMAND: Record<CliCommandName, readonly CliOptionName[]> = {
   incremental: [],
   'notices-repair': ['from', 'to'],
   'municipal-history': ['window', 'dataset'],
+  'municipal-records-import': ['input', 'max-minutes'],
   'local-recovery': ['from', 'to', 'mode', 'max-minutes', 'history-source', 'sphere'],
   'deadline-reminders': [],
   status: [],
@@ -264,6 +270,13 @@ export function parseCliArgs(argv: string[]): CliCommand {
       throw new CliUsageError('reprocess-notifications exige --since com uma data válida AAAA-MM-DD');
     }
     return { name, since };
+  }
+
+  if (name === 'municipal-records-import') {
+    const input = values.input?.trim();
+    if (!input) throw new CliUsageError('municipal-records-import exige --input com o lote JSON conferido.');
+    const maxMinutes = values['max-minutes'] ? readPositiveInteger(values['max-minutes'], 'max-minutes', MAX_BACKFILL_MINUTES) : 15;
+    return { name, input, maxMinutes };
   }
 
   if (name === 'collect') {
@@ -566,6 +579,8 @@ async function runCommand(context: CollectorContext, command: Exclude<CliCommand
       return runIncremental(context, { historicalWindow: { from: command.from, to: command.to } });
     case 'municipal-history':
       return runMunicipalHistory(context, command.window, command.dataset);
+    case 'municipal-records-import':
+      return runMunicipalRecordsImport(context, command.input, command.maxMinutes);
     case 'local-recovery': {
       const year = Number(brasiliaDate(context.now()).slice(0, 4));
       const historyWindows = command.pilotSphere ? [] : [...new Map([
@@ -655,6 +670,7 @@ async function main(): Promise<void> {
       (!outcome.skipped && outcome.status === 'FALHA') ||
       ((command.name === 'incremental' || command.name === 'notices-repair') && !noticeDailyWindowCompleted(outcome)) ||
       (command.name === 'municipal-history' && (outcome.skipped || outcome.details['completed'] !== true)) ||
+      (command.name === 'municipal-records-import' && (outcome.skipped || outcome.status !== 'SUCESSO')) ||
       ((command.name === 'contracts-daily' || command.name === 'contracts-repair') && !contractDailyWindowCompleted(outcome))
     )) {
       process.exitCode = 1;

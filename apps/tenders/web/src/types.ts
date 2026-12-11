@@ -287,6 +287,12 @@ export interface ContractAmendment {
   endDate: string | null;
   addedValue: number | null;
   changesTerm: boolean;
+  id?: string;
+  effectiveFrom?: string;
+  reduction?: number;
+  periodValue?: number;
+  updatedTotal?: number;
+  valueBasis?: 'global' | 'mensal' | 'periodo';
 }
 
 /** De onde vem o contrato: da base nacional de contratações ou, nos federais, do sistema de contratos do governo federal. */
@@ -328,6 +334,8 @@ export interface ContractDetail {
   isExtended: boolean;
   /** Termos conferidos no PNCP; null = sem sinal de alteração (termos não consultados). */
   amendments: ContractAmendment[] | null;
+  refreshAmendments?: boolean;
+  archivedOriginFiles?: boolean;
   publishedAt: string | null;
   pncpUpdatedAt: string | null;
   lastCollectedAt: string | null;
@@ -978,6 +986,7 @@ export interface CompetitorSummary {
   last30Days: number;
   /** ISO 8601 com o fuso de Brasília. */
   lastPublishedAt: string | null;
+  financialAmendments?: { count: number; complete: boolean };
 }
 
 export interface CompetitorSummaryList {

@@ -5,7 +5,8 @@ import { tenderTiming } from '../utils/serverTiming';
 import { listReadOf } from '../utils/listRead';
 import { tenderAccessOf } from '../middleware/tenderAccess';
 import { addContractFavorite, getContractDetail, parseContractKey, removeContractFavorite } from '../services/contractDetail';
-import { getContractDocuments, getContractOriginDocuments, getCurrentContractAmendments } from '../services/contractDocuments';
+import { getContractDocuments, getContractOriginDocuments, getCurrentContractAmendments, readArchivedMunicipalContract, sendArchivedMunicipalFile } from '../services/contractDocuments';
+import { municipalFilesFor, municipalTermId, type MunicipalFileScope } from '../contractStore/municipalRecords';
 import { officialDocumentDownloadId, officialDocumentOrThrow, parseOfficialDocumentId, sendOfficialDocument } from '../services/officialDocuments';
 import { contractSavedSearchCriteria, findOwnContractSavedSearch, listDefaultContractTerms } from '../services/contractSavedSearches';
 import { protectNoticeTerms } from '../services/noticeInterests';
@@ -95,7 +96,29 @@ export function contractRoutes(deps: TendersApiDeps): Router {
     const term = req.params['term'];
     return getContractDocuments(deps, key, term === undefined ? undefined : Number(term));
   }
+  async function archivedFilesFor(req: Parameters<typeof tenderAccessOf>[0]) {
+    const key = parseContractKey(req.params['chave']);
+    const termId = req.params['municipalTerm'];
+    const term = req.params['term'];
+    const origin = req.path.includes('/origin-notice/');
+    if (termId !== undefined && (typeof termId !== 'string' || !municipalTermId.test(termId))) {
+      throw new RequestInputError('Termo indisponível.', 404);
+    }
+    const record = await readArchivedMunicipalContract(deps, key);
+    if (!record && termId !== undefined) throw new RequestInputError('Termo indisponível.', 404);
+    if (!record || (origin && record.originFiles.length === 0)) return null;
+    const scope: MunicipalFileScope = termId !== undefined ? { termId } : term !== undefined
+      ? { pncpSequence: Number(term) } : origin ? 'origin' : 'contract';
+    return municipalFilesFor(record, scope);
+  }
   const files = tenderRoute('Tender contract files failed:', 'Não foi possível consultar os arquivos agora.', async (req, res) => {
+    const archived = await archivedFilesFor(req);
+    if (archived) {
+      res.json({ success: true, data: archived.map((file, index) => ({
+        sequence: index + 1, title: file.name, typeName: file.typeName ?? null, publishedAt: null, downloadId: file.digest,
+      })) });
+      return;
+    }
     const documents = await documentsFor(req);
     res.json({
       success: true,
@@ -107,6 +130,13 @@ export function contractRoutes(deps: TendersApiDeps): Router {
   });
   const download = tenderRoute('Tender contract download failed:', 'Não foi possível baixar o arquivo agora.', async (req, res) => {
     const documentId = parseOfficialDocumentId(req.params['documentId']);
+    const archived = await archivedFilesFor(req);
+    if (archived) {
+      const file = archived.find((entry) => entry.digest === documentId);
+      if (!file || !deps.userFiles) throw new RequestInputError('Arquivo oficial indisponível.', 404);
+      await sendArchivedMunicipalFile(res, deps.userFiles, file);
+      return;
+    }
     const documents = await documentsFor(req);
     await sendOfficialDocument(res, officialDocumentOrThrow(documents, documentId));
   });
@@ -116,6 +146,8 @@ export function contractRoutes(deps: TendersApiDeps): Router {
   router.get('/:chave/origin-notice/files/:documentId/download', download);
   router.get('/:chave/amendments/:term/files', [idParam('term'), validate], files);
   router.get('/:chave/amendments/:term/files/:documentId/download', [idParam('term'), validate], download);
+  router.get('/:chave/municipal-terms/:municipalTerm/files', files);
+  router.get('/:chave/municipal-terms/:municipalTerm/files/:documentId/download', download);
 
   // PUT /api/tenders/contracts/:chave/favorite: favorito de quem pede (cada pessoa tem os seus).
   router.put(

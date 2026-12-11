@@ -133,13 +133,13 @@ function ContractDetailContent({ contract }: { contract: ContractDetail }) {
     queryFn: noticeId === null ? skipToken : () => fetchNotice(noticeId),
     staleTime: DETAIL_STALE_MS,
   });
-  const needsTerms = contract.origin === 'NATIONAL' && contract.amendments === null;
+  const needsTerms = contract.origin === 'NATIONAL' && (contract.refreshAmendments ?? contract.amendments === null);
   const terms = useQuery({
     queryKey: tendersQueryKeys.contractAmendments(key),
     queryFn: needsTerms ? () => fetchCurrentContractAmendments(key) : skipToken,
     staleTime: DETAIL_STALE_MS,
   });
-  const entries = contractHistoryEntries(contract, notice.data, contract.amendments ?? terms.data ?? []);
+  const entries = contractHistoryEntries(contract, notice.data, terms.data ?? contract.amendments ?? []);
   const openAttachments = (title: string, source: ContractAttachmentSource) => setAttachments({ title, source });
 
   return (
@@ -158,7 +158,7 @@ function ContractDetailContent({ contract }: { contract: ContractDetail }) {
               const portalUrl = notice.data?.pncpLink ?? notice.data?.sourceSystemLink ?? contract.originPncpLink;
               return (
                 <HistoryCard key={entry.key} title={title} onAttachments={() => openAttachments(title,
-                  noticeId === null
+                  noticeId === null || contract.archivedOriginFiles
                     ? { kind: 'contract', path: contractOriginFilesPath(key), portalUrl }
                     : { kind: 'notice', noticeId, portalUrl })}>
                   <HistoryField label={notice.data?.publishedAt || !notice.data?.sourceDate ? 'Publicação' : 'Data na fonte oficial'}>
@@ -171,20 +171,26 @@ function ContractDetailContent({ contract }: { contract: ContractDetail }) {
             if (entry.kind === 'amendment') {
               const { term } = entry;
               const title = [term.type ?? 'Termo', term.number].filter(Boolean).join(' ');
+              const attachmentTerm = term.id ?? term.sequence;
+              const valueSuffix = term.valueBasis === 'mensal' ? ' mensal' : term.valueBasis === 'periodo' ? ' no período' : '';
               return (
                 <HistoryCard key={entry.key} title={title} highlighted={term.changesTerm} onAttachments={() => openAttachments(title,
-                  term.sequence && term.sequence > 0
-                    ? { kind: 'contract', path: contractFilesPath(key, term.sequence), portalUrl: origin.documentLink }
+                  attachmentTerm
+                    ? { kind: 'contract', path: contractFilesPath(key, attachmentTerm), portalUrl: origin.documentLink }
                     : { kind: 'portal', portalUrl: origin.documentLink })}>
                   <HistoryField label="Assinatura">{entry.date ? formatIsoDate(entry.date) : 'Não informada'}</HistoryField>
-                  {term.changesTerm && <HistoryField label="Nova vigência até">
+                  {term.effectiveFrom && <HistoryField label="Início da vigência">{formatIsoDate(term.effectiveFrom)}</HistoryField>}
+                  {(term.changesTerm || term.endDate) && <HistoryField label="Nova vigência até">
                     {term.endDate ? formatIsoDate(term.endDate) : 'Não informada'}
                   </HistoryField>}
-                  {term.addedValue !== null && <HistoryField label="Valor acrescido">{formatMoneyValue(term.addedValue)}</HistoryField>}
+                  {term.addedValue !== null && <HistoryField label={`Acréscimo${valueSuffix}`}>{formatMoneyValue(term.addedValue)}</HistoryField>}
+                  {term.reduction !== undefined && <HistoryField label={`Redução${valueSuffix}`}>{formatMoneyValue(term.reduction)}</HistoryField>}
+                  {term.periodValue !== undefined && <HistoryField label="Valor do período">{formatMoneyValue(term.periodValue)}</HistoryField>}
+                  {term.updatedTotal !== undefined && <HistoryField label="Total atualizado">{formatMoneyValue(term.updatedTotal)}</HistoryField>}
                 </HistoryCard>
               );
             }
-            const title = 'Contrato original';
+            const title = ['Contrato original', contract.contractNumber].filter(Boolean).join(' · ');
             return (
               <HistoryCard key={entry.key} title={title} note={origin.expiryNotice} onAttachments={() => openAttachments(title,
                 { kind: 'contract', path: contractFilesPath(key), portalUrl: origin.documentLink })}>

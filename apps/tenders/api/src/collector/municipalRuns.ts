@@ -23,6 +23,7 @@ import { tceMaPdfLink } from './tceMaSource';
 import { tceRsDetailLink } from './tceRsSource';
 import type { SourceVersion } from './municipalSourceIo';
 import { RunContractStore } from './runContractStore';
+import { refreshDueMunicipalRecords } from './municipalRecordRuns';
 import { withCollectionRun, type CollectorContext, type RunOutcome } from './runs';
 
 export interface MunicipalRefreshCheckpoint {
@@ -382,6 +383,7 @@ export function runMunicipalHistory(
       };
       if (store) {
         await store.publish(archive, complete);
+        await refreshDueMunicipalRecords(context, store.writer, tally, deadlineAt);
       } else {
         await archive.flush();
         if ((archive.summary()?.failures ?? 0) === 0) await complete();

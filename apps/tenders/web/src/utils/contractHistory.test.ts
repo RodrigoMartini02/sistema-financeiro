@@ -31,3 +31,11 @@ test('mantém o edital com referência ao portal e não inventa datas para os re
 
   assert.deepEqual(entries.map(({ kind, date }) => [kind, date]), [['contract', '2025-02-03'], ['notice', null]]);
 });
+
+test('mantém o edital arquivado e chaves independentes para termos municipais sem sequencial', () => {
+  const entries = contractHistoryEntries({ ...contract, originNoticeId: null, archivedOriginFiles: true }, undefined, [
+    { ...term(1, '2025-02-03'), sequence: null, id: 'tce:um' },
+    { ...term(1, '2025-02-04'), sequence: null, id: 'tce:dois' },
+  ]);
+  assert.deepEqual(entries.map(({ key }) => key), ['amendment-tce:dois', 'amendment-tce:um', 'contract', 'notice']);
+});

@@ -30,6 +30,9 @@ export function isOfficialDocumentUrl(raw: string): boolean {
   if (url.origin === TCE_MA_SACOP) {
     return !url.search && /^\/api\/v1\/mural\/documentos\/[1-9]\d{0,11}\/download$/.test(url.pathname);
   }
+  if (url.origin === 'https://www.tcm.pa.gov.br') {
+    return !url.search && /^\/mural-de-licitacoes\/licitacoes\/arquivo-s3\/[\w-]+\/[\w-]+$/.test(url.pathname);
+  }
   return isFederalDocumentLink(url) || isPetropolisDocumentLink(url) || isTceRsDocumentLink(url)
     || isNiteroiDocumentLink(url) || tceMaPdfLink(raw) !== null || tcePePdfLink(raw) !== null;
 }
@@ -64,7 +67,7 @@ const fileSignatures = [
   { bytes: Buffer.from('{\\rtf'), extension: 'rtf', contentType: 'application/rtf' },
 ];
 
-function fileFormat(prefix: Buffer, contentType: string) {
+export function fileFormat(prefix: Buffer, contentType: string) {
   const signature = fileSignatures.find(({ bytes }) => prefix.subarray(0, bytes.length).equals(bytes));
   if (signature) return signature;
   if (/^text\/(plain|csv)$/.test(contentType) && prefix.length > 0 && !/[<\u0000]/.test(prefix.toString('utf8'))) {
@@ -73,7 +76,7 @@ function fileFormat(prefix: Buffer, contentType: string) {
   throw new RequestInputError('A fonte não retornou um formato de arquivo aceito.', 502);
 }
 
-function fileName(document: OfficialDocument, extension: string, header: string | null): string {
+export function fileName(document: Pick<OfficialDocument, 'title' | 'sequence'>, extension: string, header: string | null): string {
   const original = header?.match(/(?:^|;)\s*filename\s*=\s*(?:"([^"]*)"|([^;]*))/i);
   const label = (original?.[1] || original?.[2] || document.title || `documento-${document.sequence}`)
     .replace(/[\u0000-\u001f\u007f/\\<>:"|?*]/g, '_').trim().slice(0, 145);
@@ -84,7 +87,7 @@ function fileName(document: OfficialDocument, extension: string, header: string 
   return compatible ? base : `${base}.${extension}`;
 }
 
-async function fetchOfficialDocument(url: string, signal: AbortSignal, fetcher: typeof fetch): Promise<globalThis.Response> {
+export async function fetchOfficialDocument(url: string, signal: AbortSignal, fetcher: typeof fetch): Promise<globalThis.Response> {
   for (let hop = 0; hop <= 2; hop += 1) {
     if (!isOfficialDocumentUrl(url)) throw new RequestInputError('Endereço oficial do arquivo indisponível.', 404);
     const response = await fetcher(url, { signal, redirect: 'manual' });

@@ -18,8 +18,9 @@ export function fetchContract(key: string): Promise<ContractDetail> {
   return tendersRequest<ContractDetail>(`/contracts/${encodeURIComponent(key)}`);
 }
 
-export function contractFilesPath(key: string, term?: number): string {
-  const context = term === undefined ? '' : `/amendments/${term}`;
+export function contractFilesPath(key: string, term?: number | string): string {
+  const context = typeof term === 'string' ? `/municipal-terms/${encodeURIComponent(term)}`
+    : term === undefined ? '' : `/amendments/${term}`;
   return `/contracts/${encodeURIComponent(key)}${context}/files`;
 }
 

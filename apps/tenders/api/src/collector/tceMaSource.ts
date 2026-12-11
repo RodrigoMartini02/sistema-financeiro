@@ -4,6 +4,7 @@ import type { MunicipalDataset, MunicipalWindow, SourceRow } from './municipalSo
 
 export const TCE_MA_MURAL = 'https://sinc-contrata.apps.tcema.tc.br/mural';
 const TCE_MA_PUBLIC_API = 'https://sinc-contrata-api.apps.tcema.tc.br';
+const TCE_MA_PUBLIC_MURAL = 'https://contrata-mural.apps.tcema.tc.br';
 const DOCUMENT_ID = /^[A-Za-z0-9_-]{10,100}$/;
 const MAX_BYTES = 8 * 1024 * 1024;
 const PAGE_SIZE = 100;
@@ -41,9 +42,47 @@ export function tceMaRecordLink(dataset: MunicipalDataset, row: SourceRow): stri
 export function tceMaPdfLink(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const url = URL.parse(value);
+  if (url?.origin === TCE_MA_PUBLIC_MURAL && !url.username && !url.password && !url.search && !url.hash) {
+    return /^\/api\/v1\/mural\/documentos\/[A-Za-z0-9_-]{10,100}\/download$/.test(url.pathname) ? url.href : null;
+  }
   if (!url || url.origin !== TCE_MA_PUBLIC_API || url.username || url.password || url.hash || url.pathname !== '/arquivo/download' ||
     url.searchParams.size !== 1 || !DOCUMENT_ID.test(url.searchParams.get('gDriveId') ?? '')) return null;
   return url.href;
+}
+
+export function tceMaPublicContractId(value: string | null): string | null {
+  const url = value && URL.parse(value);
+  if (!url || url.username || url.password) return null;
+  const id = url.origin === TCE_MA_PUBLIC_MURAL && url.pathname === '/contratos'
+    ? url.searchParams.get('contrato') : url.origin === 'https://sinc-contrata.apps.tcema.tc.br'
+      ? /^\/mural\/visualizar-contrato\/(.+)$/.exec(url.pathname)?.[1] : null;
+  return id && UUID.test(id) ? id : null;
+}
+
+export async function readTceMaPublicContract(id: string, fetcher: typeof fetch) {
+  if (!UUID.test(id)) throw new Error('Referência de contrato do TCE-MA inválida.');
+  const base = `${TCE_MA_PUBLIC_MURAL}/api/v1/mural/contratos/${id}`;
+  const read = async (path: string) => JSON.parse((await readMunicipalFile(await fetcher(`${base}${path}`, {
+    redirect: 'error', signal: AbortSignal.timeout(8_000),
+  }), MAX_BYTES)).toString('utf8')) as unknown;
+  const header = await read('');
+  if (!object(header) || header['id'] !== id) throw new Error('Contrato do TCE-MA divergente.');
+  const terms: SourceRow[] = [];
+  for (const kind of ['alteracoes', 'substitutivos'] as const) {
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const data = await read(`/${kind}?page=${page}&size=100`);
+      if (!object(data) || data['page'] !== page || !Array.isArray(data['items'])
+        || !Number.isInteger(data['totalPages']) || !data['items'].every(object)) throw new Error('Página de termos inválida no TCE-MA.');
+      terms.push(...data['items'].map((term) => ({ ...term, archiveKind: kind })));
+      if (page + 1 >= Number(data['totalPages'])) break;
+      if (page === MAX_PAGES - 1) throw new Error('A consulta de termos do TCE-MA excedeu o limite de páginas.');
+    }
+  }
+  return { header, terms };
+}
+
+export function tceMaPublicDocument(value: unknown): string | null {
+  return typeof value === 'string' && DOCUMENT_ID.test(value) ? `${TCE_MA_PUBLIC_MURAL}/api/v1/mural/documentos/${value}/download` : null;
 }
 
 export function tceMaNoticeId(window: MunicipalWindow, agency: unknown, year: unknown, procedure: unknown): string | null {

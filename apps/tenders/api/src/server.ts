@@ -7,6 +7,7 @@ import { failExpiredSweeps } from './collector/repository';
 import { loadEnvironment } from './config/environment';
 import { readTenderCoverage } from './config/coverage';
 import { startContractStoreFromEnv, type ContractStoreService } from './contractStore/service';
+import { municipalCatalogIndex } from './contractStore/municipalRecords';
 import { createTendersPool } from './db/pool';
 import * as schema from './db/schema';
 import { createUserFilesStorageFromEnv, type ObjectStorage } from './objectStorage';
@@ -32,6 +33,7 @@ export async function startTendersServer(env: NodeJS.ProcessEnv = process.env): 
     const logger = createCollectorLogger('info');
     contractStore = startContractStoreFromEnv(env, logger);
     userFiles = createUserFilesStorageFromEnv(env, logger);
+    void municipalCatalogIndex(userFiles);
     // Sem PORTAL_TRANSPARENCIA_API_KEY a fonte é nula: a consulta de sanções fica "indisponível" e o resto do módulo segue.
     const api = tendersApiDepsFromPool(pool, contractStore, userFiles, createPortalSanctionSourceFromEnv(env));
     const app = createTendersApp({ api: { ...api, coverage }, auth, checkDatabase, env });

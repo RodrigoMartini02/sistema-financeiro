@@ -20,6 +20,7 @@ import { interleaveQueryWindows, remainingQueryTime, splitQueryWindow, splitSlow
 import { COLLECTOR_LOCK_KEYS } from './repository';
 import { CollectorResourceLimitError } from './resourceBudget';
 import { RunContractStore, requireStorage } from './runContractStore';
+import { refreshDueMunicipalRecords } from './municipalRecordRuns';
 import { deferPncpQueries, pncpQueriesDeferredUntil, withCollectionRun, type CollectorContext, type RunOutcome, type RunTally } from './runs';
 
 // Execuções de contratos (planos .plans/licitacoes-contratos-a-vencer.md e
@@ -578,6 +579,7 @@ export function runContractsDaily(context: CollectorContext, options: DailyOptio
             query.completed = true;
           }
         });
+        if (stoppedBy === null) await refreshDueMunicipalRecords(context, store.writer, tally, stopAt);
         tally.incomplete = queries.some(({ completed }) => !completed);
       } finally {
         await store.close();
@@ -735,6 +737,7 @@ export async function runContractsBackfill(context: CollectorContext, options: B
         // As sobras do bloco, e o que dias interrompidos já gravaram nas mudanças.
         if (store.canContinue) {
           await publishAndMarkDays();
+          if (stoppedBy === null) await refreshDueMunicipalRecords(context, store.writer, tally, stopAt);
         }
       } finally {
         // Também numa falha: os dias que chegaram a ser publicados e marcados ficam registrados.

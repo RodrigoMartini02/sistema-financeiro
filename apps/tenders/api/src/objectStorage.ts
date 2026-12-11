@@ -32,7 +32,8 @@ export interface PutObjectOptions {
 export interface ObjectStorage {
   putObject(key: string, body: Uint8Array, contentType: string, options?: PutObjectOptions): Promise<void>;
   /** O objeto inteiro (para os pequenos, como o manifesto); null quando não existe. */
-  getObject(key: string): Promise<Uint8Array | null>;
+  getObject(key: string, signal?: AbortSignal): Promise<Uint8Array | null>;
+  openObject?(key: string, signal?: AbortSignal): Promise<Readable | null>;
   /** Baixa o objeto para um arquivo local, sem passar tudo pela memória. */
   downloadToFile(key: string, filePath: string): Promise<void>;
   /** Todas as chaves que começam com `prefix`. */
@@ -161,9 +162,9 @@ export function createR2Storage(settings: StorageSettings): ObjectStorage {
       );
       metrics.uploadedBytes += body.byteLength;
     },
-    async getObject(key) {
+    async getObject(key, signal) {
       try {
-        const response = await client.send(new GetObjectCommand({ Bucket: bucket, Key: fullKey(key) }));
+        const response = await client.send(new GetObjectCommand({ Bucket: bucket, Key: fullKey(key) }), { abortSignal: signal });
         if (!response.Body) {
           return new Uint8Array();
         }
@@ -180,6 +181,16 @@ export function createR2Storage(settings: StorageSettings): ObjectStorage {
         if (isMissingObject(error)) {
           return null;
         }
+        throw error;
+      }
+    },
+    async openObject(key, signal) {
+      try {
+        const response = await client.send(new GetObjectCommand({ Bucket: bucket, Key: fullKey(key) }), { abortSignal: signal });
+        if (!(response.Body instanceof Readable)) throw new Error('Resposta do R2 sem corpo de arquivo.');
+        return response.Body;
+      } catch (error) {
+        if (isMissingObject(error)) return null;
         throw error;
       }
     },

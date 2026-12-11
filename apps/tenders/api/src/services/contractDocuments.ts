@@ -1,10 +1,14 @@
 import { z } from 'zod/v4';
+import { pipeline } from 'node:stream/promises';
+import type { Response } from 'express';
 import { contractExpiryFromTerms } from '../collector/contractMapping';
 import { readMunicipalFile } from '../collector/municipalSourceIo';
 import type { PncpContractKey } from '../collector/pncpClient';
 import { contractOriginOf, PURCHASE_CONTROL_NUMBER, type StoredContract } from '../contractStore/layout';
 import { RequestInputError } from '../utils/requestInput';
-import { readRequiredContract, toAmendmentView } from './contractDetail';
+import { mergeMunicipalAmendments, readRequiredContract, toAmendmentView } from './contractDetail';
+import { municipalCatalogIndex, municipalFileKey, municipalRecordMatchesContract, type MunicipalArchiveFile } from '../contractStore/municipalRecords';
+import type { ObjectStorage } from '../objectStorage';
 import type { ContractContext } from './contractSearch';
 import { toBrasiliaIso } from './dates';
 import { readFederalDocuments } from './federalDocuments';
@@ -13,7 +17,7 @@ import { type OfficialDocument } from './officialDocuments';
 import { pncpAppReference } from '../collector/pncpAppReferences';
 import { createPncpDetailSource, PNCP_API_BASE_URL } from './pncpDetails';
 
-type DocumentContext = Pick<ContractContext, 'contractStore'>;
+type DocumentContext = Pick<ContractContext, 'contractStore'> & { userFiles?: ObjectStorage | null };
 const FILES_LIST_MAX_BYTES = 2 * 1024 * 1024;
 const SOURCE_UNAVAILABLE = 'Não foi possível consultar os arquivos da fonte oficial agora.';
 const fileSchema = z.object({
@@ -23,6 +27,43 @@ const fileSchema = z.object({
   dataPublicacaoPncp: z.string().nullish(),
   statusAtivo: z.boolean().nullish(),
 });
+
+export async function readArchivedMunicipalContract(context: DocumentContext, key: string, known?: StoredContract) {
+  const record = (await municipalCatalogIndex(context.userFiles))?.contracts.get(key);
+  if (!record) return undefined;
+  const contract = known ?? await readRequiredContract(context, key);
+  return municipalRecordMatchesContract(record, contract) ? record : undefined;
+}
+
+export async function sendArchivedMunicipalFile(res: Response, storage: ObjectStorage, file: MunicipalArchiveFile): Promise<void> {
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  res.once('close', stop);
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(45_000)]);
+  try {
+    const key = municipalFileKey(file.digest);
+    const stream = storage.openObject ? await storage.openObject(key, signal) : undefined;
+    const bytes = stream === undefined ? await storage.getObject(key) : null;
+    if (!stream && !bytes) throw new RequestInputError('Arquivo oficial indisponível.', 404);
+    res.attachment(file.name);
+    res.set({
+      'Content-Type': file.contentType,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+    });
+    if (stream) await pipeline(stream, res, { signal });
+    else res.send(Buffer.from(bytes!));
+  } catch (error) {
+    if (res.headersSent || res.destroyed) {
+      if (!res.destroyed) res.destroy();
+      return;
+    }
+    if (error instanceof RequestInputError) throw error;
+    throw new RequestInputError('Não foi possível baixar o arquivo arquivado agora.', 502);
+  } finally {
+    res.off('close', stop);
+  }
+}
 
 function pncpReference(key: string): PncpContractKey | null {
   const match = PURCHASE_CONTROL_NUMBER.exec(key);
@@ -39,6 +80,11 @@ export async function readPncpContractDocuments(
   const { agencyCnpj, year, sequence } = reference;
   const termPath = term === undefined ? '' : `/termos/${term}`;
   return readPncpDocuments(`${agencyCnpj}/contratos/${year}/${sequence}${termPath}`, fetcher);
+}
+
+export function readPncpOriginDocuments(reference: PncpContractKey, fetcher: typeof fetch = fetch): Promise<OfficialDocument[]> {
+  const { agencyCnpj, year, sequence } = reference;
+  return readPncpDocuments(`${agencyCnpj}/compras/${year}/${sequence}`, fetcher);
 }
 
 async function readPncpDocuments(path: string, fetcher: typeof fetch): Promise<OfficialDocument[]> {
@@ -80,8 +126,7 @@ export async function getContractOriginDocuments(
   if (purchaseControlNumber?.slice(14, 17) !== '-1-') return [];
   const reference = pncpReference(purchaseControlNumber);
   if (!reference) return [];
-  const { agencyCnpj, year, sequence } = reference;
-  return readPncpDocuments(`${agencyCnpj}/compras/${year}/${sequence}`, fetcher);
+  return readPncpOriginDocuments(reference, fetcher);
 }
 
 async function readSupplementalContractDocuments(contract: StoredContract): Promise<OfficialDocument[]> {
@@ -117,8 +162,9 @@ export async function getContractDocuments(
 
 export async function getCurrentContractAmendments(context: DocumentContext, key: string) {
   const contract = await readRequiredContract(context, key);
+  const municipal = await readArchivedMunicipalContract(context, key, contract);
   const reference = pncpReference(key) ?? pncpAppReference(contract.sourceLink ?? null, 'contratos');
-  if (!reference) return [];
+  if (!reference || municipal?.complete) return mergeMunicipalAmendments(contract.amendments?.map(toAmendmentView) ?? [], municipal);
   let terms: unknown[] | null;
   const deadline = Date.now() + 10_000;
   try {
@@ -126,5 +172,5 @@ export async function getCurrentContractAmendments(context: DocumentContext, key
   } catch {
     throw new RequestInputError('Não foi possível consultar os aditivos da fonte oficial agora.', 503);
   }
-  return contractExpiryFromTerms(contract.originalTermEnd, terms ?? []).amendments.map(toAmendmentView);
+  return mergeMunicipalAmendments(contractExpiryFromTerms(contract.originalTermEnd, terms ?? []).amendments.map(toAmendmentView), municipal);
 }

@@ -1,12 +1,14 @@
 import { and, asc, count, eq, sql } from 'drizzle-orm';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
-import type { TenderReadScope } from '../config/coverage';
+import { MUNICIPAL_SPHERE, sphereForScope, type TenderReadScope } from '../config/coverage';
 import { queryCompetitorSummaries, queryCompetitorTrends, querySuppliers } from '../contractStore/competitorQueries';
 import { phraseContractCriteria } from '../contractStore/criteria';
 import { postgresSearchPhrases } from '../contractStore/textSearch';
 import type { ContractStoreAccess } from '../contractStore/reader';
 import { createStoreRevisionCache } from '../contractStore/revisionCache';
+import { municipalCatalogIndex } from '../contractStore/municipalRecords';
+import type { ObjectStorage } from '../objectStorage';
 import { tenderCompetitors } from '../db/schema';
 import { RequestInputError } from '../utils/requestInput';
 import { untimedRead, type MeasureRead } from '../utils/serverTiming';
@@ -56,6 +58,7 @@ export interface CompetitorSummaryView {
   last30Days: number;
   /** Data e hora da publicação mais recente, em ISO 8601 com o fuso de Brasília. */
   lastPublishedAt: string | null;
+  financialAmendments?: { count: number; complete: boolean };
 }
 
 /** O que o resumo usa: o Postgres, o armazém e o relógio (o `TendersApiDeps` das rotas serve). */
@@ -64,6 +67,7 @@ export interface CompetitorSummaryDeps {
   contractStore: ContractStoreAccess;
   now: () => Date;
   coverage?: TenderReadScope;
+  userFiles?: ObjectStorage | null;
 }
 
 const summaryCache = createStoreRevisionCache<Awaited<ReturnType<typeof queryCompetitorSummaries>>>();
@@ -196,12 +200,16 @@ export async function readCompetitorSummaries(
   const today = brasiliaDate(deps.now());
   const recentSince = addCalendarDays(today, -COMPETITOR_RECENT_DAYS);
   const key = JSON.stringify([requester.accountId, requester.userId, deps.coverage, today, [...cnpjs].sort()]);
-  const found = await measure('archive', () => summaryCache(deps.contractStore, key,
-    () => deps.contractStore.query((connection) => queryCompetitorSummaries(connection, cnpjs, today, recentSince, deps.coverage))));
+  const [found, municipal] = await Promise.all([
+    measure('archive', () => summaryCache(deps.contractStore, key,
+      () => deps.contractStore.query((connection) => queryCompetitorSummaries(connection, cnpjs, today, recentSince, deps.coverage)))),
+    sphereForScope(deps.coverage) === MUNICIPAL_SPHERE ? municipalCatalogIndex(deps.userFiles) : undefined,
+  ]);
   const byCnpj = new Map(found.map((summary) => [summary.cnpj, summary]));
   return {
     items: cnpjs.map((cnpj) => {
       const summary = byCnpj.get(cnpj);
+      const financial = municipal?.suppliers.get(cnpj);
       return {
         cnpj,
         name: summary?.name ?? null,
@@ -211,6 +219,10 @@ export async function readCompetitorSummaries(
         activeValue: summary?.activeValue ?? 0,
         last30Days: summary?.recent ?? 0,
         lastPublishedAt: toBrasiliaIso(summary?.lastPublishedAt),
+        ...(financial ? { financialAmendments: {
+          count: financial.count,
+          complete: summary !== undefined && financial.checked === summary.total,
+        } } : {}),
       };
     }),
   };

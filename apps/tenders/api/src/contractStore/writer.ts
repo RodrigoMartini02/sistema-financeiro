@@ -311,6 +311,33 @@ export class ContractStoreWriter {
     return Number(result.getRows()[0]?.[0] ?? 0);
   }
 
+  /** Narrow projection for the municipal archive, including changes already staged in this run. */
+  async readMunicipalEvidenceTargets(filter: { keys: string[] } | { suppliers: string[] }) {
+    this.assertWorkReady();
+    const values = 'keys' in filter ? filter.keys : filter.suppliers;
+    if (values.length === 0) return [];
+    const field = 'keys' in filter ? 'numero_controle_pncp' : 'fornecedor_documento';
+    const candidates = `${field} IN (${values.map(sqlLiteral).join(', ')})`;
+    const columns = 'numero_controle_pncp AS contractKey, fornecedor_documento AS supplierCnpj, orgao_cnpj AS agencyCnpj, '
+      + 'numero_contrato AS contractNumber, ano_contrato AS year, esfera AS sphere, link_fonte AS sourceLink, '
+      + 'numero_controle_compra AS purchaseKey, data_atualizacao_global AS sourceRevision';
+    const result = await this.connection.runAndReadAll(`
+      SELECT ${columns} FROM mudancas WHERE ${candidates}
+      UNION ALL SELECT ${columns} FROM atual_contratos WHERE ${candidates}
+        AND numero_controle_pncp NOT IN (SELECT numero_controle_pncp FROM mudancas)`);
+    return result.getRowObjectsJson() as unknown as Array<{
+      contractKey: string;
+      supplierCnpj: string | null;
+      agencyCnpj: string | null;
+      contractNumber: string | null;
+      year: number;
+      sphere: string | null;
+      sourceLink: string | null;
+      purchaseKey: string | null;
+      sourceRevision: string | null;
+    }>;
+  }
+
   /** Estado já gravado dos contratos, numa consulta só: das mudanças da execução ou dos arquivos. */
   async readStates(controlNumbers: readonly string[]): Promise<Map<string, ContractStoreState>> {
     this.assertWorkReady();

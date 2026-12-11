@@ -57,9 +57,9 @@ export function isTceRsDocumentLink(url: URL): boolean {
     && /^\/app\/silicon-download\/documento_(?:contrato|licitacao)\/[1-9]\d{0,11}$/.test(url.pathname);
 }
 
-export async function readTceRsDocuments(link: string | null, dataset: MunicipalDataset, fetcher: typeof fetch) {
+async function readTceRsDocumentBundle(link: string | null, dataset: MunicipalDataset, fetcher: typeof fetch) {
   const reference = tceRsDocumentReference(link, dataset);
-  if (!reference) return [];
+  if (!reference) return null;
   const table = TABLES[dataset];
   const { keys, document } = DETAIL_FIELDS[dataset];
   const response = await fetcher(`${ROOT}/dados/licitacon/${table}/orgao/${reference.agency}.csv.zip`, {
@@ -68,22 +68,46 @@ export async function readTceRsDocuments(link: string | null, dataset: Municipal
   });
   if (response.status === 404) {
     await response.body?.cancel();
-    return [];
+    return null;
   }
   const archive = await readMunicipalFile(response, MAX_ZIP_BYTES);
   const records = rowsFromCsv(await readMunicipalZipEntry(archive, `${table}.csv`, MAX_CSV_BYTES), [...keys, 'LINK_LICITACON_CIDADAO']);
   const record = records.find((row) => typeof row['LINK_LICITACON_CIDADAO'] === 'string'
     && tceRsDocumentReference(row['LINK_LICITACON_CIDADAO'], dataset)?.entry === reference.entry);
-  if (!record) return [];
+  if (!record) return null;
   const files = rowsFromCsv(await readMunicipalZipEntry(archive, document, MAX_CSV_BYTES), [...keys, 'ARQUIVO_URL_DOWNLOAD']);
-  return files.flatMap((row) => {
-    if (!keys.every((key) => row[key] === record[key]) || typeof row['ARQUIVO_URL_DOWNLOAD'] !== 'string') return [];
-    const url = URL.parse(row['ARQUIVO_URL_DOWNLOAD']);
-    if (!url || !isTceRsDocumentLink(url) || !url.pathname.includes(`/documento_${table}/`)) return [];
-    const timestamp = String(row['ARQUIVO_TIMESTAMP'] ?? '').match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/);
-    const publishedAt = timestamp ? `${timestamp[1]}-${timestamp[2]}-${timestamp[3]}T${timestamp[4]}:${timestamp[5]}:${timestamp[6]}-03:00` : null;
-    return [{ url: url.href, kind: null, title: String(row['NOME_ARQUIVO_DOCUMENTO'] ?? '').trim() || null, publishedAt }];
+  return { archive, record, files: files.filter((row) => keys.every((key) => row[key] === record[key])) };
+}
+
+function documentFromRsRow(row: SourceRow, table: 'contrato' | 'licitacao') {
+  const url = typeof row['ARQUIVO_URL_DOWNLOAD'] === 'string' ? URL.parse(row['ARQUIVO_URL_DOWNLOAD']) : null;
+  if (!url || !isTceRsDocumentLink(url) || !url.pathname.includes(`/documento_${table}/`)) return null;
+  const timestamp = String(row['ARQUIVO_TIMESTAMP'] ?? '').match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/);
+  const publishedAt = timestamp ? `${timestamp[1]}-${timestamp[2]}-${timestamp[3]}T${timestamp[4]}:${timestamp[5]}:${timestamp[6]}-03:00` : null;
+  return { url: url.href, kind: null, title: String(row['NOME_ARQUIVO_DOCUMENTO'] ?? '').trim() || null, publishedAt };
+}
+
+export async function readTceRsDocuments(link: string | null, dataset: MunicipalDataset, fetcher: typeof fetch) {
+  const bundle = await readTceRsDocumentBundle(link, dataset, fetcher);
+  return bundle?.files.flatMap((row) => documentFromRsRow(row, TABLES[dataset]) ?? []) ?? [];
+}
+
+export async function readTceRsContractEvidence(link: string, fetcher: typeof fetch) {
+  const bundle = await readTceRsDocumentBundle(link, 'contracts', fetcher);
+  if (!bundle) return null;
+  const keys = ['NR_LICITACAO', 'ANO_LICITACAO', 'CD_TIPO_MODALIDADE'];
+  const fullKeys = [...DETAIL_FIELDS.contracts.keys, ...keys];
+  const alters = rowsFromCsv(await readMunicipalZipEntry(bundle.archive, 'alteracao.csv', MAX_CSV_BYTES), [...fullKeys, 'SQ_EVENTO']);
+  const files = bundle.files.flatMap((row) => {
+    if (!fullKeys.every((key) => key in row && key in bundle.record && row[key] === bundle.record[key])) return [];
+    const file = documentFromRsRow(row, 'contrato');
+    return file ? [{ ...file, event: String(row['ID_EVENTO_CONTRATO'] ?? ''), documentKind: String(row['CD_TIPO_DOCUMENTO'] ?? '') }] : [];
   });
+  return {
+    record: bundle.record,
+    files,
+    alters: alters.filter((row) => fullKeys.every((key) => key in bundle.record && row[key] === bundle.record[key])),
+  };
 }
 
 export async function* readTceRsSource(

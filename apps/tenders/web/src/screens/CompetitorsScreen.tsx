@@ -13,7 +13,7 @@ import { ContractsUpdating, LoadError, LoadingBlock, RetainedListNotice } from '
 import { PageHeader } from '../components/PageHeader';
 import { useCompetitorSummaries, useCompetitors, usePatchCompetitor, useRemoveCompetitor } from '../hooks/useCompetitors';
 import { useSearchListPage } from '../hooks/useSearchListPage';
-import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
+import { DEFAULT_CATALOG_SPHERE, queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import type { Competitor, CompetitorSummary } from '../types';
 import { fetchContracts } from '../services/contractsService';
 import { tendersQueryKeys } from '../services/queryKeys';
@@ -26,7 +26,7 @@ import { DEFAULT_LIST_PAGE_SIZE, setListPaging } from '../utils/listPaging';
 import { formatMoneyValue } from '../utils/money';
 import { cnpjFromSearchText } from '../utils/cnpj';
 
-type SortKey = 'name' | 'total' | 'active' | 'last30Days' | 'expiring90Days' | 'activeValue' | 'lastPublishedAt';
+type SortKey = 'name' | 'total' | 'active' | 'last30Days' | 'expiring90Days' | 'activeValue' | 'lastPublishedAt' | 'financialAmendments';
 const number = (value: number | undefined) => value === undefined ? '—' : value.toLocaleString('pt-BR');
 const CONTRACT_SEARCH_PARAM = 'buscarContratos';
 
@@ -137,6 +137,7 @@ export function CompetitorsScreen() {
   const byCnpj = new Map(summaries.data?.items.map((summary) => [summary.cnpj, summary]));
   const sortValue = (item: Competitor, key: SortKey): number | string => {
     if (key === 'name') return competitorTitle(item, byCnpj.get(item.cnpj));
+    if (key === 'financialAmendments') return byCnpj.get(item.cnpj)?.financialAmendments?.count ?? -1;
     return byCnpj.get(item.cnpj)?.[key] ?? (key === 'lastPublishedAt' ? '' : 0);
   };
   const rows = [...items].sort((left, right) => {
@@ -181,6 +182,16 @@ export function CompetitorsScreen() {
             key, label: ['Contratos', 'Vigentes', 'Novos 30d', 'Vencendo 90d'][index]!, ...sortColumn(key),
             render: (item: Competitor) => number(byCnpj.get(item.cnpj)?.[key]),
           })),
+          ...(sphere === DEFAULT_CATALOG_SPHERE ? [{
+            key: 'financialAmendments', label: 'Aditivos de valor', ...sortColumn('financialAmendments'),
+            render: (item: Competitor) => {
+              const metric = byCnpj.get(item.cnpj)?.financialAmendments;
+              if (!metric) return <span className="text-xs">Sem conferência</span>;
+              return <span className="whitespace-nowrap tabular-nums">{number(metric.count)}{!metric.complete && (
+                <span className="ml-1 text-xs">· parcial</span>
+              )}</span>;
+            },
+          }] : []),
           { key: 'activeValue', label: 'Valor vigente', className: 'min-w-36', ...sortColumn('activeValue'), render: (item) => <span className="whitespace-nowrap">{formatMoneyValue(byCnpj.get(item.cnpj)?.activeValue ?? null)}</span> },
           { key: 'lastPublishedAt', label: 'Último publicado', ...sortColumn('lastPublishedAt'), render: (item) => <span className="whitespace-nowrap">{formatIsoDateTime(byCnpj.get(item.cnpj)?.lastPublishedAt ?? null)}</span> },
           { key: 'notify', label: 'Aviso', render: (item) => <button type="button" disabled={patch.isPending} aria-pressed={item.notify} aria-label={'Avisos de ' + competitorTitle(item, byCnpj.get(item.cnpj))}
