@@ -11,15 +11,49 @@ import {
   cartTotal,
   formatBrl,
   parseStoredCart,
+  readStorefrontCart,
   reconcileCart,
   removeFromCart,
   setCartQuantity,
+  writeStorefrontCart,
   type CartProduct,
 } from './storefrontCart';
 
 const camiseta: CartProduct = { id: 'p1', nome: 'Camiseta azul', valor: 59.9, valorFinal: 49.9, esgotado: false };
 const caneca: CartProduct = { id: 'p2', nome: 'Caneca', valor: 25, valorFinal: 25, esgotado: false };
 const bone: CartProduct = { id: 'p3', nome: 'Boné', valor: 35, valorFinal: 35, esgotado: true };
+
+test('a sacola segue entre páginas da mesma loja quando a gravação persistente falha', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const stored = new Map<string, string>();
+  let blocked = false;
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        if (blocked) throw new Error('Storage unavailable');
+        stored.set(key, value);
+      },
+    },
+  });
+  try {
+    writeStorefrontCart('loja-a', [{ productId: 'p1', quantity: 1 }]);
+    blocked = true;
+    const current = [{ productId: 'p1', quantity: 2 }];
+    writeStorefrontCart('loja-a', current);
+    assert.deepEqual(readStorefrontCart('loja-a'), current);
+    assert.deepEqual(readStorefrontCart('loja-b'), []);
+    writeStorefrontCart('loja-a', []);
+    assert.deepEqual(readStorefrontCart('loja-a'), []);
+    blocked = false;
+    writeStorefrontCart('loja-a', current);
+    assert.deepEqual(readStorefrontCart('loja-a'), current);
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+});
 
 test('adiciona, soma no mesmo item e respeita o limite por item', () => {
   let cart = addToCart([], 'p1');

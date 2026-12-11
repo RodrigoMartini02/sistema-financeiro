@@ -82,18 +82,6 @@ export interface ConfigItemContext {
   accountType: AccountType | null;
 }
 
-/** CPF do dono da plataforma: o único que vê a aba Acessos. */
-const ANALYTICS_ALLOWED_DOCUMENT = '08996441988';
-
-/**
- * Aba Acessos: o CPF liberado E o tipo admin. Só o CPF não basta: ele pode
- * repetir num acesso de colaborador, que é outro login criado por um gestor.
- * O servidor confere a mesma regra (backend/src/routes/analytics.ts).
- */
-export function isAnalyticsViewer(user: { tipo?: string; documento?: string } | undefined): boolean {
-  return user?.tipo === 'admin' && (user.documento ?? '').replace(/\D/g, '') === ANALYTICS_ALLOWED_DOCUMENT;
-}
-
 const CONFIG_ITEM_FLAG: Partial<Record<ConfigItemId, PermissionFlag>> = {
   contas: 'accessAccounts',
   categorias: 'accessCategories',

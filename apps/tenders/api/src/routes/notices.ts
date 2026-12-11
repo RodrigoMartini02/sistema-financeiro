@@ -148,7 +148,7 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
     '/:id/tracking',
     [
       idParam(),
-      body('status').isIn([...TRACKING_STATUSES]).withMessage('Selecione uma etapa válida do Pipeline.'),
+      body('status').isIn([...TRACKING_STATUSES]).withMessage('Selecione uma etapa válida em Meus editais.'),
       body('note')
         .optional({ values: 'null' })
         .isString()
@@ -170,7 +170,7 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
 
   router.patch(
     '/:id/tracking',
-    [idParam(), body('status').isIn([...TRACKING_STATUSES]).withMessage('Selecione uma etapa válida do Pipeline.'), validate],
+    [idParam(), body('status').isIn([...TRACKING_STATUSES]).withMessage('Selecione uma etapa válida em Meus editais.'), validate],
     tenderRoute('Tender tracking move failed:', 'Não foi possível mover o edital agora.', async (req, res) => {
       const access = tenderAccessOf(req);
       const tracking = await saveTracking(deps.db, { accountId: access.account.id, userId: access.userId },

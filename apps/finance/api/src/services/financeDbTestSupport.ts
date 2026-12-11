@@ -7,7 +7,7 @@ import * as dotenv from 'dotenv';
 const LOCAL_DATABASE_URL = /@(localhost|127\.0\.0\.1)(:\d+)?\/[\w-]+$/;
 
 export const databaseTestsSkipReason =
-  process.env['FINANCE_DB_TESTS'] === '1' ? false : 'teste de banco: rode npm --prefix backend run test:finance-db';
+  process.env['FINANCE_DB_TESTS'] === '1' ? false : 'teste de banco: rode npm --prefix apps/finance/api run test:finance-db';
 
 /** Confere que o banco é local. Vem antes de importar db/client, que abre a conexão ao ser importado. */
 export function assertLocalDatabase(): void {

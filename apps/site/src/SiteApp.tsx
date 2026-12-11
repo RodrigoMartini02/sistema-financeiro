@@ -13,6 +13,7 @@ import { TendersPage } from './screens/public/TendersPage';
 import { PublicLayout, type LoginRequest } from './screens/public/components/PublicLayout';
 import { PublicSeo } from './screens/public/components/PublicSeo';
 import { CookieBanner } from './components/CookieBanner';
+import { CONSENT_RESOLVED_EVENT, getConsent } from './utils/cookieConsent';
 import { InstallPwaBanner } from './components/InstallPwaBanner';
 import { UpdatePwaBanner } from '@ui/pwa/UpdatePwaBanner';
 import { trackPageView } from '@finance/services/analyticsService';
@@ -43,11 +44,16 @@ function MarketingSiteOnly({ children }: { children: ReactNode }) {
 }
 
 function PublicPageTracker() {
-  const location = useLocation();
+  const { pathname } = useLocation();
 
   useEffect(() => {
-    trackPageView(`${location.pathname}${location.search}`);
-  }, [location.pathname, location.search]);
+    const trackWithConsent = () => {
+      if (getConsent() === 'all') trackPageView(pathname);
+    };
+    trackWithConsent();
+    window.addEventListener(CONSENT_RESOLVED_EVENT, trackWithConsent);
+    return () => window.removeEventListener(CONSENT_RESOLVED_EVENT, trackWithConsent);
+  }, [pathname]);
 
   return null;
 }

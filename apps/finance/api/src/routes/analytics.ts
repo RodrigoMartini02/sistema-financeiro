@@ -6,10 +6,9 @@ import { users } from '../db/schema';
 import { authenticate } from '../middleware/auth';
 import { validate } from '../middleware/validation';
 import { recordAnalyticsEvent } from '../services/analytics';
+import { analyticsPagePath, canViewAnalytics } from '../utils/analytics';
 
 const router = Router();
-/** CPF do dono da plataforma. Vale só junto com o tipo admin: o CPF pode repetir num acesso de colaborador. */
-const ANALYTICS_ALLOWED_DOCUMENT = '08996441988';
 
 async function requireAnalyticsAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -18,9 +17,7 @@ async function requireAnalyticsAccess(req: Request, res: Response, next: NextFun
       .from(users)
       .where(eq(users.id, req.user!.id))
       .limit(1);
-    const document = (requester?.document ?? '').replace(/\D/g, '');
-
-    if (requester?.type !== 'admin' || document !== ANALYTICS_ALLOWED_DOCUMENT) {
+    if (!canViewAnalytics(requester?.type, requester?.document)) {
       res.status(403).json({ success: false, message: 'Access denied.' });
       return;
     }
@@ -52,11 +49,9 @@ router.post(
   ],
   async (req: Request, res: Response): Promise<void> => {
     const { path } = req.body as { path: string };
-    const safePath = path.startsWith('/') ? path : `/${path}`;
-
     await recordAnalyticsEvent({
       eventType: 'page_view',
-      path: safePath,
+      path: analyticsPagePath(path),
       userId: null,
     });
 

@@ -2,14 +2,13 @@ import { X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { parseLegalText, type LegalBlock } from '../../utils/legalText';
-import { keepDialogTabFocus } from './components/dialogKeyboard';
+import { keepDialogTabFocus } from '@ui/utils/dialogKeyboard';
 import { PRIVACY_CONTENT, TERMS_CONTENT } from './legalContent';
 
 interface ModalProps {
   open: boolean;
   tipo: 'termos' | 'privacidade';
   onClose: () => void;
-  manageFocus?: boolean;
 }
 
 function renderBlock(block: LegalBlock, index: number) {
@@ -23,18 +22,18 @@ function renderBlock(block: LegalBlock, index: number) {
 }
 
 /** Termos ou privacidade numa janela: no cadastro e no aviso de cookies. */
-export function TermosModal({ open, tipo, onClose, manageFocus = false }: ModalProps) {
+export function TermosModal({ open, tipo, onClose }: ModalProps) {
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useLayoutEffect(() => {
-    if (!open || !manageFocus) return;
+    if (!open) return;
     const opener = document.activeElement;
     closeRef.current?.focus();
     return () => {
       if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
     };
-  }, [open, manageFocus]);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -48,14 +47,14 @@ export function TermosModal({ open, tipo, onClose, manageFocus = false }: ModalP
   const titulo = tipo === 'termos' ? 'Termos de Uso' : 'Política de Privacidade e LGPD';
   const conteudo = tipo === 'termos' ? TERMS_CONTENT : PRIVACY_CONTENT;
 
-  const modal = (
+  return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" data-legal-modal="true">
       <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        onKeyDown={manageFocus ? keepDialogTabFocus : undefined}
+        onKeyDown={keepDialogTabFocus}
         className="relative flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl bg-white shadow-2xl"
       >
         {/* Header */}
@@ -75,7 +74,7 @@ export function TermosModal({ open, tipo, onClose, manageFocus = false }: ModalP
           </button>
         </div>
         {/* Content */}
-        <div tabIndex={manageFocus ? 0 : undefined} className="flex-1 overflow-y-auto px-6 py-5 space-y-1">
+        <div tabIndex={0} className="flex-1 overflow-y-auto px-6 py-5 space-y-1">
           {parseLegalText(conteudo).map(renderBlock)}
         </div>
         {/* Footer */}
@@ -89,7 +88,7 @@ export function TermosModal({ open, tipo, onClose, manageFocus = false }: ModalP
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
-  return manageFocus ? createPortal(modal, document.body) : modal;
 }

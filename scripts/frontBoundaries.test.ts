@@ -47,8 +47,6 @@ const SITE_FINANCE_ALLOWED: readonly string[] = [
   'apps/site/src/SiteApp.tsx -> apps/finance/web/src/screens/public/storefront/StorefrontOrderPage.tsx',
   'apps/site/src/SiteApp.tsx -> apps/finance/web/src/screens/public/storefront/StorefrontPage.tsx',
   'apps/site/src/SiteApp.tsx -> apps/finance/web/src/services/analyticsService.ts',
-  'apps/site/src/screens/public/components/ReviewsSection.tsx -> apps/finance/web/src/services/queryKeys.ts',
-  'apps/site/src/services/reviewsService.ts -> apps/finance/web/src/services/apiClient.ts',
 ];
 
 /**

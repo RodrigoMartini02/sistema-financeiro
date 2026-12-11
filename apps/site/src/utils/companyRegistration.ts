@@ -1,4 +1,4 @@
-import { formatCnpj, formatCpf } from '@ui/utils/brazilDocuments';
+import { formatCnpj, formatCpf, isValidCnpj, onlyDigits } from '@ui/utils/brazilDocuments';
 
 export const COMPANY_CLASSIFICATION_OPTIONS = [
   { value: 'MEI', label: 'MEI', description: 'Microempreendedor Individual' },
@@ -12,4 +12,17 @@ export const COMPANY_CLASSIFICATION_OPTIONS = [
 
 export function formatRegistrationDocument(raw: string, type: 'pessoal' | 'empresa'): string {
   return type === 'empresa' ? formatCnpj(raw) : formatCpf(raw);
+}
+
+export interface CompanyDraft {
+  cnpj?: string;
+  legalName?: string;
+  tradeName?: string;
+  openingDate?: string;
+}
+
+export function companyDraftForDocument(draft: CompanyDraft, document: string): CompanyDraft {
+  const cnpj = onlyDigits(document);
+  if (!isValidCnpj(cnpj) || draft.cnpj === cnpj) return draft;
+  return draft.cnpj ? { cnpj } : { ...draft, cnpj };
 }

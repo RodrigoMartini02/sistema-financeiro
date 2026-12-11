@@ -7,7 +7,7 @@ import { Field, Input, PasswordInput } from '@ui/components/form';
 import { isValidCnpj } from '@ui/utils/brazilDocuments';
 import { brDateToIso, getLocalTodayIso, isoToBrDate } from '@ui/utils/date';
 import { lookupRegistrationCompany, type CompanyRegistrationInput } from '../../services/authService';
-import { formatRegistrationDocument } from '../../utils/companyRegistration';
+import { companyDraftForDocument, formatRegistrationDocument, type CompanyDraft } from '../../utils/companyRegistration';
 
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_COMPANY_NAME_LENGTH = 150;
@@ -38,9 +38,7 @@ export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, 
   const passwordHelpId = `${passwordId}-help`;
 
   const [documento, setDocumento] = useState('');
-  const [legalNameEdit, setLegalNameEdit] = useState<string | null>(null);
-  const [tradeNameEdit, setTradeNameEdit] = useState<string | null>(null);
-  const [openingDateEdit, setOpeningDateEdit] = useState<string | null>(null);
+  const [companyDraft, setCompanyDraft] = useState<CompanyDraft>({});
   const [{ value: email, valid: validEmail }, setEmail] = useState({ value: '', valid: false });
   const [password, setPassword] = useState('');
   const [accepted, setAccepted] = useState(false);
@@ -59,9 +57,9 @@ export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, 
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const legalName = legalNameEdit ?? lookup.data?.legalName.slice(0, MAX_COMPANY_NAME_LENGTH) ?? '';
-  const tradeName = tradeNameEdit ?? lookup.data?.tradeName?.slice(0, MAX_COMPANY_NAME_LENGTH) ?? '';
-  const openingDate = openingDateEdit ?? (lookup.data?.openingDate ? isoToBrDate(lookup.data.openingDate) : '');
+  const legalName = companyDraft.legalName ?? lookup.data?.legalName.slice(0, MAX_COMPANY_NAME_LENGTH) ?? '';
+  const tradeName = companyDraft.tradeName ?? lookup.data?.tradeName?.slice(0, MAX_COMPANY_NAME_LENGTH) ?? '';
+  const openingDate = companyDraft.openingDate ?? (lookup.data?.openingDate ? isoToBrDate(lookup.data.openingDate) : '');
   const openingDateIso = brDateToIso(openingDate);
 
   const longEnough = [...password].length >= MIN_PASSWORD_LENGTH;
@@ -86,6 +84,12 @@ export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, 
     && validEmail && !emailTaken && longEnough && accepted;
 
   const markTouched = (field: string) => setTouched((current) => current[field] ? current : { ...current, [field]: true });
+
+  function changeDocument(value: string) {
+    const formatted = formatRegistrationDocument(value, 'empresa');
+    setDocumento(formatted);
+    setCompanyDraft((draft) => companyDraftForDocument(draft, formatted));
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -118,7 +122,7 @@ export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, 
         <div className="relative">
           <Input id={cnpjId} name="documento" autoComplete="off" required inputMode="numeric" maxLength={18}
             className="tenders-auth-input tenders-auth-input-with-icon" placeholder="Ex.: 00.000.000/0000-00" value={documento}
-            onChange={(event) => setDocumento(formatRegistrationDocument(event.target.value, 'empresa'))}
+            onChange={(event) => changeDocument(event.target.value)}
             onBlur={() => markTouched(cnpjId)} {...fieldErrorProps(cnpjId, cnpjError)} />
           {lookup.isFetching && <Loader2 size={16} className="tenders-auth-spinner animate-spin" aria-hidden="true" />}
         </div>
@@ -136,18 +140,25 @@ export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, 
       <Field label="Razão social" htmlFor={companyId} error={companyError} required>
         <Input id={companyId} name="razao_social" autoComplete="organization" required maxLength={MAX_COMPANY_NAME_LENGTH}
           className="tenders-auth-input" placeholder="Ex.: Empresa ABC Ltda." value={legalName}
-          onChange={(event) => setLegalNameEdit(event.target.value)} onBlur={() => markTouched(companyId)}
+          onChange={(event) => {
+            const legalName = event.target.value;
+            setCompanyDraft((draft) => ({ ...draft, legalName }));
+          }} onBlur={() => markTouched(companyId)}
           {...fieldErrorProps(companyId, companyError)} />
       </Field>
       <Field label="Nome fantasia" htmlFor={tradeId}>
         <Input id={tradeId} name="nome_fantasia" autoComplete="off" maxLength={MAX_COMPANY_NAME_LENGTH}
           className="tenders-auth-input" placeholder="Ex.: ABC Sistemas" value={tradeName}
-          onChange={(event) => setTradeNameEdit(event.target.value)} />
+          onChange={(event) => {
+            const tradeName = event.target.value;
+            setCompanyDraft((draft) => ({ ...draft, tradeName }));
+          }} />
       </Field>
       <Field label="Data de abertura da empresa" htmlFor={dateId} error={dateError}>
         <DateField id={dateId} label="Data de abertura da empresa" todayIso={getLocalTodayIso()}
           inputClassName="tenders-auth-input tenders-auth-input-with-icon" calendarButtonClassName="tenders-auth-input-action"
-          value={openingDate} onChange={setOpeningDateEdit} onCommit={() => markTouched(dateId)} completeOnBlur={false}
+          value={openingDate} onChange={(openingDate) => setCompanyDraft((draft) => ({ ...draft, openingDate }))}
+          onCommit={() => markTouched(dateId)} completeOnBlur={false}
           invalid={Boolean(dateError)} aria-describedby={dateError ? `${dateId}-error` : undefined} />
       </Field>
       <Field label="E-mail" htmlFor={emailId} error={emailError} required>

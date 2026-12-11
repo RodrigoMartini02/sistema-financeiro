@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { ConfigItemId } from '../layout/ConfigPanel';
 import { PERMISSION_FLAGS, type PermissionFlag } from '../types/permissions';
 import {
-  allowedAssistantIntents, canManageCatalog, canReadCatalogList, dashboardEntries, isAnalyticsViewer, isConfigItemVisible,
+  allowedAssistantIntents, canManageCatalog, canReadCatalogList, dashboardEntries, isConfigItemVisible,
   movementControls, resolveSection, visibleSections, type CatalogName, type ConfigItemContext, type PermissionSet,
 } from './screenAccess';
 
@@ -61,14 +61,6 @@ test('Configurações do titular: tudo da conta empresa; na pessoal sem os itens
   ]);
   assert.ok(isConfigItemVisible('acessos', ALL, { ...owner('pessoal'), canViewAnalytics: true }));
   assert.ok(isConfigItemVisible('integracoes-ia', ALL, { ...owner('pessoal'), isAdmin: true }));
-});
-
-test('aba Acessos: o CPF liberado só vale para admin', () => {
-  assert.equal(isAnalyticsViewer({ tipo: 'admin', documento: '089.964.419-88' }), true);
-  assert.equal(isAnalyticsViewer({ tipo: 'membro', documento: '08996441988' }), false);
-  assert.equal(isAnalyticsViewer({ tipo: 'titular', documento: '08996441988' }), false);
-  assert.equal(isAnalyticsViewer({ tipo: 'admin', documento: '52998224725' }), false);
-  assert.equal(isAnalyticsViewer(undefined), false);
 });
 
 test('Configurações do membro: cada item com a sua permissão, nunca assinatura nem permissões', () => {

@@ -21,7 +21,7 @@ const SETTINGS_ITEMS: ReadonlyArray<SettingsItem & { permission?: keyof TendersP
   { id: 'assinatura', label: 'Assinatura', group: 'Conta', permission: 'manageBilling' },
   { id: 'notificacoes', label: 'Notificações', group: 'Conta' },
   { id: 'contas', label: 'Contas habilitadas', group: 'Admin', permission: 'manageEnabledAccounts' },
-  { id: 'coleta', label: 'Coleta', group: 'Admin', permission: 'manageEnabledAccounts' },
+  { id: 'coleta', label: 'Coleta', group: 'Admin', permission: 'viewCollectionRuns' },
 ];
 
 /** Ordem dos grupos no menu lateral do modal. */

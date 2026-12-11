@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { SOLUTION_NAMES, type SiteSolution } from '../../../brand';
 import type { GoogleLoginReturn } from '../../../services/authService';
 import { LoginPage } from '../LoginPage';
-import { keepDialogTabFocus } from './dialogKeyboard';
+import { keepDialogTabFocus } from '@ui/utils/dialogKeyboard';
 
 export type LoginModalMode = 'login' | 'register' | 'forgot' | 'verify' | 'reset';
 

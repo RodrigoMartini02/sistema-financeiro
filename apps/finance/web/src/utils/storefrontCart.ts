@@ -126,6 +126,32 @@ export function parseStoredCart(raw: string | null): CartItem[] {
   }
 }
 
+const cartsForVisit = new Map<string, CartItem[]>();
+
+function cartStorageKey(storeId: string): string {
+  return `fingerence:vitrine:${storeId}:sacola`;
+}
+
+export function readStorefrontCart(storeId: string | undefined): CartItem[] {
+  if (!storeId) return [];
+  const visitCart = cartsForVisit.get(storeId);
+  if (visitCart) return visitCart;
+  try {
+    return parseStoredCart(localStorage.getItem(cartStorageKey(storeId)));
+  } catch {
+    return [];
+  }
+}
+
+export function writeStorefrontCart(storeId: string, cart: CartItem[]): void {
+  try {
+    localStorage.setItem(cartStorageKey(storeId), JSON.stringify(cart));
+    cartsForVisit.delete(storeId);
+  } catch {
+    cartsForVisit.set(storeId, cart);
+  }
+}
+
 export interface OrderMessageInput {
   storeName: string;
   lines: CartLine[];

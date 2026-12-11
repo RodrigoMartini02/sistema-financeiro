@@ -1,15 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Cookie, X, ShieldCheck } from 'lucide-react';
 import { TermosModal } from '../screens/public/TermosModal';
-
-const STORAGE_KEY = 'lgpd_consent';
-export const CONSENT_RESOLVED_EVENT = 'lgpd-consent-resolved';
-
-export type ConsentLevel = 'all' | 'essential';
-
-export function getConsent(): ConsentLevel | null {
-  try { return localStorage.getItem(STORAGE_KEY) as ConsentLevel | null; } catch { return null; }
-}
+import { CONSENT_RESOLVED_EVENT, getConsent, saveConsent, type ConsentLevel } from '../utils/cookieConsent';
 
 export function CookieBanner() {
   const [visible, setVisible] = useState(false);
@@ -20,7 +12,7 @@ export function CookieBanner() {
   }, []);
 
   const accept = (level: ConsentLevel) => {
-    localStorage.setItem(STORAGE_KEY, level);
+    saveConsent(level);
     setVisible(false);
     window.dispatchEvent(new CustomEvent(CONSENT_RESOLVED_EVENT));
   };

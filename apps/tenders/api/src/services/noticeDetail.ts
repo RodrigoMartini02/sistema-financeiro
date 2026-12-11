@@ -190,7 +190,7 @@ export async function saveTracking(
       .for('update');
     const note = input.note === undefined ? current?.note ?? null : input.note?.trim() || null;
     const status = input.status ?? current?.status;
-    if (!status) throw new RequestInputError('Escolha uma etapa do Pipeline antes de salvar a observação.');
+    if (!status) throw new RequestInputError('Escolha uma etapa em Meus editais antes de salvar a observação.');
     if (current && current.status === status && current.note === note) {
       return { status: current.status, note: current.note, updatedAt: toBrasiliaIso(current.updatedAt) };
     }

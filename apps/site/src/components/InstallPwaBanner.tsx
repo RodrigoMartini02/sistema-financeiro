@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Download, Share, X } from 'lucide-react';
-import { getConsent, CONSENT_RESOLVED_EVENT } from './CookieBanner';
+import { getConsent, CONSENT_RESOLVED_EVENT } from '../utils/cookieConsent';
 
 const SESSION_DISMISS_KEY = 'pwa_install_dismissed_session';
 

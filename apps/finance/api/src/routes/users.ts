@@ -13,6 +13,7 @@ import { clearUserFinancialData } from '../services/clearFinancialDataService';
 import { accountWhere } from '../utils/accountFilter';
 import { isActiveFamilyMember } from '../utils/familyVisibility';
 import { sendRequestError } from '../utils/requestInput';
+import { canViewAnalytics } from '../utils/analytics';
 
 const router = Router();
 
@@ -50,7 +51,7 @@ router.get('/me', authenticate, async (req: Request, res: Response): Promise<voi
       return;
     }
 
-    res.json({ success: true, data: user });
+    res.json({ success: true, data: { ...user, canViewAnalytics: canViewAnalytics(user.tipo, user.documento) } });
   } catch (error) {
     console.error('Get me error:', error);
     res.status(500).json({ success: false, message: 'Failed to get user profile' });

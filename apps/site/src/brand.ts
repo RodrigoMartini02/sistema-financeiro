@@ -4,9 +4,6 @@
 
 export const COMPANY_NAME = 'FINGERENCE';
 
-/** Frase da empresa: título da Início e rodapé (plano .plans/site-menu-textos-cards.md, decisão 2). */
-export const COMPANY_TAGLINE = 'Inovação e automação para uma gestão mais eficiente.';
-
 export const SITE_SOLUTIONS = ['finance', 'tenders'] as const;
 export type SiteSolution = (typeof SITE_SOLUTIONS)[number];
 

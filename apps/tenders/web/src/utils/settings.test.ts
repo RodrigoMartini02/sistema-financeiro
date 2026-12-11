@@ -28,6 +28,17 @@ test('o Perfil some quando a API não manda a permissão (API antiga na janela d
   );
 });
 
+test('Coleta e Contas habilitadas usam permissões independentes', () => {
+  assert.deepEqual(
+    visibleSettingsItems({ ...colaborador, viewCollectionRuns: true }).map(({ id }) => id),
+    ['notificacoes', 'coleta'],
+  );
+  assert.deepEqual(
+    visibleSettingsItems({ ...colaborador, manageEnabledAccounts: true }).map(({ id }) => id),
+    ['notificacoes', 'contas'],
+  );
+});
+
 test('menu do modal: seções agrupadas na ordem dos grupos; grupo sem seção visível some', () => {
   assert.deepEqual(
     groupSettingsItems(visibleSettingsItems(titular)).map((entry) => [entry.group, entry.items.map((item) => item.label)]),

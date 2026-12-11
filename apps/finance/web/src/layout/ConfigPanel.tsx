@@ -12,7 +12,7 @@ import { useOwnPermissions } from '../hooks/useOwnPermissions';
 import { usePlanFeatures } from '../hooks/usePlanFeatures';
 import { PremiumUpsell } from '../components/PremiumUpsell';
 import {
-  isAnalyticsViewer, isConfigItemVisible, type AccountType, type ConfigItemContext, type PermissionSet,
+  isConfigItemVisible, type AccountType, type ConfigItemContext, type PermissionSet,
 } from '../utils/screenAccess';
 import { PlanosScreen } from '../screens/planos/PlanosScreen';
 import { ContasTab } from '../screens/config/ContasTab';
@@ -59,16 +59,16 @@ const GROUP_ORDER: ConfigGroupLabel[] = ['Geral', 'Finanças', 'Pessoas', 'Avan�
 // (a API recusa com PLAN_UPGRADE_REQUIRED).
 const PREMIUM_CONFIG_ITEMS: ConfigItemId[] = ['catalogo', 'pedidos', 'setores', 'cargos', 'permissoes'];
 
-/** Quem vê o painel: tipo de usuário e documento do cadastro, e o tipo da conta ativa. */
+/** Visibilidade do painel pelo perfil do usuário e pelo tipo da conta ativa. */
 export function configItemContext(
-  user: { tipo?: string; documento?: string } | undefined,
+  user: { tipo?: string; canViewAnalytics?: boolean } | undefined,
   accountType: AccountType | null,
 ): ConfigItemContext {
   const isAdmin = user?.tipo === 'admin';
   return {
     isOwner: user?.tipo === 'titular' || isAdmin,
     isAdmin,
-    canViewAnalytics: isAnalyticsViewer(user),
+    canViewAnalytics: isAdmin && user?.canViewAnalytics === true,
     accountType,
   };
 }

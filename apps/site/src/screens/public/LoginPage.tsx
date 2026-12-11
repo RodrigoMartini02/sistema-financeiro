@@ -509,7 +509,6 @@ export function LoginPage({ initialMode = 'login', initialError = '', googleComp
         open={modalTermos !== null}
         tipo={modalTermos ?? 'termos'}
         onClose={() => setModalTermos(null)}
-        manageFocus={isTendersLogin}
       />
     </div>
   );

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useOutletContext } from 'react-router-dom';
 import { Button } from '@ui/components/button';
-import { ArrowUpRight, TriangleAlert } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { FunnelCard } from '../components/DashboardBarCards';
 import { DashboardCard } from '../components/DashboardCard';
 import { DashboardPublications } from '../components/DashboardPublications';
@@ -109,8 +109,7 @@ export function DashboardScreen() {
           onRetry={() => void dashboard.refetch()} retrying={dashboard.isFetching} />
       ) : <LoadingBlock label="Carregando indicadores…" layout="dashboard" />}
       {activity.data && (
-        <p className={activity.data.lastRunFailed ? 'flex items-center gap-1 text-xs text-amber-800 dark:text-amber-200' : 'text-xs text-slate-600 dark:text-slate-300'}>
-          {activity.data.lastRunFailed && <TriangleAlert size={14} aria-hidden="true" />}
+        <p className="text-xs text-slate-600 dark:text-slate-300">
           Última atualização: {activity.data.lastUpdateAt ? formatIsoDateTime(activity.data.lastUpdateAt) : 'aguardando a primeira coleta'}
         </p>
       )}

@@ -1,12 +1,8 @@
 import type { DashboardMainView, DashboardView, ModalityCard } from '../types';
-import { cnpjLinkPath } from './cnpj';
-import { addDaysToIsoDate, formatIsoDate } from './dates';
-import { formatCnpj } from './labels';
+import { formatIsoDate } from './dates';
 import { DEFAULT_SEARCH_STATE, toSearchParams, withFilters } from './searchFilters';
 
-// Regras de exibição do Dashboard (plano .plans/licitacoes-dashboard-gestao.md): as barras de publicações por dia e por
-// mês empilhadas por modalidade, o funil, a carga de prazos, a esfera, os órgãos e os contratos que vencem. Funções
-// puras, para terem teste; os componentes só desenham.
+// Regras de exibição dos gráficos de publicações e do funil de acompanhamento.
 
 /** Uma barra de contagem (CountBars): `suffix` vai junto do número, e `to` faz do rótulo um link do app. */
 export interface CountItem {
@@ -180,43 +176,4 @@ export function funnelItems(funnel: DashboardView['funnel']): CountItem[] {
       ...(funnel.participating > 0 ? { suffix: percentOf(funnel.participated, funnel.participating) } : {}),
     },
   ];
-}
-
-/** A carga de prazos: quantos acompanhados encerram em cada semana, "26/10 a 01/11". */
-export function deadlineWeekItems(load: DashboardView['deadlineLoad']): CountItem[] {
-  return load.map((week) => ({
-    key: week.startDay,
-    label: `${dayAndMonth(week.startDay)} a ${dayAndMonth(addDaysToIsoDate(week.startDay, 6))}`,
-    count: week.count,
-  }));
-}
-
-const SPHERE_LABELS: Record<string, string> = { F: 'Federal', E: 'Estadual', M: 'Municipal', D: 'Distrital' };
-const SPHERE_NOT_INFORMED = 'Não informada';
-
-/** A esfera dos editais abertos, com o nome por extenso. */
-export function sphereItems(openBySphere: DashboardView['openBySphere']): CountItem[] {
-  return openBySphere.map((item) => ({
-    key: item.sphere ?? 'none',
-    label: item.sphere === null ? SPHERE_NOT_INFORMED : (SPHERE_LABELS[item.sphere] ?? item.sphere),
-    count: item.count,
-  }));
-}
-
-/** Os órgãos que mais publicam; o nome leva à página do CNPJ quando o CNPJ é válido. */
-export function agencyItems(topAgencies: DashboardView['topAgencies']): CountItem[] {
-  return topAgencies.map((agency) => {
-    const to = cnpjLinkPath(agency.cnpj);
-    return {
-      key: agency.cnpj,
-      label: agency.name ?? formatCnpj(agency.cnpj),
-      count: agency.count,
-      ...(to === null ? {} : { to }),
-    };
-  });
-}
-
-/** Os editais abertos por UF das buscas salvas. */
-export function stateItems(openByState: DashboardView['openByState']): CountItem[] {
-  return openByState.map((item) => ({ key: item.state, label: item.state, count: item.count }));
 }

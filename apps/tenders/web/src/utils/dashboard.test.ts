@@ -3,16 +3,12 @@ import test from 'node:test';
 import type { DashboardView, ModalityCard } from '../types';
 import {
   MAX_MODALITY_SERIES,
-  agencyItems,
   buildPublicationChart,
   coverageNote,
-  deadlineWeekItems,
   funnelItems,
   modalityColorIndex,
   modalityLink,
   modalitySparkline,
-  sphereItems,
-  stateItems,
 } from './dashboard';
 
 const card = (id: number, name: string): ModalityCard => ({
@@ -114,32 +110,4 @@ test('funil: % de cada etapa sobre a anterior, sem % quando a anterior é zero',
     { key: 'participated', label: 'Participei', count: 1, suffix: '20%' },
   ]);
   assert.deepEqual(funnelItems({ tracked: 0, participating: 0, participated: 0 }).map((item) => item.suffix), [undefined, undefined, undefined]);
-});
-
-test('carga de prazos: cada semana vai do dia inicial a seis dias depois', () => {
-  assert.deepEqual(deadlineWeekItems([{ startDay: '2026-10-26', count: 3 }, { startDay: '2026-11-02', count: 0 }]), [
-    { key: '2026-10-26', label: '26/10 a 01/11', count: 3 },
-    { key: '2026-11-02', label: '02/11 a 08/11', count: 0 },
-  ]);
-  assert.equal(deadlineWeekItems([{ startDay: '2026-12-28', count: 1 }])[0]?.label, '28/12 a 03/01', 'na virada do ano');
-});
-
-test('esfera, órgãos, UF e contratos que vencem', () => {
-  assert.deepEqual(sphereItems([{ sphere: 'M', count: 9 }, { sphere: 'F', count: 3 }, { sphere: null, count: 1 }, { sphere: 'X', count: 1 }]).map((item) => item.label), [
-    'Municipal',
-    'Federal',
-    'Não informada',
-    'X',
-  ]);
-
-  const agencies = agencyItems([
-    { cnpj: '22493902000140', name: 'Prefeitura A', count: 7 },
-    { cnpj: '11111111111111', name: null, count: 2 },
-  ]);
-  assert.deepEqual(agencies[0], { key: '22493902000140', label: 'Prefeitura A', count: 7, to: '/cnpj/22493902000140' });
-  assert.equal(agencies[1]?.to, undefined, 'CNPJ inválido não vira link');
-  assert.equal(agencies[1]?.label, '11.111.111/1111-11', 'sem nome, o CNPJ formatado');
-
-  assert.deepEqual(stateItems([{ state: 'SP', count: 4 }]), [{ key: 'SP', label: 'SP', count: 4 }]);
-
 });

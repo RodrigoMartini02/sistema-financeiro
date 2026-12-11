@@ -26,7 +26,7 @@ export async function recordAnalyticsEvent({
   } catch (error) {
     if (isMissingTableError(error)) {
       if (!warnedMissingTable) {
-        console.warn('[Analytics] analytics_events table not found. Apply backend/drizzle/0013_analytics_events.sql to enable tracking.');
+        console.warn('[Analytics] analytics_events table not found. See apps/finance/api/drizzle/0013_analytics_events.sql.');
         warnedMissingTable = true;
       }
       return;
