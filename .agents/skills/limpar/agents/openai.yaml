@@ -1,0 +1,7 @@
+interface:
+  display_name: "Limpar"
+  short_description: "Auditoria report-only de limpeza no FinGerence. Use para enco..."
+  default_prompt: "Use $limpar para executar esta habilidade."
+
+policy:
+  allow_implicit_invocation: true
