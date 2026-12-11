@@ -1,10 +1,9 @@
 import { Building2, CalendarClock, Filter, Landmark, MapPin } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { EmptyState } from '@ui/components/EmptyState';
 import type { DashboardView } from '../types';
 import { agencyItems, deadlineWeekItems, funnelItems, sphereItems, stateItems } from '../utils/dashboard';
 import { CountBars } from './CountBars';
-import { DashboardCard, dashboardLinkClass } from './DashboardCard';
+import { DashboardCard } from './DashboardCard';
 
 // Os blocos do Dashboard que são barras de contagem: funil, carga de prazos, UF, esfera e órgãos.
 
@@ -13,15 +12,7 @@ export function FunnelCard({ funnel }: { funnel: DashboardView['funnel'] }) {
   return (
     <DashboardCard title="Funil de acompanhamento" subtitle="Editais que entraram em análise ou em Vou participar nos últimos 30 dias" className="h-full">
       {funnel.tracked === 0 ? (
-        <EmptyState
-          icon={Filter}
-          title="Nenhum edital acompanhado nos últimos 30 dias."
-          action={
-            <Link to="/buscar" className={dashboardLinkClass}>
-              Ver editais
-            </Link>
-          }
-        />
+        <EmptyState icon={Filter} title="Nenhum edital acompanhado nos últimos 30 dias." />
       ) : (
         <CountBars label="Funil de acompanhamento" labelSize="wide" items={funnelItems(funnel)} />
       )}
