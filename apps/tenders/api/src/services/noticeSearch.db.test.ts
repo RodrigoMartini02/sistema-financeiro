@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, describe, test } from 'node:test';
 import { sql } from 'drizzle-orm';
+import { addCalendarDays, brasiliaDate } from '../collector/dates';
+import { tenderFavorites } from '../db/schema';
+import { TRACKING_STATUSES } from '../domains';
 import type { TendersDb } from '../collector/database';
 import {
   closeLocalTestDatabase,
@@ -16,6 +19,7 @@ import {
   criteriaOnlyFilters,
   EMPTY_CRITERIA,
   numberGroupsOf,
+  readTrackingBoard,
   searchNotices,
   type NoticeCriteria,
   type NoticeSearchFilters,
@@ -43,6 +47,45 @@ async function idsOf(tx: TendersDb, requester: SearchRequester, filters: NoticeS
 
 describe('busca de editais (banco local)', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
+
+  test('quadro em lote mantém paridade de etapas, favoritos, esfera e prazos', async () => {
+    await withRollback(async (tx) => {
+      const requester = requesterOf(await createTestAccount(tx, 'quadro-conta'));
+      const other = requesterOf(await createTestAccount(tx, 'quadro-outra'));
+      const day = brasiliaDate(new Date());
+      const deadline = (days: number) => `${addCalendarDays(day, days)}T12:00:00-03:00`;
+      const tracked = await insertTestNotice(tx, { governmentSphere: 'M', proposalClosesAt: deadline(6) });
+      const interested = await insertTestNotice(tx, { governmentSphere: 'M', proposalClosesAt: deadline(7) });
+      const discarded = await insertTestNotice(tx, { governmentSphere: 'M', proposalClosesAt: deadline(-1) });
+      const federal = await insertTestNotice(tx, { governmentSphere: 'F', proposalClosesAt: deadline(1) });
+      await trackNotice(tx, { ...requester, noticeId: tracked, status: 'PARTICIPAR' });
+      await trackNotice(tx, { ...requester, noticeId: discarded, status: 'DESCARTADO' });
+      await trackNotice(tx, { ...requester, noticeId: federal, status: 'ANALISAR' });
+      await trackNotice(tx, { ...other, noticeId: interested, status: 'PARTICIPEI' });
+      await tx.insert(tenderFavorites).values([
+        { ...requester, noticeId: tracked },
+        { ...requester, noticeId: interested },
+        { ...other, noticeId: discarded },
+      ]);
+
+      for (const scope of ['M', 'F'] as const) {
+        for (const deadlineStart of [null, day]) {
+          const stages = deadlineStart ? TRACKING_STATUSES.slice(0, 3) : TRACKING_STATUSES;
+          const expected = await Promise.all(stages.map(async (status) => {
+            const { items, total } = await searchNotices(tx, requester, {
+              ...criteriaOnlyFilters(EMPTY_CRITERIA, 100),
+              trackingStatuses: [status],
+              openOnly: Boolean(deadlineStart),
+              closingFrom: deadlineStart,
+              closingTo: deadlineStart ? addCalendarDays(deadlineStart, 6) : null,
+            }, scope);
+            return { status, items, total };
+          }));
+          assert.deepEqual(await readTrackingBoard(tx, requester, scope, deadlineStart), expected);
+        }
+      }
+    });
+  });
 
   test('texto: frase, exclusão, modos E e OU, singular e plural, trecho destacado', async () => {
     await withRollback(async (tx) => {

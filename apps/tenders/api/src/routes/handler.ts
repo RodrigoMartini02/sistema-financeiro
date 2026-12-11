@@ -23,13 +23,13 @@ export function tenderRoute(
     try {
       await handler(req, res);
     } catch (error) {
+      const timing = tenderErrorTiming(req);
+      if (timing) res.set('Server-Timing', timing);
       if (error instanceof ContractStoreUnavailableError) {
         res.status(503).json({ success: false, code: CONTRACT_STORE_UPDATING_CODE, message: error.message });
         return;
       }
       if (error instanceof ContractStoreTimeoutError) {
-        const timing = tenderErrorTiming(req);
-        if (timing) res.set('Server-Timing', timing);
         res.status(504).json({ success: false, code: CONTRACT_SEARCH_TIMEOUT_CODE, message: error.message });
         return;
       }

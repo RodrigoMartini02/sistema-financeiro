@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { X } from 'lucide-react';
+import { ArrowDownUp, Check, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@ui/components/button';
+import { Z_DROPDOWN } from '@ui/components/zIndex';
 import { normalizeSearchText } from '@ui/utils/text';
 import { changeNoticeInterests, fetchNoticeInterests } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
@@ -11,10 +12,58 @@ import { cnpjFromSearchText, cnpjPagePath } from '../utils/cnpj';
 import { parseSearchSubmission, type SearchText } from '../utils/searchKeywords';
 import { TagInput } from './TagInput';
 
-interface TenderSearchFormProps {
+interface SearchOrder<Value extends string> {
+  value: Value;
+  options: ReadonlyArray<{ value: Value; label: string }>;
+  onChange: (value: Value) => void;
+}
+
+function SearchOrderControl<Value extends string>({ value, options, onChange }: SearchOrder<Value>) {
+  const details = useRef<HTMLDetailsElement>(null);
+  const trigger = useRef<HTMLElement>(null);
+  const current = options.find((option) => option.value === value)?.label;
+  function close() {
+    if (details.current) details.current.open = false;
+    trigger.current?.focus();
+  }
+
+  return (
+    <details ref={details} className="relative shrink-0"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !event.currentTarget.open) return;
+        event.stopPropagation();
+        close();
+      }}>
+      <summary ref={trigger} aria-label={current ? `Ordenar: ${current}` : 'Ordenar'} title="Ordenar"
+        className="ui-button flex aspect-square h-11 cursor-pointer list-none items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:border-brand-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 [&::-webkit-details-marker]:hidden">
+        <ArrowDownUp size={17} aria-hidden="true" />
+      </summary>
+      <div role="group" aria-label="Opções de ordenação"
+        className={`absolute right-0 top-full mt-1 w-max max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-600 dark:bg-slate-800 ${Z_DROPDOWN}`}>
+        {options.map((option) => (
+          <button key={option.value} type="button" aria-pressed={value === option.value}
+            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-start text-sm hover:bg-slate-100 focus-visible:bg-slate-100 dark:hover:bg-slate-700 dark:focus-visible:bg-slate-700"
+            onClick={() => {
+              close();
+              if (option.value !== value) onChange(option.value);
+            }}>
+            <Check size={15} aria-hidden="true" className={value === option.value ? 'text-brand-700 dark:text-brand-300' : 'invisible'} />
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+interface TenderSearchFormProps<Value extends string> {
   label: string;
   applied: SearchText;
   onSearch: (search: SearchText) => void;
+  order: SearchOrder<Value>;
 }
 
 interface SearchDraft {
@@ -22,20 +71,20 @@ interface SearchDraft {
   text: string;
 }
 
-export function TenderSearchForm({ label, applied, onSearch }: TenderSearchFormProps) {
+export function TenderSearchForm<Value extends string>({ label, applied, onSearch, order }: TenderSearchFormProps<Value>) {
   const account = selectedTenderAccount();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [draft, setDraft] = useState<SearchDraft>();
   const [validationError, setValidationError] = useState<string>();
-  const [showSaved, setShowSaved] = useState(false);
   const [status, setStatus] = useState<string>();
 
   const interestsKey = tendersQueryKeys.noticeInterests(account, getUser()?.id ?? null);
   const saved = useQuery({
     queryKey: interestsKey,
     queryFn: ({ signal }) => fetchNoticeInterests(signal),
-    enabled: showSaved,
+    staleTime: 60_000,
+    retry: false,
   });
   const mutationKey = [...interestsKey, 'change'];
   const saving = useIsMutating({ mutationKey }) > 0;
@@ -119,8 +168,8 @@ export function TenderSearchForm({ label, applied, onSearch }: TenderSearchFormP
 
   return (
     <form role="search" onSubmit={submitSearch}>
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-start gap-2">
+        <div className="min-w-0 basis-full sm:flex-1">
           <TagInput
             id="tenders-local-search"
             label={label}
@@ -134,42 +183,34 @@ export function TenderSearchForm({ label, applied, onSearch }: TenderSearchFormP
           />
           {status && <p role="status" className="mt-1 text-xs text-slate-600 dark:text-slate-300">{status}</p>}
         </div>
-        <Button type="submit" className="tenders-primary-search">Buscar</Button>
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+          <Button type="button" variant="secondary" disabled={saving || !saved.data || newTerms.length === 0}
+            onClick={() => save.mutate({ operation: 'add', terms: newTerms, token: getToken() })}>
+            {saving ? 'Salvando…' : 'Salvar etiquetas'}
+          </Button>
+          <Button type="submit" className="tenders-primary-search">Buscar</Button>
+          <SearchOrderControl {...order} />
+        </div>
       </div>
-      <details className="mt-1.5 text-xs" onToggle={(event) => setShowSaved(event.currentTarget.open)}>
-        <summary className="w-fit cursor-pointer rounded font-semibold text-brand-700 focus-visible:outline focus-visible:outline-2 dark:text-brand-300">
-          Palavras salvas
-        </summary>
-        {showSaved && (
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            {saved.isPending && <p role="status">Carregando palavras salvas…</p>}
-            {saved.isError && <button type="button" className="text-red-700 underline dark:text-red-300" onClick={() => void saved.refetch()}>Tentar carregar novamente</button>}
-            {saved.isSuccess && (
-              <>
-                {savedTerms.length === 0 && <p className="text-slate-500 dark:text-slate-400">Nenhuma palavra salva.</p>}
-                {savedTerms.map((term) => (
-                  <span key={term} className="inline-flex max-w-full items-center rounded-md border border-slate-200 dark:border-slate-600">
-                    <button type="button" aria-pressed={selectedKeys.has(normalizeSearchText(term))} onClick={() => toggleSavedTerm(term)}
-                      className="break-all rounded-l-md px-2 py-1 hover:text-brand-700 aria-pressed:bg-brand-50 aria-pressed:text-brand-700 dark:aria-pressed:bg-brand-500/20 dark:aria-pressed:text-brand-200">
-                      {term}
-                    </button>
-                    <button type="button" aria-label={`Excluir ${term} das palavras salvas`} disabled={saving}
-                      className="shrink-0 rounded-r-md px-1.5 py-1 text-slate-500 hover:text-red-700 disabled:opacity-60 dark:text-slate-400 dark:hover:text-red-300"
-                      onClick={() => save.mutate({ operation: 'remove', terms: [term], token: getToken() })}>
-                      <X size={12} aria-hidden="true" />
-                    </button>
-                  </span>
-                ))}
-                <Button type="button" variant="secondary" size="sm" disabled={saving || newTerms.length === 0}
-                  onClick={() => save.mutate({ operation: 'add', terms: newTerms, token: getToken() })}>
-                  {saving ? 'Salvando…' : 'Salvar etiquetas'}
-                </Button>
-              </>
-            )}
-            {save.isError && <p role="alert" className="text-red-700 dark:text-red-300">{save.error.message}</p>}
-          </div>
-        )}
-      </details>
+      <div role="group" aria-label="Palavras salvas" className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+        {saved.isPending && <p role="status">Carregando palavras salvas…</p>}
+        {saved.isError && <button type="button" className="text-red-700 underline dark:text-red-300" onClick={() => void saved.refetch()}>Tentar carregar palavras salvas novamente</button>}
+        {saved.data && savedTerms.length === 0 && <p className="text-slate-500 dark:text-slate-400">Nenhuma palavra salva.</p>}
+        {savedTerms.map((term) => (
+          <span key={term} className="inline-flex max-w-full items-center rounded-md border border-slate-200 dark:border-slate-600">
+            <button type="button" aria-pressed={selectedKeys.has(normalizeSearchText(term))} onClick={() => toggleSavedTerm(term)}
+              className="break-all rounded-l-md px-2 py-1 hover:text-brand-700 aria-pressed:bg-brand-50 aria-pressed:text-brand-700 dark:aria-pressed:bg-brand-500/20 dark:aria-pressed:text-brand-200">
+              {term}
+            </button>
+            <button type="button" aria-label={`Excluir ${term} das palavras salvas`} disabled={saving}
+              className="shrink-0 rounded-r-md px-1.5 py-1 text-slate-500 hover:text-red-700 disabled:opacity-60 dark:text-slate-400 dark:hover:text-red-300"
+              onClick={() => save.mutate({ operation: 'remove', terms: [term], token: getToken() })}>
+              <X size={12} aria-hidden="true" />
+            </button>
+          </span>
+        ))}
+        {save.isError && <p role="alert" className="text-red-700 dark:text-red-300">{save.error.message}</p>}
+      </div>
     </form>
   );
 }

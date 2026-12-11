@@ -1,6 +1,6 @@
-import { useQueries } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
-import { LoadError, LoadingBlock } from '../components/LoadStates';
+import { LoadError, LoadingBlock, RetainedListNotice, useFirstContentMark } from '../components/LoadStates';
 import { TrackingBoard } from '../components/TrackingBoard';
 import { Drawer } from '@ui/components/drawer';
 import { ListView } from '../components/ListView';
@@ -9,16 +9,15 @@ import { PageHeader } from '../components/PageHeader';
 import { TrackAction } from '../components/TrackAction';
 import { useNoticeTrackingMove } from '../hooks/useNoticeTrackingMove';
 import { useNow } from '../hooks/useNow';
-import { fetchNotices } from '../services/noticesService';
+import { fetchTrackingBoard } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
+import { getUser, selectedTenderAccount } from '../services/session';
 import { TRACKING_STATUSES, type NoticeListItem, type TrackingStatus } from '../types';
-import { buildBoardColumns, trackingColumnQuery } from '../utils/trackingBoard';
-import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
-import { formatIsoDateTime } from '../utils/dates';
+import { buildBoardColumns } from '../utils/trackingBoard';
+import type { CatalogSphere } from '../utils/catalogSphere';
+import { formatIsoDateTime, getBrasiliaTodayIso } from '../utils/dates';
 import { formatMoneyValue } from '../utils/money';
 import { sentenceText } from '../utils/sentenceText';
-import { getLocalTodayIso } from '@ui/utils/date';
-import { addDaysToIsoDate } from '../utils/dates';
 import { TRACKING_PAGE_TITLE } from '../utils/navigation';
 
 // Acompanhamento (escopo, seção 9.4): o quadro da conta, com os editais em
@@ -31,7 +30,6 @@ export function TrackingScreen() {
   const navigate = useNavigate();
   const id = Number(params.get('edital')) || null;
   const byDeadline = params.get('prazo') === '7';
-  const deadlineDays = byDeadline ? getLocalTodayIso() : null;
   const detailState = { pipelineDrawer: true };
   const detailLink = (noticeId: number) => {
     const next = new URLSearchParams(params);
@@ -47,39 +45,33 @@ export function TrackingScreen() {
     }
   };
   const now = useNow();
-  const columnQueries = useQueries({
-    queries: TRACKING_STATUSES.map((status) => {
-      const query = new URLSearchParams(queryWithCatalogSphere(trackingColumnQuery(status), sphere));
-      const activeStage = status !== 'PARTICIPEI' && status !== 'DESCARTADO';
-      if (deadlineDays) {
-        query.set('openOnly', 'true');
-        query.set('closingFrom', deadlineDays);
-        query.set('closingTo', addDaysToIsoDate(deadlineDays, 6));
-      }
-      const apiQuery = query.toString();
-      return { queryKey: tendersQueryKeys.noticeSearch(apiQuery), queryFn: () => fetchNotices(apiQuery), enabled: !byDeadline || activeStage };
-    }),
+  const tracking = useQuery({
+    queryKey: tendersQueryKeys.trackingBoard(selectedTenderAccount(), getUser()?.id ?? null, sphere, byDeadline ? getBrasiliaTodayIso() : null),
+    queryFn: ({ signal }) => fetchTrackingBoard(sphere, byDeadline, signal),
+    networkMode: 'always',
+    retry: false,
   });
+  useFirstContentMark(tracking.data !== undefined);
   const { pendingMoves, movingIds, move, moveError, announcement } = useNoticeTrackingMove();
-
-  const fetched = Object.fromEntries(TRACKING_STATUSES.map((status, index) => [status, columnQueries[index]?.data?.items]));
+  const fetched = Object.fromEntries(tracking.data?.map(({ status, items }) => [status, items]) ?? []);
   const columns = buildBoardColumns(fetched, pendingMoves, now);
-  const totals = Object.fromEntries(TRACKING_STATUSES.map((status, index) => [status, columnQueries[index]?.data?.total ?? null])) as Record<TrackingStatus, number | null>;
+  const totals = Object.fromEntries(TRACKING_STATUSES.map((status) => [
+    status, tracking.data?.find((column) => column.status === status)?.total ?? null,
+  ])) as Record<TrackingStatus, number | null>;
   const allNotices = TRACKING_STATUSES.flatMap((status) => columns[status]);
   const board = <TrackingBoard columns={columns} totals={totals} movingIds={movingIds} onMove={move}
     detailLink={detailLink} detailState={detailState} empty={allNotices.length === 0} />;
-  const failed = columnQueries.find((query) => query.isError);
 
   let content;
-  if (columnQueries.some((query) => query.isPending && query.fetchStatus !== 'idle')) {
+  if (tracking.isPending) {
     content = <LoadingBlock label="Carregando o acompanhamento…" />;
-  } else if (failed) {
+  } else if (tracking.isError && !tracking.data) {
     content = (
       <LoadError
         title="Não foi possível carregar o acompanhamento"
-        message={failed.error?.message ?? 'Tente de novo em instantes.'}
-        onRetry={() => columnQueries.forEach((query) => void query.refetch())}
-        retrying={columnQueries.some((query) => query.isFetching)}
+        message={tracking.error.message}
+        onRetry={() => void tracking.refetch()}
+        retrying={tracking.isFetching}
       />
     );
   } else if (allNotices.length === 0) {
@@ -109,6 +101,10 @@ export function TrackingScreen() {
       <p role="status" className="sr-only">
         {announcement}
       </p>
+      {tracking.isRefetchError && (
+        <RetainedListNotice message="Não foi possível atualizar os editais acompanhados."
+          onRetry={() => void tracking.refetch()} retrying={tracking.isFetching} />
+      )}
       {content}
       <Drawer open={id !== null} title="Detalhe do edital" onClose={closeDetail}>
         {id !== null && <NoticeDetailView noticeId={id} key={id} />}

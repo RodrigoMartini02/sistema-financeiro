@@ -18,6 +18,8 @@ export const tendersQueryKeys = {
   notices: ['tenders', 'notices'] as const,
   noticeInterests: (account: string | null, userId: number | null) => ['tenders', 'notice-interests', account, userId] as const,
   noticeSearch: (apiQuery: string) => ['tenders', 'notices', 'search', apiQuery] as const,
+  trackingBoard: (account: string | null, userId: number | null, sphere: CatalogSphere, deadlineDay: string | null) =>
+    ['tenders', 'notices', 'tracking-board', account, userId, sphere, deadlineDay] as const,
   noticeListPages: ['tenders', 'notices', LIST_PAGE] as const,
   noticeList: (apiQuery: string) => ['tenders', 'notices', LIST_PAGE, apiQuery] as const,
   notice: (id: number) => ['tenders', 'notices', 'detail', id] as const,

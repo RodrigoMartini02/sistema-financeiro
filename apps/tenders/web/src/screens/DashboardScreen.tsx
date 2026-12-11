@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useOutletContext } from 'react-router-dom';
+import { Button } from '@ui/components/button';
 import { ArrowUpRight, TriangleAlert } from 'lucide-react';
 import { FunnelCard } from '../components/DashboardBarCards';
 import { DashboardCard } from '../components/DashboardCard';
 import { DashboardPublications } from '../components/DashboardPublications';
 import { CountBars } from '../components/CountBars';
-import { LoadError, LoadingBlock, useFirstContentMark } from '../components/LoadStates';
+import { LoadError, LoadingBlock, RetainedListNotice, useFirstContentMark } from '../components/LoadStates';
 import { PageHeader } from '../components/PageHeader';
 import { useCompetitorSummaries } from '../hooks/useCompetitors';
 import { fetchDashboard } from '../services/overviewService';
@@ -60,7 +61,16 @@ export function DashboardScreen() {
       <section aria-label="Meu trabalho" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <SummaryTile label="Prazos nos próximos 7 dias" count={activity.data?.cards.closingIn7Days ?? null} to={'/acompanhamento?prazo=7&sphere=' + sphere} />
         <SummaryTile label="Novos nas minhas buscas" count={view?.cards.newToday ?? null} to={editais({ minhasBuscas: '1' })} />
-        <SummaryTile label="Contratos de concorrentes vencendo em 90 dias" count={expiring} to={'/concorrentes?sphere=' + sphere} />
+        <div className="grid min-w-0 gap-2">
+          <SummaryTile label="Contratos de concorrentes vencendo em 90 dias" count={expiring} to={'/concorrentes?sphere=' + sphere} />
+          {competitors.isError && (
+            <div className="flex flex-wrap items-center gap-2 px-1 text-xs text-slate-600 dark:text-slate-300" role="status">
+              O indicador não pôde ser atualizado.
+              <Button type="button" variant="secondary" size="sm" disabled={competitors.isFetching}
+                onClick={() => void competitors.refetch()}>Tentar de novo</Button>
+            </div>
+          )}
+        </div>
       </section>
       <section aria-label="Mercado" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <SummaryTile label="Publicados ontem" count={view?.cards.publishedYesterday ?? null} to={yesterday ? publications(yesterday, yesterday) : editais({ abertos: '0' })} />
@@ -69,6 +79,14 @@ export function DashboardScreen() {
       {activity.isError && !activity.data && (
         <LoadError title="Não foi possível carregar os prazos" message={activity.error.message}
           onRetry={() => void activity.refetch()} retrying={activity.isFetching} />
+      )}
+      {activity.isRefetchError && (
+        <RetainedListNotice message="Não foi possível atualizar os prazos."
+          onRetry={() => void activity.refetch()} retrying={activity.isFetching} />
+      )}
+      {dashboard.isRefetchError && (
+        <RetainedListNotice message="Não foi possível atualizar os indicadores."
+          onRetry={() => void dashboard.refetch()} retrying={dashboard.isFetching} />
       )}
       {view ? (
         <>
@@ -86,7 +104,7 @@ export function DashboardScreen() {
               }))} />
           </DashboardCard>
         </>
-      ) : dashboard.isError ? (
+      ) : dashboard.isLoadingError ? (
         <LoadError title="Não foi possível carregar os indicadores" message={dashboard.error.message}
           onRetry={() => void dashboard.refetch()} retrying={dashboard.isFetching} />
       ) : <LoadingBlock label="Carregando indicadores…" layout="dashboard" />}

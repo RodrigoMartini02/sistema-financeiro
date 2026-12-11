@@ -1,29 +1,9 @@
 import { TRACKING_STATUSES, type NoticeListItem, type TrackingStatus } from '../types';
-import { withPaging } from './infiniteList';
-import { DEFAULT_SEARCH_STATE, toApiQuery, withFilters } from './searchFilters';
 
 // Quadro de Acompanhamento (escopo, seção 9.4): uma coluna por status, com os
 // editais acompanhados pela conta, inclusive os já encerrados.
 
-/** Até 100 editais por coluna (limite de uma página da API). */
-export const BOARD_COLUMN_LIMIT = 100;
-
 export type BoardColumns = Record<TrackingStatus, NoticeListItem[]>;
-
-/** Query da API de uma coluna: o status, com encerrados e descartados, por prazo. */
-export function trackingColumnQuery(status: TrackingStatus): string {
-  return withPaging(
-    toApiQuery(
-      withFilters(DEFAULT_SEARCH_STATE, {
-        trackingStatuses: [status],
-        hideDiscarded: false,
-        openOnly: false,
-        sort: 'closingAsc',
-      }),
-    ),
-    { page: 1, perPage: BOARD_COLUMN_LIMIT },
-  );
-}
 
 function closesAtMs(notice: NoticeListItem): number | null {
   const time = notice.proposalClosesAt ? new Date(notice.proposalClosesAt).getTime() : Number.NaN;

@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { body } from 'express-validator';
+import { body, query } from 'express-validator';
+import { brasiliaDate } from '../collector/dates';
 import { validate } from '../middleware/validation';
 import { RequestInputError } from '../utils/requestInput';
 import { tenderTiming } from '../utils/serverTiming';
@@ -16,7 +17,7 @@ import {
   saveTracking,
 } from '../services/noticeDetail';
 import { changeNoticeInterests, protectNoticeTerms, readNoticeInterests } from '../services/noticeInterests';
-import { searchNotices } from '../services/noticeSearch';
+import { readTrackingBoard, searchNotices } from '../services/noticeSearch';
 import { getNoticeFiles, getNoticeItems } from '../services/pncpDetails';
 import { officialDocumentDownloadId, officialDocumentOrThrow, parseOfficialDocumentId, sendOfficialDocument } from '../services/officialDocuments';
 import { findOwnSavedSearch, savedSearchCriteria } from '../services/savedSearches';
@@ -67,6 +68,18 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
   });
   router.get('/', [...noticeSearchValidators, validate], list);
   router.post('/search', [...noticeSearchValidators, ...searchKeywordsValidators, validate], list);
+
+  router.get(
+    '/tracking-board',
+    [query('due').optional().custom((value: unknown) => value === '7'), validate],
+    tenderRoute('Tender tracking board failed:', 'Não foi possível carregar o acompanhamento agora.', async (req, res) => {
+      const timing = tenderTiming(req);
+      const scope = readCatalogSphere(req.query) ?? deps.coverage;
+      const deadlineStart = req.query['due'] === '7' ? brasiliaDate(deps.now()) : null;
+      const data = await timing.measure('board', () => readTrackingBoard(deps.db, requesterOf(req), scope, deadlineStart));
+      res.set('Server-Timing', timing.header('tracking-board')).json({ success: true, data });
+    }),
+  );
 
   router.get('/interests',
     tenderRoute('Tender notice interests failed:', 'Não foi possível carregar as palavras-chave.', async (req, res) => {

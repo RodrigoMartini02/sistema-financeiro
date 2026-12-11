@@ -8,7 +8,6 @@ import { Drawer } from '@ui/components/drawer';
 import { ListPagination } from '../components/ListPagination';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState } from '@ui/components/EmptyState';
-import { Select } from '@ui/components/form';
 import { getLocalTodayIso } from '@ui/utils/date';
 import { FilterChips } from '../components/FilterChips';
 import { LoadError, LoadingBlock, RetainedListNotice, useFirstContentMark } from '../components/LoadStates';
@@ -141,26 +140,6 @@ export function SearchScreen() {
     />
   );
 
-  const sortControl = (
-    <label className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-      Ordenar
-      <Select
-        value={sortOptions.includes(state.sort) ? state.sort : state.openOnly ? 'closingAsc' : 'publishedDesc'}
-        onChange={(event) => {
-          const sort = NOTICE_SORTS.find((option) => option === event.target.value);
-          if (sort) applyState({ ...state, sort });
-        }}
-        className="w-[188px]"
-      >
-        {sortOptions.map((sort) => (
-          <option key={sort} value={sort}>
-            {NOTICE_SORT_LABELS[sort]}
-          </option>
-        ))}
-      </Select>
-    </label>
-  );
-
   let content;
   if (results.isPending) {
     content = <LoadingBlock label="Buscando editais…" />;
@@ -219,6 +198,11 @@ export function SearchScreen() {
       <TenderSearchForm
         key={JSON.stringify([account, state.q, state.terms, state.termsMode, state.savedSearchId, newInMySearches])}
         label="Buscar editais por palavras-chave ou abrir um CNPJ"
+        order={{
+          value: sortOptions.includes(state.sort) ? state.sort : state.openOnly ? 'closingAsc' : 'publishedDesc',
+          options: sortOptions.map((value) => ({ value, label: NOTICE_SORT_LABELS[value] })),
+          onChange: (sort) => applyState({ ...state, sort }),
+        }}
         applied={state}
         onSearch={(search) => applyState(withFilters(state, { ...search, savedSearchId: null }))}
       />
@@ -245,7 +229,6 @@ export function SearchScreen() {
                 <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />
               )}
             </p>
-            {sortControl}
           </div>
 
           {minimumFilterApplied && (

@@ -8,11 +8,14 @@ import type {
   NoticeSearchResult,
   ListPart,
   TrackingHistoryEntry,
+  TrackingStatus,
+  NoticeListItem,
   TrackingInput,
   TrackingView,
 } from '../types';
-import { tendersListRequest, tendersRequest } from './tendersApi';
+import { tendersListRequest, tendersRequest, tendersSummaryRequest } from './tendersApi';
 import { withListRead } from '../utils/infiniteList';
+import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 
 // Editais: busca, detalhe, arquivos do PNCP, acompanhamento, histórico
 // e favoritos.
@@ -23,6 +26,17 @@ export function fetchNotices(apiQuery: string, signal: AbortSignal, read: ListPa
 export function fetchNotices(apiQuery: string, signal?: AbortSignal, read?: ListPart): Promise<DeferredTotal<NoticeSearchResult>> {
   const query = withListRead(apiQuery, read);
   return tendersListRequest<DeferredTotal<NoticeSearchResult>>('/notices', query, signal);
+}
+
+interface TrackingBoardColumn {
+  status: TrackingStatus;
+  items: NoticeListItem[];
+  total: number;
+}
+
+export function fetchTrackingBoard(sphere: CatalogSphere, byDeadline: boolean, signal: AbortSignal) {
+  const query = queryWithCatalogSphere(byDeadline ? 'due=7' : '', sphere);
+  return tendersSummaryRequest<TrackingBoardColumn[]>(`/notices/tracking-board?${query}`, signal, 10_000);
 }
 
 export function fetchNotice(id: number): Promise<NoticeDetail> {

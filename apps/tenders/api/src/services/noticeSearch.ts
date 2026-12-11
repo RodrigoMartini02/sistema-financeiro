@@ -1,10 +1,12 @@
-import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, gte, lt, lte, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { noticeCoverageCondition, type TenderReadScope } from '../config/coverage';
 import type { TendersDb } from '../collector/database';
+import { addCalendarDays } from '../collector/dates';
 import { tenderFavorites, tenderNotices, tenderTrackings } from '../db/schema';
 import {
   TENDER_SITUATIONS,
+  TRACKING_STATUSES,
   TRACKING_FILTER_NONE,
   type NoticeSort,
   type SearchTermsMode,
@@ -298,6 +300,127 @@ function sortOrder(sort: NoticeSort, consulta: SQL): SQL[] {
   }
 }
 
+const noticeListFields = {
+  id: searchedNotice.id,
+  pncpControlNumber: searchedNotice.pncpControlNumber,
+  procurementObject: searchedNotice.procurementObject,
+  agencyCnpj: searchedNotice.agencyCnpj,
+  agencyName: searchedNotice.agencyName,
+  state: searchedNotice.state,
+  cityName: searchedNotice.cityName,
+  cityIbgeCode: searchedNotice.cityIbgeCode,
+  modalityId: searchedNotice.modalityId,
+  modalityName: searchedNotice.modalityName,
+  situationId: searchedNotice.situationId,
+  situationName: searchedNotice.situationName,
+  isPriceRegistration: searchedNotice.isPriceRegistration,
+  estimatedTotalValue: searchedNotice.estimatedTotalValue,
+  publishedAt: searchedNotice.publishedAt,
+  proposalOpensAt: searchedNotice.proposalOpensAt,
+  proposalClosesAt: searchedNotice.proposalClosesAt,
+  pncpLink: searchedNotice.pncpLink,
+  sourceSystemLink: searchedNotice.sourceSystemLink,
+};
+
+type NoticeListRow = Omit<NoticeListItem, 'tracking' | 'estimatedTotalValue' | 'highlightedExcerpt'> & {
+  estimatedTotalValue: string | null;
+  trackingStatus: TrackingStatus | null;
+  trackingUpdatedAt: string | null;
+  highlightedExcerpt?: string | null;
+};
+
+function toNoticeListItem({ trackingStatus, trackingUpdatedAt, ...row }: NoticeListRow): NoticeListItem {
+  return {
+    ...row,
+    situationName: noticeSituationLabel(row.situationId, row.situationName),
+    state: row.state?.trim() ?? null,
+    estimatedTotalValue: row.estimatedTotalValue === null ? null : Number(row.estimatedTotalValue),
+    publishedAt: toBrasiliaIso(row.publishedAt),
+    proposalOpensAt: toBrasiliaIso(row.proposalOpensAt),
+    proposalClosesAt: toBrasiliaIso(row.proposalClosesAt),
+    tracking: trackingStatus ? { status: trackingStatus, updatedAt: toBrasiliaIso(trackingUpdatedAt) } : null,
+    isFavorite: row.isFavorite === true,
+    highlightedExcerpt: row.highlightedExcerpt ?? null,
+  };
+}
+
+const TRACKING_BOARD_LIMIT = 100;
+const DEADLINE_STAGES: TrackingStatus[] = ['INTERESSE', 'ANALISAR', 'PARTICIPAR'];
+
+interface TrackingBoardColumn {
+  status: TrackingStatus;
+  items: NoticeListItem[];
+  total: number;
+}
+
+export async function readTrackingBoard(
+  db: TendersDb, requester: SearchRequester, coverage: TenderReadScope | undefined, deadlineStart: string | null,
+): Promise<TrackingBoardColumn[]> {
+  const stages = deadlineStart ? DEADLINE_STAGES : TRACKING_STATUSES;
+  const tracked = db.select({
+    noticeId: tenderTrackings.noticeId,
+    stage: tenderTrackings.status,
+    updatedAt: sql<string | null>`${tenderTrackings.updatedAt}`.as('tracking_updated_at'),
+  }).from(tenderTrackings).where(and(
+    eq(tenderTrackings.accountId, requester.accountId),
+    deadlineStart ? inArray(tenderTrackings.status, DEADLINE_STAGES) : undefined,
+  ));
+  const untrackedFavorites = db.select({
+    noticeId: tenderFavorites.noticeId,
+    stage: sql<TrackingStatus>`'INTERESSE'::varchar`,
+    updatedAt: sql<string | null>`NULL::timestamptz`,
+  }).from(tenderFavorites)
+    .leftJoin(accountTracking, and(
+      eq(accountTracking.accountId, requester.accountId),
+      eq(accountTracking.noticeId, tenderFavorites.noticeId),
+    ))
+    .where(and(
+      eq(tenderFavorites.accountId, requester.accountId),
+      eq(tenderFavorites.userId, requester.userId),
+      isNull(accountTracking.noticeId),
+    ));
+  const entries = db.$with('board_entries').as(tracked.unionAll(untrackedFavorites));
+  const order = sql`${searchedNotice.proposalClosesAt} ASC NULLS LAST, ${searchedNotice.id} ASC`;
+  const ranked = db.$with('board_ranked').as(db.select({
+    noticeId: entries.noticeId,
+    stage: entries.stage,
+    updatedAt: entries.updatedAt,
+    position: sql<number>`row_number() OVER (PARTITION BY ${entries.stage} ORDER BY ${order})`.as('stage_position'),
+    total: sql<number>`count(*) OVER (PARTITION BY ${entries.stage})`.mapWith(Number).as('stage_total'),
+  }).from(entries)
+    .innerJoin(searchedNotice, eq(searchedNotice.id, entries.noticeId))
+    .where(and(
+      noticeCoverageCondition(coverage, searchedNotice.governmentSphere),
+      deadlineStart ? and(
+        openCondition,
+        gte(searchedNotice.proposalClosesAt, startOfBrasiliaDay(deadlineStart)),
+        lt(searchedNotice.proposalClosesAt, startOfBrasiliaDay(addCalendarDays(deadlineStart, 7))),
+      ) : undefined,
+    )));
+  const rows = await db.with(entries, ranked).select({
+    ...noticeListFields,
+    stage: ranked.stage,
+    total: ranked.total,
+    trackingStatus: sql<TrackingStatus | null>`CASE WHEN ${ranked.updatedAt} IS NOT NULL THEN ${ranked.stage} END`,
+    trackingUpdatedAt: ranked.updatedAt,
+    isFavorite: sql<boolean>`${favoriteOf(db, requester)}`,
+  }).from(ranked)
+    .innerJoin(searchedNotice, eq(searchedNotice.id, ranked.noticeId))
+    .where(lte(ranked.position, TRACKING_BOARD_LIMIT))
+    .orderBy(ranked.stage, ranked.position);
+
+  const columns = new Map<TrackingStatus, TrackingBoardColumn>(
+    stages.map((status) => [status, { status, items: [], total: 0 }]),
+  );
+  for (const { stage, total, ...row } of rows) {
+    const column = columns.get(stage);
+    if (!column) continue;
+    column.total = total;
+    column.items.push(toNoticeListItem(row));
+  }
+  return [...columns.values()];
+}
+
 /** Busca paginada da tela, com o acompanhamento da conta e o favorito da pessoa em cada edital. */
 export function searchNotices(
   db: TendersDb, requester: SearchRequester, filters: NoticeSearchFilters, coverage?: TenderReadScope, measure?: MeasureRead,
@@ -337,25 +460,7 @@ export async function searchNotices(
 
   const selectRows = (condition: SQL | undefined, order: SQL[], limit: number, offset: number) => db
       .select({
-        id: searchedNotice.id,
-        pncpControlNumber: searchedNotice.pncpControlNumber,
-        procurementObject: searchedNotice.procurementObject,
-        agencyCnpj: searchedNotice.agencyCnpj,
-        agencyName: searchedNotice.agencyName,
-        state: searchedNotice.state,
-        cityName: searchedNotice.cityName,
-        cityIbgeCode: searchedNotice.cityIbgeCode,
-        modalityId: searchedNotice.modalityId,
-        modalityName: searchedNotice.modalityName,
-        situationId: searchedNotice.situationId,
-        situationName: searchedNotice.situationName,
-        isPriceRegistration: searchedNotice.isPriceRegistration,
-        estimatedTotalValue: searchedNotice.estimatedTotalValue,
-        publishedAt: searchedNotice.publishedAt,
-        proposalOpensAt: searchedNotice.proposalOpensAt,
-        proposalClosesAt: searchedNotice.proposalClosesAt,
-        pncpLink: searchedNotice.pncpLink,
-        sourceSystemLink: searchedNotice.sourceSystemLink,
+        ...noticeListFields,
         trackingStatus: tracking.status,
         trackingUpdatedAt: tracking.updatedAt,
         isFavorite: sql<boolean>`${favorite}`,
@@ -385,18 +490,7 @@ export async function searchNotices(
 
   const lookahead = read === 'page' ? pageLookahead(rows.length, page, perPage) : undefined;
   return {
-    items: rows.slice(0, perPage).map(({ trackingStatus, trackingUpdatedAt, ...row }) => ({
-      ...row,
-      situationName: noticeSituationLabel(row.situationId, row.situationName),
-      state: row.state?.trim() ?? null,
-      estimatedTotalValue: row.estimatedTotalValue === null ? null : Number(row.estimatedTotalValue),
-      publishedAt: toBrasiliaIso(row.publishedAt),
-      proposalOpensAt: toBrasiliaIso(row.proposalOpensAt),
-      proposalClosesAt: toBrasiliaIso(row.proposalClosesAt),
-      tracking: trackingStatus ? { status: trackingStatus, updatedAt: toBrasiliaIso(trackingUpdatedAt) } : null,
-      isFavorite: row.isFavorite === true,
-      highlightedExcerpt: row.highlightedExcerpt ?? null,
-    })),
+    items: rows.slice(0, perPage).map(toNoticeListItem),
     page,
     perPage,
     ...paginationTotals(exact ?? lookahead?.total, perPage),

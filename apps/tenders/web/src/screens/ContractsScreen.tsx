@@ -5,7 +5,6 @@ import { useLocation, useNavigate, useOutletContext, useSearchParams } from 'rea
 import { Button } from '@ui/components/button';
 import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
 import { EmptyState } from '@ui/components/EmptyState';
-import { Select } from '@ui/components/form';
 import { ContractCardList } from '../components/ContractCardList';
 import { ScreenBoundary } from '../components/ScreenBoundary';
 import { ContractFiltersPanel } from '../components/ContractFiltersPanel';
@@ -139,26 +138,6 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     />
   );
 
-  const sortControl = (
-    <label className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-      Ordenar
-      <Select
-        value={sortOptions.includes(state.sort) ? state.sort : defaultContractSort(state.vigency)}
-        onChange={(event) => {
-          const sort = CONTRACT_SORTS.find((option) => option === event.target.value);
-          if (sort) applyState({ ...state, sort });
-        }}
-        className="w-[200px]"
-      >
-        {sortOptions.map((sort) => (
-          <option key={sort} value={sort}>
-            {CONTRACT_SORT_LABELS[sort]}
-          </option>
-        ))}
-      </Select>
-    </label>
-  );
-
   let content;
   if (dates !== null && results.isPending) {
     content = <LoadingBlock label="Buscando contratos…" />;
@@ -204,7 +183,6 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
           { key: 'value', label: 'Valor', render: (contract) => formatMoneyValue(contract.globalValue), onSort: () => applyState(withContractFilters(state, { sort: state.sort === 'valueDesc' ? 'valueAsc' : 'valueDesc' })), sort: state.sort === 'valueDesc' ? 'descending' : state.sort === 'valueAsc' ? 'ascending' : undefined },
           { key: 'track', label: 'Monitorar', render: (contract) => <ContractFavoriteButton contract={contract} /> },
         ]}
-        toolbar={sortControl}
         cards={cards}
       />
     ) : cards;
@@ -227,6 +205,11 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
       <TenderSearchForm
         key={JSON.stringify([account, supplierCnpj, state.q, state.terms, state.termsMode, state.savedSearchId])}
         label="Buscar contratos por palavras-chave ou abrir um CNPJ"
+        order={{
+          value: sortOptions.includes(state.sort) ? state.sort : defaultContractSort(state.vigency),
+          options: sortOptions.map((value) => ({ value, label: CONTRACT_SORT_LABELS[value] })),
+          onChange: (sort) => applyState({ ...state, sort }),
+        }}
         applied={legacyKeywords ? { q: '', terms: legacyKeywords, termsMode: state.termsMode } : state}
         onSearch={(search) => applyState(withContractFilters(state, { ...search, savedSearchId: null }))}
       />
@@ -264,7 +247,6 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
               Contratos
               {results.isFetching && !results.isPending && <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />}
             </p>
-            {(!supplierCnpj || items.length === 0) && sortControl}
           </div>
 
           {showingLastResult && <RetainedListNotice

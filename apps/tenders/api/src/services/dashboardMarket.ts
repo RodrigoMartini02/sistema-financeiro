@@ -3,6 +3,7 @@ import { noticeCoverageCondition, type TenderReadScope } from '../config/coverag
 import type { TendersDb } from '../collector/database';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import { openCondition, searchedNotice, startOfBrasiliaDay } from './noticeSearch';
+import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 
 // Consultas do Dashboard sobre a base de editais inteira (plano .plans/licitacoes-dashboard-gestao.md): publicações por
 // dia, mês e modalidade, editais abertos por modalidade e esfera, e os órgãos que mais publicam. `edital` é uma tabela
@@ -192,7 +193,7 @@ interface MarketCacheEntry {
 }
 const marketCache = new WeakMap<TendersDb, Map<TenderReadScope | undefined, MarketCacheEntry>>();
 
-function marketEntry(db: TendersDb, now: Date, coverage?: TenderReadScope): MarketCacheEntry {
+function marketEntry(db: TendersDb, now: Date, coverage?: TenderReadScope, measure: MeasureRead = untimedRead): MarketCacheEntry {
   const day = brasiliaDate(now);
   let entries = marketCache.get(db);
   if (!entries) {
@@ -201,7 +202,7 @@ function marketEntry(db: TendersDb, now: Date, coverage?: TenderReadScope): Mark
   }
   const cached = entries.get(coverage);
   if (cached?.day === day && cached.expiresAt > now.getTime()) return cached;
-  const core = loadMarketCore(db, day, coverage);
+  const core = loadMarketCore(db, day, coverage, measure);
   const entry = { day, expiresAt: now.getTime() + MARKET_TTL_MS, core };
   entries.set(coverage, entry);
   const cache = entries;
@@ -211,8 +212,8 @@ function marketEntry(db: TendersDb, now: Date, coverage?: TenderReadScope): Mark
   return entry;
 }
 
-export function readMarketCore(db: TendersDb, now: Date, coverage?: TenderReadScope): Promise<MarketCoreView> {
-  return marketEntry(db, now, coverage).core;
+export function readMarketCore(db: TendersDb, now: Date, coverage?: TenderReadScope, measure: MeasureRead = untimedRead): Promise<MarketCoreView> {
+  return marketEntry(db, now, coverage, measure).core;
 }
 
 export async function readMarket(db: TendersDb, now: Date, coverage?: TenderReadScope): Promise<MarketView> {
@@ -226,12 +227,13 @@ export async function readMarket(db: TendersDb, now: Date, coverage?: TenderRead
   return { ...core, topAgencies };
 }
 
-async function loadMarketCore(db: TendersDb, today: string, coverage?: TenderReadScope): Promise<MarketCoreView> {
-  const [rows, open, coverageSince] = await Promise.all([
-    readPublicationRows(db, today, coverage),
-    readOpen(db, coverage),
-    readCoverageSince(db, coverage),
-  ]);
+async function loadMarketCore(
+  db: TendersDb, today: string, coverage: TenderReadScope | undefined, measure: MeasureRead,
+): Promise<MarketCoreView> {
+  // Uma atualização compartilhada por esfera precisa de uma conexão por vez.
+  const rows = await measure('publications', () => readPublicationRows(db, today, coverage));
+  const open = await measure('open-notices', () => readOpen(db, coverage));
+  const coverageSince = await measure('coverage-since', () => readCoverageSince(db, coverage));
   return {
     publications: { daily: buildDailySeries(rows, today), monthly: buildMonthlySeries(rows, today), coverageSince },
     open,

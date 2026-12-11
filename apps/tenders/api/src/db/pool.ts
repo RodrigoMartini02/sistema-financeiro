@@ -1,4 +1,5 @@
-import { Pool, types } from 'pg';
+import { Pool, types, type PoolClient, type PoolConfig } from 'pg';
+import { currentTenderDatabaseTiming } from '../utils/serverTiming';
 
 // Pool próprio de Licitações no servidor. Não usa `src/db/client.ts`, que é o pool de Finanças.
 // Banco: `TENDERS_DATABASE_URL`, o banco de Licitações (identidade em `public` e o schema `licitacoes`). Sem ela o
@@ -10,6 +11,76 @@ types.setTypeParser(1114, (value) => value); // TIMESTAMP WITHOUT TIME ZONE
 types.setTypeParser(1184, (value) => value); // TIMESTAMP WITH TIME ZONE
 
 const TENDERS_POOL_SIZE = 10;
+
+type CheckoutCallback = Parameters<Pool['connect']>[0];
+
+class TendersPool extends Pool {
+  private readonly active = new Map<PoolClient, {
+    started: number;
+    timing: ReturnType<typeof currentTenderDatabaseTiming>;
+  }>();
+
+  constructor(config: PoolConfig) {
+    super(config);
+    this.on('release', (_error, client) => {
+      const checkout = this.active.get(client);
+      if (!checkout) return;
+      this.active.delete(client);
+      const duration = performance.now() - checkout.started;
+      checkout.timing?.record('db', duration);
+      if (duration >= 500) {
+        this.logWait('Conexão PostgreSQL ocupada', checkout.timing?.operation, duration);
+      }
+    });
+  }
+
+  override connect(): Promise<PoolClient>;
+  override connect(callback: CheckoutCallback): void;
+  override connect(callback?: CheckoutCallback): Promise<PoolClient> | void {
+    const started = performance.now();
+    const timing = currentTenderDatabaseTiming();
+    const acquired = (client?: PoolClient) => {
+      const duration = performance.now() - started;
+      timing?.record('pool', duration);
+      if (client) this.active.set(client, { started: performance.now(), timing });
+      if (!client || duration >= 250) {
+        this.logWait(client ? 'Espera pelo pool PostgreSQL' : 'Falha ao obter conexão PostgreSQL', timing?.operation, duration, true);
+      }
+    };
+    if (callback) {
+      super.connect((error, client, done) => {
+        acquired(client);
+        callback(error, client, done);
+      });
+      return;
+    }
+    return super.connect().then((client) => {
+      acquired(client);
+      return client;
+    }, (error: unknown) => {
+      acquired();
+      throw error;
+    });
+  }
+
+  private logWait(message: string, operation: string | undefined, duration: number, includeHolders = false): void {
+    const holders: Record<string, number> = {};
+    if (includeHolders) {
+      for (const { timing } of this.active.values()) {
+        const name = timing?.operation ?? 'other';
+        holders[name] = (holders[name] ?? 0) + 1;
+      }
+    }
+    console.warn(message, {
+      operation: operation ?? 'other',
+      durationMs: Math.round(duration),
+      total: this.totalCount,
+      idle: this.idleCount,
+      waiting: this.waitingCount,
+      ...(includeHolders ? { holders } : {}),
+    });
+  }
+}
 
 function parseDatabaseUrl(value: string, variable: string): URL {
   try {
@@ -45,7 +116,7 @@ export function createTendersPool(env: NodeJS.ProcessEnv = process.env): Pool {
   const hostname = parseDatabaseUrl(connectionString, 'TENDERS_DATABASE_URL').hostname;
   const isLocal = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
 
-  const pool = new Pool({
+  const pool = new TendersPool({
     connectionString,
     max: TENDERS_POOL_SIZE,
     idleTimeoutMillis: 30_000,

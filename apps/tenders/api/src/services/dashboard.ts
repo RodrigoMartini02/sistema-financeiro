@@ -239,7 +239,7 @@ export async function readDashboardInsights(
   db: TendersDb, requester: Requester, now: Date, coverage?: TenderReadScope, measure: MeasureRead = untimedRead,
 ): Promise<DashboardInsightsView> {
   const [market, funnel, newToday] = await Promise.all([
-    measure('market', () => readMarketCore(db, now, coverage)),
+    measure('market', () => readMarketCore(db, now, coverage, measure)),
     measure('funnel', () => readFunnel(db, requester.accountId, coverage)),
     measure('saved-searches', () => countNewOpenMatches(db, requester.accountId, requester.userId, coverage)),
   ]);
