@@ -14,6 +14,7 @@ export function PublicFilm({ name, label }: PublicFilmProps) {
   const [showVideo, setShowVideo] = useState(false);
   const [playing, setPlaying] = useState(false);
   const poster = PUBLIC_MEDIA + name + (name === 'institucional' ? '-poster.webp' : '-poster.jpg');
+  const format = player.current?.canPlayType('video/webm; codecs="vp9"') ? 'webm' : 'mp4';
 
   useEffect(() => {
     const video = player.current;
@@ -43,7 +44,7 @@ export function PublicFilm({ name, label }: PublicFilmProps) {
   return (
     <figure className="public-film">
       <video ref={player} poster={poster} aria-label={label} preload="none" autoPlay={showVideo} muted loop playsInline
-        src={showVideo ? PUBLIC_MEDIA + name + (player.current?.canPlayType('video/webm; codecs="vp9"') ? '.webm' : '.mp4') : undefined}
+        src={showVideo ? `${PUBLIC_MEDIA}${name}.${format}?v=1080p` : undefined}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
       <button type="button" className="public-film-toggle" onClick={togglePlayback}
         aria-label={playing ? 'Pausar vídeo' : 'Reproduzir vídeo'}>
