@@ -4,6 +4,7 @@
 
 - Solicitação de higienização e auditoria pelo código, com execução autorizada em 11/12/2026.
 - Base revisada `69012509`, incluindo a atualização dos vídeos públicos.
+- Revisão complementar em `17ea21e3`, com a nova apresentação do Início. A higienização preserva o layout informativo e mantém a data de atualização sem sinalização de falha da coleta.
 - Classificação fullstack. Referências de trabalho em `AGENT.md`, `CLAUDE.md`, no código apontado abaixo e na versão recuperada da skill `limpar`.
 
 ## Cobertura e evidências
