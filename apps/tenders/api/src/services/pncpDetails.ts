@@ -6,10 +6,8 @@ import { PncpClient, PncpRequestError, type PncpDetailList } from '../collector/
 import { tenderDetailCache, tenderNotices } from '../db/schema';
 import type { DetailCacheType } from '../domains';
 import { toBrasiliaIso } from './dates';
-import { tcePePdfLink } from '../collector/tcePeSource';
-import { tceMaPdfLink } from '../collector/tceMaSource';
-import { isSacopDetailLink } from '../collector/tceMaSacopSource';
-import { isPetropolisSourceDetail, readMunicipalDocumentLinks } from './municipalDocuments';
+import { hasMunicipalNoticeDocumentsSource, readMunicipalDocuments } from './municipalDocuments';
+import { isOfficialDocumentUrl } from './officialDocuments';
 
 // Itens e arquivos de um edital, buscados na API principal do PNCP quando a
 // tela de detalhe pede, com cache de 24 h em licitacoes.cache_detalhe (global:
@@ -201,19 +199,36 @@ async function readNoticeDetailList(
   }
 
   const empty = { records: [], foundOnPncp: false, hasMore: false, stale: false, fetchedAt: null, pncpLink: notice.pncpLink };
-  if (notice.pncpControlNumber === null) {
-    if (type !== 'ARQUIVOS') return empty;
-    const pdf = tcePePdfLink(notice.sourceLink) ?? tceMaPdfLink(notice.sourceLink);
-    const links = pdf ? [pdf] : await readMunicipalDocumentLinks(notice.sourceLink);
-    if (links.length === 0 && !isPetropolisSourceDetail(notice.sourceLink) && !isSacopDetailLink(notice.sourceLink, 'notices')) return empty;
+  const withMunicipalFiles = async (detail: NoticeDetailList<unknown>): Promise<NoticeDetailList<unknown>> => {
+    if (type !== 'ARQUIVOS' || !hasMunicipalNoticeDocumentsSource(notice.sourceLink)) return detail;
+    const officialFiles = mapFiles(detail.records).filter((file) => isOfficialDocumentUrl(file.url));
+    const files = await readMunicipalDocuments(notice.sourceLink, 'notices').catch((error: unknown) => {
+      if (officialFiles.length) return [];
+      throw error;
+    });
+    const seen = new Set(officialFiles.map((file) => file.url));
+    const extra = files.filter((file) => {
+      if (!isOfficialDocumentUrl(file.url) || seen.has(file.url)) return false;
+      seen.add(file.url);
+      return true;
+    });
+    const maxSequence = Math.max(0, ...officialFiles.map((file) => file.sequence));
     return {
-      ...empty,
+      ...detail,
       foundInSource: true,
-      records: links.map((url, index) => ({ sequencialDocumento: index + 1, titulo: `Documento oficial ${index + 1}`, url })),
+      records: [
+        ...detail.records,
+        ...extra.map((file, index) => ({
+          sequencialDocumento: maxSequence + index + 1,
+          titulo: file.title ?? file.kind ?? `Documento oficial ${index + 1}`,
+          dataPublicacaoPncp: file.publishedAt ?? null,
+          url: file.url,
+        })),
+      ],
     };
-  }
-  if (!notice.agencyCnpj || notice.year === null || notice.sequence === null) {
-    return empty;
+  };
+  if (notice.pncpControlNumber === null || !notice.agencyCnpj || notice.year === null || notice.sequence === null) {
+    return withMunicipalFiles(empty);
   }
 
   const cacheKey = and(eq(tenderDetailCache.noticeId, noticeId), eq(tenderDetailCache.type, type));
@@ -242,7 +257,7 @@ async function readNoticeDetailList(
   if (cached?.fresh) {
     const fresh = fromCache(false);
     if (fresh) {
-      return fresh;
+      return withMunicipalFiles(fresh);
     }
   }
 
@@ -260,14 +275,16 @@ async function readNoticeDetailList(
     console.warn('PNCP detail request failed:', { noticeId, type, error: error.message });
     const stale = fromCache(true);
     if (stale) {
-      return stale;
+      return withMunicipalFiles(stale);
     }
+    const municipal = await withMunicipalFiles(empty);
+    if (municipal.records.length) return municipal;
     throw new RequestInputError(PNCP_UNAVAILABLE, 503);
   }
 
   // Compra que o PNCP ainda não conhece: não guarda, para aparecer assim que ele tiver.
   if (fetched === null) {
-    return empty;
+    return withMunicipalFiles(empty);
   }
 
   const [stored] = await db
@@ -278,14 +295,14 @@ async function readNoticeDetailList(
       set: { content: fetched, fetchedAt: sql`now()` },
     })
     .returning({ fetchedAt: tenderDetailCache.fetchedAt });
-  return {
+  return withMunicipalFiles({
     records: fetched.records,
     foundOnPncp: true,
     hasMore: fetched.hasMore,
     stale: false,
     fetchedAt: toBrasiliaIso(stored?.fetchedAt),
     pncpLink: notice.pncpLink,
-  };
+  });
 }
 
 export async function getNoticeItems(db: TendersDb, source: PncpDetailSource, noticeId: number): Promise<NoticeDetailList<NoticeItem>> {

@@ -5,7 +5,7 @@ import { tenderTiming } from '../utils/serverTiming';
 import { listReadOf } from '../utils/listRead';
 import { tenderAccessOf } from '../middleware/tenderAccess';
 import { addContractFavorite, getContractDetail, parseContractKey, removeContractFavorite } from '../services/contractDetail';
-import { getContractDocuments, getCurrentContractAmendments } from '../services/contractDocuments';
+import { getContractDocuments, getContractOriginDocuments, getCurrentContractAmendments } from '../services/contractDocuments';
 import { officialDocumentDownloadId, officialDocumentOrThrow, parseOfficialDocumentId, sendOfficialDocument } from '../services/officialDocuments';
 import { contractSavedSearchCriteria, findOwnContractSavedSearch, listDefaultContractTerms } from '../services/contractSavedSearches';
 import { protectNoticeTerms } from '../services/noticeInterests';
@@ -54,6 +54,9 @@ export function contractRoutes(deps: TendersApiDeps): Router {
     if (filters.sort === 'relevance' && criteria.terms.length === 0) {
       throw new RequestInputError('Ordenar por relevância exige termos de busca.');
     }
+    if (filters.supplierSearch && criteria.supplierCnpjs.length !== 1) {
+      throw new RequestInputError('Informe um único CNPJ de fornecedor para buscar nos seus contratos.');
+    }
     const search = searchContracts({ ...deps, coverage }, requester, {
       ...filters, criteria, excludeCommitments: req.query['excludeCommitments'] === 'true',
       expiryCountsOnly: req.query['expiryCountsOnly'] === 'true',
@@ -86,9 +89,14 @@ export function contractRoutes(deps: TendersApiDeps): Router {
     }),
   );
 
-  const files = tenderRoute('Tender contract files failed:', 'Não foi possível consultar os arquivos agora.', async (req, res) => {
+  function documentsFor(req: Parameters<typeof tenderAccessOf>[0]) {
+    const key = parseContractKey(req.params['chave']);
+    if (req.path.includes('/origin-notice/')) return getContractOriginDocuments(deps, key);
     const term = req.params['term'];
-    const documents = await getContractDocuments(deps, parseContractKey(req.params['chave']), term === undefined ? undefined : Number(term));
+    return getContractDocuments(deps, key, term === undefined ? undefined : Number(term));
+  }
+  const files = tenderRoute('Tender contract files failed:', 'Não foi possível consultar os arquivos agora.', async (req, res) => {
+    const documents = await documentsFor(req);
     res.json({
       success: true,
       data: documents.flatMap(({ url, ...file }) => {
@@ -99,12 +107,13 @@ export function contractRoutes(deps: TendersApiDeps): Router {
   });
   const download = tenderRoute('Tender contract download failed:', 'Não foi possível baixar o arquivo agora.', async (req, res) => {
     const documentId = parseOfficialDocumentId(req.params['documentId']);
-    const term = req.params['term'];
-    const documents = await getContractDocuments(deps, parseContractKey(req.params['chave']), term === undefined ? undefined : Number(term));
+    const documents = await documentsFor(req);
     await sendOfficialDocument(res, officialDocumentOrThrow(documents, documentId));
   });
   router.get('/:chave/files', files);
   router.get('/:chave/files/:documentId/download', download);
+  router.get('/:chave/origin-notice/files', files);
+  router.get('/:chave/origin-notice/files/:documentId/download', download);
   router.get('/:chave/amendments/:term/files', [idParam('term'), validate], files);
   router.get('/:chave/amendments/:term/files/:documentId/download', [idParam('term'), validate], download);
 

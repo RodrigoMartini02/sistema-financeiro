@@ -168,6 +168,8 @@ export const contractSearchValidators: ValidationChain[] = [
   booleanQuery('savedTerms'),
   booleanQuery('excludeCommitments'),
   booleanQuery('expiryCountsOnly'),
+  query('supplierSearch').optional().isString().bail().trim().isLength({ min: 1, max: 120 })
+    .withMessage('Busca por fornecedor deve ter entre 1 e 120 caracteres'),
   listQuery('supplierCnpj', isCnpjFormat, 'CNPJ do fornecedor inválido (14 dígitos)', MAX_SUPPLIERS, normalizeCnpj),
   ...dateQueries(['expiryFrom', 'expiryTo']),
   yearQuery('contractYear'),

@@ -2,11 +2,12 @@ import { z } from 'zod/v4';
 import { contractExpiryFromTerms } from '../collector/contractMapping';
 import { readMunicipalFile } from '../collector/municipalSourceIo';
 import type { PncpContractKey } from '../collector/pncpClient';
-import { contractOriginOf, PURCHASE_CONTROL_NUMBER } from '../contractStore/layout';
+import { contractOriginOf, PURCHASE_CONTROL_NUMBER, type StoredContract } from '../contractStore/layout';
 import { RequestInputError } from '../utils/requestInput';
 import { readRequiredContract, toAmendmentView } from './contractDetail';
 import type { ContractContext } from './contractSearch';
 import { toBrasiliaIso } from './dates';
+import { readFederalDocuments } from './federalDocuments';
 import { readMunicipalDocuments } from './municipalDocuments';
 import { type OfficialDocument } from './officialDocuments';
 import { createPncpDetailSource, PNCP_API_BASE_URL } from './pncpDetails';
@@ -22,9 +23,9 @@ const fileSchema = z.object({
   statusAtivo: z.boolean().nullish(),
 });
 
-function pncpContractReference(key: string): PncpContractKey | null {
+function pncpReference(key: string): PncpContractKey | null {
   const match = PURCHASE_CONTROL_NUMBER.exec(key);
-  if (!match) return null;
+  if (!match || Number(match[2]) < 1) return null;
   const [, agencyCnpj, sequence, year] = match;
   return { agencyCnpj: agencyCnpj!, year: Number(year), sequence: Number(sequence) };
 }
@@ -36,7 +37,11 @@ export async function readPncpContractDocuments(
 ): Promise<OfficialDocument[]> {
   const { agencyCnpj, year, sequence } = reference;
   const termPath = term === undefined ? '' : `/termos/${term}`;
-  const url = `${PNCP_API_BASE_URL}/v1/orgaos/${agencyCnpj}/contratos/${year}/${sequence}${termPath}/arquivos`;
+  return readPncpDocuments(`${agencyCnpj}/contratos/${year}/${sequence}${termPath}`, fetcher);
+}
+
+async function readPncpDocuments(path: string, fetcher: typeof fetch): Promise<OfficialDocument[]> {
+  const url = `${PNCP_API_BASE_URL}/v1/orgaos/${path}/arquivos`;
   try {
     const response = await fetcher(url, { signal: AbortSignal.timeout(8_000), redirect: 'error' });
     if (response.status === 204 || response.status === 404) {
@@ -64,18 +69,49 @@ export async function readPncpContractDocuments(
   }
 }
 
+/** O edital pode ter sido publicado mesmo que a compra ainda não esteja no catálogo local. */
+export async function getContractOriginDocuments(
+  context: DocumentContext,
+  key: string,
+  fetcher: typeof fetch = fetch,
+): Promise<OfficialDocument[]> {
+  const { purchaseControlNumber } = await readRequiredContract(context, key);
+  if (purchaseControlNumber?.slice(14, 17) !== '-1-') return [];
+  const reference = pncpReference(purchaseControlNumber);
+  if (!reference) return [];
+  const { agencyCnpj, year, sequence } = reference;
+  return readPncpDocuments(`${agencyCnpj}/compras/${year}/${sequence}`, fetcher);
+}
+
+async function readSupplementalContractDocuments(contract: StoredContract): Promise<OfficialDocument[]> {
+  if (contractOriginOf(contract.pncpControlNumber) === 'FEDERAL' || contract.governmentSphere?.trim().toUpperCase() === 'F') {
+    return readFederalDocuments(contract);
+  }
+  const files = await readMunicipalDocuments(contract.sourceLink ?? null, 'contracts');
+  return files.map((file, index) => ({
+    sequence: index + 1, title: file.title ?? file.kind, typeName: file.kind, url: file.url, publishedAt: file.publishedAt ?? null,
+  }));
+}
+
 export async function getContractDocuments(context: DocumentContext, key: string, term?: number): Promise<OfficialDocument[]> {
   const contract = await readRequiredContract(context, key);
-  const reference = pncpContractReference(key);
-  if (reference) return readPncpContractDocuments(reference, term);
-  if (term !== undefined || contractOriginOf(key) !== 'MUNICIPAL') return [];
-  const files = await readMunicipalDocuments(contract.sourceLink ?? null, 'contracts');
-  return files.map((file, index) => ({ sequence: index + 1, title: file.kind, typeName: file.kind, url: file.url, publishedAt: null }));
+  const reference = pncpReference(key);
+  if (term !== undefined) return reference ? readPncpContractDocuments(reference, term) : [];
+  if (!reference) return readSupplementalContractDocuments(contract);
+
+  const official = await readPncpContractDocuments(reference, undefined).then(
+    (files) => ({ files, error: null }),
+    (error: unknown) => ({ files: [], error }),
+  );
+  if (official.files.length) return official.files;
+  const supplemental = await readSupplementalContractDocuments(contract);
+  if (!supplemental.length && official.error) throw official.error;
+  return supplemental;
 }
 
 export async function getCurrentContractAmendments(context: DocumentContext, key: string) {
   const contract = await readRequiredContract(context, key);
-  const reference = pncpContractReference(key);
+  const reference = pncpReference(key);
   if (!reference) return [];
   let terms: unknown[] | null;
   const deadline = Date.now() + 10_000;

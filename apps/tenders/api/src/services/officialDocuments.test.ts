@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import express from 'express';
-import { readPncpContractDocuments } from './contractDocuments';
+import { getContractOriginDocuments, readPncpContractDocuments } from './contractDocuments';
+import { openTestContractStore, sampleContract } from '../contractStore/storeTestSupport';
+import { readFederalDocuments } from './federalDocuments';
 import { tenderRoute } from '../routes/handler';
 import { RequestInputError } from '../utils/requestInput';
 import {
@@ -71,6 +73,44 @@ test('download transmite bytes PDF mesmo quando a fonte usa application/octet-st
     assert.equal(response.headers.get('content-type'), 'application/pdf');
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), payload);
   });
+});
+
+test('o edital de origem usa a referência do contrato mesmo sem edital no catálogo local', async () => {
+  const row = sampleContract(8, { purchaseControlNumber: '07226055000163-1-000016/2025' });
+  const store = await openTestContractStore([row]);
+  try {
+    const expected = 'https://pncp.gov.br/api/pncp/v1/orgaos/07226055000163/compras/2025/16/arquivos';
+    const files = await getContractOriginDocuments({ contractStore: store.reader }, row.pncpControlNumber, async (url) => {
+      assert.equal(url, expected);
+      return Response.json([{ sequencialDocumento: 1, titulo: 'TERMODEREFERENCIASISTEMA.pdf' }]);
+    });
+    assert.equal(files[0]?.url, `${expected}/1`);
+    assert.ok(officialDocumentDownloadId(files[0]!.url));
+  } finally {
+    await store.close();
+  }
+});
+
+test('arquivos federais usam somente o resultado público da unidade e do contrato exatos', async () => {
+  const url = 'https://contratos.comprasnet.gov.br/transparencia/arquivos/1262832/download';
+  const row = Array.from({ length: 38 }, () => '');
+  row[1] = '<span>158717 - UFOB</span>';
+  row[5] = '<span>00024/2023</span>';
+  row[16] = '23520.012518/2023-17';
+  row[37] = `<tr><td><a href="${url}">Termo Aditivo</a></td><td>10/11/2026 09:05:58</td></tr>`;
+  const wrongUnit = [...row];
+  wrongUnit[1] = '158718';
+  const token = 'X'.repeat(40);
+  const documents = await readFederalDocuments({
+    unitCode: '158717', contractNumber: '24/2023', processNumber: '23520012518202317', supplierDocument: null,
+  }, async (request, init) => {
+    if (!init?.method) return new Response(`<meta name="csrf-token" content="${token}">`, { headers: { 'Set-Cookie': 'session=public; Secure' } });
+    assert.equal(String(request), 'https://contratos.comprasnet.gov.br/transparencia/contratos/search?unidade=158717&numero=00024%2F2023');
+    assert.equal(new Headers(init.headers).get('cookie'), 'session=public');
+    return Response.json({ recordsFiltered: 2, data: [wrongUnit, row] });
+  });
+  assert.deepEqual(documents, [{ sequence: 1, title: 'Termo Aditivo', typeName: null, publishedAt: '2026-11-10T09:05:58-03:00', url }]);
+  assert.ok(officialDocumentDownloadId(url));
 });
 
 test('download rejeita redirecionamento externo, conteúdo HTML e arquivo acima do limite', async () => {

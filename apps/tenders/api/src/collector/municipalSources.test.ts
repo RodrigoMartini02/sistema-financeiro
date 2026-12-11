@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isContractKey } from '../contractStore/layout';
-import { municipalPdfLinksFromHtml } from '../services/municipalDocuments';
+import { municipalDocumentLinksFromHtml } from '../services/municipalDocuments';
 import { mapMunicipalContract, mapMunicipalNotice, parseMunicipalCsv, parseMunicipalWindow, readMunicipalSource } from './municipalSources';
 
 test('o portal municipal conserva número, ano e documento sem gerar um código PNCP', () => {
@@ -48,6 +48,6 @@ test('TCE-RJ distingue janela vazia confirmada de resposta truncada', async () =
 
 test('os arquivos municipais apontam apenas para PDFs no portal verificado', () => {
   const pdf = '/e-gov/sad/licitacoes_contratos/files/licitacoes/edital.pdf';
-  assert.deepEqual(municipalPdfLinksFromHtml(`<a href="${pdf}">PDF</a><a href="${pdf}">Duplicado</a><a href="https://outro.example${pdf}">Ignorar</a>`),
+  assert.deepEqual(municipalDocumentLinksFromHtml(`<a href="${pdf}">PDF</a><a href="${pdf}">Duplicado</a><a href="https://outro.example${pdf}">Ignorar</a>`),
     [`https://web3.petropolis.rj.gov.br${pdf}`]);
 });

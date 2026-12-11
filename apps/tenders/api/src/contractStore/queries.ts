@@ -47,6 +47,11 @@ export interface ContractListQuery {
   spheres: readonly string[];
   /** Grupos de dígitos do "Número, processo ou controle PNCP"; vazio = sem filtro. */
   numberGroups: readonly string[];
+  supplierSearch?: {
+    text: string;
+    numberGroups: readonly string[];
+    originReferences: readonly string[];
+  };
   contractYear: number | null;
   /** Publicados a partir deste dia (inclusive) e antes deste (exclusive), em Brasília. */
   publishedFrom: string | null;
@@ -65,7 +70,7 @@ export function initialContractPageSphere(query: ContractListQuery): CatalogSphe
   if (query.spheres.length !== 1 || !isCatalogSphere(sphere)
     || query.dataset !== 'contratos' || query.sort !== 'publishedDesc' || query.page !== 1
     || query.perPage >= INITIAL_CONTRACT_PAGE_ROWS || query.activeOn !== null || query.keys !== null
-    || !query.excludeCommitments || query.contractTypes.length > 0 || query.numberGroups.length > 0
+    || !query.excludeCommitments || query.contractTypes.length > 0 || query.numberGroups.length > 0 || query.supplierSearch
     || query.contractYear !== null || query.publishedFrom !== null || query.publishedBefore !== null
     || query.expiryFrom !== null || query.expiryTo !== null
     || criteria.terms.length > 0 || criteria.excludedTerms.length > 0 || criteria.states.length > 0
@@ -126,6 +131,25 @@ function listConditions(query: ContractListQuery, params: SqlParameters): string
     const groups = params.add(listValue([...query.numberGroups]));
     conditions.push(`(${NUMBER_GROUP_COLUMNS.map((column) => `list_has_all(${column}, ${groups})`).join(' OR ')})`);
   }
+  if (query.supplierSearch) {
+    const { text, numberGroups, originReferences } = query.supplierSearch;
+    const customerName = "strip_accents(lower(coalesce(orgao_razao_social, '')))";
+    const matches = [text.split(/\s+/).map((word) => `contains(${customerName}, ${params.add(word)})`).join(' AND ')];
+    if (numberGroups.length > 0) {
+      const groups = params.add(listValue([...numberGroups]));
+      matches.push(...NUMBER_GROUP_COLUMNS.map((column) => `list_has_all(${column}, ${groups})`));
+      const identifier = params.add(text);
+      for (const column of ['numero_contrato', 'processo', 'numero_controle_pncp', 'numero_controle_compra']) {
+        matches.push(`contains(lower(${column}), ${identifier})`);
+      }
+      const cnpj = text.replace(/\D/g, '');
+      if (cnpj.length === 14) matches.push(`orgao_cnpj = ${params.add(cnpj)}`);
+    }
+    if (originReferences.length > 0) {
+      matches.push(`list_contains(${params.add(listValue([...originReferences]))}, numero_controle_compra)`);
+    }
+    conditions.push(`(${matches.join(' OR ')})`);
+  }
   if (query.contractYear !== null) {
     conditions.push(`ano_contrato = ${Math.trunc(query.contractYear)}`);
   }
@@ -142,6 +166,18 @@ function listConditions(query: ContractListQuery, params: SqlParameters): string
     conditions.push(`vencimento <= ${params.add(query.expiryTo)}::DATE`);
   }
   return conditions;
+}
+
+export async function queryContractOriginReferences(connection: DuckDBConnection, query: ContractListQuery): Promise<string[]> {
+  if (query.keys !== null && keyLiterals(query.keys) === '') return [];
+  const params = new SqlParameters();
+  const scope = listConditions({ ...query, supplierSearch: undefined }, params).join(' AND ');
+  const result = await connection.runAndReadAll(
+    `SELECT DISTINCT numero_controle_compra FROM ${query.dataset}
+       WHERE numero_controle_compra IS NOT NULL AND ${scope}`,
+    params.values,
+  );
+  return result.getRows().flatMap(([reference]) => typeof reference === 'string' ? [reference] : []);
 }
 
 /** Ordem da lista; o número de controle desempata, para a paginação não repetir nem perder contrato. */

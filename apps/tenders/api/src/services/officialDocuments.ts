@@ -5,7 +5,9 @@ import type { Response } from 'express';
 import { tceMaPdfLink } from '../collector/tceMaSource';
 import { TCE_MA_SACOP } from '../collector/tceMaSacopSource';
 import { tcePePdfLink } from '../collector/tcePeSource';
+import { isTceRsDocumentLink } from '../collector/tceRsSource';
 import { RequestInputError } from '../utils/requestInput';
+import { isFederalDocumentLink } from './federalDocuments';
 import { isPetropolisDocumentLink } from './municipalDocuments';
 
 export const MAX_OFFICIAL_DOCUMENT_BYTES = 50 * 1024 * 1024;
@@ -27,7 +29,8 @@ export function isOfficialDocumentUrl(raw: string): boolean {
   if (url.origin === TCE_MA_SACOP) {
     return !url.search && /^\/api\/v1\/mural\/documentos\/[1-9]\d{0,11}\/download$/.test(url.pathname);
   }
-  return isPetropolisDocumentLink(url) || tceMaPdfLink(raw) !== null || tcePePdfLink(raw) !== null;
+  return isFederalDocumentLink(url) || isPetropolisDocumentLink(url) || isTceRsDocumentLink(url)
+    || tceMaPdfLink(raw) !== null || tcePePdfLink(raw) !== null;
 }
 
 export function officialDocumentDownloadId(url: string): string | null {

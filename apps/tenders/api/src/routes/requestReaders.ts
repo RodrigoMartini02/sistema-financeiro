@@ -217,6 +217,7 @@ export function readContractSearchRequest(query: RequestValues, keywords: readon
       favoritesOnly: readBoolean(query['favoritesOnly'], false),
       includeClosed,
       contractTypes: uniqueList(stringList(query['contractType'])).map(Number),
+      supplierSearch: typeof query['supplierSearch'] === 'string' ? query['supplierSearch'].trim() : undefined,
       spheres: uniqueList(stringList(query['sphere']).map((sphere) => sphere.toUpperCase())),
       numberGroups: typeof query['number'] === 'string' ? numberGroupsOf(query['number']) : [],
       contractYear: query['contractYear'] === undefined ? null : Number(query['contractYear']),

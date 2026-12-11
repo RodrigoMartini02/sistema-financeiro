@@ -1,16 +1,18 @@
-import { sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { sphereForScope, type TenderReadScope } from '../config/coverage';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
+import { parseMunicipalNoticeReference } from '../collector/municipalSources';
 import { contractListDataset, phraseContractCriteria } from '../contractStore/criteria';
-import { contractOriginOf } from '../contractStore/layout';
-import { initialContractPageSphere, queryContractExpiryCounts, queryContractPage, type ContractListRow } from '../contractStore/queries';
+import { contractOriginOf, PURCHASE_CONTROL_NUMBER } from '../contractStore/layout';
+import { initialContractPageSphere, queryContractExpiryCounts, queryContractOriginReferences, queryContractPage, type ContractListRow } from '../contractStore/queries';
 import type { ContractStoreAccess } from '../contractStore/reader';
 import { postgresSearchPhrases } from '../contractStore/textSearch';
+import { tenderNotices, tenderNoticeSourceRefs } from '../db/schema';
 import { CONTRACT_TYPES, type ContractSort, type SearchTermsMode } from '../domains';
 import { favoriteKeysAmong, listFavoriteKeys } from './contractFavorites';
 import { toBrasiliaIso } from './dates';
-import { termsQuery, type ListResponse, type Paginated, type SearchRequester } from './noticeSearch';
+import { numberGroupsOf, termsQuery, type ListResponse, type Paginated, type SearchRequester } from './noticeSearch';
 import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 import { pageLookahead, paginationTotals, type ListRead } from '../utils/listRead';
 
@@ -86,6 +88,7 @@ export interface ContractSearchFilters {
   spheres: string[];
   /** Grupos de dígitos do "Número, processo ou controle PNCP" (`numberGroupsOf`); vazio = sem filtro. */
   numberGroups: string[];
+  supplierSearch?: string;
   /** Ano do contrato no PNCP; null = qualquer ano. */
   contractYear: number | null;
   sort: ContractSort;
@@ -198,6 +201,37 @@ function toListItem(row: ContractListRow, isFavorite: boolean, highlightedExcerp
  */
 type ContractExpiryCounts = { expiryCounts?: Array<{ days: number; count: number }> };
 
+/** O número publicado pelo órgão pode ser diferente do sequencial usado no controle do PNCP. */
+async function matchingOriginReferences(db: TendersDb, references: string[], groups: readonly string[]): Promise<string[]> {
+  const matched = new Set<string>();
+  const matches = (number: string | null, year: number | null) => {
+    if (!number) return false;
+    const indexed = numberGroupsOf(`${number} ${year ?? ''}`);
+    return groups.every((group) => indexed.includes(group));
+  };
+  const municipal = new Set(references);
+  for (let offset = 0; offset < references.length; offset += 500) {
+    const batch = references.slice(offset, offset + 500);
+    const pncp = batch.filter((reference) => PURCHASE_CONTROL_NUMBER.test(reference));
+    const native = batch.flatMap((reference) => parseMunicipalNoticeReference(reference)?.nativeId ?? []);
+    const [nationalNotices, municipalNotices] = await Promise.all([
+      pncp.length ? db.select({ reference: tenderNotices.pncpControlNumber, number: tenderNotices.purchaseNumber, year: tenderNotices.purchaseYear })
+        .from(tenderNotices).where(inArray(tenderNotices.pncpControlNumber, pncp)) : [],
+      native.length ? db.select({ source: tenderNoticeSourceRefs.source, id: tenderNoticeSourceRefs.nativeId, number: tenderNotices.purchaseNumber, year: tenderNotices.purchaseYear })
+        .from(tenderNoticeSourceRefs).innerJoin(tenderNotices, eq(tenderNotices.id, tenderNoticeSourceRefs.noticeId))
+        .where(inArray(tenderNoticeSourceRefs.nativeId, native)) : [],
+    ]);
+    for (const { reference, number, year } of nationalNotices) {
+      if (reference && matches(number, year)) matched.add(reference);
+    }
+    for (const { source, id, number, year } of municipalNotices) {
+      const reference = `${source}:${id}`;
+      if (municipal.has(reference) && matches(number, year)) matched.add(reference);
+    }
+  }
+  return [...matched];
+}
+
 export function searchContracts(
   context: ContractContext, requester: SearchRequester, filters: ContractSearchFilters, measure?: MeasureRead,
 ): Promise<Paginated<ContractListItem> & ContractExpiryCounts>;
@@ -223,9 +257,10 @@ export async function searchContracts(
   const keys = filters.favoritesOnly ? await measure('favorite_filter', () => listFavoriteKeys(context.db, requester)) : null;
   // Só os vigentes; "Só favoritos" mostra também os favoritos vencidos, e "Incluir encerrados", todos.
   const allContracts = filters.favoritesOnly || filters.includeClosed;
+  const supplierText = filters.supplierSearch?.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
 
   const query: Parameters<typeof queryContractPage>[1] = {
-      dataset: contractListDataset(phrased, { allContracts, numberGroups: filters.numberGroups, spheres }),
+      dataset: contractListDataset(phrased, { allContracts, numberGroups: filters.numberGroups, spheres, supplierSearch: supplierText }),
       phrased,
       activeOn: allContracts ? null : today,
       keys,
@@ -233,6 +268,7 @@ export async function searchContracts(
       excludeCommitments: filters.excludeCommitments,
       spheres,
       numberGroups: filters.numberGroups,
+      supplierSearch: supplierText ? { text: supplierText, numberGroups: numberGroupsOf(supplierText), originReferences: [] } : undefined,
       contractYear: filters.contractYear,
       publishedFrom: filters.publishedFrom,
       // O dia final vale inteiro: as publicações são datas e horas de Brasília em texto.
@@ -258,7 +294,14 @@ export async function searchContracts(
   }
   const { rows, total, hasNext } = initialRows
     ? { rows: initialRows.slice(0, filters.perPage), ...pageLookahead(initialRows.length, filters.page, filters.perPage) }
-    : await context.contractStore.query((connection) => queryContractPage(connection, query, measure, read), measure, read);
+    : await context.contractStore.query(async (connection) => {
+      const search = query.supplierSearch;
+      if (search?.numberGroups.length) {
+        search.originReferences = await measure('origin_notice_search', async () =>
+          matchingOriginReferences(context.db, await queryContractOriginReferences(connection, query), search.numberGroups));
+      }
+      return queryContractPage(connection, query, measure, read);
+    }, measure, read);
   const paging = { page: filters.page, perPage: filters.perPage, ...paginationTotals(total, filters.perPage) };
   if (rows.length === 0) return { ...paging, items: [], hasNext };
 

@@ -7,6 +7,7 @@ import { phraseContractCriteria } from './criteria';
 import {
   contractExists,
   countActiveContracts,
+  queryContractOriginReferences,
   queryContractExpiryCounts,
   queryContractPage,
   readContract,
@@ -26,7 +27,7 @@ const TODAY = '2026-10-19';
 const day = (offset: number) => new Date(Date.UTC(2026, 9, 19 + offset)).toISOString().slice(0, 10);
 
 const contracts: TenderContractRow[] = [
-  sampleContract(1, { contractObject: 'Limpeza e conservação predial', expiresOn: day(10), globalValue: '300.00', publishedAt: '2026-03-01T10:00:00', state: 'SP', contractNumber: '11/2026', processNumber: 'P-900' }),
+  sampleContract(1, { contractObject: 'Limpeza e conservação predial', expiresOn: day(10), globalValue: '300.00', publishedAt: '2026-03-01T10:00:00', state: 'SP', contractNumber: '11/2026', processNumber: 'P-900', agencyName: 'Câmara de Divisa Nova', purchaseControlNumber: '07226055000163-1-000016/2025' }),
   sampleContract(2, { contractObject: 'Serviços de limpeza', expiresOn: day(5), globalValue: '100.00', publishedAt: '2026-03-02T23:59:59', state: 'MG', contractNumber: '22/2025', contractYear: 2025, governmentSphere: 'F' }),
   sampleContract(3, { contractObject: 'Obra de pavimentação com limpeza do terreno', expiresOn: day(30), globalValue: null, publishedAt: '2026-03-03T00:00:00', state: 'SP', contractTypeId: 7, contractTypeName: 'Empenho', governmentSphere: 'e' }),
   sampleContract(4, { contractObject: 'Vigilância armada', expiresOn: day(-3), originalTermEnd: day(-3), termStart: '2024-01-01', globalValue: '50.00', publishedAt: '2026-02-01T10:00:00', state: 'RJ', governmentSphere: ' D ' }),
@@ -71,6 +72,27 @@ async function baseQuery(overrides: Partial<ContractListQuery> = {}, criteria: P
 }
 
 const page = async (query: ContractListQuery) => store.reader.query((connection) => queryContractPage(connection, query));
+
+test('busca do concorrente aplica cliente, processo e referência de edital antes da paginação', async () => {
+  const query = await baseQuery({
+    dataset: 'contratos', activeOn: null, sort: 'publishedDesc', perPage: 1, spheres: ['M'],
+  }, { supplierCnpjs: [contracts[0]!.supplierDocument!] });
+  const reference = contracts[0]!.purchaseControlNumber!;
+  const searches = [
+    { text: 'camara divisa', numberGroups: [], originReferences: [] },
+    { text: '900', numberGroups: ['900'], originReferences: [] },
+    { text: '778/2025', numberGroups: ['778', '2025'], originReferences: [reference] },
+  ];
+  for (const supplierSearch of searches) {
+    const result = await store.reader.query((connection) =>
+      queryContractPage(connection, { ...query, supplierSearch }, untimedRead, 'page'));
+    assert.deepEqual(keys(result.rows), [key(1)]);
+    assert.equal(result.hasNext, false);
+    const federal = await page({ ...query, spheres: ['F'], supplierSearch });
+    assert.equal(federal.rows.length, 0);
+  }
+  assert.deepEqual(await store.reader.query((connection) => queryContractOriginReferences(connection, query)), [reference]);
+});
 
 test('a página e a contagem de contratos podem ser lidas independentemente', async () => {
   const query = await baseQuery({ perPage: 2 });

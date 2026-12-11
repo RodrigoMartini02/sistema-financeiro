@@ -137,10 +137,10 @@ export type ContractListDataset = 'vigentes' | 'contratos' | 'fornecedor';
  */
 export function contractListDataset(
   phrased: PhrasedContractCriteria,
-  options: { allContracts: boolean; numberGroups: readonly string[]; spheres: readonly string[] },
+  options: { allContracts: boolean; numberGroups: readonly string[]; spheres: readonly string[]; supplierSearch?: string },
 ): ContractListDataset {
   const usesText = phrased.termPhrases.length > 0 || phrased.excludedPhrases.some((phrases) => phrases.length > 0);
-  if (phrased.criteria.supplierCnpjs.length > 0 && !usesText && options.numberGroups.length === 0 && options.spheres.length === 0) {
+  if (phrased.criteria.supplierCnpjs.length > 0 && !usesText && !options.supplierSearch && options.numberGroups.length === 0 && options.spheres.length === 0) {
     return 'fornecedor';
   }
   return options.allContracts ? 'contratos' : 'vigentes';
