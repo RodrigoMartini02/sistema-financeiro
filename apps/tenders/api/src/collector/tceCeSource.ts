@@ -1,4 +1,5 @@
 import { payloadHash } from './mapping';
+import { normalizeCnpj } from './federalMapping';
 import { readMunicipalFile, requestMunicipalFile } from './municipalSourceIo';
 import type { MunicipalDataset, MunicipalWindow, SourceRow } from './municipalSources';
 
@@ -22,6 +23,16 @@ const ENDPOINTS = {
   },
 } as const;
 const PUBLICATIONS = 'publicacoes_processos_administrativos_contratacoes';
+
+/** O SIM publica o controle do PNCP também como uma sequência contínua de dígitos. */
+export function normalizeSimPncpControl(raw: unknown, kind: '1' | '2'): string | null {
+  if (typeof raw !== 'string') return null;
+  const value = raw.trim();
+  const match = /^(\d{14})-([12])-(\d{6,10})\/(20\d{2})$/.exec(value)
+    ?? /^(\d{14})([12])(\d{6,10})(20\d{2})$/.exec(value);
+  if (!match || match[2] !== kind || normalizeCnpj(match[1]) !== match[1] || Number(match[3]) < 1) return null;
+  return `${match[1]}-${kind}-${match[3]}/${match[4]}`;
+}
 
 function isSourceRow(value: unknown): value is SourceRow {
   return value !== null && typeof value === 'object' && !Array.isArray(value);

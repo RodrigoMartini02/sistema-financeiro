@@ -26,6 +26,27 @@ const TABLES = {
   },
 } as const;
 
+export function tcePrRecordLink(row: SourceRow, dataset: MunicipalDataset, year: number): string | null {
+  const id = row[TABLES[dataset].id];
+  const entity = row['idPessoa'];
+  if (typeof id !== 'string' || !/^\d{1,12}$/.test(id) || typeof entity !== 'string' || !/^\d{1,12}$/.test(entity)) return null;
+  const params = dataset === 'notices'
+    ? new URLSearchParams({ IdEntidade: entity, IdLicitacao: id, NrAnoLicitacao: String(year) })
+    : new URLSearchParams({ IdContrato: id, IdEntidade: entity });
+  return `${PIT}/${dataset === 'notices' ? 'Licitacao/LicitacaoDetalhes' : 'Contrato/ContratoDetalhes'}/Detalhes?${params}`;
+}
+
+export function isTcePrNoticeLink(link: string | null): boolean {
+  if (link === TCE_PR_CATALOG) return true;
+  const url = link ? URL.parse(link) : null;
+  return Boolean(url && url.origin === PIT && !url.username && !url.password && !url.hash
+    && url.pathname === '/Licitacao/LicitacaoDetalhes/Detalhes'
+    && url.searchParams.size === 3
+    && /^\d{1,12}$/.test(url.searchParams.get('IdEntidade') ?? '')
+    && /^\d{1,12}$/.test(url.searchParams.get('IdLicitacao') ?? '')
+    && /^20\d{2}$/.test(url.searchParams.get('NrAnoLicitacao') ?? ''));
+}
+
 function combineContractParties(rows: SourceRow[]): SourceRow[] {
   const contracts = new Map<string, { record: SourceRow; parties: Map<string, SourceRow> }>();
   for (const { nmContratado, nrDocContratado, ...record } of rows) {

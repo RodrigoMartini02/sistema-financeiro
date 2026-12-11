@@ -10,6 +10,7 @@ import { toBrasiliaIso } from './dates';
 import { readFederalDocuments } from './federalDocuments';
 import { readMunicipalDocuments } from './municipalDocuments';
 import { type OfficialDocument } from './officialDocuments';
+import { pncpAppReference } from '../collector/pncpAppReferences';
 import { createPncpDetailSource, PNCP_API_BASE_URL } from './pncpDetails';
 
 type DocumentContext = Pick<ContractContext, 'contractStore'>;
@@ -93,13 +94,18 @@ async function readSupplementalContractDocuments(contract: StoredContract): Prom
   }));
 }
 
-export async function getContractDocuments(context: DocumentContext, key: string, term?: number): Promise<OfficialDocument[]> {
+export async function getContractDocuments(
+  context: DocumentContext,
+  key: string,
+  term?: number,
+  fetcher: typeof fetch = fetch,
+): Promise<OfficialDocument[]> {
   const contract = await readRequiredContract(context, key);
-  const reference = pncpReference(key);
-  if (term !== undefined) return reference ? readPncpContractDocuments(reference, term) : [];
+  const reference = pncpReference(key) ?? pncpAppReference(contract.sourceLink ?? null, 'contratos');
+  if (term !== undefined) return reference ? readPncpContractDocuments(reference, term, fetcher) : [];
   if (!reference) return readSupplementalContractDocuments(contract);
 
-  const official = await readPncpContractDocuments(reference, undefined).then(
+  const official = await readPncpContractDocuments(reference, undefined, fetcher).then(
     (files) => ({ files, error: null }),
     (error: unknown) => ({ files: [], error }),
   );
@@ -111,7 +117,7 @@ export async function getContractDocuments(context: DocumentContext, key: string
 
 export async function getCurrentContractAmendments(context: DocumentContext, key: string) {
   const contract = await readRequiredContract(context, key);
-  const reference = pncpReference(key);
+  const reference = pncpReference(key) ?? pncpAppReference(contract.sourceLink ?? null, 'contratos');
   if (!reference) return [];
   let terms: unknown[] | null;
   const deadline = Date.now() + 10_000;

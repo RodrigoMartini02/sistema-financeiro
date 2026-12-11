@@ -6,8 +6,9 @@ import type { TenderContractRow } from './contractMapping';
 import { payloadHash } from './mapping';
 import { readTcePeSource, tcePePdfLink } from './tcePeSource';
 import { readTceRsSource, tceRsDetailLink } from './tceRsSource';
-import { readTcePrSource, TCE_PR_CATALOG } from './tcePrSource';
-import { readTceCeSource, TCE_CE_SIM } from './tceCeSource';
+import { readTcePrSource, tcePrRecordLink, TCE_PR_CATALOG } from './tcePrSource';
+import { normalizeSimPncpControl, readTceCeSource, TCE_CE_SIM } from './tceCeSource';
+import { pncpAppLinkOfControl } from './pncpAppReferences';
 import { readTceMaSource, tceMaCompanyDocument, tceMaNoticeId, tceMaRecordLink, TCE_MA_MURAL } from './tceMaSource';
 import { LAST_SACOP_YEAR, readTceMaSacopSource, sacopDetailLink, sacopNoticeId, TCE_MA_SACOP } from './tceMaSacopSource';
 import type { MunicipalSourceOptions } from './municipalSourceIo';
@@ -327,7 +328,9 @@ export function mapMunicipalNotice(window: MunicipalWindow, raw: SourceRow): Mun
     : pe ? text(original['CODIGOPL']) : portal ? text(raw['Licitacao.id']) :
     unit && (number || process) ? payloadHash([municipality.code, window.year, unit, modality, number, process]) : null;
   if (!id || !object || (portal && !/^\d{1,12}$/.test(id))) return null;
-  const purchase = ce ? text(original['numero_id_contratacao_pncp']) : ma ? text(original['idContratacaoPncp']) : null;
+  const purchase = ce ? normalizeSimPncpControl(original['numero_id_contratacao_pncp'], '1') : ma ? text(original['idContratacaoPncp']) : null;
+  const cePurchaseLink = ce && purchase ? pncpAppLinkOfControl(purchase, 'editais') : null;
+  const prNoticeLink = pr ? tcePrRecordLink(original, 'notices', window.year) : null;
   return {
     nativeId: id,
     sourceDate,
@@ -352,16 +355,15 @@ export function mapMunicipalNotice(window: MunicipalWindow, raw: SourceRow): Mun
       estimatedTotalValue: valueInReais(raw[portal ? 'Licitacao.valor' : 'ValorEstimado']),
       sourceSystemLink: sacop ? sacopDetailLink('notices', original['id']) : ma ? tceMaRecordLink('notices', original)
         : rs ? tceRsDetailLink(original['LINK_LICITACON_CIDADAO']) ?? municipalSourceProfiles[window.source].url
-        : pe ? tcePePdfLink(original['LinkArquivo']) ?? TCE_PE_CATALOG : portal ? documentLink('notices', id) : municipalSourceProfiles[window.source].url,
+        : pe ? tcePePdfLink(original['LinkArquivo']) ?? TCE_PE_CATALOG : portal ? documentLink('notices', id) : cePurchaseLink ?? prNoticeLink ?? municipalSourceProfiles[window.source].url,
       payloadHash: payloadHash(original),
     },
   };
 }
 
 export function municipalPncpContractNumber(source: MunicipalSource, raw: SourceRow): string | null {
-  const field = source === MunicipalSource.TceMa ? 'idContratoPncp'
-    : source === MunicipalSource.TceCe ? 'numero_id_contrato_pncp' : null;
-  const control = field ? text(raw[field]) : null;
+  if (source === MunicipalSource.TceCe) return normalizeSimPncpControl(raw['numero_id_contrato_pncp'], '2');
+  const control = source === MunicipalSource.TceMa ? text(raw['idContratoPncp']) : null;
   return control && PNCP_CONTRACT_KEY_PATTERN.test(control) ? control : null;
 }
 
@@ -424,6 +426,9 @@ export function mapMunicipalContract(window: MunicipalWindow, raw: SourceRow): T
   if (!nativeId || !object || (sacop ? !/^(19|20)\d{2}$/.test(String(year)) : year !== window.year) ||
     (portal && !/^\d{1,12}$/.test(nativeId))) return null;
   const key = MUNICIPAL_CONTRACT_KEY_PREFIX + payloadHash([window.source, nativeId]).slice(0, 40);
+  const ceControl = ce ? municipalPncpContractNumber(window.source, original) : null;
+  const ceContractLink = ceControl ? pncpAppLinkOfControl(ceControl, 'contratos') : null;
+  const contractDetailLink = ceContractLink ?? (pr ? tcePrRecordLink(original, 'contracts', year) : null);
   const noticeId = sacop ? sacopNoticeId(original['licitacao'])
     : ma ? tceMaNoticeId(window, original['entidadeIdProcedimento'], original['anoProcedimento'], original['idProcedimento'])
     : ce ? tceCeNoticeId(window, original['data_autuacao_processo_adm'], process)
@@ -467,8 +472,8 @@ export function mapMunicipalContract(window: MunicipalWindow, raw: SourceRow): T
     amendmentsReference: null,
     sourceLink: sacop ? sacopDetailLink('contracts', original['id']) : ma ? tceMaRecordLink('contracts', original)
       : rs ? tceRsDetailLink(original['LINK_LICITACON_CIDADAO']) ?? municipalSourceProfiles[window.source].url
-      : pe ? tcePePdfLink(original['LinkArquivo']) ?? TCE_PE_CATALOG : portal ? documentLink('contracts', nativeId) : municipalSourceProfiles[window.source].url,
+      : pe ? tcePePdfLink(original['LinkArquivo']) ?? TCE_PE_CATALOG : portal ? documentLink('contracts', nativeId) : contractDetailLink ?? municipalSourceProfiles[window.source].url,
     sourceDate,
-    payloadHash: payloadHash(original),
+    payloadHash: payloadHash(contractDetailLink ? [original, contractDetailLink] : original),
   };
 }

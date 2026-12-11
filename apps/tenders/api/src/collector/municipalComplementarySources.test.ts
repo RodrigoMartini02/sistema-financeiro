@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mapMunicipalContract, mapMunicipalNotice, parseMunicipalNoticeReference, parseMunicipalWindow, readMunicipalSource, type SourceRow } from './municipalSources';
+import { mapMunicipalContract, mapMunicipalNotice, municipalPncpContractNumber, parseMunicipalNoticeReference, parseMunicipalWindow, readMunicipalSource, type SourceRow } from './municipalSources';
+import { municipalNoticeNeedsUpdate } from './municipalRuns';
 import { parseTcePrTable } from './tcePrSource';
 import { tceMaPdfLink } from './tceMaSource';
 import { readSacopDocuments } from './tceMaSacopSource';
@@ -81,6 +82,27 @@ test('TCE-CE rejeita página de outro município', async () => {
     ? Response.json({ name: 'dv_municipios', elements: [{ codigo_municipio: '002', codigo_municipio_ibge: '2300101' }] })
     : Response.json({ name: 'dv_contratos', elements: [{ codigo_municipio: '003', data_contrato: '2022-01-14T00:00:00' }] });
   await assert.rejects(collect(readMunicipalSource(window, 'contracts', fetcher)), /divergente/);
+});
+
+test('Massapê normaliza o controle e recupera o vínculo anterior mantendo a mesma identidade', () => {
+  const window = parseMunicipalWindow('tce-ce:2308005:2026');
+  const row = {
+    numero_licitacao: '2026.01.06.001',
+    data_realizacao_autuacao_licitacao: '2026-01-06T00:00:00',
+    descricao_objeto_licitacao: 'Registro de preços para aquisição de fardamento escolar',
+  };
+  const old = mapMunicipalNotice(window, row)!;
+  const current = mapMunicipalNotice(window, { ...row, numero_id_contratacao_pncp: '0759869100011610000012026' })!;
+  assert.equal(current.nativeId, old.nativeId);
+  assert.equal(current.officialPurchaseId, '07598691000116-1-000001/2026');
+  assert.equal(current.row.sourceSystemLink, 'https://pncp.gov.br/app/editais/07598691000116/2026/1');
+  const previous = { pncp: null, hash: current.row.payloadHash, link: old.row.sourceSystemLink ?? null };
+  assert.equal(municipalNoticeNeedsUpdate(previous, current.row), true, 'recupera o vínculo mesmo quando a fonte não mudou');
+  assert.equal(municipalNoticeNeedsUpdate({ ...previous, link: current.row.sourceSystemLink! }, current.row), false);
+  assert.equal(municipalNoticeNeedsUpdate({ ...previous, pncp: current.officialPurchaseId! }, current.row), false);
+  assert.equal(mapMunicipalNotice(window, { ...row, numero_id_contratacao_pncp: '0759869100011620000012026' })?.officialPurchaseId, undefined);
+  assert.equal(mapMunicipalNotice(window, { ...row, numero_id_contratacao_pncp: '07598691000117-1-000001/2026' })?.officialPurchaseId, undefined);
+  assert.equal(municipalPncpContractNumber(window.source, { numero_id_contrato_pncp: '0759869100011620000012026' }), '07598691000116-2-000001/2026');
 });
 
 test('TCE-MA confere o total e usa o documento e a referência oficiais', async () => {

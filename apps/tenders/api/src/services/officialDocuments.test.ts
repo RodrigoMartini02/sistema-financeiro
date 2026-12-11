@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import express from 'express';
-import { getContractOriginDocuments, readPncpContractDocuments } from './contractDocuments';
+import { getContractDocuments, getContractOriginDocuments, readPncpContractDocuments } from './contractDocuments';
 import { openTestContractStore, sampleContract } from '../contractStore/storeTestSupport';
 import { readFederalDocuments } from './federalDocuments';
+import { readNiteroiNoticeDocuments, readTcePrNoticePncpLink, type MunicipalNoticeDocumentContext } from './municipalNoticeDocuments';
 import { tenderRoute } from '../routes/handler';
 import { RequestInputError } from '../utils/requestInput';
 import {
@@ -89,6 +90,69 @@ test('o edital de origem usa a referência do contrato mesmo sem edital no catá
   } finally {
     await store.close();
   }
+});
+
+test('contrato municipal mantém a chave local e usa a referência oficial para cada termo', async () => {
+  const row = sampleContract(1, {
+    pncpControlNumber: `municipal-${'a'.repeat(40)}`,
+    sourceLink: 'https://pncp.gov.br/app/contratos/07598691000116/2026/8',
+  });
+  const store = await openTestContractStore([row]);
+  try {
+    const documents = await getContractDocuments({ contractStore: store.reader }, row.pncpControlNumber, 3, async (url) => {
+      assert.equal(url, 'https://pncp.gov.br/api/pncp/v1/orgaos/07598691000116/contratos/2026/8/termos/3/arquivos');
+      return Response.json([{ sequencialDocumento: 1, titulo: 'Aditivo' }]);
+    });
+    assert.equal(documents[0]?.url, 'https://pncp.gov.br/api/pncp/v1/orgaos/07598691000116/contratos/2026/8/termos/3/arquivos/1');
+  } finally {
+    await store.close();
+  }
+});
+
+test('PIT confirma o número da licitação quando o número da publicação é diferente', async () => {
+  const notice: MunicipalNoticeDocumentContext = {
+    sourceLink: 'https://pit.tce.pr.gov.br/Licitacao/LicitacaoDetalhes/Detalhes?IdEntidade=12355&IdLicitacao=2575894&NrAnoLicitacao=2026',
+    agencyName: 'MUNICÍPIO DE JUNDIAÍ DO SUL',
+    cityIbgeCode: '4112900', modalityId: 6, purchaseNumber: '235', purchaseYear: 2026,
+    procurementObject: 'Aquisição de materiais de construção', sourceDate: '2026-08-07',
+  };
+  const purchase = {
+    numeroControlePNCP: '76408061000154-1-000008/2026', numeroCompra: '0000007', anoCompra: 2026,
+    dataPublicacaoPncp: '2026-08-07T10:21:33', objetoCompra: notice.procurementObject,
+    orgaoEntidade: { cnpj: '76408061000154', razaoSocial: 'MUNICIPIO DE JUNDIAI DO SUL', esferaId: 'M' },
+    unidadeOrgao: { codigoIbge: '4112900' },
+  };
+  const source = (published: string, data: unknown[]) => async (url: Parameters<typeof fetch>[0]) => {
+    if (String(url) === notice.sourceLink) {
+      return new Response(`<span id="idNrLicitacao">7/2026</span><span id="IddtEdital">${published} (07/08/2026)</span>`);
+    }
+    assert.equal(new URL(String(url)).searchParams.get('codigoMunicipioIbge'), '4112900');
+    return Response.json({ totalPaginas: 1, data });
+  };
+  assert.equal(await readTcePrNoticePncpLink(notice, source('235/2026', [purchase])), 'https://pncp.gov.br/app/editais/76408061000154/2026/8');
+  assert.equal(await readTcePrNoticePncpLink(notice, source('236/2026', [purchase])), null);
+  assert.equal(await readTcePrNoticePncpLink(notice, source('235/2026', [
+    purchase, { ...purchase, numeroControlePNCP: '76408061000154-1-000009/2026' },
+  ])), null);
+});
+
+test('Niterói separa órgão e objeto mesmo quando o número do edital coincide', async () => {
+  const notice: MunicipalNoticeDocumentContext = {
+    sourceLink: 'https://dados.tcerj.tc.br/api/v1/docs', agencyName: 'PREFEITURA NITERÓI',
+    cityIbgeCode: '3303302', modalityId: 6, purchaseNumber: 'PE 250/2026', purchaseYear: 2026,
+    procurementObject: 'Contratação de sistema para gestão do ISSQN e do IBS', sourceDate: null,
+  };
+  const url = 'https://niteroi.rj.gov.br/wp-content/uploads/licitacao/sma/2026/EDITAL%20PE%20250.pdf';
+  const source = async () => Response.json([{
+    slug: 'sma-pregao-eletronico-no-250-2026', title: { rendered: 'SMA – Pregão ELETRÔNICO Nº 250/2026' },
+    content: { rendered: `<p><strong>Órgão</strong>: Secretaria Municipal de Administração</p><p><strong>Objeto</strong>: ${notice.procurementObject}</p>
+      <a href="${url}">EDITAL</a><a href="https://example.test/edital.pdf">Outro domínio</a>` },
+  }]);
+  const files = await readNiteroiNoticeDocuments(notice, source);
+  assert.deepEqual(files.map((item) => item.url), [url]);
+  assert.ok(officialDocumentDownloadId(url));
+  assert.deepEqual(await readNiteroiNoticeDocuments({ ...notice, agencyName: 'FUNDAÇÃO ESTATAL DE SAÚDE DE NITERÓI' }, source), []);
+  assert.deepEqual(await readNiteroiNoticeDocuments({ ...notice, procurementObject: 'Outro edital' }, source), []);
 });
 
 test('arquivos federais usam somente o resultado público da unidade e do contrato exatos', async () => {

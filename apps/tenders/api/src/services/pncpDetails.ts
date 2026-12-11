@@ -3,11 +3,14 @@ import { z } from 'zod/v4';
 import { RequestInputError } from '../utils/requestInput';
 import type { TendersDb } from '../collector/database';
 import { PncpClient, PncpRequestError, type PncpDetailList } from '../collector/pncpClient';
-import { tenderDetailCache, tenderNotices } from '../db/schema';
+import { tenderDetailCache, tenderNotices, tenderNoticeSourceRefs } from '../db/schema';
 import type { DetailCacheType } from '../domains';
 import { toBrasiliaIso } from './dates';
 import { hasMunicipalNoticeDocumentsSource, readMunicipalDocuments } from './municipalDocuments';
 import { isOfficialDocumentUrl } from './officialDocuments';
+import { pncpAppReference } from '../collector/pncpAppReferences';
+import { hasNiteroiNoticeDocuments, readNiteroiNoticeDocuments, readTcePrNoticePncpLink } from './municipalNoticeDocuments';
+import { isTcePrNoticeLink } from '../collector/tcePrSource';
 
 // Itens e arquivos de um edital, buscados na API principal do PNCP quando a
 // tela de detalhe pede, com cache de 24 h em licitacoes.cache_detalhe (global:
@@ -44,9 +47,10 @@ const LIST_BY_CACHE_TYPE: Record<DetailCacheType, PncpDetailList> = { ITENS: 'it
 interface CachedDetail {
   records: unknown[];
   hasMore: boolean;
+  linkedPurchase?: string;
 }
 
-const cachedDetailSchema = z.object({ records: z.array(z.unknown()), hasMore: z.boolean() });
+const cachedDetailSchema = z.object({ records: z.array(z.unknown()), hasMore: z.boolean(), linkedPurchase: z.string().optional() });
 
 const flexibleNumber = z
   .union([z.number(), z.string().trim().regex(/^-?\d+(\.\d+)?$/).transform(Number)])
@@ -190,6 +194,12 @@ async function readNoticeDetailList(
       pncpLink: tenderNotices.pncpLink,
       pncpControlNumber: tenderNotices.pncpControlNumber,
       sourceLink: tenderNotices.sourceSystemLink,
+      agencyName: tenderNotices.agencyName,
+      cityIbgeCode: tenderNotices.cityIbgeCode,
+      modalityId: tenderNotices.modalityId,
+      purchaseNumber: tenderNotices.purchaseNumber,
+      purchaseYear: tenderNotices.purchaseYear,
+      procurementObject: tenderNotices.procurementObject,
     })
     .from(tenderNotices)
     .where(eq(tenderNotices.id, noticeId))
@@ -198,11 +208,35 @@ async function readNoticeDetailList(
     throw new RequestInputError('Edital não encontrado', 404);
   }
 
-  const empty = { records: [], foundOnPncp: false, hasMore: false, stale: false, fetchedAt: null, pncpLink: notice.pncpLink };
+  let linkedPurchaseLink: string | null = null;
+  if (type === 'ARQUIVOS' && notice.pncpControlNumber === null) {
+    if (pncpAppReference(notice.sourceLink, 'editais')) {
+      linkedPurchaseLink = notice.sourceLink;
+    } else if (isTcePrNoticeLink(notice.sourceLink)) {
+      const dates = await db.selectDistinct({ sourceDate: tenderNoticeSourceRefs.sourceDate })
+        .from(tenderNoticeSourceRefs)
+        .where(and(eq(tenderNoticeSourceRefs.noticeId, noticeId), eq(tenderNoticeSourceRefs.source, 'tce-pr')))
+        .limit(2);
+      if (dates.length === 1 && dates[0]!.sourceDate) {
+        linkedPurchaseLink = await readTcePrNoticePncpLink({ ...notice, sourceDate: dates[0]!.sourceDate });
+      }
+    }
+  }
+  const linkedPurchase = pncpAppReference(linkedPurchaseLink, 'editais');
+  const purchase = notice.pncpControlNumber && notice.agencyCnpj && notice.year !== null && notice.sequence !== null
+    ? { agencyCnpj: notice.agencyCnpj, year: notice.year, sequence: notice.sequence } : linkedPurchase;
+  const pncpLink = notice.pncpLink ?? linkedPurchaseLink;
+  const empty = { records: [], foundOnPncp: false, hasMore: false, stale: false, fetchedAt: null, pncpLink };
   const withMunicipalFiles = async (detail: NoticeDetailList<unknown>): Promise<NoticeDetailList<unknown>> => {
-    if (type !== 'ARQUIVOS' || !hasMunicipalNoticeDocumentsSource(notice.sourceLink)) return detail;
+    if (type !== 'ARQUIVOS') return detail;
+    const municipalNotice = { ...notice, sourceDate: null };
+    const niteroi = hasNiteroiNoticeDocuments(municipalNotice);
+    if (!niteroi && !hasMunicipalNoticeDocumentsSource(notice.sourceLink)) return detail;
     const officialFiles = mapFiles(detail.records).filter((file) => isOfficialDocumentUrl(file.url));
-    const files = await readMunicipalDocuments(notice.sourceLink, 'notices').catch((error: unknown) => {
+    const sourceFiles = niteroi
+      ? readNiteroiNoticeDocuments(municipalNotice).then((files) => files.map((file) => ({ ...file, kind: file.typeName })))
+      : readMunicipalDocuments(notice.sourceLink, 'notices');
+    const files = await sourceFiles.catch((error: unknown) => {
       if (officialFiles.length) return [];
       throw error;
     });
@@ -227,7 +261,7 @@ async function readNoticeDetailList(
       ],
     };
   };
-  if (notice.pncpControlNumber === null || !notice.agencyCnpj || notice.year === null || notice.sequence === null) {
+  if (!purchase) {
     return withMunicipalFiles(empty);
   }
 
@@ -243,14 +277,14 @@ async function readNoticeDetailList(
     .limit(1);
   const cachedContent = cached ? cachedDetailSchema.safeParse(cached.content) : null;
   const fromCache = (stale: boolean): NoticeDetailList<unknown> | null =>
-    cached && cachedContent?.success
+    cached && cachedContent?.success && (!linkedPurchaseLink || cachedContent.data.linkedPurchase === linkedPurchaseLink)
       ? {
           records: cachedContent.data.records,
           foundOnPncp: true,
           hasMore: cachedContent.data.hasMore,
           stale,
           fetchedAt: toBrasiliaIso(cached.fetchedAt),
-          pncpLink: notice.pncpLink,
+          pncpLink,
         }
       : null;
 
@@ -263,11 +297,7 @@ async function readNoticeDetailList(
 
   let fetched: CachedDetail | null;
   try {
-    fetched = await fetchFromPncp(source, LIST_BY_CACHE_TYPE[type], {
-      agencyCnpj: notice.agencyCnpj,
-      year: notice.year,
-      sequence: notice.sequence,
-    });
+    fetched = await fetchFromPncp(source, LIST_BY_CACHE_TYPE[type], purchase);
   } catch (error) {
     if (!(error instanceof PncpRequestError)) {
       throw error;
@@ -287,12 +317,13 @@ async function readNoticeDetailList(
     return withMunicipalFiles(empty);
   }
 
+  const content = linkedPurchaseLink ? { ...fetched, linkedPurchase: linkedPurchaseLink } : fetched;
   const [stored] = await db
     .insert(tenderDetailCache)
-    .values({ noticeId, type, content: fetched })
+    .values({ noticeId, type, content })
     .onConflictDoUpdate({
       target: [tenderDetailCache.noticeId, tenderDetailCache.type],
-      set: { content: fetched, fetchedAt: sql`now()` },
+      set: { content, fetchedAt: sql`now()` },
     })
     .returning({ fetchedAt: tenderDetailCache.fetchedAt });
   return withMunicipalFiles({
@@ -301,7 +332,7 @@ async function readNoticeDetailList(
     hasMore: fetched.hasMore,
     stale: false,
     fetchedAt: toBrasiliaIso(stored?.fetchedAt),
-    pncpLink: notice.pncpLink,
+    pncpLink,
   });
 }
 

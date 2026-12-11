@@ -131,6 +131,7 @@ async function upsertMunicipalNotices(
       noticeId: tenderNotices.id,
       pncp: tenderNotices.pncpControlNumber,
       hash: tenderNotices.payloadHash,
+      link: tenderNotices.sourceSystemLink,
       sourceDate: tenderNoticeSourceRefs.sourceDate,
     }).from(tenderNoticeSourceRefs)
       .innerJoin(tenderNotices, eq(tenderNoticeSourceRefs.noticeId, tenderNotices.id))
@@ -160,7 +161,7 @@ async function upsertMunicipalNotices(
     }
     const changedIds = notices.filter((notice) => {
       const previous = existing.get(notice.nativeId);
-      return !previous || previous.sourceDate !== notice.sourceDate || (previous.pncp === null && previous.hash !== notice.row.payloadHash);
+      return !previous || previous.sourceDate !== notice.sourceDate || municipalNoticeNeedsUpdate(previous, notice.row);
     }).map(({ nativeId }) => nativeId);
     if (archiveChanges && changedIds.length > 0) await archiveChanges(changedIds);
     const newNotices: MunicipalNotice[] = [];
@@ -170,7 +171,7 @@ async function upsertMunicipalNotices(
     for (const notice of notices) {
       const previous = existing.get(notice.nativeId);
       if (previous) {
-        if (previous.pncp === null && previous.hash !== notice.row.payloadHash) {
+        if (municipalNoticeNeedsUpdate(previous, notice.row)) {
           updates.set(previous.noticeId, { ...updates.get(previous.noticeId), ...notice.row, id: previous.noticeId });
         }
         if (previous.sourceDate !== notice.sourceDate) {
@@ -199,6 +200,13 @@ async function upsertMunicipalNotices(
     }
     return { inserted: inserted.size, updated: await updateMunicipalNotices(tx, [...updates.values()]) };
   });
+}
+
+export function municipalNoticeNeedsUpdate(
+  previous: { pncp: string | null; hash: string; link: string | null },
+  row: Pick<NewTenderNotice, 'payloadHash' | 'sourceSystemLink'>,
+): boolean {
+  return previous.pncp === null && (previous.hash !== row.payloadHash || previous.link !== (row.sourceSystemLink ?? null));
 }
 
 function scrubSupplierDocument(raw: Record<string, unknown>): Record<string, unknown> {
@@ -336,7 +344,23 @@ export function runMunicipalHistory(
             }));
           }
           if (store && contracts.length > 0) {
-            const remaining = contracts.flatMap(({ row }) => matches?.has(row.pncpControlNumber) ? [] : [row]);
+            const linkedCeContracts = window.source === MunicipalSource.TceCe
+              ? contracts.filter(({ row, officialControlNumber }) => officialControlNumber !== null
+                && matches?.get(row.pncpControlNumber) === officialControlNumber)
+              : [];
+            const linkedStates = linkedCeContracts.length ? await store.writer.readStates(linkedCeContracts.flatMap(({ row, officialControlNumber }) =>
+              [row.pncpControlNumber, officialControlNumber!])) : null;
+            const remaining = contracts.flatMap(({ row, officialControlNumber }) => {
+              if (!matches?.has(row.pncpControlNumber)) return [row];
+              if (!officialControlNumber || !linkedStates?.has(row.pncpControlNumber)) return [];
+              const official = linkedStates.get(officialControlNumber);
+              return [{
+                ...row,
+                amendments: official?.amendments ?? null,
+                amendmentsReference: official?.amendmentsReference ?? null,
+                expiresOn: official?.expiresOn ?? row.expiresOn,
+              }];
+            });
             const result = await store.writer.upsert(remaining);
             if (refresh) await archiveRows([...result.changedKeys].map((key) => rawByKey.get(key)!));
             tally.newCount += result.insertedCount;

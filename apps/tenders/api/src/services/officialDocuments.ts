@@ -9,6 +9,7 @@ import { isTceRsDocumentLink } from '../collector/tceRsSource';
 import { RequestInputError } from '../utils/requestInput';
 import { isFederalDocumentLink } from './federalDocuments';
 import { isPetropolisDocumentLink } from './municipalDocuments';
+import { isNiteroiDocumentLink } from './municipalNoticeDocuments';
 
 export const MAX_OFFICIAL_DOCUMENT_BYTES = 50 * 1024 * 1024;
 export const OFFICIAL_DOCUMENT_TIMEOUT_MS = 45_000;
@@ -30,7 +31,7 @@ export function isOfficialDocumentUrl(raw: string): boolean {
     return !url.search && /^\/api\/v1\/mural\/documentos\/[1-9]\d{0,11}\/download$/.test(url.pathname);
   }
   return isFederalDocumentLink(url) || isPetropolisDocumentLink(url) || isTceRsDocumentLink(url)
-    || tceMaPdfLink(raw) !== null || tcePePdfLink(raw) !== null;
+    || isNiteroiDocumentLink(url) || tceMaPdfLink(raw) !== null || tcePePdfLink(raw) !== null;
 }
 
 export function officialDocumentDownloadId(url: string): string | null {
