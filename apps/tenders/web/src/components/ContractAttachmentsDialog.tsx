@@ -70,7 +70,7 @@ export function ContractAttachmentsDialog({ title, source, onClose }: {
           {source.kind === 'notice' && <NoticeFilesTab noticeId={source.noticeId} sourceLink={source.portalUrl} />}
           {source.kind === 'contract' && <ContractFiles path={source.path} portalUrl={source.portalUrl} />}
           {source.kind === 'portal' && <div className="grid gap-1 text-sm text-slate-600 dark:text-slate-300">
-            <p>Nenhum arquivo disponível para download.</p>
+            <p>A fonte não forneceu uma referência para os anexos deste registro.</p>
             <OfficialPortalLink href={source.portalUrl} />
           </div>}
         </div>

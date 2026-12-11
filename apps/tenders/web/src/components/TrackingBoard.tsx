@@ -1,5 +1,4 @@
 import { useState, type DragEvent } from 'react';
-import { Link } from 'react-router-dom';
 import { useNow } from '../hooks/useNow';
 import { TRACKING_STATUSES, type NoticeListItem, type TrackingStatus } from '../types';
 import { countdownFor } from '../utils/countdown';
@@ -9,7 +8,8 @@ import { formatMoneyValue } from '../utils/money';
 import type { BoardColumns } from '../utils/trackingBoard';
 import { CountdownBadge } from './CountdownBadge';
 import { MoveMenu } from './MoveMenu';
-import { NOTICE_CARD_CONTROLS, NOTICE_CARD_LINK, NoticePlace } from './NoticeCard';
+import { noticePlace } from './NoticeCard';
+import { CARD_ACTION_CONTROLS, ListCardAction } from './ListCard';
 import { sentenceText } from '../utils/sentenceText';
 import type { To } from 'react-router-dom';
 
@@ -67,7 +67,7 @@ function BoardCard({ notice, status, moving, onMove, onDragStart, onDragEnd, det
       }}
       onDragEnd={onDragEnd}
       data-notice-id={notice.id}
-      className={`relative rounded-xl border border-l-4 border-slate-200 bg-white p-3 shadow-sm transition dark:border-slate-700 dark:bg-slate-800 ${NOTICE_CARD_CONTROLS} ${DEADLINE_BORDERS[tone]} ${
+      className={`relative rounded-xl border border-l-4 border-slate-200 bg-white p-3 shadow-sm transition dark:border-slate-700 dark:bg-slate-800 ${CARD_ACTION_CONTROLS} ${DEADLINE_BORDERS[tone]} ${
         moving ? 'opacity-60' : 'cursor-grab active:cursor-grabbing'
       }`}
     >
@@ -75,21 +75,15 @@ function BoardCard({ notice, status, moving, onMove, onDragStart, onDragEnd, det
         <CountdownBadge closesAt={notice.proposalClosesAt} />
         <span className="text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-200">{formatMoneyValue(notice.estimatedTotalValue)}</span>
       </div>
-      <Link
-        to={detailLink}
-        state={detailState}
-        data-notice-link
-        draggable={false}
-        title={notice.procurementObject}
-        className={`mt-1.5 line-clamp-3 text-sm font-semibold leading-snug text-slate-900 hover:text-brand-700 hover:underline dark:text-slate-100 dark:hover:text-brand-300 ${NOTICE_CARD_LINK}`}
-      >
+      <h3 className="mt-1.5 line-clamp-3 text-sm font-semibold leading-snug text-slate-900 dark:text-slate-100" title={notice.procurementObject}>
         {sentenceText(notice.procurementObject)}
-      </Link>
-      <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400"><NoticePlace notice={notice} /></p>
+      </h3>
+      <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">{noticePlace(notice) || 'Órgão não informado'}</p>
       <div className="mt-2 flex items-center justify-between gap-2">
         <span className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{formatIsoDateTime(notice.proposalClosesAt)}</span>
         <MoveMenu current={status} onMove={onMove} noticeLabel={notice.procurementObject.slice(0, 80)} disabled={moving} />
       </div>
+      <ListCardAction action={{ to: detailLink, state: detailState, label: sentenceText(notice.procurementObject) }} draggableCard />
     </article>
   );
 }

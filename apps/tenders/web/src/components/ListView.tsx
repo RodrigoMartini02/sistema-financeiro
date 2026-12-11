@@ -12,6 +12,11 @@ export function useListMode(screen: string, defaultMode: 'cards' | 'table' = 'ca
   return { mode, setMode: (next: 'cards' | 'table') => { localStorage.setItem(key, next); setMode(next); } };
 }
 
+interface RowAction<Item> {
+  label: (item: Item) => string;
+  run: (item: Item) => void;
+}
+
 interface ListColumn<Item> {
   key: string;
   label: string;
@@ -26,7 +31,7 @@ export function CompactTable<Item>({ items, getKey, columns, label, rowAction }:
   getKey: (item: Item) => string | number;
   columns: Array<ListColumn<Item>>;
   label: string;
-  rowAction?: { label: (item: Item) => string; run: (item: Item) => void };
+  rowAction?: RowAction<Item>;
 }) {
   return (
     <div className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
@@ -58,7 +63,7 @@ export function CompactTable<Item>({ items, getKey, columns, label, rowAction }:
   );
 }
 
-export function ListView<Item>({ screen, cards, items, getKey, columns, label, toolbar, cardLabel = 'Cards' }: {
+export function ListView<Item>({ screen, cards, items, getKey, columns, label, toolbar, rowAction, cardLabel = 'Cards' }: {
   screen: string;
   cards: ReactNode;
   items: Item[];
@@ -67,6 +72,7 @@ export function ListView<Item>({ screen, cards, items, getKey, columns, label, t
   label: string;
   cardLabel?: string;
   toolbar?: ReactNode;
+  rowAction?: RowAction<Item>;
 }) {
   const { mode, setMode } = useListMode(screen);
   return (
@@ -83,7 +89,7 @@ export function ListView<Item>({ screen, cards, items, getKey, columns, label, t
         </div>
       ) : <Tabs idPrefix={`${screen}-mode`} label="Visualização" tabs={[{ id: 'cards', label: cardLabel }, { id: 'table', label: 'Tabela' }]} active={mode} onChange={setMode} />}
       <div role={toolbar ? undefined : 'tabpanel'} id={`${screen}-mode-panel-${mode}`} className="min-w-0">
-        {mode === 'cards' ? cards : <CompactTable items={items} getKey={getKey} columns={columns} label={label} />}
+        {mode === 'cards' ? cards : <CompactTable items={items} getKey={getKey} columns={columns} label={label} rowAction={rowAction} />}
       </div>
     </div>
   );

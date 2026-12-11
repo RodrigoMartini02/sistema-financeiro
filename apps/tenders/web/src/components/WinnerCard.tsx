@@ -1,10 +1,8 @@
-import { ExternalLink, FileSearch } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { ExternalLink } from 'lucide-react';
 import type { CnpjWinnerItem } from '../types';
 import { purchaseLabel, resultPeriodLabel } from '../utils/cnpjPage';
 import { formatCnpj } from '../utils/labels';
 import { formatMoneyValue } from '../utils/money';
-import { CnpjLink } from './CnpjLink';
 import { ListCard, ListCardLine } from './ListCard';
 import { Pill } from './Pill';
 
@@ -14,18 +12,23 @@ const actionClass =
 /** Card de uma licitação vencida pelo CNPJ: a compra, o órgão, os itens, o valor e o resultado. */
 export function WinnerCard({ winner }: { winner: CnpjWinnerItem }) {
   const place = [winner.cityName, winner.state].filter(Boolean).join('/');
+  const title = `Licitação ${purchaseLabel(winner.purchaseControlNumber)}`;
+  const action = winner.noticeId !== null
+    ? { label: title, to: `/editais/${winner.noticeId}` }
+    : winner.link ? { label: title, href: winner.link } : undefined;
   return (
     <ListCard
+      action={action}
       badges={
         <>
           <Pill tone="success">Licitação vencida</Pill>
           <Pill>{winner.year}</Pill>
         </>
       }
-      title={`Licitação ${purchaseLabel(winner.purchaseControlNumber)}`}
+      title={title}
       context={
         <ListCardLine>
-          <CnpjLink cnpj={winner.agencyCnpj}>{winner.agencyName ?? `CNPJ ${formatCnpj(winner.agencyCnpj)}`}</CnpjLink>
+          {winner.agencyName ?? `CNPJ ${formatCnpj(winner.agencyCnpj)}`}
           {place ? ` · ${place}` : ''}
         </ListCardLine>
       }
@@ -34,24 +37,12 @@ export function WinnerCard({ winner }: { winner: CnpjWinnerItem }) {
         { label: 'Valor homologado', value: formatMoneyValue(winner.totalValue) },
         { label: 'Resultado', value: resultPeriodLabel(winner.firstResultDate, winner.lastResultDate) },
       ]}
-      footer={
-        winner.noticeId !== null || winner.link ? (
-          <div className="flex flex-wrap gap-2">
-            {winner.noticeId !== null && (
-              <Link to={`/editais/${winner.noticeId}`} className={actionClass}>
-                <FileSearch size={14} aria-hidden="true" />
-                Ver edital
-              </Link>
-            )}
-            {winner.link && (
-              <a href={winner.link} target="_blank" rel="noopener noreferrer" className={actionClass}>
-                <ExternalLink size={14} aria-hidden="true" />
-                Ver compra original
-              </a>
-            )}
-          </div>
-        ) : undefined
-      }
+      footer={winner.noticeId !== null && winner.link ? (
+        <a href={winner.link} target="_blank" rel="noopener noreferrer" className={actionClass}>
+          <ExternalLink size={14} aria-hidden="true" />
+          Ver compra original
+        </a>
+      ) : undefined}
     />
   );
 }

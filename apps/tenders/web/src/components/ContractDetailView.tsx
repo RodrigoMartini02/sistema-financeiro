@@ -4,7 +4,7 @@ import { FileSearch, Paperclip } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { EmptyState } from '@ui/components/EmptyState';
-import { contractFilesPath, fetchContract, fetchCurrentContractAmendments } from '../services/contractsService';
+import { contractFilesPath, contractOriginFilesPath, fetchContract, fetchCurrentContractAmendments } from '../services/contractsService';
 import { fetchNotice } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { isContractStoreUpdating, type TendersApiError } from '../services/tendersApiError';
@@ -158,7 +158,9 @@ function ContractDetailContent({ contract }: { contract: ContractDetail }) {
               const portalUrl = notice.data?.pncpLink ?? notice.data?.sourceSystemLink ?? contract.originPncpLink;
               return (
                 <HistoryCard key={entry.key} title={title} onAttachments={() => openAttachments(title,
-                  noticeId === null ? { kind: 'portal', portalUrl } : { kind: 'notice', noticeId, portalUrl })}>
+                  noticeId === null
+                    ? { kind: 'contract', path: contractOriginFilesPath(key), portalUrl }
+                    : { kind: 'notice', noticeId, portalUrl })}>
                   <HistoryField label={notice.data?.publishedAt || !notice.data?.sourceDate ? 'Publicação' : 'Data na fonte oficial'}>
                     {entry.date ? formatIsoDate(entry.date) : 'Não informada'}
                   </HistoryField>
@@ -185,9 +187,7 @@ function ContractDetailContent({ contract }: { contract: ContractDetail }) {
             const title = 'Contrato original';
             return (
               <HistoryCard key={entry.key} title={title} note={origin.expiryNotice} onAttachments={() => openAttachments(title,
-                contract.origin === 'FEDERAL'
-                  ? { kind: 'portal', portalUrl: origin.documentLink }
-                  : { kind: 'contract', path: contractFilesPath(key), portalUrl: origin.documentLink })}>
+                { kind: 'contract', path: contractFilesPath(key), portalUrl: origin.documentLink })}>
                 <HistoryField label={contract.signedAt || !entry.date ? 'Assinatura' : contract.publishedAt ? 'Publicação' : 'Data na fonte oficial'}>
                   {entry.date ? formatIsoDate(entry.date) : 'Não informada'}
                 </HistoryField>

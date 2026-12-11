@@ -86,8 +86,9 @@ export function TrackingScreen() {
     content = board;
   } else {
     content = <ListView screen="pipeline" cardLabel="Kanban" label={TRACKING_PAGE_TITLE} items={allNotices} getKey={(notice) => notice.id}
+      rowAction={{ label: (notice) => sentenceText(notice.procurementObject), run: (notice) => navigate(detailLink(notice.id), { state: detailState }) }}
       columns={[
-        { key: 'object', label: 'Edital', render: (notice: NoticeListItem) => <Link to={detailLink(notice.id)} state={detailState} className="font-semibold hover:underline">{sentenceText(notice.procurementObject)}</Link> },
+        { key: 'object', label: 'Edital', render: (notice: NoticeListItem) => <span>{sentenceText(notice.procurementObject)}</span> },
         { key: 'agency', label: 'Órgão / UF', render: (notice) => [notice.agencyName, notice.state].filter(Boolean).join(' · ') },
         { key: 'deadline', label: 'Prazo', render: (notice) => formatIsoDateTime(notice.proposalClosesAt) },
         { key: 'value', label: 'Valor', render: (notice) => formatMoneyValue(notice.estimatedTotalValue) },

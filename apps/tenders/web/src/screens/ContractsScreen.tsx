@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Loader2, SearchX, SlidersHorizontal } from 'lucide-react';
-import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
 import { EmptyState } from '@ui/components/EmptyState';
@@ -196,8 +196,9 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
       detailLinkState={CONTRACT_DRAWER_STATE} />;
     content = supplierCnpj ? (
       <ListView screen="concorrente-contratos" label="Contratos" items={items} getKey={contractListKey}
+        rowAction={{ label: (contract) => sentenceText(contract.contractObject), run: (contract) => navigate(detailLinkFor(contract.pncpControlNumber), { state: CONTRACT_DRAWER_STATE }) }}
         columns={[
-          { key: 'object', label: 'Objeto', render: (contract) => <Link to={detailLinkFor(contract.pncpControlNumber)} state={CONTRACT_DRAWER_STATE} className="line-clamp-2 font-semibold hover:underline">{sentenceText(contract.contractObject)}</Link> },
+          { key: 'object', label: 'Objeto', render: (contract) => <span className="line-clamp-2">{sentenceText(contract.contractObject)}</span> },
           { key: 'agency', label: 'Órgão / UF', render: (contract) => [contract.agencyName, contract.state].filter(Boolean).join(' · ') },
           { key: 'expiry', label: 'Vencimento', render: (contract) => contract.expiresOn?.split('-').reverse().join('/') ?? '—', onSort: () => applyState(withContractFilters(state, { sort: 'expiryAsc' })), sort: state.sort === 'expiryAsc' ? 'ascending' : undefined },
           { key: 'value', label: 'Valor', render: (contract) => formatMoneyValue(contract.globalValue), onSort: () => applyState(withContractFilters(state, { sort: state.sort === 'valueDesc' ? 'valueAsc' : 'valueDesc' })), sort: state.sort === 'valueDesc' ? 'descending' : state.sort === 'valueAsc' ? 'ascending' : undefined },

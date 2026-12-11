@@ -1,5 +1,4 @@
-import { CalendarClock, Copy, Pencil, Trash2 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Copy, Pencil, Trash2 } from 'lucide-react';
 import { KebabMenu } from '@ui/components/KebabMenu';
 import { ToggleRow } from '@ui/components/form';
 import type { DomainLookups } from '../hooks/useDomainLists';
@@ -37,6 +36,7 @@ export function ContractSearchCard({ search, lookups, onEdit, onDuplicate, onDel
 
   return (
     <ListCard
+      action={{ to: resultsLink, label: `Ver contratos de ${search.name}` }}
       muted={!active}
       title={
         <>
@@ -77,15 +77,6 @@ export function ContractSearchCard({ search, lookups, onEdit, onDuplicate, onDel
       ]}
       footer={
         <div className="grid grid-cols-1 gap-3">
-          <div className="flex flex-wrap gap-2">
-            <Link
-              to={resultsLink}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3 text-xs font-semibold text-brand-700 transition hover:bg-brand-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-200 dark:hover:bg-brand-500/20"
-            >
-              <CalendarClock size={14} aria-hidden="true" />
-              Ver contratos
-            </Link>
-          </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <ToggleRow
               label="Ativa"

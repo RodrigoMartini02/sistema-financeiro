@@ -1,12 +1,10 @@
 import type { ContractDetail } from '../types';
 
 // O que o detalhe do contrato mostra a mais ou a menos conforme a origem (plano .plans/licitacoes-contratos-federais.md).
-// O contrato federal vem do sistema de contratos do governo federal: não tem página pública do documento, não informa
-// aditivos, e o vencimento dele pode estar sem o último aditivo. A regra fica aqui, num lugar só, para a tela só
-// escolher o que mostrar.
+// O vencimento federal pode estar sem o último aditivo mesmo quando o documento já foi publicado.
 
 export const FEDERAL_EXPIRY_NOTICE = 'O vencimento vem do sistema de contratos do governo federal e pode não incluir aditivos recentes.';
-export const FEDERAL_AMENDMENTS_NOTICE = 'O sistema de contratos do governo federal não informa aditivos nem rescisões deste contrato.';
+export const FEDERAL_AMENDMENTS_NOTICE = 'Os documentos publicados de aditivos e rescisões ficam nos anexos do contrato.';
 
 export interface ContractOriginView {
   /** Endereço do documento original; sem ele, a tela não mostra o botão. */

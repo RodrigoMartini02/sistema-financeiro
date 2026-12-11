@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
-import { Bell, BellOff, MoreVertical, Plus, Radar } from 'lucide-react';
+import { Bell, BellOff, MoreVertical, Plus, Radar, Search, X } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Drawer } from '@ui/components/drawer';
 import { EmptyState } from '@ui/components/EmptyState';
@@ -28,6 +28,30 @@ import { cnpjFromSearchText } from '../utils/cnpj';
 
 type SortKey = 'name' | 'total' | 'active' | 'last30Days' | 'expiring90Days' | 'activeValue' | 'lastPublishedAt';
 const number = (value: number | undefined) => value === undefined ? '—' : value.toLocaleString('pt-BR');
+const CONTRACT_SEARCH_PARAM = 'buscarContratos';
+
+function CompetitorContractSearch({ term, onSearch }: { term: string; onSearch: (term: string) => void }) {
+  const [value, setValue] = useState(term);
+  return (
+    <form role="search" aria-label="Contratos da empresa" className="flex w-full max-w-sm items-center gap-1"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const text = value.trim();
+        setValue(text);
+        onSearch(text);
+      }}>
+      <input type="search" aria-label="Buscar contratos da empresa" placeholder="Cliente, contrato, edital ou processo"
+        value={value} onChange={(event) => setValue(event.target.value)} maxLength={120}
+        className="h-9 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:border-slate-600 dark:bg-slate-800" />
+      {(value || term) && <Button type="button" size="sm" variant="secondary" aria-label="Limpar busca"
+        icon={<X size={16} aria-hidden="true" />} onClick={() => {
+          setValue('');
+          onSearch('');
+        }} />}
+      <Button type="submit" size="sm" variant="secondary" aria-label="Buscar" icon={<Search size={16} aria-hidden="true" />} />
+    </form>
+  );
+}
 
 function CompetitorContracts({ competitor, summary, sphere }: {
   competitor: Competitor;
@@ -35,16 +59,27 @@ function CompetitorContracts({ competitor, summary, sphere }: {
   sphere: CatalogSphere;
 }) {
   const { state } = useLocation();
+  const [urlParams, setUrlParams] = useSearchParams();
+  const term = urlParams.get(CONTRACT_SEARCH_PARAM) ?? '';
   const params = new URLSearchParams({
     supplierCnpj: competitor.cnpj,
     includeClosed: 'true',
     sort: 'publishedDesc',
   });
+  if (term) params.set('supplierSearch', term);
   const query = queryWithCatalogSphere(params.toString(), sphere);
   const { result, data, showingLastResult, page, perPage, hasNext, changePaging } = useSearchListPage(
     query, tendersQueryKeys.contractList, fetchContracts,
   );
   const retry = () => void result.refetch();
+  function search(value: string) {
+    if (value === term) return;
+    const next = new URLSearchParams(urlParams);
+    if (value) next.set(CONTRACT_SEARCH_PARAM, value);
+    else next.delete(CONTRACT_SEARCH_PARAM);
+    setListPaging(next, { page: 1, perPage });
+    setUrlParams(next, { replace: true, state });
+  }
   const metrics = [
     ['Contratos', number(summary?.total)],
     ['Vigentes', number(summary?.active)],
@@ -53,7 +88,10 @@ function CompetitorContracts({ competitor, summary, sphere }: {
   ];
   return (
     <div className="grid gap-4">
-      <div><h2 className="text-lg font-bold">{competitorTitle(competitor, summary)}</h2><p>{formatCnpj(competitor.cnpj)}</p></div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><h2 className="text-lg font-medium">{competitorTitle(competitor, summary)}</h2><p>{formatCnpj(competitor.cnpj)}</p></div>
+        <CompetitorContractSearch term={term} onSearch={search} />
+      </div>
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {metrics.map(([label, value]) => <div key={label} className="rounded-lg border border-slate-200 p-2 dark:border-slate-700">
           <dt className="text-xs">{label}</dt><dd className="font-semibold tabular-nums">{value}</dd>
@@ -66,7 +104,9 @@ function CompetitorContracts({ competitor, summary, sphere }: {
           <>
             {data.items.length ? <ContractCardList items={data.items} todayIso={getBrasiliaTodayIso()} detailLinkFor={contractPath} />
               : <p className="text-sm text-slate-600 dark:text-slate-300">
-                {page > 1 ? 'Esta página está vazia.' : 'Nenhum contrato encontrado para esta empresa na esfera selecionada.'}
+                {page > 1 ? 'Esta página está vazia.' : term
+                  ? 'Nenhum contrato corresponde à busca.'
+                  : 'Nenhum contrato encontrado para esta empresa na esfera selecionada.'}
               </p>}
             {(data.items.length > 0 || page > 1) && <ListPagination page={page} perPage={perPage} hasNext={hasNext}
               pending={result.isPlaceholderData} onChange={(paging) => changePaging(paging, { replace: true, state })} />}
@@ -115,6 +155,7 @@ export function CompetitorsScreen() {
   const openCompetitor = ({ cnpj }: Competitor) => {
     const next = new URLSearchParams(params);
     next.set('cnpj', cnpj);
+    next.delete(CONTRACT_SEARCH_PARAM);
     setListPaging(next, { page: 1, perPage: DEFAULT_LIST_PAGE_SIZE });
     setParams(next, { state: { competitorDrawer: true } });
   };
@@ -161,6 +202,7 @@ export function CompetitorsScreen() {
           }
           const next = new URLSearchParams(params);
           next.delete('cnpj');
+          next.delete(CONTRACT_SEARCH_PARAM);
           setListPaging(next, { page: 1, perPage: DEFAULT_LIST_PAGE_SIZE });
           setParams(next, { replace: true });
         }}>

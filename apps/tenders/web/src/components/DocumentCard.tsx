@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ExternalLink, FileText, Pencil, Trash2 } from 'lucide-react';
+import { ChevronDown, ExternalLink, Pencil, Trash2 } from 'lucide-react';
 import { KebabMenu } from '@ui/components/KebabMenu';
 import type { DocumentTypeInfo, VaultDocument } from '../types';
 import { formatIsoDate } from '../utils/dates';
@@ -13,7 +13,7 @@ import {
   findDocumentTypeInfo,
   type DocumentEntry,
 } from '../utils/vault';
-import { ListCard, ListCardLine } from './ListCard';
+import { CARD_ACTION_CONTROLS, ListCard, ListCardAction, ListCardLine } from './ListCard';
 import { Pill } from './Pill';
 
 // Um documento do cofre na tela: o cartão do vigente (com os anteriores recolhidos) e a linha compacta, que serve ao histórico
@@ -21,8 +21,6 @@ import { Pill } from './Pill';
 
 const LINK_BUTTON =
   'inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50';
-const LINK_PRIMARY =
-  'border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-200 dark:hover:bg-brand-500/20';
 const LINK_NEUTRAL =
   'border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:text-brand-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:text-brand-300';
 const ROW_ICON_BUTTON =
@@ -57,7 +55,7 @@ function contextLines(document: VaultDocument, types: readonly DocumentTypeInfo[
   return lines;
 }
 
-/** Linha compacta de um documento: o título, a situação e as ações (abrir, editar, excluir). */
+/** Linha compacta de um documento, clicável quando o arquivo pode ser aberto. */
 export function DocumentRow({
   document,
   types,
@@ -76,8 +74,9 @@ export function DocumentRow({
   const title = showTypeName ? documentTitle(document, types) : documentExpiryText(document);
   const details = showTypeName ? contextLines(document, types) : contextLines(document, types).slice(1);
   const opening = actions.openingId === document.id;
+  const canOpen = actions.storageAvailable && !opening;
   return (
-    <div className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-900/40">
+    <div className={`relative z-10 flex flex-wrap items-start justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-900/40 ${canOpen ? CARD_ACTION_CONTROLS : ''}`}>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           {previous && <Pill tone="muted">Anterior</Pill>}
@@ -87,16 +86,7 @@ export function DocumentRow({
         <p className="mt-0.5 break-words text-[11.5px] text-slate-500 dark:text-slate-400">{details.join(' · ')}</p>
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        <button
-          type="button"
-          onClick={() => actions.onOpen(document)}
-          disabled={!actions.storageAvailable || opening}
-          aria-label={`Abrir ${document.fileName}`}
-          title={actions.storageAvailable ? 'Abrir o arquivo' : 'Abrir arquivos está indisponível agora'}
-          className={ROW_ICON_BUTTON}
-        >
-          <FileText size={15} aria-hidden="true" />
-        </button>
+        {opening && <span role="status" className="text-xs text-slate-500">Abrindo…</span>}
         <button type="button" onClick={() => actions.onEdit(document)} aria-label={`Editar ${document.fileName}`} title="Editar" className={ROW_ICON_BUTTON}>
           <Pencil size={15} aria-hidden="true" />
         </button>
@@ -110,6 +100,7 @@ export function DocumentRow({
           <Trash2 size={15} aria-hidden="true" />
         </button>
       </div>
+      {canOpen && <ListCardAction action={{ label: `Abrir ${document.fileName}`, onClick: () => actions.onOpen(document) }} />}
     </div>
   );
 }
@@ -130,6 +121,9 @@ export function DocumentCard({ entry, types, actions }: DocumentCardProps) {
 
   return (
     <ListCard
+      action={actions.storageAvailable && !opening
+        ? { label: `Abrir ${documentTitle(document, types)}`, onClick: () => actions.onOpen(document) }
+        : undefined}
       badges={<DocumentStatusPill document={document} />}
       topAction={
         <KebabMenu
@@ -148,16 +142,7 @@ export function DocumentCard({ entry, types, actions }: DocumentCardProps) {
       footer={
         <div className="grid grid-cols-1 gap-3">
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => actions.onOpen(document)}
-              disabled={!actions.storageAvailable || opening}
-              title={actions.storageAvailable ? undefined : 'Abrir arquivos está indisponível agora'}
-              className={`${LINK_BUTTON} ${LINK_PRIMARY}`}
-            >
-              <FileText size={14} aria-hidden="true" />
-              {opening ? 'Abrindo…' : 'Abrir'}
-            </button>
+            {opening && <span role="status" className="text-xs text-slate-500">Abrindo…</span>}
             {type?.issuerUrl && (
               <a href={type.issuerUrl} target="_blank" rel="noopener noreferrer" className={`${LINK_BUTTON} ${LINK_NEUTRAL}`}>
                 <ExternalLink size={14} aria-hidden="true" />

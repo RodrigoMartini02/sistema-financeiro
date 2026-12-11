@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link, type To } from 'react-router-dom';
 
 // O cartão-base das listas do módulo (plano .plans/licitacoes-lista-infinita.md): editais, contratos, licitações
 // vencidas, buscas salvas e execuções da coleta usam a mesma casca, e cada tela só preenche os encaixes:
@@ -9,13 +10,32 @@ export interface ListCardMetric {
   value: ReactNode;
 }
 
+type CardAction = { label: string } & (
+  { to: To; state?: unknown } | { href: string } | { onClick: () => void }
+);
+
+export const CARD_ACTION_CONTROLS =
+  '[&_:is(a,button,select,input,label,summary):not([data-card-action])]:relative [&_:is(a,button,select,input,label,summary):not([data-card-action])]:z-10';
+
+export function ListCardAction({ action, draggableCard = false }: { action: CardAction; draggableCard?: boolean }) {
+  const props = {
+    'aria-label': action.label,
+    'data-card-action': '',
+    className: `absolute inset-0 rounded-[inherit] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600 ${draggableCard ? 'cursor-[inherit]' : 'cursor-pointer'}`,
+  };
+  if ('to' in action) return <Link {...props} to={action.to} state={action.state} draggable={false} />;
+  if ('href' in action) return <a {...props} href={action.href} target="_blank" rel="noopener noreferrer" />;
+  return <button {...props} type="button" onClick={action.onClick} />;
+}
+
 interface ListCardProps {
   className?: string;
+  action?: CardAction;
   /** Selos, à esquerda do topo. Sem selos, a ação do topo fica ao lado do título. */
   badges?: ReactNode;
   /** Ação do canto (coração, menu de três pontos). */
   topAction?: ReactNode;
-  /** O título (normalmente o link do item); a casca cuida do tamanho e da cor. */
+  /** Título exibido como texto. */
   title: ReactNode;
   /** Linhas de contexto abaixo do título: `ListCardLine`, uma por linha. */
   context?: ReactNode;
@@ -40,7 +60,7 @@ export function ListCardLine({ children, lines = 1 }: { children: ReactNode; lin
   return <p className={LINE_CLASSES[lines]}>{children}</p>;
 }
 
-export function ListCard({ badges, topAction, title, context, metrics, footer, muted = false, className = '' }: ListCardProps) {
+export function ListCard({ action, badges, topAction, title, context, metrics, footer, muted = false, className = '' }: ListCardProps) {
   const hasBadges = badges !== undefined && badges !== null && badges !== false;
   const border = muted
     ? 'border-dashed border-slate-300 dark:border-slate-600'
@@ -48,7 +68,7 @@ export function ListCard({ badges, topAction, title, context, metrics, footer, m
   const titleClass = 'min-w-0 text-sm font-semibold leading-snug text-slate-900 dark:text-slate-100';
 
   return (
-    <article className={`relative rounded-2xl border bg-white p-4 shadow-sm transition dark:bg-slate-800 ${border} ${className}`}>
+    <article className={`relative rounded-2xl border bg-white p-4 shadow-sm transition dark:bg-slate-800 ${border} ${action ? CARD_ACTION_CONTROLS : ''} ${className}`}>
       {hasBadges && (
         <div className="flex items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">{badges}</div>
@@ -79,6 +99,7 @@ export function ListCard({ badges, topAction, title, context, metrics, footer, m
       )}
 
       {footer && <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-700">{footer}</div>}
+      {action && <ListCardAction action={action} />}
     </article>
   );
 }

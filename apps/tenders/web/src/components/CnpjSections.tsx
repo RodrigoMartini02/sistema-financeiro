@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import type { CnpjPartner, CnpjWinnersYear } from '../types';
 import { formatCnpj } from '../utils/labels';
 import { formatMoneyValue } from '../utils/money';
-import { CnpjLink } from './CnpjLink';
+import { cnpjLinkPath } from '../utils/cnpj';
+import { ListCardAction } from './ListCard';
 
 // Peças da página do CNPJ: os indicadores, os valores por ano, o ranking de parceiros e o cabeçalho de cada seção.
 
@@ -94,20 +95,25 @@ export function WinnersByYear({ years }: { years: CnpjWinnersYear[] }) {
 export function PartnerRanking({ partners, label }: { partners: CnpjPartner[]; label: string }) {
   return (
     <ol aria-label={label} className="grid grid-cols-1 divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white shadow-sm dark:divide-slate-700/60 dark:border-slate-700 dark:bg-slate-800">
-      {partners.map((partner, index) => (
-        <li key={partner.cnpj} className="flex items-center gap-3 px-4 py-2.5">
-          <span className="w-5 shrink-0 text-xs font-bold tabular-nums text-slate-400 dark:text-slate-500">{index + 1}</span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">
-              <CnpjLink cnpj={partner.cnpj}>{partner.name ?? formatCnpj(partner.cnpj)}</CnpjLink>
-            </p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              CNPJ {formatCnpj(partner.cnpj)} · {partner.contracts.toLocaleString('pt-BR')} {partner.contracts === 1 ? 'contrato' : 'contratos'}
-            </p>
-          </div>
-          <p className="shrink-0 text-sm font-semibold text-slate-800 dark:text-slate-100">{formatMoneyValue(partner.totalValue)}</p>
-        </li>
-      ))}
+      {partners.map((partner, index) => {
+        const to = cnpjLinkPath(partner.cnpj);
+        const name = partner.name ?? formatCnpj(partner.cnpj);
+        return (
+          <li key={partner.cnpj} className="relative flex items-center gap-3 px-4 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-700/50">
+            <span className="w-5 shrink-0 text-xs font-bold tabular-nums text-slate-400 dark:text-slate-500">{index + 1}</span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">
+                {name}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                CNPJ {formatCnpj(partner.cnpj)} · {partner.contracts.toLocaleString('pt-BR')} {partner.contracts === 1 ? 'contrato' : 'contratos'}
+              </p>
+            </div>
+            <p className="shrink-0 text-sm font-semibold text-slate-800 dark:text-slate-100">{formatMoneyValue(partner.totalValue)}</p>
+            {to && <ListCardAction action={{ to, label: name }} />}
+          </li>
+        );
+      })}
     </ol>
   );
 }

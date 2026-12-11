@@ -5,6 +5,7 @@ import { fetchTenderDownload } from '../services/tendersApi';
 import { TendersApiError } from '../services/tendersApiError';
 import type { TenderDocument } from '../types';
 import { formatIsoDate } from '../utils/dates';
+import { CARD_ACTION_CONTROLS, ListCardAction } from './ListCard';
 
 export function OfficialPortalLink({ href }: { href: string | null | undefined }) {
   if (!href || !/^https?:\/\//i.test(href)) return null;
@@ -67,18 +68,12 @@ export function TenderDocumentList({ files, path, portalUrl, directLinks = false
         const details = [file.typeName !== title ? file.typeName : null, file.publishedAt ? formatIsoDate(file.publishedAt) : null].filter(Boolean);
         const directUrl = directLinks && file.downloadId && file.url?.startsWith('https://') ? file.url : undefined;
         return (
-          <li key={file.downloadId ?? file.sequence} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+          <li key={file.downloadId ?? file.sequence}
+            className={`relative flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 ${directUrl ? CARD_ACTION_CONTROLS : ''}`}>
             <div className="flex min-w-0 flex-1 items-start gap-2">
               <FileText size={16} className="mt-0.5 shrink-0 text-slate-400" aria-hidden="true" />
               <div className="min-w-0">
-                <p className="break-words text-sm font-semibold text-slate-800 dark:text-slate-100">
-                  {directUrl ? (
-                    <a href={directUrl} target="_blank" rel="noopener noreferrer"
-                      className="text-brand-700 underline underline-offset-2 dark:text-brand-300">
-                      {title}
-                    </a>
-                  ) : title}
-                </p>
+                <p className="break-words text-sm font-medium text-slate-800 dark:text-slate-100">{title}</p>
                 {details.length > 0 && <p className="text-xs text-slate-500 dark:text-slate-400">{details.join(' · ')}</p>}
               </div>
             </div>
@@ -88,6 +83,7 @@ export function TenderDocumentList({ files, path, portalUrl, directLinks = false
                   <span>Download indisponível</span>
                   <OfficialPortalLink href={portalUrl} />
                 </div>}
+            {directUrl && <ListCardAction action={{ href: directUrl, label: `Abrir ${title}` }} />}
           </li>
         );
       })}

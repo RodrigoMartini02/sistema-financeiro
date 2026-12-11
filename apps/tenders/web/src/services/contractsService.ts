@@ -23,6 +23,10 @@ export function contractFilesPath(key: string, term?: number): string {
   return `/contracts/${encodeURIComponent(key)}${context}/files`;
 }
 
+export function contractOriginFilesPath(key: string): string {
+  return `/contracts/${encodeURIComponent(key)}/origin-notice/files`;
+}
+
 export function fetchContractFiles(path: string): Promise<TenderDocument[]> {
   return tendersRequest<TenderDocument[]>(path);
 }
