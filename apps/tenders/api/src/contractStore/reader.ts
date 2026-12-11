@@ -3,10 +3,12 @@ import type { DuckDBConnection, DuckDBInstance } from '@duckdb/node-api';
 import type { CollectorLogger } from '../collector/logger';
 import type { CollectorResourceBudget } from '../collector/resourceBudget';
 import type { ObjectStorage } from '../objectStorage';
+import { isCnpjFormat } from '../cnpj';
 import { openDuckDb, parquetSource } from './duckdb';
 import { CONTRACT_DATASETS, STORE_DATASETS, columnDefinitions, columnList, type StoreDataset } from './layout';
-import { downloadManifestFiles, localPath, removeUnusedLocalFiles } from './localCopy';
-import { datasetFiles, readManifest, type StoreManifest } from './manifest';
+import { downloadManifestFiles, localFileExists, localPath, removeUnusedLocalFiles } from './localCopy';
+import { datasetFiles, readManifest, type ManifestFile, type StoreManifest } from './manifest';
+import { contractFilesForSuppliers, supplierFilesFor } from './supplierFiles';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { CatalogSphere } from '../config/coverage';
 import { initialPageRowCounts, type ContractListRow } from './initialPage';
@@ -87,9 +89,22 @@ export interface ContractStoreStatus {
 
 /** O que as buscas e os avisos usam do armazém: consultar, e saber se já há cópia pronta. */
 export type ContractStoreAccess = Pick<ContractStoreReader, 'query' | 'status'> &
-  Partial<Pick<ContractStoreReader, 'readInitialPage'>>;
+  Partial<Pick<ContractStoreReader, 'readInitialPage' | 'querySupplier'>>;
 
 type ListOperation = 'page' | 'total' | 'full' | 'expiry';
+
+/** Mantém as consultas compatíveis com leitores que só oferecem as visões completas. */
+export function querySupplierContracts<T>(
+  store: ContractStoreAccess,
+  cnpjs: readonly string[],
+  run: (connection: DuckDBConnection, source?: string) => Promise<T>,
+  measure?: MeasureRead,
+  operation?: ListOperation,
+): Promise<T> {
+  return cnpjs.length && store.querySupplier
+    ? store.querySupplier(cnpjs, run, measure, operation)
+    : store.query((connection) => run(connection), measure, operation);
+}
 
 interface Waiter {
   resolve: (connection: DuckDBConnection) => void;
@@ -110,6 +125,7 @@ export class ContractStoreReader {
   private refreshFailed = false;
   private readonly idle: DuckDBConnection[];
   private readonly waiters: Waiter[] = [];
+  private readonly downloading = new Map<string, Promise<void>>();
 
   private constructor(
     private readonly options: ContractStoreReaderOptions,
@@ -196,21 +212,101 @@ export class ContractStoreReader {
     if (!this.ready) {
       throw new ContractStoreUnavailableError();
     }
+    return this.runQuery(run, measure, operation);
+  }
+
+  /** Lê apenas os arquivos que podem conter os contratos dos fornecedores consultados. */
+  async querySupplier<T>(
+    cnpjs: readonly string[],
+    run: (connection: DuckDBConnection, source?: string) => Promise<T>,
+    measure: MeasureRead = untimedRead,
+    operation?: ListOperation,
+  ): Promise<T> {
+    if (!cnpjs.length || !cnpjs.every(isCnpjFormat) || !this.datasets.includes('fornecedor') ||
+      !this.datasets.includes('contratos') || this.options.resourceBudget) {
+      return this.query((connection) => run(connection), measure, operation);
+    }
+    if (!this.ready && !this.incomingManifest && this.readingManifest) {
+      await Promise.race([this.readingManifest.catch(() => null), delay(INITIAL_PAGE_WAIT_MS, undefined, { ref: false })]);
+    }
+    if (!this.ready && !this.incomingManifest) throw new ContractStoreUnavailableError();
+
+    return this.runQuery(async (connection, signal) => {
+      // Captura a revisão com a conexão já reservada. A limpeza aguarda leitores ativos.
+      const manifest = this.manifest ?? this.incomingManifest;
+      const suppliers = manifest && supplierFilesFor(manifest, cnpjs);
+      if (!manifest || !suppliers) {
+        if (!this.ready) throw new ContractStoreUnavailableError();
+        return run(connection);
+      }
+      const supplierPaths = await measure('supplier_files', () => this.ensureLocalFiles(suppliers, signal));
+      const contracts = await measure('supplier_scope', () => contractFilesForSuppliers(connection, manifest, cnpjs, supplierPaths));
+      const contractPaths = await measure('contract_files', () => this.ensureLocalFiles(contracts, signal));
+      return run(connection, parquetSource(contractPaths, 'vazio_contratos'));
+    }, measure, operation);
+  }
+
+  private async ensureLocalFiles(files: readonly ManifestFile[], signal: AbortSignal): Promise<string[]> {
+    const paths: string[] = [];
+    signal.throwIfAborted();
+    let onTimeout = () => {};
+    const timedOut = new Promise<never>((_resolve, reject) => {
+      onTimeout = () => reject(signal.reason);
+      signal.addEventListener('abort', onTimeout, { once: true });
+    });
+    try {
+      for (const file of files) {
+        signal.throwIfAborted();
+        const path = localPath(this.options.directory, file.path);
+        try {
+          // A cópia pode ser compartilhada com a atualização em segundo plano.
+          await Promise.race([this.downloadFile(file, path), timedOut]);
+        } catch (error) {
+          signal.throwIfAborted();
+          this.options.logger.warn('Arquivo do acervo por fornecedor indisponível', { error });
+          throw new ContractStoreUnavailableError();
+        }
+        paths.push(path);
+      }
+      signal.throwIfAborted();
+      return paths;
+    } finally {
+      signal.removeEventListener('abort', onTimeout);
+    }
+  }
+
+  private downloadFile = (file: ManifestFile, path: string): Promise<void> => {
+    const running = this.downloading.get(path);
+    if (running) return running;
+    const download = (async () => {
+      if (!(await localFileExists(path))) await this.options.storage.downloadToFile(file.path, path);
+    })().finally(() => this.downloading.delete(path));
+    this.downloading.set(path, download);
+    return download;
+  };
+
+  private async runQuery<T>(
+    run: (connection: DuckDBConnection, signal: AbortSignal) => Promise<T>,
+    measure: MeasureRead,
+    operation?: ListOperation,
+  ): Promise<T> {
     const timeoutMs = this.options.queryTimeoutMs ?? DEFAULT_QUERY_TIMEOUT_MS;
     const startedAt = Date.now();
     const connection = await measure('duckdb_queue', () => this.acquire(timeoutMs));
     const acquiredAt = Date.now();
     this.activeQueries += 1;
-    let timedOut = false;
+    const deadline = new AbortController();
     const timer = setTimeout(() => {
-      timedOut = true;
+      deadline.abort(new ContractStoreTimeoutError());
       connection.interrupt();
     }, Math.max(1, timeoutMs - (Date.now() - startedAt)));
     try {
-      return await measure('duckdb', () => run(connection));
+      const result = await measure('duckdb', () => run(connection, deadline.signal));
+      deadline.signal.throwIfAborted();
+      return result;
     } catch (error) {
-      if (timedOut) {
-        throw new ContractStoreTimeoutError();
+      if (deadline.signal.aborted) {
+        throw deadline.signal.reason;
       }
       throw error;
     } finally {
@@ -220,7 +316,8 @@ export class ContractStoreReader {
           operation,
           queueMs: acquiredAt - startedAt,
           queryMs: finishedAt - acquiredAt,
-          timedOut,
+          timedOut: deadline.signal.aborted,
+          rssMb: Math.round(process.memoryUsage.rss() / 1024 / 1024),
         });
       }
       clearTimeout(timer);
@@ -271,7 +368,8 @@ export class ContractStoreReader {
         }
         let downloaded: number;
         try {
-          downloaded = await downloadManifestFiles(this.options.storage, next, this.options.directory, this.datasets, this.options.resourceBudget);
+          downloaded = await downloadManifestFiles(this.options.storage, next, this.options.directory, this.datasets,
+            this.options.resourceBudget, this.downloadFile);
           if (this.options.resourceBudget) {
             const available = await this.options.resourceBudget.availableTempBytes();
             await this.admin.run(`SET max_temp_directory_size = '${Math.max(1, available)}B'`);
@@ -343,7 +441,7 @@ export class ContractStoreReader {
   private async removeOldFiles(): Promise<void> {
     // Uma consulta pode atravessar mais de duas trocas. Só limpar sem leitores
     // ativos; as novas consultas usam a versão corrente, que continua protegida.
-    if (this.activeQueries > 0) {
+    if (this.activeQueries > 0 || this.downloading.size > 0) {
       return;
     }
     try {

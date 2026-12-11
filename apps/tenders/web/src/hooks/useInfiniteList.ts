@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react';
-import { keepPreviousData, useInfiniteQuery, type QueryKey } from '@tanstack/react-query';
-import { isContractStoreUpdating, type TendersApiError } from '../services/tendersApiError';
+import { useInfiniteQuery, type QueryKey } from '@tanstack/react-query';
+import { getUser, selectedTenderAccount } from '../services/session';
+import { isContractStoreUpdating, isTransientTenderReadError, tenderForegroundRetry, type TendersApiError } from '../services/tendersApiError';
 import type { Paginated } from '../types';
 import { flattenPages, nextPageNumber, type InfiniteListData } from '../utils/infiniteList';
 
@@ -13,7 +14,7 @@ const STORE_UPDATING_RETRY_MS = 15_000;
 interface UseInfiniteListOptions<Item, Page extends Paginated<Item>> {
   queryKey: QueryKey;
   enabled?: boolean;
-  fetchPage: (page: number) => Promise<Page>;
+  fetchPage: (page: number, signal: AbortSignal) => Promise<Page>;
   /** Identifica o item na lista; função fixa (de fora do componente), para a lista não ser refeita a cada render. */
   getKey: (item: Item) => string | number;
   /** Lista de contratos: tenta de novo sozinha enquanto o armazém está sendo atualizado e a primeira página não chegou. */
@@ -30,10 +31,9 @@ export interface InfiniteList<Item, Page extends Paginated<Item>> {
   /** Sem nenhuma página ainda (a primeira carga). */
   isPending: boolean;
   isFetching: boolean;
-  /** Mostrando a lista da busca anterior enquanto a nova chega. */
-  isPlaceholderData: boolean;
   /** Falha ao carregar a lista (não vale para a falha de uma página seguinte). */
   error: TendersApiError | null;
+  refreshError: TendersApiError | null;
   /** Falha ao carregar uma página seguinte: a lista que já chegou fica. */
   nextPageError: TendersApiError | null;
   hasNextPage: boolean;
@@ -50,19 +50,19 @@ export function useInfiniteList<Item, Page extends Paginated<Item>>({
   retryWhileStoreUpdating = false,
 }: UseInfiniteListOptions<Item, Page>): InfiniteList<Item, Page> {
   const query = useInfiniteQuery<Page, TendersApiError, InfiniteListData<Page>, QueryKey, number>({
-    queryKey,
+    queryKey: [...queryKey, selectedTenderAccount(), getUser()?.id ?? null],
     enabled,
-    queryFn: ({ pageParam }) => fetchPage(pageParam),
+    queryFn: ({ pageParam, signal }) => fetchPage(pageParam, signal),
     initialPageParam: 1,
-    getNextPageParam: (lastPage) => nextPageNumber(lastPage),
-    // Ao trocar a busca, a lista antiga fica (esmaecida) até a primeira página nova chegar.
-    placeholderData: keepPreviousData,
+    getNextPageParam: (lastPage) => lastPage.items.length ? nextPageNumber(lastPage) : undefined,
+    ...tenderForegroundRetry,
     refetchInterval: retryWhileStoreUpdating
       ? (current) => (current.state.data === undefined && isContractStoreUpdating(current.state.error) ? STORE_UPDATING_RETRY_MS : false)
       : false,
   });
 
-  const pages = query.data?.pages;
+  const retained = query.isError && query.data !== undefined && isTransientTenderReadError(query.error);
+  const pages = query.isError && !retained ? undefined : query.data?.pages;
   const items = useMemo(() => (pages ? flattenPages<Item>(pages, getKey) : []), [pages, getKey]);
   const { fetchNextPage, refetch } = query;
   const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
@@ -74,10 +74,10 @@ export function useInfiniteList<Item, Page extends Paginated<Item>>({
     firstPage: pages?.[0],
     isPending: query.isPending,
     isFetching: query.isFetching,
-    isPlaceholderData: query.isPlaceholderData,
-    error: query.isError && !query.isFetchNextPageError ? query.error : null,
-    nextPageError: query.isFetchNextPageError ? query.error : null,
-    hasNextPage: query.hasNextPage && !query.isPlaceholderData,
+    error: query.isError && !retained ? query.error : null,
+    refreshError: retained && !query.isFetchNextPageError ? query.error : null,
+    nextPageError: retained && query.isFetchNextPageError ? query.error : null,
+    hasNextPage: query.hasNextPage && pages !== undefined,
     isFetchingNextPage: query.isFetchingNextPage,
     loadMore,
     reload,

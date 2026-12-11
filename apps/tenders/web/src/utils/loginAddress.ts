@@ -2,5 +2,7 @@
 // Finanças tem a mesma constante: o valor é um contrato entre o site e os produtos.
 const LOGIN_REQUEST_PARAM = 'entrar';
 
-/** Entrada de Licitações sem sessão, com a sessão vencida ou ao sair: a página de Licitações com o login aberto. */
-export const TENDERS_LOGIN_ADDRESS = `/licitacoes/?${LOGIN_REQUEST_PARAM}=1`;
+export const TENDERS_PUBLIC_ADDRESS = '/licitacoes/';
+
+/** Entrada de Licitações sem sessão ou com a sessão vencida. */
+export const TENDERS_LOGIN_ADDRESS = `${TENDERS_PUBLIC_ADDRESS}?${LOGIN_REQUEST_PARAM}=1`;

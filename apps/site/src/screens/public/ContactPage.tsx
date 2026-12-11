@@ -1,159 +1,66 @@
-import { useId, useState, type FormEvent } from 'react';
-import { EnvelopeIcon, WhatsappLogoIcon } from '@phosphor-icons/react';
+import { useState, type FormEvent } from 'react';
+import { ArrowUpRight, Mail, MessageCircle } from 'lucide-react';
 import { SOLUTION_NAMES, SUPPORT_CONTACT } from '../../brand';
-import { formatPhone } from '@ui/utils/brazilDocuments';
-import { PageIntro } from './components/PageIntro';
-import { ScrollReveal } from './components/ScrollReveal';
-import { ICON_TILE, PRIMARY_BUTTON, SITE_CONTAINER, SITE_SECTION } from './components/siteStyles';
-
-const OTHER_SUBJECT = 'Outro assunto';
-const SUBJECTS = [SOLUTION_NAMES.finance, SOLUTION_NAMES.tenders, OTHER_SUBJECT];
 
 const CHANNELS = [
-  { icon: EnvelopeIcon, title: 'E-mail', value: SUPPORT_CONTACT.email, href: `mailto:${SUPPORT_CONTACT.email}`, external: false },
-  { icon: WhatsappLogoIcon, title: 'WhatsApp', value: SUPPORT_CONTACT.whatsappLabel, href: SUPPORT_CONTACT.whatsappUrl, external: true },
+  { label: 'WhatsApp', icon: MessageCircle, address: SUPPORT_CONTACT.whatsappLabel, href: SUPPORT_CONTACT.whatsappUrl },
+  { label: 'E-mail', icon: Mail, address: SUPPORT_CONTACT.email, href: `mailto:${SUPPORT_CONTACT.email}` },
 ];
 
-const fieldClass = [
-  'h-12 w-full rounded-xl border border-slate-200 bg-white px-4 text-[15px] text-slate-950 outline-none transition',
-  'placeholder:text-slate-400 hover:border-slate-300 focus:border-brand-400 focus:shadow-[0_0_0_4px_rgba(14,196,216,0.12)] motion-reduce:transition-none',
-].join(' ');
-
-const labelClass = 'mb-1.5 block text-[13px] font-semibold text-slate-700';
-
-interface ContactForm {
-  name: string;
-  email: string;
-  phone: string;
-  subject: string;
-  message: string;
-}
-
-const EMPTY_FORM: ContactForm = { name: '', email: '', phone: '', subject: SOLUTION_NAMES.finance, message: '' };
-
-/** E-mail pronto no aplicativo de e-mail da pessoa (não há envio pelo servidor). */
-function contactMailto(form: ContactForm): string {
-  const body = [
-    `Nome: ${form.name}`,
-    `E-mail: ${form.email}`,
-    `Telefone: ${form.phone || 'Não informado'}`,
-    `Assunto: ${form.subject}`,
-    '',
-    form.message,
-  ].join('\n');
-  const subject = `Contato pelo site: ${form.subject}`;
-  return `mailto:${SUPPORT_CONTACT.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-}
-
 export function ContactPage() {
-  const [form, setForm] = useState<ContactForm>(EMPTY_FORM);
-  const [mailOpened, setMailOpened] = useState(false);
-  const fieldId = useId();
+  const [channel, setChannel] = useState<'whatsapp' | 'email'>('whatsapp');
 
-  const update = (field: keyof ContactForm, value: string) => {
-    setMailOpened(false);
-    setForm((current) => ({ ...current, [field]: value }));
-  };
-
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  function openDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    window.location.href = contactMailto(form);
-    setMailOpened(true);
-    setForm(EMPTY_FORM);
-  };
+    const fields = new FormData(event.currentTarget);
+    const subject = String(fields.get('subject'));
+    const message = String(fields.get('message')).trim();
+    if (!message) {
+      event.currentTarget.querySelector('textarea')?.focus();
+      return;
+    }
+
+    if (channel === 'email') {
+      window.location.href = `mailto:${SUPPORT_CONTACT.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`;
+      return;
+    }
+
+    window.open(`${SUPPORT_CONTACT.whatsappUrl}?text=${encodeURIComponent(subject + '\n\n' + message)}`, '_blank', 'noopener,noreferrer');
+  }
 
   return (
-    <>
-      <PageIntro
-        label="Contato"
-        title="Fale com a nossa equipe."
-        description={`Dúvidas comerciais, suporte técnico ou sugestões: a nossa equipe responde em até ${SUPPORT_CONTACT.responseTime}.`}
-      />
-
-      <section className={SITE_SECTION}>
-        <div className={`${SITE_CONTAINER} grid gap-10 lg:grid-cols-[1fr_1.3fr] lg:gap-16`}>
-          <ScrollReveal>
-            <div className="grid gap-4">
-              {CHANNELS.map(({ icon: Icon, title, value, href, external }) => (
-                <a
-                  key={title}
-                  href={href}
-                  {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-                  className="flex items-center gap-4 rounded-[24px] border border-slate-200 bg-white p-6 outline-none transition hover:border-brand-300 focus-visible:ring-2 focus-visible:ring-brand-400 motion-reduce:transition-none"
-                >
-                  <span className={ICON_TILE}>
-                    <Icon size={26} weight="duotone" aria-hidden="true" />
-                  </span>
-                  <span>
-                    <span className="block text-[13px] font-semibold uppercase tracking-[0.16em] text-slate-500">{title}</span>
-                    <span className="mt-1 block text-[17px] font-semibold text-slate-950">{value}</span>
-                  </span>
-                </a>
-              ))}
-            </div>
-          </ScrollReveal>
-
-          <ScrollReveal delay={0.08}>
-            <form onSubmit={handleSubmit} className="grid gap-4 rounded-[28px] border border-slate-200 bg-white p-6 sm:p-8">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor={`${fieldId}-name`} className={labelClass}>Nome</label>
-                  <input id={`${fieldId}-name`} required autoComplete="name" value={form.name} onChange={(event) => update('name', event.target.value)} className={fieldClass} />
-                </div>
-                <div>
-                  <label htmlFor={`${fieldId}-email`} className={labelClass}>E-mail</label>
-                  <input id={`${fieldId}-email`} type="email" required autoComplete="email" value={form.email} onChange={(event) => update('email', event.target.value)} className={fieldClass} />
-                </div>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor={`${fieldId}-phone`} className={labelClass}>Telefone ou WhatsApp (opcional)</label>
-                  <input
-                    id={`${fieldId}-phone`}
-                    type="tel"
-                    autoComplete="tel"
-                    inputMode="numeric"
-                    placeholder="(DDD) número"
-                    value={form.phone}
-                    onChange={(event) => update('phone', formatPhone(event.target.value))}
-                    className={fieldClass}
-                  />
-                </div>
-                <div>
-                  <label htmlFor={`${fieldId}-subject`} className={labelClass}>Assunto</label>
-                  <select id={`${fieldId}-subject`} value={form.subject} onChange={(event) => update('subject', event.target.value)} className={`${fieldClass} cursor-pointer`}>
-                    {SUBJECTS.map((subject) => (
-                      <option key={subject} value={subject}>{subject}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label htmlFor={`${fieldId}-message`} className={labelClass}>Mensagem</label>
-                <textarea
-                  id={`${fieldId}-message`}
-                  required
-                  rows={5}
-                  value={form.message}
-                  onChange={(event) => update('message', event.target.value)}
-                  className={`${fieldClass} h-auto resize-y py-3`}
-                />
-              </div>
-              <div className="flex flex-wrap items-center gap-4">
-                <button type="submit" className={PRIMARY_BUTTON}>
-                  Escrever o e-mail
-                </button>
-                <p className="text-[13px] text-slate-500">Abre o seu aplicativo de e-mail com a mensagem pronta.</p>
-              </div>
-              {mailOpened && (
-                <p role="status" className="rounded-xl bg-[#eef8f9] px-4 py-3 text-[14px] text-slate-700">
-                  Se o aplicativo de e-mail não abriu, escreva para {SUPPORT_CONTACT.email} ou chame no WhatsApp {SUPPORT_CONTACT.whatsappLabel}.
-                </p>
-              )}
-            </form>
-          </ScrollReveal>
-        </div>
-      </section>
-    </>
+    <section className="public-wrap public-contact">
+      <div>
+        <p className="public-byline">Contato</p>
+        <h1>Vamos conversar.</h1>
+        <p className="public-lead">Tem uma dúvida sobre os sistemas ou precisa de ajuda com a sua conta? A equipe responde em até {SUPPORT_CONTACT.responseTime}.</p>
+        {CHANNELS.map(({ label, icon: Icon, address, href }) => (
+          <a className="public-contact-method" key={label} href={href} {...(label === 'WhatsApp' ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
+            <span className="public-icon"><Icon size={20} aria-hidden="true" /></span>
+            <span><strong>{label} <ArrowUpRight size={14} aria-hidden="true" /></strong><small>{address}</small></span>
+          </a>
+        ))}
+      </div>
+      <form className="public-contact-form" onSubmit={openDraft}>
+        <h2>Escreva para a equipe</h2>
+        <label htmlFor="contact-subject">Assunto</label>
+        <select id="contact-subject" name="subject">
+          <option>{SOLUTION_NAMES.finance}</option>
+          <option>{SOLUTION_NAMES.tenders}</option>
+          <option>Parcerias e outros assuntos</option>
+        </select>
+        <label htmlFor="contact-message">Sua mensagem</label>
+        <textarea id="contact-message" name="message" rows={5} required />
+        <label htmlFor="contact-channel">Continuar por</label>
+        <select id="contact-channel" value={channel} onChange={(event) => setChannel(event.currentTarget.value === 'email' ? 'email' : 'whatsapp')}>
+          <option value="whatsapp">WhatsApp</option>
+          <option value="email">E-mail</option>
+        </select>
+        <button type="submit" className="public-cta">
+          {channel === 'email' ? 'Abrir e-mail' : 'Abrir WhatsApp'} <ArrowUpRight size={17} aria-hidden="true" />
+        </button>
+        <small>Você revisa e envia a mensagem no aplicativo escolhido.</small>
+      </form>
+    </section>
   );
 }

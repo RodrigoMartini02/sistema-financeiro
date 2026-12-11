@@ -6,7 +6,7 @@ import { parseMunicipalNoticeReference } from '../collector/municipalSources';
 import { contractListDataset, phraseContractCriteria } from '../contractStore/criteria';
 import { contractOriginOf, PURCHASE_CONTROL_NUMBER } from '../contractStore/layout';
 import { initialContractPageSphere, queryContractExpiryCounts, queryContractOriginReferences, queryContractPage, type ContractListRow } from '../contractStore/queries';
-import type { ContractStoreAccess } from '../contractStore/reader';
+import { querySupplierContracts, type ContractStoreAccess } from '../contractStore/reader';
 import { postgresSearchPhrases } from '../contractStore/textSearch';
 import { tenderNotices, tenderNoticeSourceRefs } from '../db/schema';
 import { CONTRACT_TYPES, type ContractSort, type SearchTermsMode } from '../domains';
@@ -280,7 +280,8 @@ export async function searchContracts(
       perPage: filters.perPage,
   };
   if (filters.expiryCountsOnly) {
-    const expiryCounts = await context.contractStore.query((connection) => queryContractExpiryCounts(connection, query, today), measure, 'expiry');
+    const expiryCounts = await querySupplierContracts(context.contractStore, filters.criteria.supplierCnpjs,
+      (connection, source) => queryContractExpiryCounts(connection, { ...query, source }, today), measure, 'expiry');
     return { items: [], total: 0, totalPages: 0, page: filters.page, perPage: filters.perPage, expiryCounts };
   }
   let initialRows: readonly ContractListRow[] | undefined;
@@ -294,13 +295,15 @@ export async function searchContracts(
   }
   const { rows, total, hasNext } = initialRows
     ? { rows: initialRows.slice(0, filters.perPage), ...pageLookahead(initialRows.length, filters.page, filters.perPage) }
-    : await context.contractStore.query(async (connection) => {
-      const search = query.supplierSearch;
+    : await querySupplierContracts(context.contractStore, filters.criteria.supplierCnpjs, async (connection, source) => {
+      const scopedQuery = { ...query, source };
+      const search = scopedQuery.supplierSearch;
       if (search?.numberGroups.length) {
-        search.originReferences = await measure('origin_notice_search', async () =>
-          matchingOriginReferences(context.db, await queryContractOriginReferences(connection, query), search.numberGroups));
+        const originReferences = await measure('origin_notice_search', async () =>
+          matchingOriginReferences(context.db, await queryContractOriginReferences(connection, scopedQuery), search.numberGroups));
+        scopedQuery.supplierSearch = { ...search, originReferences };
       }
-      return queryContractPage(connection, query, measure, read);
+      return queryContractPage(connection, scopedQuery, measure, read);
     }, measure, read);
   const paging = { page: filters.page, perPage: filters.perPage, ...paginationTotals(total, filters.perPage) };
   if (rows.length === 0) return { ...paging, items: [], hasNext };

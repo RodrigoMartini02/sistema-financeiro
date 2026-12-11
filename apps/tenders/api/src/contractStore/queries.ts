@@ -36,6 +36,8 @@ export interface ContractListQuery {
    * `fornecedor`: todos, em arquivos ordenados pelo CNPJ do fornecedor (só sem critério de texto; ver contractListDataset).
    */
   dataset: ContractListDataset;
+  /** Relação de arquivos da revisão em uso, já restringida ao CNPJ. */
+  source?: string;
   phrased: PhrasedContractCriteria;
   /** Dia (AAAA-MM-DD, Brasília) a partir do qual o contrato é vigente; null = sem filtro de vigência. */
   activeOn: string | null;
@@ -173,7 +175,7 @@ export async function queryContractOriginReferences(connection: DuckDBConnection
   const params = new SqlParameters();
   const scope = listConditions({ ...query, supplierSearch: undefined }, params).join(' AND ');
   const result = await connection.runAndReadAll(
-    `SELECT DISTINCT numero_controle_compra FROM ${query.dataset}
+    `SELECT DISTINCT numero_controle_compra FROM ${query.source ?? query.dataset}
        WHERE numero_controle_compra IS NOT NULL AND ${scope}`,
     params.values,
   );
@@ -219,11 +221,12 @@ export async function queryContractPage(
   if (query.keys !== null && keyLiterals(query.keys) === '') {
     return { rows: [], total: 0 };
   }
+  const source = query.source ?? query.dataset;
   const readTotal = async () => {
     const countParams = new SqlParameters();
     const countWhere = listConditions(query, countParams).join(' AND ');
     const countResult = await measure('total', () => connection.runAndReadAll(
-      `SELECT count(*)::INTEGER FROM ${query.dataset} WHERE ${countWhere}`,
+      `SELECT count(*)::INTEGER FROM ${source} WHERE ${countWhere}`,
       countParams.values,
     ));
     return integerOf(countResult.getRows()[0]?.[0]);
@@ -239,12 +242,12 @@ export async function queryContractPage(
   const orderAndPage = `WHERE ${pageWhere} ORDER BY ${pageOrder} ${pageBounds}`;
   // O acervo guarda uma linha por chave. Selecionar as chaves primeiro evita
   // ordenar levando os objetos, fornecedores e demais campos dos cartões.
-  const pageSql = read === 'page' && query.dataset === 'contratos' && query.sort === 'publishedDesc'
+  const pageSql = !query.source && read === 'page' && query.dataset === 'contratos' && query.sort === 'publishedDesc'
     ? `WITH selecionados AS MATERIALIZED (
         SELECT numero_controle_pncp FROM contratos ${orderAndPage}
       ) SELECT ${LIST_COLUMNS} FROM contratos SEMI JOIN selecionados USING (numero_controle_pncp)
         ORDER BY ${pageOrder}`
-    : `SELECT ${LIST_COLUMNS} FROM ${query.dataset} ${orderAndPage}`;
+    : `SELECT ${LIST_COLUMNS} FROM ${source} ${orderAndPage}`;
   const pageResult = await measure('page', () => connection.runAndReadAll(pageSql, pageParams.values));
   const rows = pageResult.getRowObjectsJson() as unknown as ContractListRow[];
   if (read === 'page') {
@@ -268,7 +271,7 @@ export async function queryContractExpiryCounts(connection: DuckDBConnection, qu
   const counts = EXPIRY_FILTER_DAYS.map((days) => `count(*) FILTER (
     WHERE vencimento <= ${params.add(addCalendarDays(today, days))}::DATE
   )::INTEGER`);
-  const result = await connection.runAndReadAll(`SELECT ${counts.join(', ')} FROM ${query.dataset} WHERE ${where}`, params.values);
+  const result = await connection.runAndReadAll(`SELECT ${counts.join(', ')} FROM ${query.source ?? query.dataset} WHERE ${where}`, params.values);
   const row = result.getRows()[0];
   return EXPIRY_FILTER_DAYS.map((days, index) => ({ days, count: integerOf(row?.[index]) }));
 }

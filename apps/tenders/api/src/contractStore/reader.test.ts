@@ -12,8 +12,10 @@ import { createServerTiming, untimedRead } from '../utils/serverTiming';
 import { localPath } from './localCopy';
 import { manifestFiles, parseManifest, serializeManifest } from './manifest';
 import { MANIFEST_KEY } from './layout';
+import { phraseContractCriteria } from './criteria';
+import { queryContractPage } from './queries';
 import { ContractStoreReader, ContractStoreTimeoutError, ContractStoreUnavailableError, type ContractStoreReaderOptions } from './reader';
-import { publishWith, quietLogger, sampleContract, withTempDirectory } from './storeTestSupport';
+import { publishWith, quietLogger, sampleContract, simplePhrases, withTempDirectory } from './storeTestSupport';
 
 // Leitura do armazém de contratos no Web Service, com o R2 simulado: o
 // gravador publica numa pasta, e o leitor copia para outra.
@@ -49,6 +51,70 @@ test('sem cópia pronta, a busca recusa com ContractStoreUnavailableError', asyn
     await withReader(storage, directory, async (reader) => {
       assert.equal(reader.status().ready, false);
       await assert.rejects(count(reader, 'contratos'), ContractStoreUnavailableError);
+    });
+  });
+});
+
+test('consulta por CNPJ abre só as partes necessárias antes de a cópia geral ficar pronta', async () => {
+  await withTempDirectory(async (directory) => {
+    const { storage, objects } = createMemoryStorage();
+    const supplier = '11222333000181';
+    const municipal = Array.from({ length: 29 }, (_, index) => sampleContract(index + 1, {
+      agencyName: 'Prefeitura de Petrópolis', supplierDocument: supplier, state: 'RJ', contractYear: 2025 + index % 2,
+    }));
+    await publishWith(storage, join(directory, 'writer'), 1, (writer) => writer.upsert([
+      ...municipal,
+      sampleContract(30, { supplierDocument: supplier, agencyName: 'Petrópolis', governmentSphere: 'E' }),
+      sampleContract(31, { supplierDocument: '22333444000100', agencyName: 'Petrópolis' }),
+    ]).then(() => {}));
+    const manifest = parseManifest(objects.get(MANIFEST_KEY)!);
+    const blockedFile = manifest.datasets.vigentes[0]!.path;
+    let unblock = () => {};
+    let signalCopyStarted = () => {};
+    const blocked = new Promise<void>((resolve) => { unblock = resolve; });
+    const copyStarted = new Promise<void>((resolve) => { signalCopyStarted = resolve; });
+    const requested: string[] = [];
+    const wrapped: ObjectStorage = {
+      ...storage,
+      async downloadToFile(key, file) {
+        requested.push(key);
+        if (key === blockedFile) {
+          signalCopyStarted();
+          await blocked;
+        }
+        await storage.downloadToFile(key, file);
+      },
+    };
+    await withReader(wrapped, join(directory, 'reader'), async (reader) => {
+      const refresh = reader.refresh();
+      try {
+        await copyStarted;
+        assert.equal(reader.status().ready, false);
+        const phrased = await phraseContractCriteria(simplePhrases, { ...EMPTY_CONTRACT_CRITERIA, supplierCnpjs: [supplier] });
+        const search = {
+          dataset: 'contratos' as const, phrased, keys: null, activeOn: null, spheres: ['M'], numberGroups: [],
+          contractTypes: [], supplierSearch: { text: 'petropolis', numberGroups: [], originReferences: [] },
+          contractYear: null, publishedFrom: null, publishedBefore: null, expiryFrom: null, expiryTo: null,
+          sort: 'publishedDesc' as const, page: 1, perPage: 50,
+        };
+        const scoped = await reader.querySupplier([supplier], (connection, source) => {
+          assert.ok(source?.includes('read_parquet'));
+          return queryContractPage(connection, { ...search, source }, untimedRead, 'page');
+        });
+        assert.equal(scoped.rows.length, 29);
+        assert.equal(scoped.total, 29);
+        assert.equal(scoped.hasNext, false);
+        assert.ok(requested.some((key) => manifest.datasets.fornecedor.some((file) => key === file.path)));
+        assert.ok(requested.filter((key) => manifest.datasets.vigentes.some((file) => key === file.path)).length === 1);
+
+        unblock();
+        assert.equal(await refresh, true);
+        const ordinary = await reader.query((connection) => queryContractPage(connection, search, untimedRead, 'page'));
+        assert.deepEqual(scoped, ordinary);
+      } finally {
+        unblock();
+        await refresh;
+      }
     });
   });
 });

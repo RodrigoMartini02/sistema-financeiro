@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { SOLUTION_NAMES, type SiteSolution } from '../../../brand';
 import type { GoogleLoginReturn } from '../../../services/authService';
 import { LoginPage } from '../LoginPage';
@@ -20,14 +20,17 @@ interface LoginModalProps {
 /** Login e cadastro sobre o site, na solução da página. */
 export function LoginModal({ isOpen, onClose, solution, initialMode = 'login', initialError, googleCompletion }: LoginModalProps) {
   const isTenders = solution === 'tenders';
+  const dialog = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
-    if (!isOpen || !isTenders) return;
+    if (!isOpen) return;
     const opener = document.activeElement;
+    dialog.current?.focus({ preventScroll: true });
+    performance.mark('site-login-ready');
     return () => {
       if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
     };
-  }, [isOpen, isTenders]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -55,18 +58,20 @@ export function LoginModal({ isOpen, onClose, solution, initialMode = 'login', i
 
   return (
     <div className={`fixed inset-0 flex items-center justify-center overflow-hidden bg-[#08343d]/24 px-3 py-3 backdrop-blur-sm sm:px-4 sm:py-4 ${isTenders ? 'z-[60]' : 'z-50'}`}>
-      <button type="button" aria-label="Fechar" tabIndex={isTenders ? -1 : undefined}
-        aria-hidden={isTenders ? true : undefined} className="absolute inset-0" onClick={onClose} />
+      <button type="button" aria-label="Fechar" tabIndex={-1}
+        aria-hidden="true" className="absolute inset-0" onClick={onClose} />
       <div
+        ref={dialog}
         role="dialog"
         aria-modal="true"
         aria-label={solutionName}
-        onKeyDown={isTenders ? keepDialogTabFocus : undefined}
-        className={`relative box-border w-[min(480px,calc(100vw-24px))] overflow-y-auto rounded-[22px] border border-slate-200 bg-white p-5 shadow-[0_28px_90px_rgba(8,52,61,0.18)] scrollbar-thin ${isTenders ? 'max-h-[calc(100dvh-24px)] dark:border-slate-700 dark:bg-slate-900' : 'max-h-[calc(100vh-24px)]'}`}
+        tabIndex={-1}
+        onKeyDown={keepDialogTabFocus}
+        className={`relative box-border w-[min(480px,calc(100vw-24px))] max-h-[calc(100dvh-24px)] overflow-y-auto rounded-[12px] border border-[#cbd7da] bg-white p-5 shadow-[0_28px_90px_rgba(8,52,61,0.18)] outline-none scrollbar-thin ${isTenders ? 'dark:border-slate-700 dark:bg-slate-900' : ''}`}
       >
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex items-center justify-between gap-3 border-b border-[#cbd7da] pb-3 dark:border-slate-700">
           <div className="flex items-center gap-2">
-            <img src="/icons/fingerence-logo.webp" alt="" className="h-7 w-7 object-contain" />
+            <img src="/media/site/v5/marca.webp" alt="" className="h-8 w-8 object-contain" />
             <span className={`text-[13px] font-semibold text-slate-950 ${isTenders ? 'dark:text-slate-100' : ''}`}>{solutionName}</span>
           </div>
           <button

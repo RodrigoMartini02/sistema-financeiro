@@ -9,7 +9,7 @@ export function keepDialogTabFocus(event: KeyboardEvent<HTMLElement>) {
   const first = controls[0];
   const last = controls.at(-1);
   const active = document.activeElement;
-  if (event.shiftKey && active === first) {
+  if (event.shiftKey && (active === first || active === event.currentTarget)) {
     event.preventDefault();
     last?.focus();
   } else if (!event.shiftKey && active === last) {

@@ -1,14 +1,11 @@
 import { getActiveAccountType } from './services/session';
-import { useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Lock } from 'lucide-react';
 import { AppProvider, useAppContext } from '@ui/context/AppContext';
 import { ConfirmProvider } from '@ui/context/ConfirmContext';
 import { FirstAccessGuideProvider } from '@ui/context/FirstAccessGuideContext';
-import { FinanceDashboard } from './screens/finance/FinanceDashboard';
 import { MovimentacoesScreen } from './screens/finance/MovimentacoesScreen';
-import { ReportsScreen } from './screens/reports/ReportsScreen';
-import { ClientsScreen } from './screens/clients/ClientsScreen';
 import { CONFIG_SCOPE_CLASS } from '@ui/components/configTokens';
 import { useAuthSession } from './hooks/useAuthSession';
 import { ErrorState, LoadingState } from '@ui/components/states';
@@ -31,6 +28,10 @@ import { resolveSection, visibleSections, type AccountType } from './utils/scree
 import { hasPremiumFeatures, planGateReason } from './utils/planFeatures';
 import { FINANCE_LOGIN_ADDRESS } from './utils/authOrigin';
 
+const FinanceDashboard = lazy(() => import('./screens/finance/FinanceDashboard').then(({ FinanceDashboard: screen }) => ({ default: screen })));
+const ReportsScreen = lazy(() => import('./screens/reports/ReportsScreen').then(({ ReportsScreen: screen }) => ({ default: screen })));
+const ClientsScreen = lazy(() => import('./screens/clients/ClientsScreen').then(({ ClientsScreen: screen }) => ({ default: screen })));
+
 function AppContent() {
   const session = useAuthSession();
   const [section, setSection] = useState<AppSection>('movimentacoes');
@@ -50,16 +51,12 @@ function AppContent() {
   // Resolve a conta ativa (localStorage) antes de disparar qualquer busca de
   // saldo/dashboard. Sem isso, a primeira renderização após o login roda com
   // getActiveAccountId() === null (a conta ainda não foi persistida), e o
-  // saldo do mês soma receitas/despesas de TODAS as contas do usuário juntas
-  // — um bug de mistura entre contas, não de família. Este hook também
-  // recarrega a página assim que grava a conta ativa pela primeira vez.
-  const { activeAccount, contas: contasDoUsuario, isLoading: contasLoading, willReloadForAccountSwitch } =
-    useActiveAccount({ enabled: !!session.user });
-  // Resolvido quando a query terminou, não há uma troca de conta pendente
-  // (que recarregaria a página), e ou já existe conta ativa, ou o usuário
-  // simplesmente não tem nenhuma conta (nada a aguardar nesse caso).
+  // saldo do mês pode somar lançamentos de mais de uma conta. A primeira
+  // seleção libera a tela no mesmo documento. Trocas de conta reiniciam o app.
+  const accounts = useActiveAccount({ enabled: !!session.user, initializeWithoutReload: true });
   const activeAccountResolved =
-    !contasLoading && !willReloadForAccountSwitch && (!!activeAccount || contasDoUsuario.length === 0);
+    !accounts.isLoading && !accounts.isError && !accounts.willReloadForAccountSwitch &&
+    (!!accounts.activeAccount || accounts.contas.length === 0);
 
   // O checklist ensina a montar a conta (categorias, cartões, clientes...):
   // é tarefa do titular, não de membro ou colaborador.
@@ -70,14 +67,30 @@ function AppContent() {
 
   // Tela mostrada: a escolhida, se a pessoa pode abri-la; senão a primeira
   // liberada (ver resolveSection). Enquanto as permissões carregam, nenhuma.
-  const ownPermissions = useOwnPermissions({ enabled: !!session.user && hasPlanAccess });
+  const ownPermissions = useOwnPermissions({ enabled: !!session.user && hasPlanAccess && activeAccountResolved });
   const accountType = getActiveAccountType() as AccountType | null;
   const shownSection = ownPermissions ? resolveSection(section, visibleSections(ownPermissions, accountType)) : undefined;
 
-  // Sem sessão (ou com ela inválida), a entrada é a página de Finanças com o login aberto.
-  if (!session.hasToken || session.isError) {
+  useEffect(() => {
+    if (session.user && !performance.getEntriesByName('finance-session-ready').length) performance.mark('finance-session-ready');
+    if (session.user && ownPermissions && !performance.getEntriesByName('finance-access-ready').length) {
+      performance.mark('finance-access-ready');
+    }
+  }, [session.user, ownPermissions]);
+
+  // O cliente da API remove o token ao receber 401. Uma falha de rede permite retentativa.
+  if (!session.hasToken) {
     window.location.replace(FINANCE_LOGIN_ADDRESS);
     return <LoadingState title="Redirecionando" description="Abrindo a entrada de acesso." />;
+  }
+  if (session.isError) {
+    return (
+      <div className="grid min-h-screen content-center justify-items-center gap-3 p-4">
+        <ErrorState title="Não foi possível validar sua sessão" />
+        <button type="button" className="rounded-lg bg-brand-700 px-4 py-2 text-sm text-white"
+          onClick={() => void session.refetch()}>Tentar de novo</button>
+      </div>
+    );
   }
   if (session.isLoading) return <LoadingState title="Carregando painel" description="Validando sua sessão." />;
 
@@ -95,6 +108,16 @@ function AppContent() {
   if (planQuery.data && gateReason) {
     return <PlanExpiredGate planStatus={planQuery.data} reason={gateReason} />;
   }
+  if (accounts.isError) {
+    return (
+      <div className="grid min-h-screen content-center justify-items-center gap-3 p-4">
+        <ErrorState title="Não foi possível carregar suas contas" />
+        <button type="button" className="rounded-lg bg-brand-700 px-4 py-2 text-sm text-white"
+          onClick={() => void accounts.refetch()}>Tentar de novo</button>
+      </div>
+    );
+  }
+  if (!activeAccountResolved) return <LoadingState title="Carregando sua conta" />;
 
   const handleNavigate = (sec: AppSection) => {
     setSection(sec);
@@ -148,7 +171,9 @@ function AppContent() {
       openConfigRequest={openConfigRequest}
       fillViewport={shownSection === 'movimentacoes' && fillViewport}
     >
-      {renderContent()}
+      <Suspense fallback={<LoadingState title="Carregando página" />}>
+        {shownSection === undefined ? <LoadingState title="Conferindo acesso" /> : renderContent()}
+      </Suspense>
 
       <IncomeDialog open={quickAction === 'nova-receita'} onClose={() => setQuickAction('none')} />
       <ExpenseDialog open={quickAction === 'nova-despesa'} initialMonth={quickActionMonth} onClose={() => setQuickAction('none')} />

@@ -2,7 +2,7 @@ import { Clock, Lock } from 'lucide-react';
 import { BillingPanel } from '../components/BillingPanel';
 import { logout } from '../services/session';
 import type { ExpiredSubscriptionInfo } from '../types';
-import { TENDERS_LOGIN_ADDRESS } from '../utils/loginAddress';
+import { TENDERS_PUBLIC_ADDRESS } from '../utils/loginAddress';
 
 // Telas de entrada: colaborador sem acesso, assinatura vencida e falha na conferência.
 
@@ -22,7 +22,7 @@ const secondaryButton =
 
 function signOut() {
   logout();
-  window.location.replace(TENDERS_LOGIN_ADDRESS);
+  window.location.replace(TENDERS_PUBLIC_ADDRESS);
 }
 
 function GateActions() {

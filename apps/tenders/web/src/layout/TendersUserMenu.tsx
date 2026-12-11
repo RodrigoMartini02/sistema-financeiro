@@ -9,7 +9,7 @@ import { useOwnerProfile } from '../hooks/useOwnerProfile';
 import type { TenderAccess } from '../hooks/useTenderAccess';
 import { getUser, logout, selectTenderAccount } from '../services/session';
 import { tendersRequest } from '../services/tendersApi';
-import { TENDERS_LOGIN_ADDRESS } from '../utils/loginAddress';
+import { TENDERS_PUBLIC_ADDRESS } from '../utils/loginAddress';
 import { TENDERS_APP_BASE } from '../utils/modulePaths';
 import { initials } from '../utils/teamMembers';
 
@@ -56,7 +56,7 @@ export function TendersUserMenu({ userName, access, openSettings }: TendersUserM
 
   const signOut = () => {
     logout();
-    window.location.replace(TENDERS_LOGIN_ADDRESS);
+    window.location.replace(TENDERS_PUBLIC_ADDRESS);
   };
 
   const itemClass =

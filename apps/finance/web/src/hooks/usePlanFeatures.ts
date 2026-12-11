@@ -16,5 +16,5 @@ export function usePlanFeatures({ enabled = true }: UsePlanFeaturesOptions = {})
     staleTime: 3 * 60 * 1000,
   });
 
-  return { premium: hasPremiumFeatures(planQuery.data) };
+  return { premium: hasPremiumFeatures(planQuery.data), planReady: planQuery.data !== undefined };
 }

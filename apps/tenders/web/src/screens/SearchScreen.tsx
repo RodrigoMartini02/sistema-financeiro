@@ -90,7 +90,7 @@ export function SearchScreen() {
     queryFn: () => fetchSavedSearches(sphere),
     enabled: state.savedSearchId !== null,
   });
-  const { result: results, data, showingLastResult, page, perPage, hasNext, changePaging } =
+  const { result: results, data, showingLastResult, page, perPage, hasNext, waitingForPage, changePaging } =
     useSearchListPage(apiQuery, tendersQueryKeys.noticeList, fetchNotices);
   useFirstContentMark(results.isSuccess && !results.isPlaceholderData);
 
@@ -250,7 +250,7 @@ export function SearchScreen() {
           {showingLastResult && <RetainedListNotice message="Exibindo a última consulta. A atualização falhou."
             onRetry={() => void results.refetch()} retrying={results.isFetching} />}
           {content}
-          <ListPagination page={page} perPage={perPage} hasNext={hasNext} pending={results.isPending || results.isPlaceholderData}
+          <ListPagination page={page} perPage={perPage} hasNext={hasNext} pending={results.isPending || waitingForPage}
             onChange={(paging) => {
               resultsHeader.current?.focus({ preventScroll: true });
               resultsHeader.current?.scrollIntoView({ block: 'start' });

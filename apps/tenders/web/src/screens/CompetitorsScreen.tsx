@@ -68,7 +68,7 @@ function CompetitorContracts({ competitor, summary, sphere }: {
   });
   if (term) params.set('supplierSearch', term);
   const query = queryWithCatalogSphere(params.toString(), sphere);
-  const { result, data, showingLastResult, page, perPage, hasNext, changePaging } = useSearchListPage(
+  const { result, data, showingLastResult, page, perPage, hasNext, waitingForPage, changePaging } = useSearchListPage(
     query, tendersQueryKeys.contractList, fetchContracts,
   );
   const retry = () => void result.refetch();
@@ -109,7 +109,7 @@ function CompetitorContracts({ competitor, summary, sphere }: {
                   : 'Nenhum contrato encontrado para esta empresa na esfera selecionada.'}
               </p>}
             {(data.items.length > 0 || page > 1) && <ListPagination page={page} perPage={perPage} hasNext={hasNext}
-              pending={result.isPlaceholderData} onChange={(paging) => changePaging(paging, { replace: true, state })} />}
+              pending={waitingForPage} onChange={(paging) => changePaging(paging, { replace: true, state })} />}
           </>
         ) : result.isPending ? <LoadingBlock label="Carregando contratos…" /> : isContractStoreUpdating(result.error) ? (
           <ContractsUpdating message={result.error?.message} onRetry={retry} retrying={result.isFetching} />

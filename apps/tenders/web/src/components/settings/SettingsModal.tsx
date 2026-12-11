@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Activity, Bell, Building2, Crown, Users, type LucideIcon } from 'lucide-react';
 import { Drawer } from '@ui/components/drawer';
 import { CFG, CONFIG_SCOPE_CLASS, cfgNavGroupLabelStyle } from '@ui/components/configTokens';
@@ -38,6 +39,7 @@ interface SettingsModalProps {
 }
 
 export function SettingsModal({ open, items, activeItem, accountId, onSelect, onClose }: SettingsModalProps) {
+  const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
   const current = items.find((item) => item.id === activeItem) ?? items[0];
   const groups = groupSettingsItems(items);
 
@@ -88,11 +90,11 @@ export function SettingsModal({ open, items, activeItem, accountId, onSelect, on
           ))}
         </nav>
 
-        <div className="scrollbar-thin min-w-0 flex-1 overflow-y-auto">
+        <div ref={setScrollElement} className="scrollbar-thin min-w-0 flex-1 overflow-y-auto">
           {current?.id === 'perfil' && <CompanyProfileSection />}
           {current?.id === 'usuarios' && <UsersSection accountId={accountId} />}
           {current?.id === 'assinatura' && <BillingPanel accountId={accountId} />}
-          {current?.id === 'coleta' && <CollectionPanel />}
+          {current?.id === 'coleta' && <CollectionPanel scrollElement={scrollElement} />}
           {current?.id === 'contas' && <AdminAccountsScreen />}
           {current?.id === 'notificacoes' && <NotificationPreferences />}
         </div>

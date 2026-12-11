@@ -38,7 +38,7 @@ export function startContractStore(settings: StorageSettings | null, logger: Col
   const storage = createR2Storage(settings);
   let reader: ContractStoreReader | null = null;
   let closed = false;
-  const starting = ContractStoreReader.create({ storage, directory, logger, datasets: WEB_STORE_DATASETS })
+  const starting = ContractStoreReader.create({ storage, directory, logger, datasets: WEB_STORE_DATASETS, maxConcurrentQueries: 1 })
     .then(async (created) => {
       if (closed) {
         await created.close();
@@ -53,6 +53,11 @@ export function startContractStore(settings: StorageSettings | null, logger: Col
 
   return {
     query: (run, measure, operation) => (reader ? reader.query(run, measure, operation) : Promise.reject(new ContractStoreUnavailableError())),
+    querySupplier: async (cnpjs, run, measure, operation) => {
+      await starting;
+      if (!reader) throw new ContractStoreUnavailableError();
+      return reader.querySupplier(cnpjs, run, measure, operation);
+    },
     readInitialPage: async (sphere) => {
       if (sphere) await starting;
       return reader?.readInitialPage(sphere);

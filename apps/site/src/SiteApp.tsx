@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { AppProvider } from '@ui/context/AppContext';
 import { ConfirmProvider } from '@ui/context/ConfirmContext';
@@ -8,11 +8,8 @@ import { ContactPage } from './screens/public/ContactPage';
 import { FinancePage } from './screens/public/FinancePage';
 import { HomePage } from './screens/public/HomePage';
 import { LegalPage } from './screens/public/LegalPage';
+import { ServicesPage } from './screens/public/ServicesPage';
 import { TendersPage } from './screens/public/TendersPage';
-import { StorefrontPage } from '@finance/screens/public/storefront/StorefrontPage';
-import { StorefrontCartPage } from '@finance/screens/public/storefront/StorefrontCartPage';
-import { StorefrontCheckoutPage } from '@finance/screens/public/storefront/StorefrontCheckoutPage';
-import { StorefrontOrderPage } from '@finance/screens/public/storefront/StorefrontOrderPage';
 import { PublicLayout, type LoginRequest } from './screens/public/components/PublicLayout';
 import { PublicSeo } from './screens/public/components/PublicSeo';
 import { CookieBanner } from './components/CookieBanner';
@@ -21,6 +18,15 @@ import { UpdatePwaBanner } from '@ui/pwa/UpdatePwaBanner';
 import { trackPageView } from '@finance/services/analyticsService';
 import type { GoogleLoginReturn } from './services/authService';
 import { openProductSession } from './services/session';
+
+const StorefrontPage = lazy(() => import('@finance/screens/public/storefront/StorefrontPage')
+  .then(({ StorefrontPage: page }) => ({ default: page })));
+const StorefrontCartPage = lazy(() => import('@finance/screens/public/storefront/StorefrontCartPage')
+  .then(({ StorefrontCartPage: page }) => ({ default: page })));
+const StorefrontCheckoutPage = lazy(() => import('@finance/screens/public/storefront/StorefrontCheckoutPage')
+  .then(({ StorefrontCheckoutPage: page }) => ({ default: page })));
+const StorefrontOrderPage = lazy(() => import('@finance/screens/public/storefront/StorefrontOrderPage')
+  .then(({ StorefrontOrderPage: page }) => ({ default: page })));
 
 /** Vitrine de uma loja (link novo ou antigo) e as páginas dela: são da empresa, não do FINGERENCE. */
 function isStorefrontPath(pathname: string): boolean {
@@ -53,11 +59,13 @@ function PublicSite({ initialLogin }: { initialLogin?: LoginRequest }) {
         <PublicPageTracker />
         <PublicSeo />
       </MarketingSiteOnly>
+      <Suspense fallback={<p className="p-6 text-center" role="status">Carregando página…</p>}>
       <Routes>
         {/* Site da empresa (plano .plans/site-novo.md), dentro da moldura comum. */}
         <Route element={<PublicLayout initialLogin={initialLogin} />}>
           <Route path="/" element={<HomePage />} />
           <Route path="/index.html" element={<HomePage />} />
+          <Route path="/servicos" element={<ServicesPage />} />
           <Route path="/financas" element={<FinancePage />} />
           <Route path="/licitacoes" element={<TendersPage />} />
           <Route path="/sobre" element={<AboutPage />} />
@@ -73,6 +81,7 @@ function PublicSite({ initialLogin }: { initialLogin?: LoginRequest }) {
         {/* Link antigo da vitrine, com o código: continua abrindo a mesma loja. */}
         <Route path="/catalogo/:storefront" element={<StorefrontPage />} />
       </Routes>
+      </Suspense>
       <MarketingSiteOnly>
         <CookieBanner />
         <InstallPwaBanner />

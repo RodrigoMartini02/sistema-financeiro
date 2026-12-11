@@ -11,7 +11,7 @@ import { cnpjContractsApiQuery, cnpjNoticesApiQuery, type CnpjTab } from '../uti
 import { contractPath } from '../utils/contractKey';
 import { LIST_PAGE_SIZE } from '../utils/infiniteList';
 import { ContractCard } from './ContractCard';
-import { ContractsUpdating, LoadError, LoadingBlock } from './LoadStates';
+import { ContractsUpdating, LoadError, LoadingBlock, RetainedListNotice } from './LoadStates';
 import { NoticeCard } from './NoticeCard';
 import { TrackAction } from './TrackAction';
 import { VirtualCardList } from './VirtualCardList';
@@ -103,7 +103,7 @@ const winnerKey = (winner: CnpjWinnerItem) => winner.purchaseControlNumber;
 export function CnpjWinnersList({ cnpj }: { cnpj: string }) {
   const winners = useInfiniteList<CnpjWinnerItem, Paginated<CnpjWinnerItem>>({
     queryKey: tendersQueryKeys.cnpjWinners(cnpj),
-    fetchPage: (page) => fetchCnpjWinners(cnpj, page, LIST_PAGE_SIZE),
+    fetchPage: (page, signal) => fetchCnpjWinners(cnpj, page, LIST_PAGE_SIZE, signal),
     getKey: winnerKey,
     retryWhileStoreUpdating: true,
   });
@@ -120,10 +120,12 @@ export function CnpjWinnersList({ cnpj }: { cnpj: string }) {
     'Carregando licitações vencidas…',
   );
   if (problem) return problem;
-  if (winners.total === 0) return <EmptyList>Nenhuma licitação vencida encontrada.</EmptyList>;
+  if (winners.total === 0 && !winners.refreshError) return <EmptyList>Nenhuma licitação vencida encontrada.</EmptyList>;
 
   return (
-    <div className={`transition-opacity ${winners.isPlaceholderData ? 'opacity-60' : ''}`}>
+    <div className="grid gap-3">
+      {winners.refreshError && <RetainedListNotice message="Não foi possível atualizar as licitações vencidas."
+        onRetry={winners.reload} retrying={winners.isFetching} />}
       <VirtualCardList
         items={winners.items}
         getKey={winnerKey}

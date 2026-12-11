@@ -3,7 +3,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { CollectorResourceBudget } from '../collector/resourceBudget';
 import type { ObjectStorage } from '../objectStorage';
 import { FILES_FOLDER, STORE_DATASETS, type StoreDataset } from './layout';
-import { manifestFiles, type StoreManifest } from './manifest';
+import { manifestFiles, type ManifestFile, type StoreManifest } from './manifest';
 
 // Cópia local do armazém de contratos: os arquivos do manifesto numa pasta do
 // disco, com o mesmo caminho que têm no bucket. O Cron Job (cópia de trabalho)
@@ -24,7 +24,7 @@ export function localPath(directory: string, key: string): string {
   return target;
 }
 
-async function exists(path: string): Promise<boolean> {
+export async function localFileExists(path: string): Promise<boolean> {
   try {
     await access(path);
     return true;
@@ -43,10 +43,11 @@ export async function downloadManifestFiles(
   directory: string,
   datasets: readonly StoreDataset[] = STORE_DATASETS,
   resourceBudget?: CollectorResourceBudget,
+  download: (file: ManifestFile, path: string) => Promise<void> = (file, path) => storage.downloadToFile(file.path, path),
 ): Promise<number> {
   const missing = [];
   for (const file of manifestFiles(manifest, datasets)) {
-    if (!(await exists(localPath(directory, file.path)))) {
+    if (!(await localFileExists(localPath(directory, file.path)))) {
       missing.push(file);
     }
   }
@@ -60,9 +61,9 @@ export async function downloadManifestFiles(
     const path = localPath(directory, file.path);
     if (resourceBudget) {
       await resourceBudget.check('download-manifest-file', file.bytes, resourceBudget.publicationReserveBytes);
-      await resourceBudget.measure('download-manifest-file', () => storage.downloadToFile(file.path, path));
+      await resourceBudget.measure('download-manifest-file', () => download(file, path));
     } else {
-      await storage.downloadToFile(file.path, path);
+      await download(file, path);
     }
     downloaded += 1;
   }
@@ -71,7 +72,7 @@ export async function downloadManifestFiles(
 
 async function listLocalFiles(directory: string): Promise<string[]> {
   const root = localPath(directory, FILES_FOLDER);
-  if (!(await exists(root))) {
+  if (!(await localFileExists(root))) {
     return [];
   }
   const entries = await readdir(root, { recursive: true, withFileTypes: true });

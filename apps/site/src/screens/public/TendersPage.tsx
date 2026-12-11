@@ -1,123 +1,69 @@
-import { AlarmIcon, BellRingingIcon, BookmarkSimpleIcon, FilesIcon, KanbanIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
-import { formatPriceCents, FREE_TRIAL_DAYS, TENDERS_PRICE } from '../../utils/sitePricing';
-import { CallToAction } from './components/CallToAction';
-import { FaqSection, type FaqItem } from './components/FaqSection';
-import { FeatureGrid, type FeatureItem } from './components/FeatureGrid';
-import { TendersPlanCard } from './components/PriceTables';
-import { usePublicSite } from './components/publicSiteContext';
-import { ScrollReveal } from './components/ScrollReveal';
-import { SolutionHero } from './components/SolutionHero';
-import { StepsSection, type Step } from './components/StepsSection';
-import { TendersPreview } from './components/TendersPreview';
-import { ON_DARK_BUTTON, ON_DARK_SECONDARY_BUTTON, SECTION_LABEL, SECTION_TITLE, SITE_CONTAINER, SITE_SECTION } from './components/siteStyles';
+import { useState } from 'react';
+import { SOLUTION_NAMES } from '../../brand';
+import { formatPriceCents, TENDERS_PRICE } from '../../utils/sitePricing';
+import { PublicFilm, PublicGallery } from './components/PublicMedia';
+import { ProductActions } from './components/ProductActions';
 
-// O que a página não promete (proposta, seção 5): aviso por e-mail ou
-// WhatsApp, outras fontes e IA. Também não cita de onde vêm os editais (o PNCP
-// fica só nos termos, plano .plans/site-novo.md, decisão 4).
-
-const STEPS: Step[] = [
-  {
-    title: 'Defina o perfil de busca',
-    description: 'Palavras-chave, região, órgão, modalidade e faixa de valor. Cada integrante da equipe salva as próprias buscas.',
-  },
-  {
-    title: 'Receba as oportunidades',
-    description: 'Quando um novo edital corresponde a uma busca com aviso ligado, a notificação aparece no sistema.',
-  },
-  {
-    title: 'Gerencie a participação',
-    description: 'Classifique cada edital em Analisar, Vou participar ou Descartado e receba lembretes antes do prazo.',
-  },
-];
-
-const BENEFITS: FeatureItem[] = [
-  {
-    icon: MagnifyingGlassIcon,
-    title: 'Busca avançada',
-    description: 'Frases exatas, termos excluídos e filtros por região, município, órgão, modalidade, valor e datas.',
-  },
-  {
-    icon: BellRingingIcon,
-    title: 'Alertas de novos editais',
-    description: 'As buscas salvas com aviso ligado notificam quando surge um edital que corresponde a elas.',
-  },
-  {
-    icon: AlarmIcon,
-    title: 'Lembretes de prazo',
-    description: 'Avisos 3 dias e 1 dia antes do encerramento dos editais em que a sua empresa vai participar.',
-  },
-  {
-    icon: KanbanIcon,
-    title: 'Gestão da participação',
-    description: 'Situação de cada edital (Analisar, Vou participar, Descartado), com observações e histórico compartilhados pela equipe.',
-  },
-  { icon: BookmarkSimpleIcon, title: 'Favoritos individuais', description: 'Cada integrante destaca os editais que quer acompanhar de perto.' },
-  { icon: FilesIcon, title: 'Itens e documentos', description: 'Os itens da compra e os arquivos oficiais do edital, a um clique.' },
-];
-
-const FAQ: FaqItem[] = [
-  {
-    question: 'Com que frequência os editais são atualizados?',
-    answer: 'Todos os dias. Antes de participar, confira sempre o edital completo no link oficial que mostramos.',
-  },
-  {
-    question: 'Como recebo os avisos?',
-    answer: 'Dentro do sistema, no sino de notificações, com o link direto para o edital.',
-  },
-  {
-    question: 'Quantos usuários posso ter?',
-    answer: `Quantos quiser. O plano inclui ${TENDERS_PRICE.includedUsers} usuários, você e mais ${TENDERS_PRICE.includedUsers - 1}. Cada usuário a mais custa ${formatPriceCents(TENDERS_PRICE.extraUserCents)}/mês, a partir da próxima cobrança. Todos usam tudo, sem configurar permissões.`,
-  },
-  {
-    question: 'Preciso de cartão de crédito para testar?',
-    answer: `Não. São ${FREE_TRIAL_DAYS} dias grátis. Depois, você paga por Pix, cartão ou pagamento automático no cartão.`,
-  },
-  {
-    question: 'E se eu cancelar?',
-    answer:
-      'O pagamento automático no cartão pode ser cancelado a qualquer momento, e o acesso continua até o fim do período já pago. No Pix e no cartão, cada pagamento vale por um período, sem renovação automática. As suas buscas e o acompanhamento ficam guardados.',
-  },
-];
-
-/** Página do FINGERENCE Licitações: como funciona, recursos, preço e perguntas. */
 export function TendersPage() {
-  const { enter, startFree } = usePublicSite();
+  const [teamSize, setTeamSize] = useState<number>(TENDERS_PRICE.includedUsers);
+  const total = TENDERS_PRICE.baseCents + Math.max(0, teamSize - TENDERS_PRICE.includedUsers) * TENDERS_PRICE.extraUserCents;
 
   return (
     <>
-      <SolutionHero
-        solution="tenders"
-        title="Encontre as licitações certas e não perca nenhum prazo."
-        description="Monitore editais abertos em todo o Brasil, receba notificações de novas oportunidades e conduza a participação da sua equipe, da análise ao prazo final, em um único ambiente."
-        media={<TendersPreview />}
-      />
-
-      <StepsSection label="Como funciona" title="Da busca ao prazo final, em três etapas." steps={STEPS} />
-
-      <FeatureGrid label="Recursos" title="Recursos completos, para toda a equipe." items={BENEFITS} />
-
-      <section id="preco" className={`${SITE_SECTION} scroll-mt-20 border-t border-slate-200/70`}>
-        <div className={SITE_CONTAINER}>
-          <ScrollReveal>
-            <p className={SECTION_LABEL}>Preço</p>
-            <h2 className={`mt-4 ${SECTION_TITLE}`}>Plano único, com todos os recursos.</h2>
-          </ScrollReveal>
-          <div className="mt-10">
-            <TendersPlanCard onStart={() => startFree('tenders')} />
+      <section className="public-tenders">
+        <div className="public-wrap public-tenders-opening">
+          <div>
+            <p className="public-byline">{SOLUTION_NAMES.tenders}</p>
+            <h1>Do rastreamento à documentação.</h1>
+            <p className="public-lead">Encontre editais do seu ramo, acompanhe contratos de concorrentes e organize os documentos de habilitação da sua empresa.</p>
+            <ProductActions solution="tenders" />
+          </div>
+          <PublicFilm name="licitacoes" label="Visão geral do rastreamento de editais e contratos" />
+        </div>
+      </section>
+      <section className="public-wrap public-split">
+        <div>
+          <h2>Da busca à participação</h2>
+          <ol className="public-tender-steps">
+            <li>
+              <strong>Rastreie licitações do seu ramo</strong>
+              <p>Salve as palavras que descrevem o que sua empresa fornece e acompanhe as novas publicações que atendem aos filtros.</p>
+            </li>
+            <li>
+              <strong>Acompanhe contratos e concorrentes</strong>
+              <p>Consulte quem contratou cada fornecedor e quando termina a vigência dos contratos que interessam à equipe.</p>
+            </li>
+            <li>
+              <strong>Prepare a documentação</strong>
+              <p>Reúna certidões, contrato social e atestados no Cofre de documentos. Os avisos de vencimento mostram o que precisa ser renovado.</p>
+            </li>
+          </ol>
+        </div>
+        <div className="public-sanctions">
+          <h3>Consultas de sanções</h3>
+          <p>Consulte CEIS, CNEP e CEPIM para a empresa e as pessoas cadastradas no Cofre.</p>
+          <PublicGallery solution="tenders" />
+        </div>
+      </section>
+      <section id="preco" className="public-tenders-price">
+        <div className="public-wrap public-split">
+          <div>
+            <h2>Licitações para sua equipe</h2>
+            <p>{formatPriceCents(TENDERS_PRICE.baseCents)} por mês para até {TENDERS_PRICE.includedUsers} pessoas. Cada pessoa a mais custa {formatPriceCents(TENDERS_PRICE.extraUserCents)} por mês.</p>
+          </div>
+          <div className="public-estimate">
+            <label htmlFor="tenders-team-size">Pessoas na equipe</label>
+            <small id="tenders-price-label">Estimativa mensal</small>
+            <input id="tenders-team-size" type="number" min={1} step={1} defaultValue={TENDERS_PRICE.includedUsers}
+              aria-describedby="tenders-price-label" onChange={(event) => setTeamSize(event.currentTarget.valueAsNumber)} />
+            <output htmlFor="tenders-team-size" aria-live="polite">
+              {Number.isSafeInteger(teamSize) && teamSize > 0 && Number.isSafeInteger(total)
+                ? <>{formatPriceCents(total)} <small>/mês</small></>
+                : <small>Informe uma quantidade inteira a partir de 1.</small>}
+            </output>
           </div>
         </div>
       </section>
-
-      <FaqSection title="Perguntas frequentes" items={FAQ} />
-
-      <CallToAction title="Sua próxima licitação pode estar publicada hoje." text={`Teste grátis por ${FREE_TRIAL_DAYS} dias, sem cartão de crédito.`}>
-        <button type="button" onClick={() => startFree('tenders')} className={ON_DARK_BUTTON}>
-          Teste grátis por {FREE_TRIAL_DAYS} dias
-        </button>
-        <button type="button" onClick={() => enter('tenders')} className={ON_DARK_SECONDARY_BUTTON}>
-          Já sou cliente
-        </button>
-      </CallToAction>
     </>
   );
 }

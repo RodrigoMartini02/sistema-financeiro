@@ -21,7 +21,7 @@ import { formatIsoDate, formatIsoDateTime } from '../utils/dates';
 import { LIST_PAGE_SIZE } from '../utils/infiniteList';
 import { RUN_STATUS_LABELS, RUN_TYPE_LABELS } from '../utils/labels';
 import { ListCard, ListCardLine } from './ListCard';
-import { LoadError, LoadingBlock } from './LoadStates';
+import { LoadError, LoadingBlock, RetainedListNotice } from './LoadStates';
 import { Pill, type PillTone } from './Pill';
 import { VirtualCardList } from './VirtualCardList';
 
@@ -359,10 +359,10 @@ function RunCard({ run }: { run: CollectionRun }) {
   );
 }
 
-function RunsHistory() {
+function RunsHistory({ scrollElement }: { scrollElement: HTMLElement | null }) {
   const runs = useInfiniteList<CollectionRun, Paginated<CollectionRun>>({
     queryKey: tendersQueryKeys.collectionRuns,
-    fetchPage: (page) => fetchCollectionRuns(page, LIST_PAGE_SIZE),
+    fetchPage: (page, signal) => fetchCollectionRuns(page, LIST_PAGE_SIZE, signal),
     getKey: runKey,
   });
 
@@ -370,12 +370,14 @@ function RunsHistory() {
   if (runs.error) {
     return <LoadError message={runs.error.message} onRetry={runs.reload} retrying={runs.isFetching} />;
   }
-  if (runs.total === 0) {
+  if (runs.total === 0 && !runs.refreshError) {
     return <EmptyState icon={History} title="A coleta ainda não rodou." />;
   }
 
   return (
-    <div className={`transition-opacity ${runs.isPlaceholderData ? 'opacity-60' : ''}`}>
+    <div className="grid gap-3">
+      {runs.refreshError && <RetainedListNotice message="Não foi possível atualizar o histórico da coleta."
+        onRetry={runs.reload} retrying={runs.isFetching} />}
       <VirtualCardList
         items={runs.items}
         getKey={runKey}
@@ -387,12 +389,13 @@ function RunsHistory() {
         nextPageError={runs.nextPageError}
         resetKey="runs"
         label="Execuções da coleta"
+        scrollElement={scrollElement}
       />
     </div>
   );
 }
 
-export function CollectionPanel() {
+export function CollectionPanel({ scrollElement }: { scrollElement: HTMLElement | null }) {
   const status = useQuery<CollectionStatus, TendersApiError>({
     queryKey: tendersQueryKeys.collectionStatus, queryFn: fetchCollectionStatus, refetchInterval: 60_000,
   });
@@ -427,7 +430,7 @@ export function CollectionPanel() {
           <History size={15} aria-hidden="true" />
           Histórico de execuções
         </h3>
-        <RunsHistory />
+        <RunsHistory scrollElement={scrollElement} />
       </section>
     </div>
   );

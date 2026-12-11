@@ -27,6 +27,7 @@ test('páginas: título, descrição, texto de reserva e endereço canônico com
   }
   assert.deepEqual([...paths], [
     '/',
+    '/servicos/',
     '/financas/',
     '/licitacoes/',
     '/sobre/',

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
-import { useWindowVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
+import { useVirtualizer, useWindowVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import { useLocation } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 
 // Lista de cartões com rolagem infinita e virtualizada (plano .plans/licitacoes-lista-infinita.md): só os cartões
 // perto da tela ficam desenhados, e a próxima página é pedida quando a pessoa chega perto do fim. A página rola pela
-// janela (o <main> do módulo não tem contêiner de rolagem), então vale o virtualizador de janela.
+// janela ou pelo contêiner do painel quando a lista fica dentro de um modal.
 
 /** Altura estimada de um cartão, até ele ser medido (título em duas linhas, selos, métricas). */
 const ESTIMATED_ROW_HEIGHT = 176;
@@ -21,7 +21,7 @@ const NO_MEASUREMENTS: VirtualItem[] = [];
 
 // O virtualizador rola a janela até o `initialOffset` ao montar. Sem um ponto guardado, vale onde a janela já está,
 // para a lista que monta no meio da página (Vencedores do CNPJ, troca de aba) não puxar a pessoa para o topo.
-const currentWindowScroll = () => window.scrollY;
+const currentScroll = (element?: HTMLElement | null) => element?.scrollTop ?? window.scrollY;
 
 /** Onde a pessoa estava numa lista quando saiu dela, para voltar ao mesmo ponto ao voltar do detalhe. */
 interface ListPosition {
@@ -59,6 +59,8 @@ interface VirtualCardListProps<Item> {
   resetKey: string;
   /** Nome da lista, para leitores de tela. */
   label: string;
+  /** Contêiner de rolagem do modal. Indefinido quando a lista rola pela janela. */
+  scrollElement?: HTMLElement | null;
 }
 
 export function VirtualCardList<Item>({
@@ -72,6 +74,7 @@ export function VirtualCardList<Item>({
   nextPageError,
   resetKey,
   label,
+  scrollElement,
 }: VirtualCardListProps<Item>) {
   const location = useLocation();
   const listRef = useRef<HTMLDivElement>(null);
@@ -88,23 +91,32 @@ export function VirtualCardList<Item>({
   );
   const estimateSize = useCallback(() => ESTIMATED_ROW_HEIGHT, []);
 
-  const virtualizer = useWindowVirtualizer<HTMLDivElement>({
+  const windowMode = scrollElement === undefined;
+  const options = {
     count: items.length,
     estimateSize,
     getItemKey,
     overscan: OVERSCAN,
     gap: ROW_GAP,
     scrollMargin,
-    scrollPaddingStart: STICKY_TOP_PADDING,
-    initialOffset: restored ? restored.offset : currentWindowScroll,
+    scrollPaddingStart: windowMode ? STICKY_TOP_PADDING : 0,
+    initialOffset: restored ? restored.offset : () => currentScroll(scrollElement),
     initialMeasurementsCache: restored?.measurements ?? NO_MEASUREMENTS,
+  };
+  const windowVirtualizer = useWindowVirtualizer<HTMLDivElement>({ ...options, enabled: windowMode });
+  const panelVirtualizer = useVirtualizer<HTMLElement, HTMLDivElement>({
+    ...options,
+    enabled: Boolean(scrollElement),
+    getScrollElement: () => scrollElement ?? null,
   });
+  const virtualizer = windowMode ? windowVirtualizer : panelVirtualizer;
 
   // A distância do topo da página até o início da lista muda com o que fica acima dela (chips, avisos).
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    const top = Math.round(list.getBoundingClientRect().top + window.scrollY);
+    const containerTop = scrollElement ? scrollElement.getBoundingClientRect().top + scrollElement.clientTop : 0;
+    const top = Math.round(list.getBoundingClientRect().top - containerTop + currentScroll(scrollElement));
     setScrollMargin((current) => (current === top ? current : top));
   });
 
@@ -122,8 +134,8 @@ export function VirtualCardList<Item>({
   useEffect(() => {
     if (lastResetKey.current === resetKey) return;
     lastResetKey.current = resetKey;
-    window.scrollTo({ top: 0 });
-  }, [resetKey]);
+    (scrollElement ?? window).scrollTo({ top: 0 });
+  }, [resetKey, scrollElement]);
 
   const virtualItems = virtualizer.getVirtualItems();
   const lastVirtualIndex = virtualItems.length > 0 ? virtualItems[virtualItems.length - 1].index : -1;

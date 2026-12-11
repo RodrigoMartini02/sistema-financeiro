@@ -12,7 +12,7 @@ import type {
   TeamMemberChange,
   TeamUserUpdate,
 } from '../types';
-import { tendersRequest } from './tendersApi';
+import { tendersRequest, tendersSummaryRequest } from './tendersApi';
 
 // Configurações do módulo: usuários, perfil do titular e da empresa (só o titular) e coleta (titular ou admin).
 
@@ -84,6 +84,6 @@ export function fetchCollectionAlert(): Promise<CollectionAlert | null> {
   return tendersRequest<CollectionAlert | null>('/collection/alert');
 }
 
-export function fetchCollectionRuns(page: number, perPage: number): Promise<Paginated<CollectionRun>> {
-  return tendersRequest<Paginated<CollectionRun>>(`/collection/runs?page=${page}&perPage=${perPage}`);
+export function fetchCollectionRuns(page: number, perPage: number, signal?: AbortSignal): Promise<Paginated<CollectionRun>> {
+  return tendersSummaryRequest<Paginated<CollectionRun>>(`/collection/runs?page=${page}&perPage=${perPage}`, signal);
 }

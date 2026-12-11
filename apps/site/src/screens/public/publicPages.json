@@ -7,12 +7,25 @@
       "file": "index.html",
       "navLabel": "Início",
       "solution": null,
-      "title": "FINGERENCE | Inovação e automação em gestão financeira e licitações",
+      "title": "FINGERENCE | Tecnologia e automação",
       "description": "Sistemas que automatizam a gestão financeira pessoal e empresarial e o acompanhamento de licitações públicas. Teste grátis por 15 dias.",
       "fallback": {
         "label": "FINGERENCE",
-        "heading": "Inovação e automação para uma gestão mais eficiente.",
-        "body": "A FINGERENCE desenvolve sistemas que eliminam tarefas manuais, organizam a informação e entregam a visão necessária para decidir com segurança: o FINGERENCE Finanças, para a gestão financeira pessoal e empresarial, e o FINGERENCE Licitações, para encontrar e acompanhar editais sem perder prazos."
+        "heading": "Tempo para planejar o próximo passo.",
+        "body": "A FINGERENCE desenvolve sistemas que organizam informações e automatizam o trabalho repetitivo."
+      }
+    },
+    {
+      "path": "/servicos/",
+      "file": "servicos/index.html",
+      "navLabel": "Serviços",
+      "solution": null,
+      "title": "Serviços | FINGERENCE",
+      "description": "Conheça os sistemas de gestão financeira e acompanhamento de licitações da FINGERENCE.",
+      "fallback": {
+        "label": "FINGERENCE",
+        "heading": "Serviços",
+        "body": "Organize receitas, faturas e compromissos com Finanças. Acompanhe editais, contratos e documentos com Licitações."
       }
     },
     {
@@ -24,8 +37,8 @@
       "description": "Receitas, despesas, cartões, faturas e relatórios da vida pessoal e da empresa em um só lugar. Planos a partir de R$ 4,99/mês, com 15 dias grátis.",
       "fallback": {
         "label": "FINGERENCE Finanças",
-        "heading": "Controle financeiro completo, para você e para a sua empresa.",
-        "body": "Registre receitas e despesas em segundos, acompanhe faturas e parcelamentos, veja os compromissos dos próximos meses e decida com base em relatórios por categoria. Planos Starter e Premium, com 15 dias grátis."
+        "heading": "Quanto sobra no fim do mês?",
+        "body": "Reúna suas receitas, faturas e parcelas para saber o que já está comprometido e o que ainda pode gastar."
       }
     },
     {
@@ -33,12 +46,12 @@
       "file": "licitacoes/index.html",
       "navLabel": "FINGERENCE Licitações",
       "solution": "tenders",
-      "title": "FINGERENCE Licitações | Os editais certos, sem perder prazos",
-      "description": "Monitore licitações abertas em todo o Brasil, receba notificações de novos editais e acompanhe a participação da sua equipe até o prazo final. R$ 4,99/mês, com 15 dias grátis.",
+      "title": "FINGERENCE Licitações | Editais, contratos e documentação",
+      "description": "Encontre editais do seu ramo, acompanhe contratos de concorrentes e organize documentos de habilitação.",
       "fallback": {
         "label": "FINGERENCE Licitações",
-        "heading": "Encontre as licitações certas e não perca nenhum prazo.",
-        "body": "Monitore editais abertos em todo o Brasil, receba notificações de novas oportunidades e conduza a participação da sua equipe, da análise ao prazo final, em um único ambiente."
+        "heading": "Do rastreamento à documentação.",
+        "body": "Encontre editais do seu ramo, acompanhe contratos de concorrentes e organize os documentos de habilitação da sua empresa."
       }
     },
     {
@@ -50,7 +63,7 @@
       "description": "Conheça a FINGERENCE: sistemas que automatizam a gestão financeira e o acompanhamento de licitações, com transparência, segurança e preço acessível.",
       "fallback": {
         "label": "Sobre",
-        "heading": "Tecnologia que transforma informação em gestão.",
+        "heading": "Tecnologia para simplificar o trabalho de todos os dias.",
         "body": "A FINGERENCE nasceu para organizar finanças sem depender de planilhas soltas. Hoje, também apoia empresas na busca e no acompanhamento de licitações públicas. Nas duas frentes, o compromisso é o mesmo: automatizar o que é repetitivo e entregar informação confiável, organizada e pronta para a decisão."
       }
     },
@@ -63,7 +76,7 @@
       "description": "Fale com a equipe da FINGERENCE por e-mail ou WhatsApp: dúvidas comerciais, suporte e parcerias, com resposta em até 1 dia útil.",
       "fallback": {
         "label": "Contato",
-        "heading": "Fale com a nossa equipe.",
+        "heading": "Vamos conversar.",
         "body": "Dúvidas comerciais, suporte técnico ou sugestões: escreva para fingerence@gmail.com ou chame no WhatsApp (49) 99955-4856. Respondemos em até 1 dia útil."
       }
     },

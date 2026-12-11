@@ -22,5 +22,7 @@ export function destinationForAuthOrigin(origin: AuthOrigin): string {
 /** Pedido de login numa página do site (`?entrar=1`): abre o login daquela solução. */
 export const LOGIN_REQUEST_PARAM = 'entrar';
 
-/** Entrada do FINGERENCE sem sessão ou ao sair: a página de Finanças com o login aberto. */
-export const FINANCE_LOGIN_ADDRESS = `/financas/?${LOGIN_REQUEST_PARAM}=1`;
+export const FINANCE_PUBLIC_ADDRESS = '/financas/';
+
+/** Entrada de Finanças sem sessão ou com a sessão vencida. */
+export const FINANCE_LOGIN_ADDRESS = `${FINANCE_PUBLIC_ADDRESS}?${LOGIN_REQUEST_PARAM}=1`;

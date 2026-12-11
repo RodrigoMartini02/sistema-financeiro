@@ -87,7 +87,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     queryFn: fetchContractSavedSearches,
     enabled: state.savedSearchId !== null,
   });
-  const { result: results, data, showingLastResult, page, perPage, hasNext, changePaging } = useSearchListPage(
+  const { result: results, data, showingLastResult, page, perPage, hasNext, waitingForPage, changePaging } = useSearchListPage(
     searchQuery.toString(), tendersQueryKeys.contractList, fetchContracts, dates !== null,
   );
   useFirstContentMark(results.isSuccess && !results.isPlaceholderData && dates !== null);
@@ -189,7 +189,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   }
 
   const pagination = (
-    <ListPagination page={page} perPage={perPage} hasNext={hasNext} pending={dates !== null && (results.isPending || results.isPlaceholderData)}
+    <ListPagination page={page} perPage={perPage} hasNext={hasNext} pending={dates !== null && (results.isPending || waitingForPage)}
       onChange={(paging) => {
         if (!supplierCnpj) {
           resultsHeader.current?.focus({ preventScroll: true });

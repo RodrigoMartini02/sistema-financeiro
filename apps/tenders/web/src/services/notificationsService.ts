@@ -1,11 +1,11 @@
 import type { Paginated, TenderNotification } from '../types';
-import { tendersRequest } from './tendersApi';
+import { tendersRequest, tendersSummaryRequest } from './tendersApi';
 
 // Notificações da pessoa logada, na conta (o contador do sino fica em useUnreadNotificationsCount).
 
 /** `apiQuery`: parâmetros já montados (utils/notifications → `NOTIFICATION_PANEL_QUERY`). */
-export function fetchNotifications(apiQuery: string): Promise<Paginated<TenderNotification>> {
-  return tendersRequest<Paginated<TenderNotification>>(`/notifications?${apiQuery}`);
+export function fetchNotifications(apiQuery: string, signal?: AbortSignal): Promise<Paginated<TenderNotification>> {
+  return tendersSummaryRequest<Paginated<TenderNotification>>(`/notifications?${apiQuery}`, signal);
 }
 
 export function fetchNotificationGroup(id: number) {

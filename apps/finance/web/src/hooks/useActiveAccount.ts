@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useReducer } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Conta } from '../types/config';
 import { fetchContas } from '../services/configService';
@@ -8,6 +8,7 @@ import { getActiveAccountId, getActiveAccountType, setActiveAccount } from '../s
 
 interface UseActiveAccountOptions {
   enabled?: boolean;
+  initializeWithoutReload?: boolean;
 }
 
 /**
@@ -23,14 +24,15 @@ export function accountsAllowedByPlan(contas: Conta[], premium: boolean): Conta[
   return defaultAccounts.length > 0 ? defaultAccounts : contas;
 }
 
-export function useActiveAccount({ enabled = true }: UseActiveAccountOptions = {}) {
-  const { premium } = usePlanFeatures({ enabled });
+export function useActiveAccount({ enabled = true, initializeWithoutReload = false }: UseActiveAccountOptions = {}) {
+  const { premium, planReady } = usePlanFeatures({ enabled });
+  const [, refreshAccount] = useReducer((revision: number) => revision + 1, 0);
   const contas = useQuery({
     queryKey: queryKeys.contas,
     queryFn: () => fetchContas(),
     enabled,
   });
-  const data = accountsAllowedByPlan(contas.data ?? [], premium);
+  const data = planReady ? accountsAllowedByPlan(contas.data ?? [], premium) : [];
   const storedId = getActiveAccountId();
   const activeId = storedId === null ? null : String(storedId);
   const activeAccount = data.find((c) => String(c.id) === activeId) ?? data[0];
@@ -41,14 +43,15 @@ export function useActiveAccount({ enabled = true }: UseActiveAccountOptions = {
 
     if (String(activeAccount.id) !== activeId) {
       setActiveAccount({ id: activeAccount.id, name: activeAccount.nome, type: activeAccount.tipo });
-      window.location.reload();
+      if (activeId === null && initializeWithoutReload) refreshAccount();
+      else window.location.reload();
       return;
     }
 
     if (getActiveAccountType() !== activeAccount.tipo) {
       setActiveAccount({ id: activeAccount.id, name: activeAccount.nome, type: activeAccount.tipo });
     }
-  }, [enabled, activeId, activeAccount]);
+  }, [enabled, activeId, activeAccount, initializeWithoutReload]);
 
   const select = (c: Conta) => {
     if (String(c.id) === activeId) return;
@@ -62,5 +65,6 @@ export function useActiveAccount({ enabled = true }: UseActiveAccountOptions = {
   // ainda, senão dispara buscas com o localStorage prestes a mudar.
   const willReloadForAccountSwitch = !!activeAccount && String(activeAccount.id) !== activeId;
 
-  return { contas: data, activeId, activeAccount, select, isLoading: contas.isLoading, willReloadForAccountSwitch };
+  return { contas: data, activeId, activeAccount, select, isLoading: contas.isLoading,
+    isError: contas.isError, refetch: contas.refetch, willReloadForAccountSwitch };
 }

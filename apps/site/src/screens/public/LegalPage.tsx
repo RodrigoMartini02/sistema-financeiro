@@ -1,7 +1,5 @@
 import type { ReactNode } from 'react';
 import { parseLegalText, type LegalBlock } from '../../utils/legalText';
-import { PageIntro } from './components/PageIntro';
-import { SITE_CONTAINER, SITE_SECTION } from './components/siteStyles';
 import { PRIVACY_CONTENT, TERMS_CONTENT } from './legalContent';
 
 type LegalPageType = 'termos' | 'privacidade';
@@ -54,15 +52,10 @@ export function LegalPage({ type }: { type: LegalPageType }) {
   const page = LEGAL_PAGES[type];
 
   return (
-    <>
-      <PageIntro label={page.label} title={page.title} />
-      <section className={SITE_SECTION}>
-        <div className={SITE_CONTAINER}>
-          <article className="mx-auto max-w-[860px] space-y-3 rounded-[28px] border border-slate-200 bg-white p-6 sm:p-10">
-            {renderLegalBlocks(parseLegalText(page.content))}
-          </article>
-        </div>
-      </section>
-    </>
+    <section className="public-wrap public-legal">
+      <p className="public-byline">{page.label}</p>
+      <h1>{page.title}</h1>
+      <article className="space-y-3">{renderLegalBlocks(parseLegalText(page.content))}</article>
+    </section>
   );
 }

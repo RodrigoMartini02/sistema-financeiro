@@ -22,5 +22,6 @@ export function useAuthSession({ enabled = true }: UseAuthSessionOptions = {}) {
     isLoading: query.isLoading,
     isError: query.isError,
     hasToken,
+    refetch: query.refetch,
   };
 }

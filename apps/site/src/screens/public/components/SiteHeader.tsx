@@ -1,187 +1,79 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { motion, useReducedMotion } from 'framer-motion';
-import { Menu, X } from 'lucide-react';
-import { COMPANY_NAME, SOLUTION_NAMES, type SiteSolution } from '../../../brand';
+import { ArrowRight, BarChart3, ChevronDown, Menu, Radar, X } from 'lucide-react';
+import { COMPANY_NAME } from '../../../brand';
 import { pageOfSolution, publicPageFor } from '../../../utils/publicPages';
-import { usePublicSite } from './publicSiteContext';
-import { SECONDARY_BUTTON, SITE_CONTAINER } from './siteStyles';
+import { PUBLIC_MEDIA } from './PublicMedia';
 
-const NAV_LINKS = [
-  { label: 'Início', to: '/' },
-  { label: 'Finanças', to: pageOfSolution('finance').path },
-  { label: 'Licitações', to: pageOfSolution('tenders').path },
-  { label: 'Sobre', to: '/sobre/' },
-  { label: 'Contato', to: '/contato/' },
+const SOLUTIONS = [
+  { label: 'Finanças', description: 'Gestão pessoal e empresarial', to: pageOfSolution('finance').path, icon: BarChart3 },
+  { label: 'Licitações', description: 'Rastreamento e documentação', to: pageOfSolution('tenders').path, icon: Radar },
 ];
 
-const FOCUSABLE = 'a[href], button:not([disabled])';
-
-interface SiteHeaderProps {
-  /**
-   * Solução da página aberta: o "Entrar" dela. As páginas da empresa (sem
-   * solução) não têm atalho de login: entra-se pela página da solução.
-   */
-  pageSolution: SiteSolution | null;
-}
-
-export function SiteHeader({ pageSolution }: SiteHeaderProps) {
+export function SiteHeader() {
   const { pathname } = useLocation();
-  const { enter } = usePublicSite();
-  const prefersReducedMotion = useReducedMotion();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const menuPanelRef = useRef<HTMLDivElement>(null);
-  const currentPath = publicPageFor(pathname).path;
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const products = useRef<HTMLDetailsElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const current = publicPageFor(pathname).path;
+  const servicesActive = current === '/servicos/' || SOLUTIONS.some(({ to }) => current === to);
 
   useEffect(() => {
-    setMenuOpen(false);
+    setMobileOpen(false);
+    if (products.current) products.current.open = false;
   }, [pathname]);
 
-  // Menu do celular: foco preso no painel enquanto aberto; Esc fecha.
-  useEffect(() => {
-    if (!menuOpen) return;
+  function closeNavigation() {
+    setMobileOpen(false);
+    if (products.current) products.current.open = false;
+  }
 
-    const focusFrame = window.requestAnimationFrame(() => {
-      menuPanelRef.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
-    });
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setMenuOpen(false);
-        menuButtonRef.current?.focus();
-        return;
-      }
-      if (event.key !== 'Tab' || !menuPanelRef.current) return;
-
-      const focusable = Array.from(menuPanelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE));
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (!first || !last) return;
-
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.cancelAnimationFrame(focusFrame);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [menuOpen]);
-
-  const isActive = (to: string) => currentPath === to;
-  const navLinkClass = (to: string) =>
-    [
-      'rounded-lg px-1 py-2 text-[15px] font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-brand-400 motion-reduce:transition-none',
-      isActive(to) ? 'text-brand-700' : 'text-slate-600 hover:text-slate-950',
-    ].join(' ');
+  const currentPage = (path: string) => current === path ? 'page' as const : undefined;
 
   return (
-    <header className="sticky inset-x-0 top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
-      <a
-        href="#conteudo-principal"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-xl focus:border focus:border-site-accent focus:bg-white focus:px-4 focus:py-3 focus:text-sm focus:text-slate-950"
-      >
-        Pular para o conteúdo
-      </a>
-
-      {/* No computador, três colunas: o menu fica no centro e não muda de lugar quando o "Entrar" aparece. */}
-      <div className={`${SITE_CONTAINER} flex h-[72px] items-center justify-between gap-5 lg:grid lg:grid-cols-[1fr_auto_1fr]`}>
-        <Link
-          to="/"
-          className="flex min-w-0 items-center gap-3 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-4 lg:justify-self-start"
-          aria-label={`${COMPANY_NAME}: página inicial`}
-        >
-          <img src="/icons/fingerence-logo.webp" alt="" width={48} height={48} className="h-11 w-11 shrink-0 object-contain" />
-          <span
-            className="block truncate text-[14px] font-semibold uppercase leading-none tracking-[0.22em] text-slate-950"
-            style={{ fontFamily: "'Cinzel', serif", fontStyle: 'italic' }}
-          >
-            {COMPANY_NAME}
-          </span>
+    <header className="public-header">
+      <a href="#conteudo-principal" className="public-skip">Pular para o conteúdo</a>
+      <div className="public-wrap public-bar">
+        <Link to="/" className="public-brand" aria-label="FINGERENCE, início" onClick={closeNavigation}>
+          <img src={PUBLIC_MEDIA + 'marca.webp'} alt="" width={36} height={36} />{COMPANY_NAME}
         </Link>
-
-        <nav className="hidden items-center gap-8 lg:flex" aria-label="Navegação principal">
-          {NAV_LINKS.map(({ label, to }) => (
-            <Link key={to} to={to} className={navLinkClass(to)} aria-current={isActive(to) ? 'page' : undefined}>
-              {label}
-            </Link>
-          ))}
-        </nav>
-
-        <div className="hidden items-center gap-5 lg:flex lg:justify-self-end">
-          {pageSolution && (
-            <motion.button
-              type="button"
-              onClick={() => enter(pageSolution)}
-              aria-label={`Entrar no ${SOLUTION_NAMES[pageSolution]}`}
-              initial={prefersReducedMotion ? false : { opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.2 }}
-              className={`${SECONDARY_BUTTON} min-h-11 px-5`}
-            >
-              Entrar
-            </motion.button>
-          )}
-        </div>
-
-        <button
-          ref={menuButtonRef}
-          type="button"
-          onClick={() => setMenuOpen((open) => !open)}
-          className="site-neon-light-icon-button flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white lg:hidden"
-          aria-label={menuOpen ? 'Fechar menu' : 'Abrir menu'}
-          aria-controls="site-mobile-menu"
-          aria-expanded={menuOpen}
-        >
-          {menuOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
+        <button type="button" ref={trigger} className="public-menu-toggle" aria-controls="public-menu"
+          aria-expanded={mobileOpen} aria-label={mobileOpen ? 'Fechar menu' : 'Abrir menu'}
+          onClick={() => setMobileOpen((currentValue) => !currentValue)}>
+          {mobileOpen ? <X size={23} /> : <Menu size={23} />}
         </button>
-      </div>
-
-      {menuOpen && (
-        <div
-          id="site-mobile-menu"
-          ref={menuPanelRef}
-          role="dialog"
-          aria-label="Menu principal"
-          className="max-h-[calc(100dvh-72px)] overflow-y-auto border-t border-slate-200 bg-white px-5 py-5 shadow-[0_28px_80px_rgba(15,23,42,0.14)] lg:hidden"
-        >
-          <nav className="grid gap-1" aria-label="Navegação principal no celular">
-            {NAV_LINKS.map(({ label, to }) => (
-              <Link
-                key={to}
-                to={to}
-                aria-current={isActive(to) ? 'page' : undefined}
-                className={[
-                  'min-h-11 rounded-xl px-3 py-3 text-[15px] font-medium outline-none transition hover:bg-[#f1f9fa] focus-visible:ring-2 focus-visible:ring-brand-400 motion-reduce:transition-none',
-                  isActive(to) ? 'text-brand-700' : 'text-slate-700',
-                ].join(' ')}
-              >
-                {label}
+        <nav id="public-menu" className="public-nav" data-expanded={mobileOpen} aria-label="Navegação principal"
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            if (products.current?.open) {
+              products.current.open = false;
+              products.current.querySelector('summary')?.focus();
+            } else if (mobileOpen) {
+              setMobileOpen(false);
+              trigger.current?.focus();
+            }
+          }}>
+          <Link to="/" aria-current={currentPage('/')} onClick={closeNavigation}>Início</Link>
+          <details className="public-services-menu" ref={products} onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+          }}>
+            <summary data-active={servicesActive}>Serviços <ChevronDown size={15} aria-hidden="true" /></summary>
+            <div className="public-services-popover">
+              {SOLUTIONS.map(({ label, description, to, icon: Icon }) => (
+                <Link key={to} to={to} aria-current={currentPage(to)} onClick={closeNavigation}>
+                  <span className="public-icon"><Icon size={20} aria-hidden="true" /></span>
+                  <span><strong>{label}</strong><small>{description}</small></span>
+                </Link>
+              ))}
+              <Link className="public-all-services" to="/servicos/" aria-current={currentPage('/servicos/')} onClick={closeNavigation}>
+                Todos os serviços <ArrowRight size={17} aria-hidden="true" />
               </Link>
-            ))}
-          </nav>
-          {pageSolution && (
-            <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4">
-              <button
-                type="button"
-                onClick={() => enter(pageSolution)}
-                aria-label={`Entrar no ${SOLUTION_NAMES[pageSolution]}`}
-                className={SECONDARY_BUTTON}
-              >
-                Entrar
-              </button>
             </div>
-          )}
-        </div>
-      )}
+          </details>
+          <Link to="/sobre/" aria-current={currentPage('/sobre/')} onClick={closeNavigation}>Empresa</Link>
+          <Link to="/contato/" aria-current={currentPage('/contato/')} onClick={closeNavigation}>Contato</Link>
+        </nav>
+      </div>
     </header>
   );
 }

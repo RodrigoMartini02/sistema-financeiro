@@ -5,7 +5,7 @@ import { MUNICIPAL_SPHERE, sphereForScope, type TenderReadScope } from '../confi
 import { queryCompetitorSummaries, queryCompetitorTrends, querySuppliers } from '../contractStore/competitorQueries';
 import { phraseContractCriteria } from '../contractStore/criteria';
 import { postgresSearchPhrases } from '../contractStore/textSearch';
-import type { ContractStoreAccess } from '../contractStore/reader';
+import { querySupplierContracts, type ContractStoreAccess } from '../contractStore/reader';
 import { createStoreRevisionCache } from '../contractStore/revisionCache';
 import { municipalCatalogIndex } from '../contractStore/municipalRecords';
 import type { ObjectStorage } from '../objectStorage';
@@ -202,7 +202,8 @@ export async function readCompetitorSummaries(
   const key = JSON.stringify([requester.accountId, requester.userId, deps.coverage, today, [...cnpjs].sort()]);
   const [found, municipal] = await Promise.all([
     measure('archive', () => summaryCache(deps.contractStore, key,
-      () => deps.contractStore.query((connection) => queryCompetitorSummaries(connection, cnpjs, today, recentSince, deps.coverage)))),
+      () => querySupplierContracts(deps.contractStore, cnpjs,
+        (connection, source) => queryCompetitorSummaries(connection, cnpjs, today, recentSince, deps.coverage, source), measure))),
     sphereForScope(deps.coverage) === MUNICIPAL_SPHERE ? municipalCatalogIndex(deps.userFiles) : undefined,
   ]);
   const byCnpj = new Map(found.map((summary) => [summary.cnpj, summary]));
@@ -249,5 +250,6 @@ export async function readCompetitorTrends(deps: CompetitorSummaryDeps, cnpj: st
   const since = new Date(Date.UTC(year!, month! - 12, 1)).toISOString().slice(0, 7);
   const key = JSON.stringify([cnpj, deps.coverage, since]);
   return trendsCache(deps.contractStore, key,
-    () => deps.contractStore.query((connection) => queryCompetitorTrends(connection, cnpj, since, deps.coverage)));
+    () => querySupplierContracts(deps.contractStore, [cnpj],
+      (connection, source) => queryCompetitorTrends(connection, cnpj, since, deps.coverage, source)));
 }

@@ -47,6 +47,7 @@ export async function queryCompetitorSummaries(
   today: string,
   recentSince: string,
   coverage?: TenderReadScope,
+  source: string = supplierContractDataset(coverage),
 ): Promise<CompetitorContractSummary[]> {
   if (cnpjs.length === 0) {
     return [];
@@ -63,7 +64,7 @@ export async function queryCompetitorSummaries(
             count(*) FILTER (WHERE ${recent})::INTEGER AS recentes,
             max(data_publicacao_pncp) AS ultima,
             arg_max(fornecedor_nome, data_publicacao_pncp) AS nome
-       FROM ${supplierContractDataset(coverage)}
+       FROM ${source}
       WHERE fornecedor_documento IN (${cnpjLiterals(cnpjs)}) AND ${contractCoverageCondition(coverage)}
       GROUP BY fornecedor_documento`,
     params.values,
@@ -102,10 +103,12 @@ export async function querySuppliers(
   }));
 }
 
-export async function queryCompetitorTrends(connection: DuckDBConnection, cnpj: string, since: string, coverage?: TenderReadScope) {
+export async function queryCompetitorTrends(
+  connection: DuckDBConnection, cnpj: string, since: string, coverage?: TenderReadScope, source: string = supplierContractDataset(coverage),
+) {
   const result = await connection.runAndReadAll(
     `SELECT grouping(uf) = 0 AS por_uf, uf, substr(data_publicacao_pncp, 1, 7) AS mes, count(*)::INTEGER AS contratos
-       FROM ${supplierContractDataset(coverage)}
+       FROM ${source}
       WHERE fornecedor_documento IN (${cnpjLiterals([cnpj])}) AND ${contractCoverageCondition(coverage)}
       GROUP BY GROUPING SETS ((uf), (substr(data_publicacao_pncp, 1, 7)))`,
   );

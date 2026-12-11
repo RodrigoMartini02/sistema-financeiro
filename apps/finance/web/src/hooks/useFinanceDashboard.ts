@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { queryKeys, invalidateExpenseQueries, invalidateFinanceQueries, invalidateIncomeQueries } from '../services/queryKeys';
 import { fetchFinanceDashboard, deleteIncome, deleteExpense } from '../services/financeService';
 import { dashboardEntries } from '../utils/screenAccess';
@@ -24,6 +25,11 @@ export function useDashboardQuery(month: number, year: number, options: { enable
 export function useFinanceDashboard(month: number, year: number, enabled = true, escopo?: 'familia') {
   const qc = useQueryClient();
   const dashboard = useDashboardQuery(month, year, { enabled, escopo });
+  useEffect(() => {
+    if (enabled && dashboard.isSuccess && !performance.getEntriesByName('finance-first-content').length) {
+      performance.mark('finance-first-content');
+    }
+  }, [enabled, dashboard.isSuccess]);
 
   const invalidate = () => invalidateFinanceQueries(qc, month, year);
 

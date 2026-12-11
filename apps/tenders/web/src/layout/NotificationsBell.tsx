@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Bell, CalendarClock, CalendarSync, Clock, FileClock, FileWarning, Radar, RefreshCw, Sparkles, X, type LucideIcon } from 'lucide-react';
 import { Z_SYSTEM_OVERLAY } from '@ui/components/zIndex';
-import { LoadError, LoadingBlock } from '../components/LoadStates';
+import { LoadError, LoadingBlock, RetainedListNotice } from '../components/LoadStates';
 import { Tabs } from '../components/Tabs';
 import { Select } from '@ui/components/form';
 import { formatMoneyValue } from '../utils/money';
@@ -11,7 +11,8 @@ import { useMarkAllNotificationsRead, useMarkNotificationRead, useOpenNotificati
 import { useUnreadNotificationsCount } from '../hooks/useUnreadNotificationsCount';
 import { fetchNotificationGroup, fetchNotifications, NOTIFICATION_CATEGORY_LABELS } from '../services/notificationsService';
 import { tendersQueryKeys } from '../services/queryKeys';
-import type { TendersApiError } from '../services/tendersApiError';
+import { getUser, selectedTenderAccount } from '../services/session';
+import { isTransientTenderReadError, tenderForegroundRetry, type TendersApiError } from '../services/tendersApiError';
 import type { Paginated, TenderNotification, TenderNotificationType } from '../types';
 import { formatIsoDateTime } from '../utils/dates';
 import { NOTIFICATION_TYPE_LABELS } from '../utils/labels';
@@ -108,11 +109,23 @@ export function NotificationsBell({ buttonClassName }: NotificationsBellProps) {
   const query = new URLSearchParams({ page: String(page), perPage: '15', grouped: 'true', unread: String(tab === 'unread') });
   if (category) query.set('category', category);
   const queryText = query.toString();
+  const scope = JSON.stringify([selectedTenderAccount(), getUser()?.id, tab, category]);
+  const lastPage = useRef<{ scope: string; data: Paginated<TenderNotification> } | undefined>(undefined);
   const list = useQuery<Paginated<TenderNotification>, TendersApiError>({
-    queryKey: tendersQueryKeys.notificationList(queryText),
-    queryFn: () => fetchNotifications(queryText),
+    queryKey: [...tendersQueryKeys.notificationList(queryText), scope],
+    queryFn: ({ signal }) => fetchNotifications(queryText, signal),
     enabled: open,
+    ...tenderForegroundRetry,
+    placeholderData: (previous, previousQuery) => previousQuery?.queryKey[4] === scope ? previous : undefined,
   });
+  useEffect(() => {
+    if (!open || lastPage.current?.scope !== scope || (list.isError && !isTransientTenderReadError(list.error))) {
+      lastPage.current = undefined;
+    }
+    if (!open || !list.isSuccess || list.isPlaceholderData) return;
+    lastPage.current = { scope, data: list.data };
+    if (list.data.items.length === 0 && page > 1) setPage(Math.max(1, Math.min(list.data.totalPages, page - 1)));
+  }, [open, scope, list.isError, list.error, list.isSuccess, list.isPlaceholderData, list.data, page]);
   const group = useQuery({
     queryKey: tendersQueryKeys.notificationGroup(selectedGroup),
     queryFn: () => fetchNotificationGroup(selectedGroup!),
@@ -152,7 +165,10 @@ export function NotificationsBell({ buttonClassName }: NotificationsBellProps) {
   }, [open, dismiss]);
 
   const unreadLabel = unreadCount > 99 ? '99+' : String(unreadCount);
-  const items = list.data?.items ?? [];
+  const transient = isTransientTenderReadError(list.error);
+  const previous = lastPage.current?.scope === scope ? lastPage.current.data : undefined;
+  const shownPage = list.isError ? (transient ? list.data ?? previous : undefined) : list.data;
+  const items = shownPage?.items ?? [];
 
   let body;
   if (selectedGroup !== null) {
@@ -166,7 +182,7 @@ export function NotificationsBell({ buttonClassName }: NotificationsBellProps) {
     );
   } else if (list.isPending) {
     body = <LoadingBlock label="Carregando notificações…" />;
-  } else if (list.isError) {
+  } else if (list.isError && !shownPage) {
     body = <LoadError message={list.error.message} onRetry={() => void list.refetch()} retrying={list.isFetching} />;
   } else if (items.length === 0) {
     body = (
@@ -253,10 +269,12 @@ export function NotificationsBell({ buttonClassName }: NotificationsBellProps) {
                 </Select>
               </div>
               <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-5 py-3" role="tabpanel" id={`notification-filter-panel-${tab}`}>
+                {selectedGroup === null && transient && shownPage && <RetainedListNotice message="Não foi possível atualizar as notificações."
+                  onRetry={() => void list.refetch()} retrying={list.isFetching} />}
                 {body}
-                {selectedGroup === null && (page > 1 || (list.data?.totalPages ?? 0) > page) && <nav aria-label="Páginas das notificações" className="mt-4 flex justify-between text-xs">
-                  <button type="button" className={linkClass} disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button>
-                  <button type="button" className={linkClass} disabled={(list.data?.totalPages ?? 0) <= page} onClick={() => setPage(page + 1)}>Próxima</button>
+                {selectedGroup === null && (page > 1 || (shownPage?.totalPages ?? 0) > page) && <nav aria-label="Páginas das notificações" className="mt-4 flex justify-between text-xs">
+                  <button type="button" className={linkClass} disabled={page === 1 || list.isFetching} onClick={() => setPage(page - 1)}>Anterior</button>
+                  <button type="button" className={linkClass} disabled={list.isFetching || shownPage?.page !== page || shownPage.totalPages <= page} onClick={() => setPage(page + 1)}>Próxima</button>
                 </nav>}
               </div>
 
