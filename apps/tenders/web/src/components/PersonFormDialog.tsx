@@ -86,7 +86,7 @@ function PersonForm({ target, roles, onClose }: { target: PersonFormTarget; role
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Nome" required error={errors.name}>
-          <Input aria-label="Nome" value={values.name} onChange={(event) => setField('name', event.target.value)} maxLength={MAX_PERSON_NAME_LENGTH} autoFocus />
+          <Input aria-label="Nome" value={values.name} onChange={(event) => setField('name', event.target.value)} maxLength={MAX_PERSON_NAME_LENGTH} data-dialog-autofocus />
         </Field>
         <Field label="CPF" required error={errors.cpf}>
           <Input

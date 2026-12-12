@@ -18,6 +18,7 @@ interface KebabMenuProps {
 export function KebabMenu({ actions }: KebabMenuProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -31,6 +32,7 @@ export function KebabMenu({ actions }: KebabMenuProps) {
   return (
     <div ref={ref} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label="Ações"
@@ -45,7 +47,11 @@ export function KebabMenu({ actions }: KebabMenuProps) {
               key={action.key}
               type="button"
               disabled={action.disabled}
-              onClick={() => { setOpen(false); action.onClick(); }}
+              onClick={() => {
+                triggerRef.current?.focus({ preventScroll: true });
+                setOpen(false);
+                action.onClick();
+              }}
               className={[
                 'flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40',
                 action.tone === 'danger'

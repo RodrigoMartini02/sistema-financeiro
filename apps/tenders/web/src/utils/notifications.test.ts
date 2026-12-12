@@ -32,7 +32,9 @@ test('avisos de vencimento antigos continuam abrindo os documentos da conta ou d
   assert.equal(notificationTarget({ link: '/documentacao?aba=habilitacao', noticeId: null, type: 'DOCUMENTO_VENCE_30D' }), '/documentacao?aba=habilitacao');
   assert.equal(notificationTarget({ link: '/documentacao?aba=pessoas', noticeId: null }), '/pessoas');
   assert.equal(notificationTarget({ link: '/licitacoes/app/documentacao?aba=pessoas', noticeId: null }), '/pessoas');
+  assert.equal(notificationTarget({ link: '/licitacoes/app/documentacao?sphere=M&aba=pessoas', noticeId: null }), '/pessoas');
   assert.equal(notificationTarget({ link: '/pessoas', noticeId: null }), '/pessoas');
+  assert.equal(notificationTarget({ link: '/licitacoes/app/pessoas', noticeId: null }), '/pessoas');
 });
 
 const run = (startedAt: string | null, finishedAt: string | null): Pick<CollectionRun, 'startedAt' | 'finishedAt'> => ({ startedAt, finishedAt });

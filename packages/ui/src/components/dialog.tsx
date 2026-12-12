@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId } from 'react';
+import { type ReactNode, useLayoutEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import { Z_MODAL } from './zIndex';
 import { GUIDE_LAYER_MODAL, useFirstAccessGuideSurface } from '../context/FirstAccessGuideContext';
@@ -29,14 +29,48 @@ const maxWSize: Record<NonNullable<DialogProps['size']>, string> = {
 export function Dialog({ open, title, description, onClose, children, size = 'md', scrollBody = true, fullHeight = false }: DialogProps) {
   useFirstAccessGuideSurface(GUIDE_LAYER_MODAL, open);
   const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
 
-  useEffect(() => {
-    if (!open) return;
-    // Um popover que já tratou o Esc (FloatingPanel) marca o evento: o modal só fecha no Esc seguinte.
-    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, [open, onClose]);
+  useLayoutEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!open || !panel) return;
+    const opener = document.activeElement;
+    if (!panel.contains(opener)) {
+      const initialControl = panel.querySelector<HTMLElement>('[data-dialog-autofocus]');
+      (initialControl ?? panel).focus({ preventScroll: true });
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || (event.key !== 'Escape' && event.key !== 'Tab')) return;
+      const focused = document.activeElement;
+      const activeDialog = focused?.closest('[data-ui-dialog]') ?? [...document.querySelectorAll('[data-ui-dialog]')].at(-1);
+      if (activeDialog !== panel) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      const controls = [...panel.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]')]
+        .filter((element) => element.tabIndex >= 0 && !element.matches(':disabled') && element.getClientRects().length > 0);
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (!first || !panel.contains(focused) || (event.shiftKey && (focused === first || focused === panel)) || (!event.shiftKey && focused === last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      if (opener instanceof HTMLElement && opener.isConnected && !panel.contains(opener)) opener.focus({ preventScroll: true });
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -47,10 +81,13 @@ export function Dialog({ open, title, description, onClose, children, size = 'md
         onClick={onClose}
       />
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? `${titleId}-description` : undefined}
+        data-ui-dialog=""
+        tabIndex={-1}
         className={[
           'dialog-panel relative z-10 w-full flex flex-col',
           fullHeight ? 'h-[85vh]' : 'max-h-[85vh]',

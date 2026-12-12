@@ -207,7 +207,7 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
         {mode === 'edit' ? (
           <Input aria-label="Tipo de documento" value={type?.name ?? values.type} readOnly disabled />
         ) : (
-          <Select aria-label="Tipo de documento" value={values.type} onChange={(event) => setField('type', event.target.value)} autoFocus>
+          <Select aria-label="Tipo de documento" value={values.type} onChange={(event) => setField('type', event.target.value)} data-dialog-autofocus>
             <option value="">Escolha o tipo</option>
             {typeOptions.map((item) => (
               <option key={item.id} value={item.id}>
@@ -223,7 +223,7 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
           label="Pessoa"
           required
           error={errors.personId}
-          hint={personalWithoutPeople ? 'Cadastre a pessoa na aba Pessoas antes de guardar o documento dela.' : undefined}
+          hint={personalWithoutPeople ? 'Cadastre a pessoa em Configurações para guardar o documento dela.' : undefined}
         >
           <Select
             aria-label="Pessoa"

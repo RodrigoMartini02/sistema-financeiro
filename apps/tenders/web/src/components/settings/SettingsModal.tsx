@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Activity, Bell, Building2, Crown, Users, type LucideIcon } from 'lucide-react';
+import { Activity, Bell, Building2, ContactRound, Crown, Users, type LucideIcon } from 'lucide-react';
 import { Drawer } from '@ui/components/drawer';
 import { CFG, CONFIG_SCOPE_CLASS, cfgNavGroupLabelStyle } from '@ui/components/configTokens';
 import {
@@ -9,6 +9,7 @@ import {
 } from '../../utils/settings';
 import { BillingPanel } from '../BillingPanel';
 import { CollectionPanel } from '../CollectionPanel';
+import { VaultPeopleTab } from '../VaultPeopleTab';
 import { CompanyProfileSection } from './CompanyProfileSection';
 import { UsersSection } from './UsersSection';
 import { AdminAccountsScreen } from '../../screens/AdminAccountsScreen';
@@ -20,6 +21,7 @@ import { NotificationPreferences } from './NotificationPreferences';
 
 const ICONS: Record<SettingsItemId, LucideIcon> = {
   perfil: Building2,
+  pessoas: ContactRound,
   usuarios: Users,
   assinatura: Crown,
   notificacoes: Bell,
@@ -45,7 +47,7 @@ export function SettingsModal({ open, items, activeItem, accountId, onSelect, on
 
   return (
     <Drawer open={open && current !== undefined} title="Configurações" subtitle={current?.label} onClose={onClose} variant="centered" scrollBody={false}>
-      <div className={[CONFIG_SCOPE_CLASS, 'flex h-full min-h-[420px] flex-col gap-4 sm:flex-row sm:gap-6'].join(' ')}>
+      <div className={[CONFIG_SCOPE_CLASS, 'flex h-full min-h-0 flex-col gap-4 sm:flex-row sm:gap-6'].join(' ')}>
         <nav
           aria-label="Seções das configurações"
           className="scrollbar-thin flex shrink-0 gap-1 overflow-x-auto pb-2 sm:w-[228px] sm:flex-col sm:gap-0 sm:overflow-y-auto sm:overflow-x-visible sm:border-r sm:pb-0 sm:pr-4"
@@ -92,6 +94,7 @@ export function SettingsModal({ open, items, activeItem, accountId, onSelect, on
 
         <div ref={setScrollElement} className="scrollbar-thin min-w-0 flex-1 overflow-y-auto">
           {current?.id === 'perfil' && <CompanyProfileSection />}
+          {current?.id === 'pessoas' && <VaultPeopleTab key={accountId} />}
           {current?.id === 'usuarios' && <UsersSection accountId={accountId} />}
           {current?.id === 'assinatura' && <BillingPanel accountId={accountId} />}
           {current?.id === 'coleta' && <CollectionPanel scrollElement={scrollElement} />}

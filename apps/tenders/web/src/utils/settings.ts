@@ -5,7 +5,7 @@ import type { TendersPermissions } from './navigation';
 // navegador fecha o modal, e o endereço pode ser compartilhado. A rota antiga `/configuracoes` é a que o Mercado Pago
 // usa na volta da cobrança: ela redireciona para a página inicial com o modal aberto na Assinatura.
 
-export type SettingsItemId = 'perfil' | 'usuarios' | 'assinatura' | 'notificacoes' | 'contas' | 'coleta';
+export type SettingsItemId = 'perfil' | 'pessoas' | 'usuarios' | 'assinatura' | 'notificacoes' | 'contas' | 'coleta';
 export type SettingsGroup = 'Empresa' | 'Conta' | 'Admin';
 
 export interface SettingsItem {
@@ -17,6 +17,7 @@ export interface SettingsItem {
 /** Cada seção e a permissão de `GET /access` que a libera (a API confere de novo em cada rota). */
 const SETTINGS_ITEMS: ReadonlyArray<SettingsItem & { permission?: keyof TendersPermissions }> = [
   { id: 'perfil', label: 'Perfil', group: 'Empresa', permission: 'manageCompany' },
+  { id: 'pessoas', label: 'Pessoas', group: 'Empresa', permission: 'manageVaultPeople' },
   { id: 'usuarios', label: 'Usuários', group: 'Empresa', permission: 'manageTeam' },
   { id: 'assinatura', label: 'Assinatura', group: 'Conta', permission: 'manageBilling' },
   { id: 'notificacoes', label: 'Notificações', group: 'Conta' },
@@ -78,4 +79,8 @@ export function withSettingsParam(search: string, item: SettingsItemId | null): 
 /** Destino da rota antiga `/configuracoes`: a página inicial com o modal na Assinatura (ou na primeira seção visível). */
 export function settingsRouteTarget(permissions: TendersPermissions): { pathname: string; search: string } {
   return { pathname: '/', search: withSettingsParam('', resolveSettingsItem('assinatura', visibleSettingsItems(permissions))) };
+}
+
+export function peopleSettingsTarget(permissions: TendersPermissions): string {
+  return permissions.manageVaultPeople ? `/${withSettingsParam('', 'pessoas')}` : '/documentacao?aba=habilitacao';
 }

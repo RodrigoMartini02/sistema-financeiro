@@ -20,7 +20,7 @@ import {
 } from '../utils/sanctions';
 import { personRolesText } from '../utils/vault';
 import { LoadError, LoadingBlock } from './LoadStates';
-import { SanctionSubjectCard } from './SanctionSubjectCard';
+import { SanctionSubjectTable } from './SanctionSubjectTable';
 
 // Aba Sanções (plano .plans/licitacoes-6-sancoes.md): a consulta de CEIS, CNEP e CEPIM da empresa e das pessoas do cofre. A empresa
 // é de todos com acesso ao módulo; as pessoas, dado pessoal de terceiros, só do titular (a API só as manda a ele). A tela mostra o
@@ -35,9 +35,6 @@ const NO_PERMISSIONS: TendersPermissions = {
   manageEnabledAccounts: false,
 };
 
-const LINK_BUTTON =
-  'inline-flex h-8 items-center rounded-lg border border-brand-200 bg-brand-50 px-3 text-xs font-semibold text-brand-700 transition hover:bg-brand-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-200 dark:hover:bg-brand-500/20';
-
 const COMPANY_KEY = 'company';
 const personKey = (id: number) => `person:${id}`;
 
@@ -48,10 +45,11 @@ function SanctionsContent({ overview }: { overview: SanctionOverview }) {
   const lists = useDomainLists();
   const check = useCheckSanctions();
   const checkAll = useCheckAllSanctions(check.mutateAsync);
-  // O que cada cartão mostra do último pedido dele (a base que falhou, ou o erro da API).
+  // Mensagem da última tentativa de consulta por empresa ou pessoa.
   const [notes, setNotes] = useState<Record<string, string | null>>({});
 
-  const { company, people } = overview;
+  const { company } = overview;
+  const people = permissions.manageVaultPeople ? overview.people : null;
   const busy = check.isPending || checkAll.running;
   const pendingTarget = check.isPending ? check.variables : undefined;
   const pending = subjectsToCheck(overview, new Date());
@@ -70,7 +68,7 @@ function SanctionsContent({ overview }: { overview: SanctionOverview }) {
   };
 
   return (
-    <section>
+    <section className="min-w-0" aria-label="Sanções">
       <div className="mb-4 grid gap-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <p className="max-w-3xl text-sm text-slate-600 dark:text-slate-300">
@@ -115,7 +113,7 @@ function SanctionsContent({ overview }: { overview: SanctionOverview }) {
       </div>
 
       <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Empresa</h2>
-      <SanctionSubjectCard
+      <SanctionSubjectTable
         title={company.name ?? 'Empresa'}
         context={company.cnpj === null ? [] : [`CNPJ ${formatCnpj(company.cnpj)}`]}
         bases={company.bases}
@@ -125,7 +123,7 @@ function SanctionsContent({ overview }: { overview: SanctionOverview }) {
         busy={busy}
         blockedText={company.cnpj === null ? SANCTIONS_NO_CNPJ_TEXT : null}
         extra={
-          canOpenProfile && <button type="button" onClick={() => settings.open("perfil")} className={LINK_BUTTON}>Consultar situação na Receita no Perfil</button>
+          canOpenProfile && <Button type="button" size="sm" variant="secondary" onClick={() => settings.open('perfil')}>Consultar situação na Receita no Perfil</Button>
         }
         note={notes[COMPANY_KEY] ?? null}
         onCheck={() => handleCheck(null)}
@@ -140,15 +138,16 @@ function SanctionsContent({ overview }: { overview: SanctionOverview }) {
             <EmptyState
               icon={Users}
               title="Nenhuma pessoa cadastrada ainda."
-              description="Cadastre sócios, representantes legais e procuradores na aba Pessoas para consultá-los aqui."
+              description="Cadastre sócios, representantes legais e procuradores em Configurações para consultá-los aqui."
+              action={<Button type="button" size="sm" variant="secondary" onClick={() => settings.open('pessoas')}>Abrir Pessoas</Button>}
             />
           ) : (
-            <ul className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+            <ul className="grid gap-5">
               {people.map((person) => {
                 const rolesText = personRolesText(person.roles, lists.data?.personRoles);
                 return (
                   <li key={person.id}>
-                    <SanctionSubjectCard
+                    <SanctionSubjectTable
                       title={person.name}
                       context={rolesText === '' ? [] : [rolesText]}
                       bases={person.bases}
@@ -176,8 +175,9 @@ export function SanctionsTab() {
   if (sanctions.isPending) {
     return <LoadingBlock label="Carregando as consultas de sanções…" />;
   }
-  if (sanctions.isError) {
+  if (sanctions.isError && !sanctions.data) {
     return <LoadError message={sanctions.error.message} onRetry={() => void sanctions.refetch()} retrying={sanctions.isFetching} />;
   }
+  if (!sanctions.data) return null;
   return <SanctionsContent overview={sanctions.data} />;
 }

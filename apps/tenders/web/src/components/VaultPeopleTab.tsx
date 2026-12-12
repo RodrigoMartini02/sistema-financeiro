@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { FilePlus2, Pencil, Plus, Trash2, UserPlus, Users } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { EmptyState } from '@ui/components/EmptyState';
@@ -17,9 +18,7 @@ import { ListCard, ListCardLine } from './ListCard';
 import { LoadError, LoadingBlock } from './LoadStates';
 import { PersonFormDialog, type PersonFormTarget } from './PersonFormDialog';
 
-// Aba Pessoas (só o titular; plano .plans/licitacoes-5-cofre-de-documentos.md): sócios, representantes, procuradores e
-// responsáveis técnicos, cada um com os documentos pessoais dele (RG ou CNH, procuração...). É dado pessoal de terceiros: o
-// colaborador não vê esta aba nem os documentos, e a API recusa o pedido dele.
+// Configurações da empresa, com acesso restrito ao titular pelo menu e pela API do cofre.
 
 const LINK_BUTTON =
   'inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600';
@@ -138,7 +137,7 @@ export function VaultPeopleTab() {
     );
   } else {
     content = (
-      <ul className="grid grid-cols-1 gap-3 xl:grid-cols-2 2xl:grid-cols-3">
+      <ul className="grid gap-3">
         {items.map((person) => (
           <li key={person.id}>
             <PersonCard
@@ -187,8 +186,13 @@ export function VaultPeopleTab() {
         </p>
       )}
       {content}
-      <PersonFormDialog target={personTarget} roles={roles ?? []} onClose={closePerson} />
-      <DocumentFormDialog target={documentTarget} types={types} people={items} storageAvailable={storageAvailable} onClose={closeDocument} />
+      {(personTarget || documentTarget) && createPortal(
+        <>
+          <PersonFormDialog target={personTarget} roles={roles ?? []} onClose={closePerson} />
+          <DocumentFormDialog target={documentTarget} types={types} people={items} storageAvailable={storageAvailable} onClose={closeDocument} />
+        </>,
+        document.body,
+      )}
     </section>
   );
 }

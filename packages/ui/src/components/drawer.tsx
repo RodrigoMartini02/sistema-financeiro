@@ -50,7 +50,9 @@ export function Drawer({ open, title, subtitle, onClose, onBack, children, foote
     focusable?.focus({ preventScroll: true });
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
+      if (e.defaultPrevented || (e.key !== 'Escape' && e.key !== 'Tab')) return;
+      const focused = document.activeElement;
+      if (focused?.closest('[data-ui-dialog]') || (focused === document.body && document.querySelector('[data-ui-dialog]'))) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         onCloseRef.current();

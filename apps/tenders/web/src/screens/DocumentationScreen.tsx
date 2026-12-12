@@ -1,14 +1,19 @@
-import { useId } from 'react';
+import { lazy, Suspense, useId } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { DocumentationFilesTab } from '../components/DocumentationFilesTab';
+import { LoadingBlock } from '../components/LoadStates';
 import { ProposalDraftsTab } from '../components/ProposalDraftsTab';
 import { TabPanel, Tabs } from '../components/Tabs';
 import { useTenderAccess } from '../hooks/useTenderAccess';
+import { peopleSettingsTarget } from '../utils/settings';
+
+const SanctionsTab = lazy(() => import('../components/SanctionsTab').then(({ SanctionsTab }) => ({ default: SanctionsTab })));
 
 const DOCUMENTATION_TABS = [
   { id: 'proposta', label: 'Proposta de preço' },
   { id: 'habilitacao', label: 'Documentos de habilitação' },
   { id: 'declaracoes', label: 'Declarações' },
+  { id: 'sancoes', label: 'Sanções' },
 ] as const;
 
 type DocumentationTab = (typeof DOCUMENTATION_TABS)[number]['id'];
@@ -18,14 +23,12 @@ export function DocumentationScreen() {
   const [params, setParams] = useSearchParams();
   const idPrefix = useId();
   const requested = params.get('aba');
-  if (requested === 'pessoas' || requested === 'sancoes') {
-    const search = new URLSearchParams(params);
-    search.delete('aba');
-    return <Navigate to={{ pathname: '/' + requested, search: search.toString() }} replace />;
+  if (!access.data) return null;
+  if (requested === 'pessoas') {
+    return <Navigate to={peopleSettingsTarget(access.data.permissions)} replace />;
   }
 
-  const accountId = access.data?.account.id;
-  if (accountId === undefined) return null;
+  const accountId = access.data.account.id;
   const noticeParam = Number(params.get('edital'));
   const requestedNoticeId = Number.isSafeInteger(noticeParam) && noticeParam > 0 ? noticeParam : null;
   const tab = requested === 'cofre' ? 'habilitacao' : DOCUMENTATION_TABS.find((item) => item.id === requested)?.id ?? 'proposta';
@@ -44,13 +47,19 @@ export function DocumentationScreen() {
       <div hidden={tab !== 'proposta'}>
         <TabPanel idPrefix={idPrefix} tabId="proposta">
           <ProposalDraftsTab key={accountId + ':' + requestedNoticeId} accountId={accountId} active={tab === 'proposta'}
-            requestedNoticeId={requestedNoticeId} isTitular={access.data?.role === 'TITULAR'} onContinue={() => changeTab('habilitacao')} />
+            requestedNoticeId={requestedNoticeId} isTitular={access.data.role === 'TITULAR'} onContinue={() => changeTab('habilitacao')} />
         </TabPanel>
       </div>
-      {tab !== 'proposta' && <TabPanel idPrefix={idPrefix} tabId={tab}>
-        {tab === 'declaracoes'
-          ? <DocumentationFilesTab key={accountId + '-decl'} declarations />
-          : <DocumentationFilesTab key={accountId + '-docs'} onContinue={() => changeTab('declaracoes')} />}
+      {tab === 'habilitacao' && <TabPanel idPrefix={idPrefix} tabId={tab}>
+        <DocumentationFilesTab key={accountId + '-docs'} onContinue={() => changeTab('declaracoes')} />
+      </TabPanel>}
+      {tab === 'declaracoes' && <TabPanel idPrefix={idPrefix} tabId={tab}>
+        <DocumentationFilesTab key={accountId + '-decl'} declarations />
+      </TabPanel>}
+      {tab === 'sancoes' && <TabPanel idPrefix={idPrefix} tabId={tab}>
+        <Suspense fallback={<LoadingBlock label="Carregando as consultas de sanções…" />}>
+          <SanctionsTab key={accountId} />
+        </Suspense>
       </TabPanel>}
     </section>
   );

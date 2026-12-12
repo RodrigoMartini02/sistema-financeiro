@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { TendersPermissions } from './navigation';
 import {
+  peopleSettingsTarget,
   groupSettingsItems,
   readSettingsRequest,
   resolveSettingsItem,
@@ -15,7 +16,7 @@ const platformAdmin: TendersPermissions = { manageTeam: false, manageCompany: fa
 const colaborador: TendersPermissions = { manageTeam: false, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: false, manageEnabledAccounts: false };
 
 test('seções: o grupo Admin é exclusivo do superadmin, e todos têm preferências de notificações', () => {
-  assert.deepEqual(visibleSettingsItems(titular).map((item) => item.id), ['perfil', 'usuarios', 'assinatura', 'notificacoes']);
+  assert.deepEqual(visibleSettingsItems(titular).map((item) => item.id), ['perfil', 'pessoas', 'usuarios', 'assinatura', 'notificacoes']);
   assert.deepEqual(visibleSettingsItems(platformAdmin).map((item) => item.id), ['notificacoes', 'contas', 'coleta']);
   assert.deepEqual(visibleSettingsItems(colaborador).map(({ id }) => id), ['notificacoes']);
 });
@@ -24,7 +25,7 @@ test('o Perfil some quando a API não manda a permissão (API antiga na janela d
   const { manageCompany: _omitted, ...oldApi } = titular;
   assert.deepEqual(
     visibleSettingsItems(oldApi as unknown as TendersPermissions).map((item) => item.id),
-    ['usuarios', 'assinatura', 'notificacoes'],
+    ['pessoas', 'usuarios', 'assinatura', 'notificacoes'],
   );
 });
 
@@ -42,7 +43,7 @@ test('Coleta e Contas habilitadas usam permissões independentes', () => {
 test('menu do modal: seções agrupadas na ordem dos grupos; grupo sem seção visível some', () => {
   assert.deepEqual(
     groupSettingsItems(visibleSettingsItems(titular)).map((entry) => [entry.group, entry.items.map((item) => item.label)]),
-    [['Empresa', ['Perfil', 'Usuários']], ['Conta', ['Assinatura', 'Notificações']]],
+    [['Empresa', ['Perfil', 'Pessoas', 'Usuários']], ['Conta', ['Assinatura', 'Notificações']]],
   );
   assert.deepEqual(groupSettingsItems(visibleSettingsItems(platformAdmin)).map((entry) => entry.group), ['Conta', 'Admin']);
   assert.deepEqual(groupSettingsItems([]), []);
@@ -50,6 +51,7 @@ test('menu do modal: seções agrupadas na ordem dos grupos; grupo sem seção v
 
 test('URL: o modal abre só com um código conhecido em ?config=', () => {
   assert.equal(readSettingsRequest('?config=perfil'), 'perfil');
+  assert.equal(readSettingsRequest('?config=pessoas'), 'pessoas');
   assert.equal(readSettingsRequest('?config=usuarios'), 'usuarios');
   assert.equal(readSettingsRequest('?q=obra&config=assinatura&x=1'), 'assinatura');
   assert.equal(readSettingsRequest('?config=coleta'), 'coleta');
@@ -63,6 +65,8 @@ test('seção que abre: a pedida se a pessoa a vê; senão a primeira visível; 
   const visible = visibleSettingsItems(titular);
   assert.equal(resolveSettingsItem('assinatura', visible), 'assinatura');
   assert.equal(resolveSettingsItem('perfil', visible), 'perfil');
+  assert.equal(resolveSettingsItem('pessoas', visible), 'pessoas');
+  assert.equal(resolveSettingsItem('pessoas', visibleSettingsItems(colaborador)), 'notificacoes');
   assert.equal(resolveSettingsItem(null, visible), 'perfil', 'sem pedido, abre no Perfil');
   const adminVisible = visibleSettingsItems(platformAdmin);
   assert.equal(resolveSettingsItem('usuarios', adminVisible), 'notificacoes', 'o admin pediu uma seção fora de sua conta');
@@ -84,4 +88,10 @@ test('retorno da cobrança (/configuracoes): início com o modal na Assinatura; 
   assert.deepEqual(settingsRouteTarget(titular), { pathname: '/', search: '?config=assinatura' });
   assert.deepEqual(settingsRouteTarget(platformAdmin), { pathname: '/', search: '?config=notificacoes' });
   assert.deepEqual(settingsRouteTarget(colaborador), { pathname: '/', search: '?config=notificacoes' });
+});
+
+test('link antigo de Pessoas abre a seção autorizada em Configurações', () => {
+  assert.equal(peopleSettingsTarget(titular), '/?config=pessoas');
+  assert.equal(peopleSettingsTarget(colaborador), '/documentacao?aba=habilitacao');
+  assert.equal(peopleSettingsTarget(platformAdmin), '/documentacao?aba=habilitacao');
 });

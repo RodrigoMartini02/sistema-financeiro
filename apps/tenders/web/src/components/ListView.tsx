@@ -13,8 +13,9 @@ export function useListMode(screen: string, defaultMode: 'cards' | 'table' = 'ca
 }
 
 interface RowAction<Item> {
+  enabled?: (item: Item) => boolean;
   label: (item: Item) => string;
-  run: (item: Item) => void;
+  run: (item: Item, row: HTMLTableRowElement) => void;
 }
 
 interface ListColumn<Item> {
@@ -27,7 +28,7 @@ interface ListColumn<Item> {
 }
 
 export function CompactTable<Item>({ items, getKey, columns, label, rowAction }: {
-  items: Item[];
+  items: readonly Item[];
   getKey: (item: Item) => string | number;
   columns: Array<ListColumn<Item>>;
   label: string;
@@ -43,21 +44,24 @@ export function CompactTable<Item>({ items, getKey, columns, label, rowAction }:
             </button> : column.label}
           </th>)}</tr>
         </thead>
-        <tbody>{items.map((item) => <tr key={getKey(item)}
-          className={`border-t border-slate-100 dark:border-slate-700${rowAction ? ' cursor-pointer hover:bg-slate-50 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-brand-600 dark:hover:bg-slate-700/50' : ''}`}
-          tabIndex={rowAction ? 0 : undefined}
-          aria-label={rowAction?.label(item)}
-          onClick={rowAction && ((event) => {
-            if (event.target instanceof Element && event.target.closest('a, button, input, select, textarea, details')) return;
-            rowAction.run(item);
-          })}
-          onKeyDown={rowAction && ((event) => {
-            if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
-            event.preventDefault();
-            rowAction.run(item);
-          })}>
-          {columns.map((column) => <td key={column.key} className="px-3 py-2 align-top">{column.render(item)}</td>)}
-        </tr>)}</tbody>
+        <tbody>{items.map((item) => {
+          const action = rowAction?.enabled?.(item) === false ? undefined : rowAction;
+          return <tr key={getKey(item)}
+            className={`border-t border-slate-100 dark:border-slate-700${action ? ' cursor-pointer hover:bg-slate-50 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-brand-600 dark:hover:bg-slate-700/50' : ''}`}
+            tabIndex={action ? 0 : undefined}
+            aria-label={action?.label(item)}
+            onClick={action && ((event) => {
+              if (event.target instanceof Element && event.target.closest('a, button, input, select, textarea, details')) return;
+              action.run(item, event.currentTarget);
+            })}
+            onKeyDown={action && ((event) => {
+              if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+              event.preventDefault();
+              action.run(item, event.currentTarget);
+            })}>
+            {columns.map((column) => <td key={column.key} className="px-3 py-2 align-top">{column.render(item)}</td>)}
+          </tr>;
+        })}</tbody>
       </table>
     </div>
   );
