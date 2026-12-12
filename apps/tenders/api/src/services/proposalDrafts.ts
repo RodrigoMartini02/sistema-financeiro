@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { TendersDb } from '../collector/database';
 import { tenderDocuments as documents, tenderNotices as notices, tenderProposalDocuments as selections,
@@ -80,11 +81,13 @@ const proposalDocumentFields = {
 };
 
 async function readDraft(db: TendersDb, accountId: number, id: string, role: TenderRole) {
+  const draft = alias(drafts, 'draft');
   const [head] = await db.select({
-    ...draftFields, referenceDate: drafts.referenceDate, noticeDeadline: drafts.noticeDeadline,
-    requirements: drafts.requirements, currentDeadline: notices.proposalClosesAt,
-  }).from(drafts).leftJoin(notices, eq(drafts.noticeId, notices.id))
-    .where(and(eq(drafts.accountId, accountId), eq(drafts.id, id))).for('share', { of: drafts });
+    id: draft.id, title: draft.title, revision: draft.revision, updatedAt: draft.updatedAt, noticeId: draft.noticeId,
+    referenceDate: draft.referenceDate, noticeDeadline: draft.noticeDeadline,
+    requirements: draft.requirements, currentDeadline: notices.proposalClosesAt,
+  }).from(draft).leftJoin(notices, eq(draft.noticeId, notices.id))
+    .where(and(eq(draft.accountId, accountId), eq(draft.id, id))).for('share', { of: draft });
   if (!head) throw new RequestInputError('Proposta não encontrada.', 404);
   const [lines, selectedDocuments] = await Promise.all([
     db.select(itemFields).from(items).where(and(eq(items.accountId, accountId), eq(items.draftId, id))).orderBy(asc(items.position)),
