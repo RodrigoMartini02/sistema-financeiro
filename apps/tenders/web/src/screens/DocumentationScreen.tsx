@@ -26,6 +26,8 @@ export function DocumentationScreen() {
 
   const accountId = access.data?.account.id;
   if (accountId === undefined) return null;
+  const noticeParam = Number(params.get('edital'));
+  const requestedNoticeId = Number.isSafeInteger(noticeParam) && noticeParam > 0 ? noticeParam : null;
   const tab = requested === 'cofre' ? 'habilitacao' : DOCUMENTATION_TABS.find((item) => item.id === requested)?.id ?? 'proposta';
   function changeTab(next: DocumentationTab) {
     setParams((current) => {
@@ -41,7 +43,8 @@ export function DocumentationScreen() {
       <Tabs tabs={DOCUMENTATION_TABS} active={tab} onChange={changeTab} label="Documentação" idPrefix={idPrefix} />
       <div hidden={tab !== 'proposta'}>
         <TabPanel idPrefix={idPrefix} tabId="proposta">
-          <ProposalDraftsTab key={accountId} accountId={accountId} active={tab === 'proposta'} onContinue={() => changeTab('habilitacao')} />
+          <ProposalDraftsTab key={accountId + ':' + requestedNoticeId} accountId={accountId} active={tab === 'proposta'}
+            requestedNoticeId={requestedNoticeId} isTitular={access.data?.role === 'TITULAR'} onContinue={() => changeTab('habilitacao')} />
         </TabPanel>
       </div>
       {tab !== 'proposta' && <TabPanel idPrefix={idPrefix} tabId={tab}>

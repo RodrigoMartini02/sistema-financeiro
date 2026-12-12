@@ -107,7 +107,7 @@ export function TrackingScreen() {
       )}
       {content}
       <Drawer open={id !== null} title="Detalhe do edital" onClose={closeDetail}>
-        {id !== null && <NoticeDetailView noticeId={id} key={id} />}
+        {id !== null && <NoticeDetailView noticeId={id} key={id} showProposal />}
       </Drawer>
     </section>
   );

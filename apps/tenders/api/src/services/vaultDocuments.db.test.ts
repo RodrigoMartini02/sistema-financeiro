@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { after, describe, test } from 'node:test';
 import { and, eq } from 'drizzle-orm';
 import { addCalendarDays } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
-import { closeLocalTestDatabase, createTestAccount, databaseTestsSkipReason, withRollback } from '../collector/dbTestSupport';
-import { tenderDocuments, tenderNotifications } from '../db/schema';
+import { closeLocalTestDatabase, createTestAccount, databaseTestsSkipReason, insertTestNotice, withRollback } from '../collector/dbTestSupport';
+import { tenderDocuments, tenderNotifications, tenderTrackings } from '../db/schema';
 import type { TenderRole } from '../domains';
 import type { ObjectStorage } from '../objectStorage';
 import { createMemoryStorage } from '../objectStorageTestSupport';
 import { RequestInputError } from '../utils/requestInput';
 import { addAccountMember, requesterOf, testCpf, type TestAccount } from './apiTestSupport';
 import { DOCUMENT_LINK_TTL_SECONDS, type DocumentUpload } from './documentUpload';
+import { getProposalDraft, readProposalDraftInput, saveProposalDraft } from './proposalDrafts';
 import {
   MAX_DOCUMENTS_PER_ACCOUNT,
   createDocument,
@@ -76,6 +78,40 @@ async function storedKeyOf(tx: TendersDb, documentId: number): Promise<string> {
 
 describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
+
+  test('uma proposta preserva a via selecionada quando a certidão é renovada', () => withRollback(async (tx) => {
+    const actor = actorOf(await createTestAccount(tx, 'proposta-documento'));
+    const otherActor = actorOf(await createTestAccount(tx, 'proposta-documento-outra-conta'));
+    const noticeId = await insertTestNotice(tx);
+    await tx.insert(tenderTrackings).values({ accountId: actor.accountId, noticeId, status: 'PARTICIPAR' });
+    const { storage, objects } = createMemoryStorage();
+    const context = deps(tx, storage);
+    const original = await createDocument(context, actor, newDocument('CERTIDAO_FALENCIA', { issuedOn: TODAY, reviewOn: inDays(90) }), PDF);
+    const otherFile = await createDocument(context, otherActor, newDocument('CERTIDAO_FALENCIA', { issuedOn: TODAY, reviewOn: inDays(90) }), PDF);
+    const input = {
+      title: 'Proposta com certidão', revision: 0, items: [], noticeId,
+      referenceDate: inDays(30), requirements: [{ type: 'CERTIDAO_FALENCIA', maxAgeDays: 30 }],
+    };
+    const id = randomUUID();
+    const selected = { id: original.id, version: original.version };
+    await assert.rejects(saveProposalDraft(tx, actor.accountId, id,
+      readProposalDraftInput({ ...input, selectedDocuments: [{ id: otherFile.id, version: otherFile.version }] })), { status: 404 });
+    await assert.rejects(saveProposalDraft(tx, actor.accountId, id,
+      readProposalDraftInput({ ...input, selectedDocuments: [{ ...selected, version: 'versão desatualizada' }] })), { status: 409 });
+    await saveProposalDraft(tx, actor.accountId, id, readProposalDraftInput({ ...input, selectedDocuments: [selected] }));
+    const originalKey = await storedKeyOf(tx, original.id);
+    const replacement = await updateDocument(context, actor, original.id, { issuedOn: inDays(1), reviewOn: inDays(91) }, PNG);
+    assert.notEqual(replacement.id, original.id);
+    assert.ok(objects.has(originalKey));
+    assert.equal((await getProposalDraft(tx, actor.accountId, id)).selectedDocuments[0]?.id, original.id);
+    assert.match((await documentLink(context, actor, original.id)).fileName, /certidao\.pdf/);
+    await assert.rejects(deleteDocument(context, actor, original.id), { status: 409 });
+    await saveProposalDraft(tx, actor.accountId, id, readProposalDraftInput({
+      ...input, revision: 1, selectedDocuments: [{ id: replacement.id, version: replacement.version }],
+    }));
+    await deleteDocument(context, actor, original.id);
+    assert.equal(objects.has(originalKey), false);
+  }));
 
   test('declaração trocada preserva a assinatura e o arquivo da via anterior', async () => {
     await withRollback(async (tx) => {

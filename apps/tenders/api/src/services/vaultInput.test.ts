@@ -26,6 +26,16 @@ function assertRejects(read: () => unknown, message: string | RegExp): void {
 const VALID_CPF = '529.982.247-25';
 const PERSON = { name: '  Ana   Souza ', cpf: VALID_CPF, roles: ['SOCIO', 'PROCURADOR'] };
 
+test('prazo interno de certidão exige emissão e fica separado da validade expressa', () => {
+  const input = { type: 'CERTIDAO_FALENCIA', issuedOn: '2026-10-01', reviewOn: '2026-12-30' };
+  const saved = readNewDocumentInput(input);
+  assert.equal(saved.validUntil, null);
+  assert.equal(saved.reviewOn, '2026-12-30');
+  assertRejects(() => readNewDocumentInput({ ...input, issuedOn: '' }), /revisão exige/);
+  assertRejects(() => readNewDocumentInput({ ...input, reviewOn: '2026-09-30' }), /revisão exige/);
+  assertRejects(() => readNewDocumentInput({ ...input, validUntil: '2026-12-15' }), /revisão exige/);
+});
+
 test('pessoa: nome sem espaços sobrando, CPF só com os dígitos, papéis e campos opcionais', () => {
   assert.deepEqual(readPersonInput({ ...PERSON, jobTitle: ' Diretora ', email: ' ANA@Exemplo.com ', phone: '(98) 99999-0000' }), {
     name: 'Ana Souza',

@@ -1,7 +1,7 @@
 import { and, asc, count, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import { brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
-import { tenderDocuments, tenderPeople } from '../db/schema';
+import { tenderDocuments, tenderPeople, tenderProposalDocuments } from '../db/schema';
 import { findDocumentType, type DocumentStatus, type DocumentTypeId, type TenderRole } from '../domains';
 import type { ObjectStorage } from '../objectStorage';
 import { RequestInputError } from '../utils/requestInput';
@@ -46,6 +46,7 @@ export interface DocumentView {
   description: string | null;
   issuedOn: string | null;
   validUntil: string | null;
+  reviewOn: string | null;
   fileName: string;
   /** Tipo do arquivo (application/pdf, image/jpeg ou image/png). */
   fileType: string;
@@ -62,6 +63,7 @@ export interface DocumentView {
   current: boolean;
   createdAt: string | null;
   updatedAt: string | null;
+  version: string;
   signatureConfirmedAt?: string | null;
   supersededAt?: string | null;
 }
@@ -82,6 +84,7 @@ const viewColumns = {
   description: tenderDocuments.description,
   issuedOn: tenderDocuments.issuedOn,
   validUntil: tenderDocuments.validUntil,
+  reviewOn: tenderDocuments.reviewOn,
   fileName: tenderDocuments.fileName,
   fileType: tenderDocuments.fileType,
   fileSize: tenderDocuments.fileSize,
@@ -93,7 +96,7 @@ const viewColumns = {
 
 type DocumentViewRow = Pick<
   typeof tenderDocuments.$inferSelect,
-  'id' | 'type' | 'personId' | 'description' | 'issuedOn' | 'validUntil' | 'fileName' | 'fileType' | 'fileSize' | 'createdAt' | 'updatedAt' | 'signatureConfirmedAt' | 'supersededAt'
+  'id' | 'type' | 'personId' | 'description' | 'issuedOn' | 'validUntil' | 'reviewOn' | 'fileName' | 'fileType' | 'fileSize' | 'createdAt' | 'updatedAt' | 'signatureConfirmedAt' | 'supersededAt'
 >;
 
 /** O colaborador só vê os documentos da empresa; o titular vê todos. */
@@ -103,7 +106,7 @@ function visibleTo(actor: VaultActor): SQL | undefined {
 }
 
 function toView(row: DocumentViewRow, current: boolean, today: string): DocumentView {
-  const standing = documentStatusOn(row.validUntil, today);
+  const standing = documentStatusOn(row.validUntil ?? row.reviewOn, today);
   return {
     id: row.id,
     type: row.type,
@@ -111,6 +114,7 @@ function toView(row: DocumentViewRow, current: boolean, today: string): Document
     description: row.description,
     issuedOn: row.issuedOn,
     validUntil: row.validUntil,
+    reviewOn: row.reviewOn,
     fileName: row.fileName,
     fileType: row.fileType,
     fileSize: row.fileSize,
@@ -119,10 +123,9 @@ function toView(row: DocumentViewRow, current: boolean, today: string): Document
     current,
     createdAt: toBrasiliaIso(row.createdAt),
     updatedAt: toBrasiliaIso(row.updatedAt),
-    ...(row.type === 'DECLARACAO' ? {
-      signatureConfirmedAt: toBrasiliaIso(row.signatureConfirmedAt),
-      supersededAt: toBrasiliaIso(row.supersededAt),
-    } : {}),
+    version: row.updatedAt,
+    supersededAt: toBrasiliaIso(row.supersededAt),
+    ...(row.type === 'DECLARACAO' ? { signatureConfirmedAt: toBrasiliaIso(row.signatureConfirmedAt) } : {}),
   };
 }
 
@@ -139,10 +142,8 @@ export async function listDocuments(deps: VaultDeps, actor: VaultActor): Promise
   const items = rows.map((row) => {
     const group = `${row.type}:${row.personId ?? ''}`;
     // Nos tipos em que o novo substitui o anterior, só o primeiro do grupo (o mais recente) é o vigente.
-    const current = row.type === 'DECLARACAO'
-      ? row.supersededAt === null
-      : findDocumentType(row.type)?.latestOnly !== true || !seenGroups.has(group);
-    seenGroups.add(group);
+    const current = row.supersededAt === null && (findDocumentType(row.type)?.latestOnly !== true || !seenGroups.has(group));
+    if (row.supersededAt === null) seenGroups.add(group);
     return toView(row, current, today);
   });
   return { items, limit: MAX_DOCUMENTS_PER_ACCOUNT, storageAvailable: deps.storage !== null };
@@ -214,6 +215,7 @@ export async function createDocument(
         description: input.description,
         issuedOn: input.issuedOn,
         validUntil: input.validUntil,
+        reviewOn: input.reviewOn,
         fileKey,
         fileName: upload.fileName,
         fileType: upload.contentType,
@@ -260,10 +262,12 @@ export async function updateDocument(
   upload: DocumentUpload | null,
 ): Promise<DocumentView> {
   const current = await findVisibleDocument(deps.db, actor, documentId);
+  if (current.supersededAt) throw new RequestInputError('Esta via já foi substituída.', 409);
   const merged: DocumentFields = {
     description: changes.description !== undefined ? changes.description : current.description,
     issuedOn: changes.issuedOn !== undefined ? changes.issuedOn : current.issuedOn,
     validUntil: changes.validUntil !== undefined ? changes.validUntil : current.validUntil,
+    reviewOn: changes.reviewOn !== undefined ? changes.reviewOn : changes.validUntil ? null : current.reviewOn,
   };
   const type = findDocumentType(current.type);
   if (type) {
@@ -271,7 +275,6 @@ export async function updateDocument(
   }
 
   if (type?.id === 'DECLARACAO') {
-    if (current.supersededAt) throw new RequestInputError('Esta via já foi substituída.', 409);
     if (upload) {
       return createDocument(deps, actor, { ...merged, type, personId: null }, upload, {
         id: current.id,
@@ -283,36 +286,49 @@ export async function updateDocument(
   // Arquivo novo: o objeto vai para o R2 antes da linha (sem R2, 503 e nada muda).
   const storage = upload ? requireDocumentStorage(deps.storage) : null;
   const replacement = upload && storage ? { storage, upload, key: await storeDocumentFile(storage, actor.accountId, upload) } : null;
+  let savedId: number;
   try {
-    const [updated] = await deps.db
-      .update(tenderDocuments)
-      .set({
-        ...merged,
-        ...(replacement
-          ? {
-              fileKey: replacement.key,
-              fileName: replacement.upload.fileName,
-              fileType: replacement.upload.contentType,
-              fileSize: replacement.upload.bytes.byteLength,
-            }
-          : {}),
-        updatedAt: sql`now()`,
-      })
-      .where(and(eq(tenderDocuments.accountId, actor.accountId), eq(tenderDocuments.id, documentId),
-        eq(tenderDocuments.updatedAt, current.updatedAt)))
-      .returning({ id: tenderDocuments.id });
-    if (!updated) throw new RequestInputError('O documento foi alterado. Reabra o arquivo e tente novamente.', 409);
+    savedId = await deps.db.transaction(async (tx) => {
+      const target = and(visibleTo(actor), eq(tenderDocuments.id, documentId),
+        eq(tenderDocuments.updatedAt, current.updatedAt), isNull(tenderDocuments.supersededAt));
+      const [locked] = await tx.select({ id: tenderDocuments.id }).from(tenderDocuments).where(target).for('update');
+      if (!locked) throw new RequestInputError('O documento foi alterado. Reabra o arquivo e tente novamente.', 409);
+
+      const newFile = replacement ? {
+        fileKey: replacement.key,
+        fileName: replacement.upload.fileName,
+        fileType: replacement.upload.contentType,
+        fileSize: replacement.upload.bytes.byteLength,
+      } : null;
+      if (newFile) {
+        const [selected] = await tx.select({ id: tenderProposalDocuments.documentId }).from(tenderProposalDocuments)
+          .where(and(eq(tenderProposalDocuments.accountId, actor.accountId), eq(tenderProposalDocuments.documentId, documentId))).limit(1);
+        if (selected) {
+          const [existing] = await tx.select({ total: count() }).from(tenderDocuments).where(eq(tenderDocuments.accountId, actor.accountId));
+          if ((existing?.total ?? 0) >= MAX_DOCUMENTS_PER_ACCOUNT) {
+            throw new RequestInputError(`Esta conta já tem ${MAX_DOCUMENTS_PER_ACCOUNT} documentos. Libere espaço para guardar a nova via.`);
+          }
+          await tx.update(tenderDocuments).set({ supersededAt: sql`now()`, updatedAt: sql`clock_timestamp()` }).where(target);
+          const [newVersion] = await tx.insert(tenderDocuments).values({
+            ...merged, ...newFile, accountId: actor.accountId, type: current.type, personId: current.personId, createdBy: actor.userId,
+          }).returning({ id: tenderDocuments.id });
+          if (!newVersion) throw new Error('Nova via não gravada');
+          return newVersion.id;
+        }
+      }
+      await tx.update(tenderDocuments).set({ ...merged, ...newFile, updatedAt: sql`clock_timestamp()` }).where(target);
+      return documentId;
+    });
   } catch (error) {
     if (replacement) {
       await removeDocumentFiles(replacement.storage, [replacement.key]);
     }
     throw error;
   }
-  if (replacement) {
-    // A linha já aponta para o objeto novo: o antigo é lixo.
+  if (replacement && savedId === documentId) {
     await removeDocumentFiles(replacement.storage, [current.fileKey]);
   }
-  return readDocumentView(deps, actor, documentId);
+  return readDocumentView(deps, actor, savedId);
 }
 
 export async function recordDeclarationSignature(
@@ -331,9 +347,22 @@ export async function recordDeclarationSignature(
 
 /** Apaga o documento (e os avisos dele, por cascata) e, depois, o arquivo no R2. */
 export async function deleteDocument(deps: VaultDeps, actor: VaultActor, documentId: number): Promise<void> {
-  const current = await findVisibleDocument(deps.db, actor, documentId);
-  await deps.db.delete(tenderDocuments).where(and(eq(tenderDocuments.accountId, actor.accountId), eq(tenderDocuments.id, documentId)));
-  await removeDocumentFiles(deps.storage, [current.fileKey]);
+  try {
+    const [removed] = await deps.db.transaction((tx) => tx.delete(tenderDocuments)
+      .where(and(visibleTo(actor), eq(tenderDocuments.id, documentId))).returning({ fileKey: tenderDocuments.fileKey }));
+    if (!removed) throw new RequestInputError(NOT_FOUND_MESSAGE, 404);
+    await removeDocumentFiles(deps.storage, [removed.fileKey]);
+  } catch (error) {
+    if (isProposalDocumentReferenceError(error)) {
+      throw new RequestInputError('Este arquivo está em uma proposta. Remova a seleção da proposta antes de excluir.', 409);
+    }
+    throw error;
+  }
+}
+
+export function isProposalDocumentReferenceError(error: unknown): boolean {
+  const source = error as { constraint?: string; cause?: { constraint?: string } } | null;
+  return (source?.constraint ?? source?.cause?.constraint) === 'proposta_rascunho_documento_documento_fkey';
 }
 
 export interface DocumentLink {

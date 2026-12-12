@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { ExternalLink, Paperclip } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { IsoDateField } from '@ui/components/DateField';
@@ -7,6 +7,8 @@ import { Field, Input, Select, inputBase } from '@ui/components/form';
 import { InfoBanner } from '@ui/components/InfoBanner';
 import { useCreateVaultDocument, useUpdateVaultDocument } from '../hooks/useVault';
 import type { DocumentOwner, DocumentTypeInfo, VaultDocument, VaultPerson } from '../types';
+import { supportsDocumentReview } from '../../../api/src/domains';
+import { supportsCertificateReading, type CertificateDates } from '../utils/certificateDates';
 import {
   DECLARATION_DOCUMENT_TYPE,
   DOCUMENT_FILE_ACCEPT,
@@ -18,18 +20,13 @@ import {
   fileSizeText,
   findDocumentTypeInfo,
   readFileAsDataUrl,
-  suggestedValidUntil,
+  suggestedReviewOn,
   typesOfOwner,
   validateDocumentFile,
   validateDocumentForm,
   type DocumentFormErrors,
   type DocumentFormValues,
 } from '../utils/vault';
-
-// Guardar um documento no cofre ou editá-lo. Guardar: o tipo (da empresa ou de pessoa, conforme onde se abriu), a pessoa (tipos
-// de pessoa), a descrição (obrigatória nos tipos genéricos), a emissão, a validade (obrigatória nos tipos que vencem; sugerida a
-// partir da emissão, para a pessoa conferir no documento) e o arquivo. Editar: as datas, a descrição e, se quiser, o arquivo;
-// o tipo e a pessoa não mudam. O arquivo vai à API como data URL e a API confere de novo tudo o que aqui se confere.
 
 export type DocumentFormTarget =
   | { mode: 'create'; owner: DocumentOwner; /** Pessoa já escolhida (aberto pelo cartão da pessoa); sem ela, a pessoa escolhe. */ personId?: number; type?: string }
@@ -42,10 +39,11 @@ interface DocumentFormDialogProps {
   people: readonly VaultPerson[];
   /** Sem R2 configurado, enviar arquivo fica indisponível. */
   storageAvailable: boolean;
+  companyCnpj?: string | null;
   onClose: () => void;
 }
 
-export function DocumentFormDialog({ target, types, people, storageAvailable, onClose }: DocumentFormDialogProps) {
+export function DocumentFormDialog({ target, types, people, storageAvailable, companyCnpj, onClose }: DocumentFormDialogProps) {
   const editing = target?.mode === 'edit';
   const declaration = target?.mode === 'edit'
     ? target.document.type === DECLARATION_DOCUMENT_TYPE
@@ -69,6 +67,7 @@ export function DocumentFormDialog({ target, types, people, storageAvailable, on
           types={types}
           people={people}
           storageAvailable={storageAvailable}
+          companyCnpj={companyCnpj}
           onClose={onClose}
         />
       )}
@@ -85,7 +84,7 @@ interface DocumentFormProps extends Omit<DocumentFormDialogProps, 'target'> {
   target: DocumentFormTarget;
 }
 
-function DocumentForm({ target, types, people, storageAvailable, onClose }: DocumentFormProps) {
+function DocumentForm({ target, types, people, storageAvailable, companyCnpj, onClose }: DocumentFormProps) {
   const create = useCreateVaultDocument();
   const update = useUpdateVaultDocument();
   const mode = target.mode;
@@ -95,8 +94,9 @@ function DocumentForm({ target, types, people, storageAvailable, onClose }: Docu
   const [file, setFile] = useState<File | null>(null);
   const [errors, setErrors] = useState<DocumentFormErrors>({});
   const [reading, setReading] = useState(false);
-  // A validade sugerida só vale enquanto a pessoa não a escreveu: depois, o que ela digitou não é trocado.
-  const [validityTyped, setValidityTyped] = useState(mode === 'edit');
+  const [certificateDates, setCertificateDates] = useState<CertificateDates | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const scan = useRef<AbortController | null>(null);
 
   const type = findDocumentTypeInfo(types, values.type);
   const declaration = type?.id === DECLARATION_DOCUMENT_TYPE;
@@ -104,18 +104,66 @@ function DocumentForm({ target, types, people, storageAvailable, onClose }: Docu
   const submitError = (create.error ?? update.error)?.message ?? null;
   const fixedPerson = target.mode === 'create' && target.personId !== undefined;
 
-  const withSuggestion = (next: DocumentFormValues): DocumentFormValues => {
-    if (validityTyped) return next;
-    const suggestion = suggestedValidUntil(next.issuedOn, findDocumentTypeInfo(types, next.type));
-    return { ...next, validUntil: suggestion ?? '' };
-  };
+  useEffect(() => {
+    const controller = new AbortController();
+    if (!file || validateDocumentFile(file) || !supportsCertificateReading(values.type)) return;
+    scan.current = controller;
+    setScanning(true);
+    const timer = window.setTimeout(() => {
+      controller.abort();
+      setScanning(false);
+      setCertificateDates({ warning: 'A leitura demorou mais que o esperado. Preencha as datas pelo arquivo.' });
+    }, 45_000);
+    void import('../utils/certificateReader').then(({ readCertificateFile }) =>
+      readCertificateFile(file, values.type, companyCnpj, controller.signal),
+    ).then((dates) => {
+      if (controller.signal.aborted) return;
+      setCertificateDates(dates);
+      setValues((current) => {
+        const issuedOn = current.issuedOn || dates.issuedOn?.date || '';
+        return {
+          ...current, issuedOn,
+          validUntil: current.validUntil || (current.reviewOn !== undefined ? '' : dates.validUntil?.date ?? ''),
+          reviewOn: current.reviewOn === '' ? suggestedReviewOn(issuedOn) : current.reviewOn,
+        };
+      });
+    }).catch(() => {
+      if (!controller.signal.aborted) setCertificateDates({ warning: 'Não foi possível ler o arquivo. Preencha as datas manualmente.' });
+    }).finally(() => {
+      window.clearTimeout(timer);
+      if (!controller.signal.aborted) setScanning(false);
+    });
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [file, values.type, companyCnpj]);
 
   const setField = <K extends keyof DocumentFormValues>(field: K, value: DocumentFormValues[K]) => {
-    setValues((current) => (field === 'issuedOn' || field === 'type' ? withSuggestion({ ...current, [field]: value }) : { ...current, [field]: value }));
+    if (field === 'type') {
+      scan.current?.abort();
+      setCertificateDates(null);
+      setScanning(false);
+      setValues((current) => ({ ...current, [field]: value, issuedOn: '', validUntil: '', reviewOn: undefined }));
+      return;
+    }
+    setValues((current) => {
+      const next = { ...current, [field]: value };
+      return field === 'issuedOn' && current.reviewOn !== undefined
+        && (!current.reviewOn || current.reviewOn === suggestedReviewOn(current.issuedOn))
+        ? { ...next, reviewOn: suggestedReviewOn(next.issuedOn) }
+        : next;
+    });
   };
 
   const handleFile = (event: ChangeEvent<HTMLInputElement>) => {
     const picked = event.target.files?.[0] ?? null;
+    scan.current?.abort();
+    setCertificateDates(null);
+    setScanning(false);
+    if (picked && (file || mode === 'edit') && supportsDocumentReview(values.type)) {
+      setValues((current) => ({ ...current, issuedOn: '', validUntil: '', reviewOn: undefined }));
+    }
     setFile(picked);
     setErrors((current) => ({ ...current, file: picked ? (validateDocumentFile(picked) ?? undefined) : undefined }));
   };
@@ -218,28 +266,48 @@ function DocumentForm({ target, types, people, storageAvailable, onClose }: Docu
             </Field>
             <Field
               label="Válido até"
-              required={type.validityRequired}
+              required={type.validityRequired && values.reviewOn === undefined}
               error={errors.validUntil}
-              hint={
-                type.defaultValidityDays !== null
-                  ? `Sugestão: ${type.defaultValidityDays} dias após a emissão. Confira a validade no documento.`
-                  : type.validityRequired
-                    ? undefined
-                    : 'Deixe em branco se o documento não vence.'
-              }
+              hint="Use a data que consta no documento."
             >
               <IsoDateField
                 label="Válido até"
                 value={values.validUntil}
-                onChange={(iso) => {
-                  setValidityTyped(true);
-                  setField('validUntil', iso);
-                }}
+                onChange={(iso) => setField('validUntil', iso)}
+                disabled={values.reviewOn !== undefined}
                 inputClassName={`${inputBase} ui-field-with-action`}
                 calendarButtonClassName="tenders-date-action text-slate-600 dark:text-slate-300"
               />
             </Field>
           </div>}
+
+          {supportsDocumentReview(type.id) && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={values.reviewOn !== undefined}
+                onChange={(event) => {
+                  const enabled = event.target.checked;
+                  setValues((current) => ({
+                    ...current,
+                    validUntil: enabled ? '' : current.validUntil,
+                    reviewOn: enabled ? suggestedReviewOn(current.issuedOn) : undefined,
+                  }));
+                }} />
+              A certidão não informa validade
+            </label>
+          )}
+          {values.reviewOn !== undefined && (
+            <Field label="Revisar em" required error={errors.reviewOn} hint="Prazo interno de revisão. A sugestão inicial é de 90 dias após a emissão.">
+              <IsoDateField label="Revisar em" value={values.reviewOn} onChange={(iso) => setField('reviewOn', iso)} />
+            </Field>
+          )}
+          {scanning && <div role="status" className="flex items-center gap-2 text-sm">
+            Lendo a certidão…
+            <Button type="button" size="sm" variant="ghost" onClick={() => { scan.current?.abort(); setScanning(false); }}>Cancelar leitura</Button>
+          </div>}
+          {certificateDates?.warning && <InfoBanner variant="warn">{certificateDates.warning}</InfoBanner>}
+          {certificateDates && [certificateDates.issuedOn, certificateDates.validUntil].map((evidence, index) =>
+            evidence && <p key={index} className="text-xs text-slate-500">Página {evidence.page} · {evidence.excerpt}</p>,
+          )}
 
           {type.issuerUrl && (
             <a

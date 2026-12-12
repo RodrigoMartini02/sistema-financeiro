@@ -141,8 +141,9 @@ function scanProjects(): ScanResult {
       const source = stripComments(readFileSync(file, 'utf8'));
       for (const pattern of IMPORT_PATTERNS) {
         for (const match of source.matchAll(pattern)) {
-          const specifier = match[1] ?? '';
-          const label = `${toRepositoryPath(file)}: ${specifier}`;
+          const imported = match[1] ?? '';
+          const specifier = imported.replace(/\?url$/, '');
+          const label = `${toRepositoryPath(file)}: ${imported}`;
 
           let base: string | null = null;
           if (specifier.startsWith('.')) {

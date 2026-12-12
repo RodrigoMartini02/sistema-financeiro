@@ -28,7 +28,7 @@ import {
   personFormFrom,
   personLimitText,
   personRolesText,
-  suggestedValidUntil,
+  suggestedReviewOn,
   summarizeEntries,
   typesOfOwner,
   validateDocumentFile,
@@ -212,14 +212,10 @@ test('arquivo: PDF, JPG e PNG até 10 MB; o tipo vem do navegador ou, sem ele, d
   assert.equal(validateDocumentFile({ name: 'a.pdf', size: 0, type: 'application/pdf' }), 'O arquivo está vazio');
 });
 
-test('validade sugerida: a emissão mais os dias padrão do tipo; sem emissão válida ou sem prazo padrão, nada', () => {
-  const fgts = TYPES.find((item) => item.id === 'CERTIDAO_FGTS');
-  assert.equal(suggestedValidUntil('2026-11-01', fgts), '2026-12-01');
-  assert.equal(suggestedValidUntil('2026-12-15', fgts), '2027-01-14');
-  assert.equal(suggestedValidUntil('', fgts), null);
-  assert.equal(suggestedValidUntil('2026-02-30', fgts), null);
-  assert.equal(suggestedValidUntil('2026-11-01', TYPES.find((item) => item.id === 'ATESTADO')), null);
-  assert.equal(suggestedValidUntil('2026-11-01', undefined), null);
+test('prazo interno sugerido começa 90 dias após a emissão válida', () => {
+  assert.equal(suggestedReviewOn('2026-11-01'), '2027-01-30');
+  assert.equal(suggestedReviewOn(''), '');
+  assert.equal(suggestedReviewOn('2026-02-30'), '');
 });
 
 test('formulário de documento: tipo, pessoa, descrição, validade, ordem das datas e arquivo', () => {

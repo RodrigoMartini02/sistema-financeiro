@@ -1,13 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { Field, Input, Select, Textarea } from '@ui/components/form';
 import { useConfirm } from '@ui/context/ConfirmContext';
 import { MAX_PROPOSAL_ITEMS, priceProposalLine, type ProposalLine } from '../../../api/src/services/proposalPricing';
-import { fetchProposalDraft, fetchProposalDrafts, saveProposalDraft, type ProposalDraft } from '../services/proposalDraftService';
+import { fetchProposalDraft, fetchProposalDrafts, saveProposalDraft, type ProposalDraft,
+  type ProposalDocument, type ProposalRequirement } from '../services/proposalDraftService';
+import { fetchNotice } from '../services/noticesService';
+import { tendersQueryKeys } from '../services/queryKeys';
 import { TendersApiError } from '../services/tendersApiError';
+import type { NoticeItem } from '../types';
+import { formatIsoDateTime } from '../utils/dates';
 import { LoadError, LoadingBlock } from './LoadStates';
+import { ProposalDocumentsPanel } from './ProposalDocumentsPanel';
+import { ProposalNoticeItems } from './ProposalNoticeItems';
 
 type NumericField = 'quantity' | 'unitPrice' | 'discount' | 'total';
 type TextField = 'number' | 'description' | 'unit';
@@ -70,15 +78,29 @@ function formatCents(cents: bigint): string {
   return 'R$ ' + AMOUNT_FORMAT.format(cents / 100n) + ',' + (cents % 100n).toString().padStart(2, '0');
 }
 
-export function ProposalDraftsTab({ accountId, active, onContinue }: { accountId: number; active: boolean; onContinue: () => void }) {
+export function ProposalDraftsTab({ accountId, active, requestedNoticeId, isTitular, onContinue }: {
+  accountId: number;
+  active: boolean;
+  requestedNoticeId: number | null;
+  isTitular: boolean;
+  onContinue: () => void;
+}) {
   const idPrefix = useId();
   const confirm = useConfirm();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const key = ['tenders', 'proposal-drafts', accountId] as const;
   const draftList = useQuery({ queryKey: key, queryFn: ({ signal }) => fetchProposalDrafts(signal), enabled: active });
   const [draftId, setDraftId] = useState<string>(() => crypto.randomUUID());
   const [revision, setRevision] = useState(0);
-  const [title, setTitle] = useState('Nova proposta');
+  const [title, setTitle] = useState<string | null>(requestedNoticeId ? null : 'Nova proposta');
+  const [noticeId, setNoticeId] = useState(requestedNoticeId);
+  const [referenceDate, setReferenceDate] = useState('');
+  const [savedDeadline, setSavedDeadline] = useState<string | null | undefined>(undefined);
+  const [loadedDeadline, setLoadedDeadline] = useState<string | null>(null);
+  const [hasSavedDocuments, setHasSavedDocuments] = useState(false);
+  const [requirements, setRequirements] = useState<ProposalRequirement[]>([]);
+  const [selected, setSelected] = useState<ProposalDocument[]>([]);
   const [lines, setLines] = useState(() => [emptyLine('1')]);
   const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState('');
@@ -86,6 +108,20 @@ export function ProposalDraftsTab({ accountId, active, onContinue }: { accountId
   const [removed, setRemoved] = useState<{ line: EditorLine; position: number } | null>(null);
   const load = useMutation({ mutationFn: (id: string) => fetchProposalDraft(id) });
   const save = useMutation({ mutationFn: saveProposalDraft });
+  const notice = useQuery({
+    queryKey: tendersQueryKeys.notice(noticeId ?? 0),
+    queryFn: () => fetchNotice(noticeId!),
+    enabled: active && noticeId !== null,
+  });
+  const noticeName = notice.data?.purchaseNumber
+    ? 'Proposta · ' + notice.data.purchaseNumber + (notice.data.agencyName ? ' · ' + notice.data.agencyName : '')
+    : noticeId ? 'Proposta · Edital ' + noticeId : 'Nova proposta';
+  const proposalTitle = title ?? noticeName.slice(0, 120);
+  const currentDeadline = notice.data ? notice.data.proposalClosesAt : loadedDeadline;
+  const noticeDeadline = savedDeadline === undefined ? currentDeadline : savedDeadline;
+  const showDocuments = noticeId !== null || hasSavedDocuments;
+  const visibleDrafts = (draftList.data ?? []).filter((draft) => !requestedNoticeId || draft.noticeId === requestedNoticeId);
+  const cannotStart = noticeId !== null && revision === 0 && (!notice.data || notice.data.tracking?.status !== 'PARTICIPAR');
   const busy = load.isPending || save.isPending;
   const calculations = lines.map(evaluateLine);
   const total = calculations.reduce((sum, row) => sum + ('cents' in row ? row.cents : 0n), 0n);
@@ -93,7 +129,14 @@ export function ProposalDraftsTab({ accountId, active, onContinue }: { accountId
   function applyDraft(draft: ProposalDraft) {
     setDraftId(draft.id);
     setRevision(draft.revision);
-    setTitle(draft.title);
+    setTitle(draft.title || null);
+    setNoticeId(draft.noticeId ?? null);
+    setReferenceDate(draft.referenceDate ?? '');
+    setSavedDeadline(draft.revision ? draft.noticeDeadline ?? null : undefined);
+    setLoadedDeadline(draft.currentDeadline ?? null);
+    setRequirements(draft.requirements ?? []);
+    setSelected(draft.selectedDocuments ?? []);
+    setHasSavedDocuments(Boolean(draft.selectedDocuments?.length || draft.requirements?.length));
     setLines(draft.items.length ? draft.items.map(asEditorLine) : [emptyLine('1')]);
     setRemoved(null);
     setDirty(false);
@@ -121,7 +164,8 @@ export function ProposalDraftsTab({ accountId, active, onContinue }: { accountId
     if (!await canLeave()) return;
     load.reset();
     save.reset();
-    applyDraft({ id: crypto.randomUUID(), revision: 0, title: 'Nova proposta', updatedAt: '', items: [] });
+    applyDraft({ id: crypto.randomUUID(), revision: 0, title: requestedNoticeId ? '' : 'Nova proposta',
+      noticeId: requestedNoticeId, updatedAt: '', items: [] });
   }
 
   function markChanged() {
@@ -140,13 +184,36 @@ export function ProposalDraftsTab({ accountId, active, onContinue }: { accountId
   function addLine() {
     if (lines.length >= MAX_PROPOSAL_ITEMS) return;
     markChanged();
-    const line = emptyLine(String(lines.length + 1));
+    let number = lines.length + 1;
+    const existing = new Set(lines.map((line) => line.number));
+    while (existing.has(String(number))) number++;
+    const line = emptyLine(String(number));
     setLines((rows) => [...rows, line]);
     requestAnimationFrame(() => document.getElementById(idPrefix + line.key + '-number')?.focus());
   }
 
+  const blank = lines.length === 1 && lines[0]?.number === '1'
+    && !lines[0].description && !lines[0].unit && !lines[0].quantity && !lines[0].unitPrice && !lines[0].discount && !lines[0].total;
+  function importItems(published: NoticeItem[]) {
+    const existing = blank ? [] : lines;
+    const numbers = new Set(existing.map(({ number }) => number));
+    const additions = published.filter(({ number }) => !numbers.has(String(number)))
+      .slice(0, MAX_PROPOSAL_ITEMS - existing.length).map((item) => ({
+        ...emptyLine(String(item.number)),
+        description: (item.description ?? '').slice(0, TEXT_LIMITS.description),
+        unit: (item.unit ?? '').slice(0, TEXT_LIMITS.unit),
+        quantity: item.quantity && item.quantity > 0 && item.quantity < 1e12 ? localized(item.quantity.toFixed(6)) : '',
+      }));
+    if (additions.length) {
+      setLines([...existing, ...additions]);
+      setRemoved(null);
+      markChanged();
+    }
+  }
+
   function saveDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (cannotStart) return;
     const invalid = calculations.findIndex((row) => 'error' in row);
     if (invalid !== -1) {
       const result = calculations[invalid];
@@ -156,7 +223,14 @@ export function ProposalDraftsTab({ accountId, active, onContinue }: { accountId
     const button = (event.nativeEvent as SubmitEvent).submitter;
     const advance = button?.getAttribute('value') === 'continue';
     const items = calculations.flatMap((result) => 'line' in result ? [result.line] : []);
-    save.mutate({ id: draftId, title, revision, items }, {
+    save.mutate({ id: draftId, title: proposalTitle, revision, items, noticeId,
+      ...(showDocuments ? {
+        referenceDate: referenceDate || null,
+        noticeDeadline,
+        requirements,
+        selectedDocuments: selected.flatMap(({ id, version }) => version ? [{ id, version }] : []),
+      } : {}),
+    }, {
       onSuccess(draft) {
         applyDraft(draft);
         void queryClient.invalidateQueries({ queryKey: key });
@@ -172,16 +246,16 @@ export function ProposalDraftsTab({ accountId, active, onContinue }: { accountId
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-48 flex-1">
           <Field label="Nome da proposta" htmlFor={idPrefix + '-title'}>
-            <Input id={idPrefix + '-title'} value={title} maxLength={120} required disabled={busy}
+            <Input id={idPrefix + '-title'} value={proposalTitle} maxLength={120} required disabled={busy}
             onChange={(event) => { setTitle(event.target.value); markChanged(); }} />
           </Field>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <Field label="Minhas propostas" htmlFor={idPrefix + '-saved'}>
-            <Select id={idPrefix + '-saved'} value={revision ? draftId : ''} disabled={busy || !draftList.data?.length}
+            <Select id={idPrefix + '-saved'} value={revision ? draftId : ''} disabled={busy || !visibleDrafts.length}
               onChange={(event) => void openDraft(event.target.value)}>
               <option value="">Escolher um rascunho</option>
-              {draftList.data?.map((proposal) => <option key={proposal.id} value={proposal.id}>{proposal.title}</option>)}
+              {visibleDrafts.map((proposal) => <option key={proposal.id} value={proposal.id}>{proposal.title}</option>)}
             </Select>
           </Field>
           <Button type="button" variant="secondary" disabled={busy} icon={<Plus size={16} aria-hidden="true" />} onClick={() => void newDraft()}>
@@ -190,6 +264,24 @@ export function ProposalDraftsTab({ accountId, active, onContinue }: { accountId
         </div>
       </div>
       {draftList.isError && <LoadError message={draftList.error.message} onRetry={() => void draftList.refetch()} retrying={draftList.isFetching} />}
+      {noticeId !== null && <div className="flex flex-wrap items-center gap-3 text-sm">
+        <Link to={'/acompanhamento?edital=' + noticeId} className="text-brand-700 hover:underline dark:text-brand-300">
+          Edital {notice.data?.purchaseNumber || notice.data?.processNumber || noticeId}
+        </Link>
+        {notice.data?.agencyName && <span>{notice.data.agencyName}</span>}
+        {currentDeadline && <span className="text-slate-500">Encerramento {formatIsoDateTime(currentDeadline)}</span>}
+        {requestedNoticeId && <Link to="/documentacao" className="ml-auto text-brand-700 hover:underline dark:text-brand-300"
+          onClick={(event) => {
+            if (dirty) {
+              event.preventDefault();
+              void canLeave().then((leave) => { if (leave) navigate('/documentacao'); });
+            }
+          }}>Ver todas as propostas</Link>}
+      </div>}
+      {noticeId !== null && notice.isError && <LoadError message={notice.error.message} onRetry={() => void notice.refetch()} retrying={notice.isFetching} />}
+      {noticeId !== null && revision === 0 && notice.data && cannotStart && <p role="status" className="text-sm text-amber-800 dark:text-amber-300">
+        Marque o edital em Vou participar para salvar uma proposta.
+      </p>}
       {load.isPending && <LoadingBlock label="Abrindo proposta…" />}
       {load.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{load.error.message}</p>}
       <div className="min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
@@ -250,6 +342,9 @@ export function ProposalDraftsTab({ accountId, active, onContinue }: { accountId
           <Button type="button" variant="secondary" disabled={busy || lines.length >= MAX_PROPOSAL_ITEMS} onClick={addLine} icon={<Plus size={16} aria-hidden="true" />}>
             Adicionar item
           </Button>
+          {noticeId !== null && <ProposalNoticeItems key={noticeId} noticeId={noticeId} disabled={busy}
+            available={MAX_PROPOSAL_ITEMS - (blank ? 0 : lines.length)}
+            existing={blank ? [] : lines.map(({ number }) => number)} onImport={importItems} />}
           {removed && <Button type="button" variant="ghost" disabled={busy} onClick={() => {
             setLines((rows) => [...rows.slice(0, removed.position), removed.line, ...rows.slice(removed.position)]);
             setRemoved(null);
@@ -258,13 +353,19 @@ export function ProposalDraftsTab({ accountId, active, onContinue }: { accountId
         </div>
         <output className="text-sm tabular-nums" aria-label="Total da proposta">Total da proposta {formatCents(total)}</output>
       </div>
+      {showDocuments && <ProposalDocumentsPanel disabled={busy} isTitular={isTitular} referenceDate={referenceDate}
+        noticeDeadline={noticeDeadline} currentDeadline={currentDeadline} requirements={requirements} selected={selected}
+        onReferenceDate={(value) => { setReferenceDate(value); setSavedDeadline(currentDeadline); markChanged(); }}
+        onConfirmDeadline={() => { setReferenceDate(currentDeadline?.slice(0, 10) ?? referenceDate); setSavedDeadline(currentDeadline); markChanged(); }}
+        onRequirements={(value) => { setRequirements(value); markChanged(); }}
+        onSelection={(value) => { setSelected(value); markChanged(); }} />}
       {(formError || save.error) && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{formError || save.error?.message}</p>}
       {save.error instanceof TendersApiError && save.error.status === 409 && <div><Button type="button" size="sm" variant="secondary" disabled={busy}
         onClick={() => void openDraft(draftId)}>Abrir versão salva</Button></div>}
       {message && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{message}</p>}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="submit" variant="secondary" disabled={busy}>Salvar proposta</Button>
-        <Button type="submit" value="continue" disabled={busy}>{save.isPending ? 'Salvando…' : 'Salvar e continuar'}</Button>
+        <Button type="submit" variant="secondary" disabled={busy || cannotStart}>Salvar proposta</Button>
+        {noticeId === null && <Button type="submit" value="continue" disabled={busy}>{save.isPending ? 'Salvando…' : 'Salvar e continuar'}</Button>}
       </div>
     </form>
   );

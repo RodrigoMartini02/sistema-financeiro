@@ -14,12 +14,14 @@ export function proposalDraftRoutes(deps: TendersApiDeps): Router {
     res.json({ success: true, data });
   }));
   router.get('/:id', validateId, tenderRoute('Tender proposal read failed:', 'Não foi possível abrir a proposta.', async (req, res) => {
-    const data = await getProposalDraft(deps.db, tenderAccessOf(req).account.id, String(req.params['id']));
+    const access = tenderAccessOf(req);
+    const data = await getProposalDraft(deps.db, access.account.id, String(req.params['id']), access.role);
     res.json({ success: true, data });
   }));
   router.put('/:id', validateId, tenderRoute('Tender proposal save failed:', 'Não foi possível salvar a proposta.', async (req, res) => {
+    const access = tenderAccessOf(req);
     const input = readProposalDraftInput(req.body);
-    const data = await saveProposalDraft(deps.db, tenderAccessOf(req).account.id, String(req.params['id']), input);
+    const data = await saveProposalDraft(deps.db, access.account.id, String(req.params['id']), input, access.role);
     res.json({ success: true, data });
   }));
   return router;

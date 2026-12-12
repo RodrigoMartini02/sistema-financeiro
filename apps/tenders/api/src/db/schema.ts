@@ -411,6 +411,7 @@ export const tenderDocuments = tendersSchema.table(
     issuedOn: date('emitido_em', { mode: 'string' }),
     /** AAAA-MM-DD; o próprio dia ainda vale. */
     validUntil: date('valido_ate', { mode: 'string' }),
+    reviewOn: date('revisar_em', { mode: 'string' }),
     /** Chave do objeto no R2 (relativa à pasta do ambiente); nunca sai na API. */
     fileKey: varchar('arquivo_chave', { length: 255 }).notNull(),
     fileName: varchar('arquivo_nome', { length: 200 }).notNull(),
@@ -430,6 +431,7 @@ export const tenderDocuments = tendersSchema.table(
       foreignColumns: [tenderPeople.id, tenderPeople.accountId],
     }).onDelete('cascade'),
     accountTypeIdx: index('ix_documento_conta_tipo').on(table.accountId, table.type, table.personId),
+    accountDocumentKey: unique('documento_conta_id_key').on(table.accountId, table.id),
     validityIdx: index('ix_documento_validade').on(table.validUntil).where(sql`valido_ate IS NOT NULL`),
     personIdx: index('ix_documento_pessoa').on(table.personId, table.accountId).where(sql`pessoa_id IS NOT NULL`),
   }),
@@ -613,12 +615,40 @@ export const tenderProposalDrafts = tendersSchema.table(
     accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
     id: uuid('id').notNull(),
     title: varchar('nome', { length: 120 }).notNull(),
+    noticeId: bigint('edital_id', { mode: 'number' }).references(() => tenderNotices.id, { onDelete: 'set null' }),
+    referenceDate: date('data_conferencia', { mode: 'string' }),
+    noticeDeadline: timestampWithZone('prazo_edital_conferido'),
+    requirements: jsonb('exigencias').$type<Array<{ type: DocumentTypeId; maxAgeDays: number | null }>>().notNull().default([]),
     revision: integer('revisao').default(1).notNull(),
     updatedAt: timestampWithZone('atualizado_em').defaultNow().notNull(),
   },
   (table) => ({
     pk: primaryKey({ columns: [table.accountId, table.id] }),
     accountUpdatedIdx: index('ix_proposta_rascunho_conta_atualizado').on(table.accountId, table.updatedAt.desc(), table.id),
+    accountNoticeIdx: index('ix_proposta_rascunho_conta_edital').on(table.accountId, table.noticeId),
+  }),
+);
+
+export const tenderProposalDocuments = tendersSchema.table(
+  'proposta_rascunho_documento',
+  {
+    accountId: integer('conta_id').notNull(),
+    draftId: uuid('proposta_id').notNull(),
+    documentId: bigint('documento_id', { mode: 'number' }).notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.accountId, table.draftId, table.documentId] }),
+    draftFk: foreignKey({
+      name: 'proposta_rascunho_documento_proposta_fkey',
+      columns: [table.accountId, table.draftId],
+      foreignColumns: [tenderProposalDrafts.accountId, tenderProposalDrafts.id],
+    }).onDelete('cascade'),
+    documentFk: foreignKey({
+      name: 'proposta_rascunho_documento_documento_fkey',
+      columns: [table.accountId, table.documentId],
+      foreignColumns: [tenderDocuments.accountId, tenderDocuments.id],
+    }),
+    accountDocumentIdx: index('ix_proposta_rascunho_documento_conta_documento').on(table.accountId, table.documentId),
   }),
 );
 

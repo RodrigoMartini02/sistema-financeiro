@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { tenderDocuments, tenderEnabledAccounts, tenderNotifications, tenderPeople, tenderUsersWithAccess } from '../db/schema';
 import { DOCUMENT_TYPES, findDocumentType, type DocumentTypeId, type TenderNotificationType, type TenderRole } from '../domains';
@@ -45,6 +45,7 @@ interface ExpiringDocument {
   description: string | null;
   /** AAAA-MM-DD. */
   validUntil: string;
+  review?: boolean;
   personName: string | null;
 }
 
@@ -56,7 +57,7 @@ function formatDay(day: string): string {
 
 /** O texto e o destino do aviso de um documento (puro, para ter teste). */
 export function documentNoticeContent(
-  document: Pick<ExpiringDocument, 'type' | 'personId' | 'description' | 'validUntil' | 'personName'>,
+  document: Pick<ExpiringDocument, 'type' | 'personId' | 'description' | 'validUntil' | 'personName' | 'review'>,
 ): { title: string; message: string | null; link: string } {
   const entry = findDocumentType(document.type);
   // Nos tipos genéricos ("Outro documento"), a descrição é o nome do documento; nos outros, ela vai na mensagem.
@@ -64,7 +65,7 @@ export function documentNoticeContent(
   const name = usesDescriptionAsName ? (document.description as string) : (entry?.name ?? 'Documento');
   const owner = document.personName === null ? '' : ` de ${document.personName}`;
   return {
-    title: `${name}${owner} vence em ${formatDay(document.validUntil)}`,
+    title: document.review ? `Revisar ${name}${owner} até ${formatDay(document.validUntil)}` : `${name}${owner} vence em ${formatDay(document.validUntil)}`,
     message: usesDescriptionAsName ? null : document.description,
     link: document.personId === null ? COMPANY_DOCUMENTS_LINK : PEOPLE_DOCUMENTS_LINK,
   };
@@ -85,12 +86,13 @@ async function readExpiringDocuments(db: TendersDb, today: string): Promise<Expi
       type: tenderDocuments.type,
       personId: tenderDocuments.personId,
       description: tenderDocuments.description,
-      validUntil: tenderDocuments.validUntil,
+      validUntil: sql<string | null>`coalesce(${tenderDocuments.validUntil}, ${tenderDocuments.reviewOn})`.as('prazo_documento'),
+      review: sql<boolean>`${tenderDocuments.reviewOn} is not null`.as('revisao_interna'),
       rank: sql<number>`row_number() over (partition by ${tenderDocuments.accountId}, ${tenderDocuments.type}, ${tenderDocuments.personId} order by ${sql.join(documentRecencyOrder, sql`, `)})`.as('rank'),
     })
     .from(tenderDocuments)
     .innerJoin(accessibleAccount, eq(accessibleAccount.accountId, tenderDocuments.accountId))
-    .where(hasAccess)
+    .where(and(hasAccess, isNull(tenderDocuments.supersededAt)))
     .as('ranked');
 
   const rows = await db
@@ -101,6 +103,7 @@ async function readExpiringDocuments(db: TendersDb, today: string): Promise<Expi
       personId: ranked.personId,
       description: ranked.description,
       validUntil: ranked.validUntil,
+      review: ranked.review,
       personName: tenderPeople.name,
     })
     .from(ranked)

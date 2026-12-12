@@ -37,6 +37,11 @@ function standing(document: VaultDocument, declarations: boolean): { label: stri
     if (document.supersededAt) return { label: 'Via anterior', tone: 'muted' };
     return document.signatureConfirmedAt ? { label: 'Assinatura registrada', tone: 'success' } : { label: 'Pendente', tone: 'warning' };
   }
+  if (document.reviewOn) {
+    if (document.status === 'EXPIRED') return { label: 'Revisão atrasada', tone: 'danger' };
+    if (document.status === 'EXPIRING') return { label: 'Revisar em breve', tone: 'warning' };
+    return { label: 'Revisão programada', tone: 'muted' };
+  }
   return document.validUntil
     ? { label: DOCUMENT_STATUS_LABELS[document.status], tone: DOCUMENT_STATUS_TONES[document.status] }
     : { label: 'Sem validade', tone: 'muted' };
@@ -69,7 +74,7 @@ export function DocumentationFilesTab({ declarations = false, onContinue }: { de
   const categories = [...new Set(entries.map(({ document }) => categoryOf(document)))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const statuses = declarations
     ? ['Pendente', 'Assinatura registrada', 'Via anterior']
-    : ['Válido', 'Vencendo', 'Vencido', 'Sem validade'];
+    : ['Válido', 'Vencendo', 'Vencido', 'Revisar em breve', 'Revisão atrasada', 'Revisão programada', 'Sem validade'];
   const visible = entries.filter(({ document }) =>
     (!category || categoryOf(document) === category) && (!status || standing(document, declarations).label === status) &&
     normalizeSearchText([titleOf(document), document.fileName, document.description].filter(Boolean).join(' ')).includes(query),
@@ -129,7 +134,8 @@ export function DocumentationFilesTab({ declarations = false, onContinue }: { de
               return <Pill tone={state.tone}>{state.label}</Pill>;
             } },
             !declarations
-              ? { key: 'validUntil', label: 'Validade', render: (document) => document.validUntil ? formatIsoDate(document.validUntil) : '—' }
+              ? { key: 'validUntil', label: 'Prazo', render: (document) => document.reviewOn
+                ? 'Revisar em ' + formatIsoDate(document.reviewOn) : document.validUntil ? formatIsoDate(document.validUntil) : '—' }
               : { key: 'signedAt', label: 'Registro de assinatura', render: (document) => formatIsoDateTime(document.signatureConfirmedAt) },
             { key: 'updatedAt', label: 'Atualizado em', render: (document) => formatIsoDateTime(document.updatedAt) },
             { key: 'file', label: 'Arquivo', render: (document) =>
@@ -148,6 +154,7 @@ export function DocumentationFilesTab({ declarations = false, onContinue }: { de
             <div><dt className="text-slate-500">Situação</dt><dd>{standing(selected, declarations).label}</dd></div>
             {declarations ? <div><dt className="text-slate-500">Registro de assinatura</dt><dd>{formatIsoDateTime(selected.signatureConfirmedAt)}</dd></div>
               : <div><dt className="text-slate-500">Validade</dt><dd>{documentExpiryText(selected)}</dd></div>}
+            {selected.reviewOn && <div><dt className="text-slate-500">Revisão interna</dt><dd>{formatIsoDate(selected.reviewOn)}</dd></div>}
             <div><dt className="text-slate-500">Atualizado em</dt><dd>{formatIsoDateTime(selected.updatedAt)}</dd></div>
           </dl>
           {selectedEntry.history.length > 0 && <div>
@@ -155,7 +162,10 @@ export function DocumentationFilesTab({ declarations = false, onContinue }: { de
             <ul className="grid gap-2">
               {selectedEntry.history.map((document) => <li key={document.id} className="flex items-center justify-between gap-2">
                 <span className="break-all">{document.fileName} · {formatIsoDate(document.issuedOn ?? document.createdAt)}</span>
-                <Button type="button" size="sm" variant="secondary" disabled={!storageAvailable || opener.isOpening} onClick={() => opener.open(document.id)}>Abrir</Button>
+                <div className="flex gap-2">
+                  <Button type="button" size="sm" variant="secondary" disabled={!storageAvailable || opener.isOpening} onClick={() => opener.open(document.id)}>Abrir</Button>
+                  <Button type="button" size="sm" variant="ghost" disabled={remove.isPending} onClick={() => void removeFile(document)}>Excluir</Button>
+                </div>
               </li>)}
             </ul>
           </div>}
@@ -172,7 +182,8 @@ export function DocumentationFilesTab({ declarations = false, onContinue }: { de
           </div>
         </div>
       </Dialog>}
-      <DocumentFormDialog target={form} types={types} people={[]} storageAvailable={storageAvailable} onClose={() => setForm(null)} />
+      <DocumentFormDialog target={form} types={types} people={[]} storageAvailable={storageAvailable}
+        companyCnpj={documents.data?.companyCnpj} onClose={() => setForm(null)} />
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import { findDocumentType, PERSON_ROLE_IDS, type DocumentCatalogEntry, type DocumentTypeDefinition, type PersonRole } from '../domains';
+import { findDocumentType, PERSON_ROLE_IDS, supportsDocumentReview, type DocumentCatalogEntry, type DocumentTypeDefinition, type PersonRole } from '../domains';
 import { isValidCpf } from '../middleware/validation';
 import { RequestInputError, isValidIsoDate, readOptionalText, readRecord } from '../utils/requestInput';
 
@@ -119,6 +119,7 @@ export interface DocumentFields {
   issuedOn: string | null;
   /** AAAA-MM-DD; o próprio dia ainda vale. */
   validUntil: string | null;
+  reviewOn?: string | null;
 }
 
 export interface NewDocumentInput extends DocumentFields {
@@ -157,7 +158,7 @@ function readDocumentDescription(value: unknown): string | null {
 }
 
 /** Data AAAA-MM-DD de calendário, vazia ou nula é "sem data"; fora de 1900 a 2100 é erro de digitação. */
-function readDocumentDate(value: unknown, label: string): string | null {
+export function readDocumentDate(value: unknown, label: string): string | null {
   if (value === undefined || value === null || value === '') {
     return null;
   }
@@ -182,7 +183,11 @@ export function assertDocumentFields(type: DocumentTypeDefinition, fields: Docum
   if (type.descriptionRequired && fields.description === null) {
     throw new RequestInputError('Descreva o documento');
   }
-  if (type.validityRequired && fields.validUntil === null) {
+  if (fields.reviewOn && (!supportsDocumentReview(type.id) || fields.validUntil !== null
+    || !fields.issuedOn || fields.reviewOn < fields.issuedOn)) {
+    throw new RequestInputError('A revisão exige uma certidão sem validade expressa e uma data de revisão a partir da emissão.');
+  }
+  if (type.validityRequired && fields.validUntil === null && !fields.reviewOn) {
     throw new RequestInputError('Informe a validade do documento');
   }
   if (fields.issuedOn !== null && fields.validUntil !== null && fields.issuedOn > fields.validUntil) {
@@ -200,6 +205,7 @@ export function readNewDocumentInput(body: unknown): NewDocumentInput {
     description: readDocumentDescription(record['description']),
     issuedOn: readDocumentDate(record['issuedOn'], 'Data de emissão'),
     validUntil: readDocumentDate(record['validUntil'], 'Data de validade'),
+    ...(record['reviewOn'] !== undefined ? { reviewOn: readDocumentDate(record['reviewOn'], 'Data de revisão') } : {}),
   };
   assertDocumentFields(type, input);
   return input;
@@ -220,6 +226,9 @@ export function readDocumentChanges(body: unknown): { changes: DocumentChanges; 
   }
   if (record['validUntil'] !== undefined) {
     changes.validUntil = readDocumentDate(record['validUntil'], 'Data de validade');
+  }
+  if (record['reviewOn'] !== undefined) {
+    changes.reviewOn = readDocumentDate(record['reviewOn'], 'Data de revisão');
   }
   const hasFile = record['file'] !== undefined;
   if (Object.keys(changes).length === 0 && !hasFile) {

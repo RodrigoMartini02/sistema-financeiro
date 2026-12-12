@@ -176,6 +176,13 @@ export interface NoticeFile extends TenderDocument {
 }
 
 /** Arquivos oficiais do edital retornados pela API. */
+export interface NoticeItem {
+  number: number;
+  description: string | null;
+  unit: string | null;
+  quantity: number | null;
+}
+
 export interface NoticeDetailList<T> {
   records: T[];
   /** false: o PNCP ainda não tem esta compra. */
@@ -1027,6 +1034,7 @@ export interface VaultDocument {
   issuedOn: string | null;
   /** AAAA-MM-DD; o próprio dia ainda vale. */
   validUntil: string | null;
+  reviewOn?: string | null;
   fileName: string;
   /** application/pdf, image/jpeg ou image/png. */
   fileType: string;
@@ -1041,10 +1049,12 @@ export interface VaultDocument {
   signatureConfirmedAt?: string | null;
   supersededAt?: string | null;
   updatedAt: string | null;
+  version?: string;
 }
 
 export interface VaultDocumentList {
   items: VaultDocument[];
+  companyCnpj?: string | null;
   /** O limite por conta (300). */
   limit: number;
   /** Há R2 configurado: sem ele, enviar e abrir arquivo fica indisponível. */
@@ -1058,6 +1068,7 @@ export interface NewVaultDocument {
   description?: string;
   issuedOn?: string;
   validUntil?: string;
+  reviewOn?: string;
   file: { name: string; data: string };
 }
 
@@ -1066,6 +1077,7 @@ export interface VaultDocumentChanges {
   description?: string | null;
   issuedOn?: string | null;
   validUntil?: string | null;
+  reviewOn?: string | null;
   file?: { name: string; data: string };
 }
 

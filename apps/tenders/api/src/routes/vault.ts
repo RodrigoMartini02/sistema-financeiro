@@ -1,10 +1,12 @@
 import { Router, type Request, type RequestHandler } from 'express';
+import { eq } from 'drizzle-orm';
+import { accounts } from '../db/identity';
 import { requireTenderTitular, tenderAccessOf } from '../middleware/tenderAccess';
 import { userRateLimiter } from '../middleware/userRateLimiter';
 import { validate } from '../middleware/validation';
 import { readDocumentUpload } from '../services/documentUpload';
 import { readDocumentChanges, readNewDocumentInput, readPersonChanges, readPersonInput } from '../services/vaultInput';
-import { createDocument, deleteDocument, documentLink, listDocuments, recordDeclarationSignature, updateDocument, type VaultActor, type VaultDeps } from '../services/vaultDocuments';
+import { createDocument, deleteDocument, documentLink, isProposalDocumentReferenceError, listDocuments, recordDeclarationSignature, updateDocument, type VaultActor, type VaultDeps } from '../services/vaultDocuments';
 import { createPerson, deletePerson, listPeople, updatePerson } from '../services/vaultPeople';
 import { RequestInputError, readRecord } from '../utils/requestInput';
 import type { TendersApiDeps } from './deps';
@@ -45,7 +47,12 @@ export function vaultRoutes(deps: TendersApiDeps): Router {
   router.get(
     '/documents',
     tenderRoute('Tender vault documents list failed:', 'Não foi possível carregar os documentos agora.', async (req, res) => {
-      res.json({ success: true, data: await listDocuments(vaultDeps(), actorOf(req)) });
+      const actor = actorOf(req);
+      const [documents, [account]] = await Promise.all([
+        listDocuments(vaultDeps(), actor),
+        deps.db.select({ document: accounts.document }).from(accounts).where(eq(accounts.id, actor.accountId)).limit(1),
+      ]);
+      res.json({ success: true, data: { ...documents, companyCnpj: account?.document ?? null } });
     }),
   );
 
@@ -143,7 +150,12 @@ export function vaultRoutes(deps: TendersApiDeps): Router {
     [idParam('id'), validate],
     tenderRoute('Tender vault person delete failed:', 'Não foi possível apagar a pessoa agora.', async (req, res) => {
       const personId = Number(req.params['id']);
-      const { removedDocuments } = await deletePerson({ db: deps.db, storage: deps.userFiles }, actorOf(req).accountId, personId);
+      const { removedDocuments } = await deletePerson({ db: deps.db, storage: deps.userFiles }, actorOf(req).accountId, personId).catch((error: unknown) => {
+        if (isProposalDocumentReferenceError(error)) {
+          throw new RequestInputError('Um documento desta pessoa está em uma proposta. Remova a seleção da proposta antes de excluir.', 409);
+        }
+        throw error;
+      });
       res.json({ success: true, data: { id: personId, removedDocuments } });
     }),
   );

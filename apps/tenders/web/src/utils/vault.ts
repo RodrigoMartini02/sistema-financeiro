@@ -1,4 +1,5 @@
 import { isValidCpf, onlyDigits } from '@ui/utils/brazilDocuments';
+import { DEFAULT_DOCUMENT_REVIEW_DAYS } from '../../../api/src/domains';
 import type {
   DocumentStatus,
   DocumentTypeInfo,
@@ -217,6 +218,7 @@ export interface DocumentFormValues {
   /** AAAA-MM-DD, ou ''. */
   issuedOn: string;
   validUntil: string;
+  reviewOn?: string;
 }
 
 export const EMPTY_DOCUMENT_FORM: DocumentFormValues = { type: '', personId: '', description: '', issuedOn: '', validUntil: '' };
@@ -228,16 +230,15 @@ export function documentFormFrom(document: VaultDocument): DocumentFormValues {
     description: document.description ?? '',
     issuedOn: document.issuedOn ?? '',
     validUntil: document.validUntil ?? '',
+    ...(document.reviewOn ? { reviewOn: document.reviewOn } : {}),
   };
 }
 
 export type DocumentFormField = keyof DocumentFormValues | 'file';
 export type DocumentFormErrors = Partial<Record<DocumentFormField, string>>;
 
-/** A validade sugerida: a emissão mais os dias padrão do tipo; sem emissão válida ou sem prazo padrão, null. */
-export function suggestedValidUntil(issuedOn: string, type: Pick<DocumentTypeInfo, 'defaultValidityDays'> | undefined): string | null {
-  if (!type || type.defaultValidityDays === null || !isValidIsoDate(issuedOn)) return null;
-  return addDaysToIsoDate(issuedOn, type.defaultValidityDays);
+export function suggestedReviewOn(issuedOn: string): string {
+  return isValidIsoDate(issuedOn) ? addDaysToIsoDate(issuedOn, DEFAULT_DOCUMENT_REVIEW_DAYS) : '';
 }
 
 /**
@@ -265,8 +266,11 @@ export function validateDocumentForm(
   } else if (description.length > MAX_DOCUMENT_DESCRIPTION_LENGTH) {
     errors.description = `Até ${MAX_DOCUMENT_DESCRIPTION_LENGTH} caracteres`;
   }
-  if (type.validityRequired && values.validUntil === '') {
+  if (type.validityRequired && values.validUntil === '' && values.reviewOn === undefined) {
     errors.validUntil = 'Informe a validade do documento';
+  }
+  if (values.reviewOn !== undefined && (!values.issuedOn || !isValidIsoDate(values.reviewOn) || values.reviewOn < values.issuedOn)) {
+    errors.reviewOn = 'Informe a emissão e uma data de revisão a partir dela.';
   }
   if (values.issuedOn !== '' && values.validUntil !== '' && values.issuedOn > values.validUntil) {
     errors.issuedOn = 'A emissão não pode ser depois da validade';
@@ -298,6 +302,7 @@ export function buildNewDocument(
     description: optionalText(values.description),
     issuedOn: optionalText(values.issuedOn),
     validUntil: optionalText(values.validUntil),
+    ...(values.reviewOn ? { reviewOn: values.reviewOn } : {}),
     file,
   };
 }
@@ -308,6 +313,7 @@ export function buildDocumentChanges(values: DocumentFormValues, file: { name: s
     description: values.description.trim(),
     issuedOn: values.issuedOn,
     validUntil: values.validUntil,
+    ...(values.reviewOn ? { reviewOn: values.reviewOn } : {}),
     ...(file ? { file } : {}),
   };
 }

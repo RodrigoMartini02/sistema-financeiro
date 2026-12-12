@@ -120,6 +120,14 @@ export function createFrontendConfig(target: FrontendTarget): UserConfig {
       copyPublicDir: !tenders,
       rollupOptions: {
         input: Object.fromEntries(selectedEntries.map(([key, file]) => [key, resolve(__dirname, file)])),
+        ...(target !== 'main' && {
+          output: {
+            // O Tesseract busca pelo nome do idioma. A pasta versionada preserva o cache do arquivo do modelo.
+            assetFileNames: (asset) => asset.names.includes('por.traineddata.gz')
+              ? 'assets/certificate-ocr/[hash]/por.traineddata.gz'
+              : 'assets/[name]-[hash][extname]',
+          },
+        }),
       },
     },
     css: { postcss: { plugins: [tailwindcss({ ...tailwind, content }), autoprefixer()] } },

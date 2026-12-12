@@ -80,7 +80,7 @@ function NoticeTimeline({ notice }: { notice: NoticeDetail }) {
   );
 }
 
-function NoticeDetailContent({ notice }: { notice: NoticeDetail }) {
+function NoticeDetailContent({ notice, showProposal }: { notice: NoticeDetail; showProposal: boolean }) {
   const [tab, setTab] = useState<TabId>('arquivos');
   const idPrefix = useId();
   const city = [notice.cityName, notice.state].filter(Boolean).join('/');
@@ -89,7 +89,15 @@ function NoticeDetailContent({ notice }: { notice: NoticeDetail }) {
   return (
     <article className="grid grid-cols-1 gap-5">
       <header className="grid grid-cols-1 gap-3">
-        <div className="justify-self-start"><TrackAction notice={notice} /></div>
+        <div className="flex flex-wrap items-center gap-2">
+          <TrackAction notice={notice} />
+          {showProposal && notice.tracking?.status === 'PARTICIPAR' && (
+            <Link to={'/documentacao?edital=' + notice.id}
+              className="rounded-md border border-brand-600 px-3 py-2 text-sm text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-slate-800">
+              Montar proposta
+            </Link>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <NoticeBadges notice={notice} />
           <CountdownBadge closesAt={notice.proposalClosesAt} />
@@ -123,7 +131,7 @@ function NoticeDetailContent({ notice }: { notice: NoticeDetail }) {
 }
 
 /** Edital pela API, com carregando, não encontrado e erro. */
-export function NoticeDetailView({ noticeId }: { noticeId: number }) {
+export function NoticeDetailView({ noticeId, showProposal = false }: { noticeId: number; showProposal?: boolean }) {
   const detail = useQuery<NoticeDetail, TendersApiError>({
     queryKey: tendersQueryKeys.notice(noticeId),
     queryFn: () => fetchNotice(noticeId),
@@ -147,5 +155,5 @@ export function NoticeDetailView({ noticeId }: { noticeId: number }) {
     }
     return <LoadError title="Não foi possível abrir o edital" message={detail.error.message} onRetry={() => void detail.refetch()} retrying={detail.isFetching} />;
   }
-  return <NoticeDetailContent notice={detail.data} />;
+  return <NoticeDetailContent notice={detail.data} showProposal={showProposal} />;
 }

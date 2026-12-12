@@ -5,6 +5,7 @@ import type {
   NoticeDetailList,
   NoticeFile,
   NoticeInterests,
+  NoticeItem,
   NoticeSearchResult,
   ListPart,
   TrackingHistoryEntry,
@@ -53,6 +54,10 @@ export function changeNoticeInterests(operation: 'add' | 'remove', terms: string
 
 export function fetchNoticeFiles(id: number): Promise<NoticeDetailList<NoticeFile>> {
   return tendersRequest<NoticeDetailList<NoticeFile>>(`/notices/${id}/files`);
+}
+
+export function fetchProposalNoticeItems(id: number, signal?: AbortSignal) {
+  return tendersSummaryRequest<NoticeDetailList<NoticeItem>>('/notices/' + id + '/items', signal);
 }
 
 /** Grava status e observação; a observação ausente apaga a gravada (a API troca as duas). */

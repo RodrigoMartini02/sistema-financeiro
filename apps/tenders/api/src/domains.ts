@@ -390,6 +390,12 @@ export const DOCUMENT_TYPES = [
   },
 ] as const satisfies readonly DocumentTypeDefinition[];
 export type DocumentTypeId = (typeof DOCUMENT_TYPES)[number]['id'];
+
+export function supportsDocumentReview(type: string): boolean {
+  return type.startsWith('CERTIDAO_');
+}
+
+export const DEFAULT_DOCUMENT_REVIEW_DAYS = 90;
 /** Uma entrada do catálogo, com o código do tipo já estreito (o que a coluna `documento.tipo` aceita). */
 export type DocumentCatalogEntry = (typeof DOCUMENT_TYPES)[number];
 
