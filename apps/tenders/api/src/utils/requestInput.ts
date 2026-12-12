@@ -31,6 +31,14 @@ export function readRecord(value: unknown, message: string): Record<string, unkn
   return value as Record<string, unknown>;
 }
 
+export function readOptionalPositiveId(value: unknown, message: string, maximum = Number.MAX_SAFE_INTEGER): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0 || value > maximum) {
+    throw new RequestInputError(message);
+  }
+  return value;
+}
+
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function isValidIsoDate(value: string): boolean {

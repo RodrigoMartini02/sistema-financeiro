@@ -10,6 +10,7 @@ import type { TenderAccessType } from '../domains';
 import { subscriptionSituation, type SubscriptionSituation } from './billing';
 import { toBrasiliaIso } from './dates';
 import { snapshotOf } from './subscription';
+import { assertLinkedPersonCpf, linkNewTeamMember, lockPeopleForAccount } from './vaultPeople';
 
 // Usuários do módulo (titular) e cortesia das contas (admin da plataforma).
 // Colaboradores são os vínculos ativos da conta em conta_membros.
@@ -137,6 +138,7 @@ export async function createTeamMember(
   input: NewMemberInput,
 ): Promise<TeamMemberRecord> {
   const created = await createAccountMember(db, accountId, input, async (transaction, memberId) => {
+    await linkNewTeamMember(transaction, accountId, memberId, input.document, input.personId);
     await transaction.insert(tenderMemberAccess).values({ accountId, userId: memberId, grantedBy: titularId });
   });
   return readTeamMember(db, accountId, created.id);
@@ -184,6 +186,10 @@ export async function updateTeamMember(
   };
 
   await db.transaction(async (transaction) => {
+    if (input.document !== undefined) {
+      await lockPeopleForAccount(transaction, accountId);
+      if (input.document !== null) await assertLinkedPersonCpf(transaction, accountId, memberUserId, input.document);
+    }
     if (Object.keys(personChanges).length > 0) {
       await transaction.update(users).set(personChanges).where(eq(users.id, memberUserId));
     }

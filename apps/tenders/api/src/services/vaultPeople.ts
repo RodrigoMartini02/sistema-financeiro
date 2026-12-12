@@ -1,8 +1,10 @@
-import { and, asc, count, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, exists, isNotNull, or, sql } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
+import { accountMembers, accounts, users } from '../db/identity';
 import { tenderDocuments, tenderPeople, tenderSanctionChecks } from '../db/schema';
 import type { PersonRole } from '../domains';
 import type { ObjectStorage } from '../objectStorage';
+import { isValidCpf } from '../middleware/validation';
 import { isUniqueViolation } from '../utils/dbErrors';
 import { RequestInputError } from '../utils/requestInput';
 import { toBrasiliaIso } from './dates';
@@ -18,10 +20,13 @@ export const MAX_PEOPLE_PER_ACCOUNT = 50;
 
 const NOT_FOUND_MESSAGE = 'Pessoa não encontrada';
 const DUPLICATE_CPF_MESSAGE = 'Já existe uma pessoa com este CPF nesta conta';
+const LINK_CONFLICT_MESSAGE = 'Esta pessoa ou este usuário já tem outro vínculo de documentos.';
+const CPF_MISMATCH_MESSAGE = 'O CPF do usuário precisa corresponder ao da ficha de documentos.';
 const SAVE_FAILED_MESSAGE = 'Não foi possível salvar a pessoa agora.';
 
 export interface PersonView {
   id: number;
+  userId: number | null;
   name: string;
   /** Só os 11 dígitos; a tela põe a máscara. */
   cpf: string;
@@ -45,6 +50,7 @@ type PersonRow = typeof tenderPeople.$inferSelect;
 function toView(row: PersonRow, documentCount: number): PersonView {
   return {
     id: row.id,
+    userId: row.userId,
     name: row.name,
     cpf: row.cpf,
     roles: row.roles,
@@ -79,6 +85,60 @@ async function assertCpfFree(db: TendersDb, accountId: number, cpf: string, exce
   }
 }
 
+/** Serializa alterações de CPF e vínculo feitas pelo cofre e pela equipe da mesma conta. */
+export async function lockPeopleForAccount(db: TendersDb, accountId: number): Promise<void> {
+  await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, accountId)).for('no key update');
+}
+
+async function assertUserLink(db: TendersDb, accountId: number, userId: number, cpf: string): Promise<void> {
+  const [user] = await db.select({ document: users.document }).from(users)
+    .where(and(eq(users.id, userId), or(
+      exists(db.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.id, accountId), eq(accounts.userId, userId)))),
+      exists(db.select({ id: accountMembers.id }).from(accountMembers).where(and(
+        eq(accountMembers.accountId, accountId), eq(accountMembers.userId, userId), eq(accountMembers.status, 'ativo'),
+      ))),
+    ))).limit(1);
+  if (!user) throw new RequestInputError('Usuário não encontrado nesta conta.', 404);
+  const document = user.document?.replace(/\D/g, '') ?? '';
+  if (document && document.length !== 14 && document !== cpf) {
+    throw new RequestInputError(CPF_MISMATCH_MESSAGE);
+  }
+}
+
+/** Chamado na transação que cria o login e o vínculo de colaborador. */
+export function linkNewTeamMember(
+  db: TendersDb, accountId: number, userId: number, cpf: string | null, personId?: number,
+): Promise<void> {
+  return writingPerson('link', async () => {
+    if (!cpf || !isValidCpf(cpf)) {
+      if (personId !== undefined) throw new RequestInputError(CPF_MISMATCH_MESSAGE);
+      return;
+    }
+    await lockPeopleForAccount(db, accountId);
+    const [person] = await db.select().from(tenderPeople).where(personId === undefined
+      ? and(eq(tenderPeople.accountId, accountId), eq(tenderPeople.cpf, cpf))
+      : ownPerson(accountId, personId)).limit(1);
+    if (!person) {
+      if (personId !== undefined) throw new RequestInputError(NOT_FOUND_MESSAGE, 404);
+      return;
+    }
+    if (person.cpf !== cpf) throw new RequestInputError(CPF_MISMATCH_MESSAGE);
+    if (person.userId !== null) throw new RequestInputError(LINK_CONFLICT_MESSAGE, 409);
+    const [linked] = await db.update(tenderPeople)
+      .set({ userId, updatedAt: sql`now()` })
+      .where(ownPerson(accountId, person.id))
+      .returning({ id: tenderPeople.id });
+    if (!linked) throw new RequestInputError(NOT_FOUND_MESSAGE, 404);
+  });
+}
+
+/** CPF informado pelo colaborador vinculado continua apontando para a ficha que já tem os documentos. */
+export async function assertLinkedPersonCpf(db: TendersDb, accountId: number, userId: number, cpf: string): Promise<void> {
+  const [person] = await db.select({ cpf: tenderPeople.cpf }).from(tenderPeople)
+    .where(and(eq(tenderPeople.accountId, accountId), eq(tenderPeople.userId, userId))).limit(1);
+  if (person && person.cpf !== cpf) throw new RequestInputError(CPF_MISMATCH_MESSAGE);
+}
+
 /**
  * Roda uma escrita de pessoa sem deixar o CPF ir para o log. O erro do Drizzle traz a consulta com os valores (nome e CPF de
  * terceiros), e a rota registra os erros inesperados: aqui o erro de pedido segue como está, o CPF repetido (corrida entre dois
@@ -92,6 +152,8 @@ async function writingPerson<T>(operation: string, run: () => Promise<T>): Promi
       throw error;
     }
     if (isUniqueViolation(error)) {
+      const constraint = (error as { cause?: { constraint?: string } }).cause?.constraint;
+      if (constraint === 'pessoa_conta_usuario_key') throw new RequestInputError(LINK_CONFLICT_MESSAGE, 409);
       throw new RequestInputError(DUPLICATE_CPF_MESSAGE);
     }
     const cause = (error as { cause?: { code?: string; constraint?: string } } | null)?.cause;
@@ -125,13 +187,15 @@ export function createPerson(
   actor: { accountId: number; userId: number },
   input: PersonInput,
 ): Promise<PersonView> {
-  return writingPerson('create', async () => {
-    const [existing] = await db.select({ total: count() }).from(tenderPeople).where(eq(tenderPeople.accountId, actor.accountId));
+  return writingPerson('create', () => db.transaction(async (tx) => {
+    await lockPeopleForAccount(tx, actor.accountId);
+    const [existing] = await tx.select({ total: count() }).from(tenderPeople).where(eq(tenderPeople.accountId, actor.accountId));
     if ((existing?.total ?? 0) >= MAX_PEOPLE_PER_ACCOUNT) {
       throw new RequestInputError(`Esta conta já tem ${MAX_PEOPLE_PER_ACCOUNT} pessoas cadastradas. Apague alguma para cadastrar outra.`);
     }
-    await assertCpfFree(db, actor.accountId, input.cpf, null);
-    const [row] = await db
+    await assertCpfFree(tx, actor.accountId, input.cpf, null);
+    if (input.userId !== undefined) await assertUserLink(tx, actor.accountId, input.userId, input.cpf);
+    const [row] = await tx
       .insert(tenderPeople)
       .values({ accountId: actor.accountId, createdBy: actor.userId, ...input })
       .returning();
@@ -139,7 +203,7 @@ export function createPerson(
       throw new Error('Pessoa não gravada');
     }
     return toView(row, 0);
-  });
+  }));
 }
 
 /**
@@ -148,13 +212,18 @@ export function createPerson(
  */
 export function updatePerson(db: TendersDb, accountId: number, personId: number, changes: PersonChanges): Promise<PersonView> {
   return writingPerson('update', async () => {
-    const current = await findOwnPerson(db, accountId, personId);
-    // O CPF novo; nulo: o CPF não muda (não veio, ou é o mesmo).
-    const newCpf = changes.cpf !== undefined && changes.cpf !== current.cpf ? changes.cpf : null;
-    if (newCpf !== null) {
-      await assertCpfFree(db, accountId, newCpf, personId);
-    }
     const row = await db.transaction(async (tx) => {
+      await lockPeopleForAccount(tx, accountId);
+      const current = await findOwnPerson(tx, accountId, personId);
+      const newCpf = changes.cpf !== undefined && changes.cpf !== current.cpf ? changes.cpf : null;
+      if (newCpf !== null) await assertCpfFree(tx, accountId, newCpf, personId);
+      if (current.userId !== null && changes.userId !== undefined && changes.userId !== current.userId) {
+        throw new RequestInputError(LINK_CONFLICT_MESSAGE, 409);
+      }
+      const userId = changes.userId ?? current.userId;
+      if (userId !== null && (changes.userId !== undefined || newCpf !== null)) {
+        await assertUserLink(tx, accountId, userId, newCpf ?? current.cpf);
+      }
       const [updated] = await tx
         .update(tenderPeople)
         .set({ ...changes, updatedAt: sql`now()` })

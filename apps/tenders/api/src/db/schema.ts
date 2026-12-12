@@ -377,6 +377,7 @@ export const tenderPeople = tendersSchema.table(
   {
     id: bigserial('id', { mode: 'number' }).primaryKey(),
     accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+    userId: integer('usuario_id').references(() => users.id, { onDelete: 'set null' }),
     name: varchar('nome', { length: 120 }).notNull(),
     /** Só os 11 dígitos. */
     cpf: varchar('cpf', { length: 11 }).notNull(),
@@ -390,6 +391,7 @@ export const tenderPeople = tendersSchema.table(
   },
   (table) => ({
     accountCpfKey: unique('pessoa_conta_cpf_key').on(table.accountId, table.cpf),
+    accountUserKey: unique('pessoa_conta_usuario_key').on(table.accountId, table.userId),
     // Alvo da chave estrangeira composta de `documento`: o documento só aponta para uma pessoa da mesma conta.
     idAccountKey: unique('pessoa_id_conta_key').on(table.id, table.accountId),
   }),

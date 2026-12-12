@@ -17,7 +17,7 @@ function failingDatabase(): TendersDb {
     (error as Error & { cause?: unknown }).cause = { code: '08006', message: `connection failure while reading ${CPF}` };
     throw error;
   };
-  return { select: failure, insert: failure, update: failure, delete: failure } as unknown as TendersDb;
+  return { select: failure, insert: failure, update: failure, delete: failure, transaction: failure } as unknown as TendersDb;
 }
 
 async function capturingErrorLog<T>(run: () => Promise<T>): Promise<{ result: PromiseSettledResult<T>; logged: string }> {

@@ -5,7 +5,7 @@
 // inglês. Em Licitações toda conta é de empresa: o colaborador é pessoa (CPF) e tem dados de trabalho (setor,
 // cargo e admissão), sem data de nascimento.
 import { MEMBER_JOB_TITLE_IDS, MEMBER_SECTOR_IDS } from '../domains';
-import { RequestInputError, readOptionalIsoDate, readOptionalText, readRecord } from '../utils/requestInput';
+import { RequestInputError, readOptionalIsoDate, readOptionalPositiveId, readOptionalText, readRecord } from '../utils/requestInput';
 
 export const MIN_MEMBER_PASSWORD_LENGTH = 8;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -15,6 +15,7 @@ const MAX_EMAIL_LENGTH = 255;
 const MAX_PHONE_LENGTH = 20;
 
 export interface NewMemberInput {
+  personId?: number;
   name: string;
   lastName: string | null;
   /** Em minúsculas. */
@@ -103,7 +104,9 @@ function readPassword(value: unknown, message: string): string {
 
 export function readNewMemberInput(body: unknown): NewMemberInput {
   const record = readRecord(body, 'Pedido inválido');
+  const personId = readOptionalPositiveId(record['personId'], 'Pessoa inválida');
   return {
+    ...(personId === undefined ? {} : { personId }),
     name: readName(record['name']),
     lastName: readOptionalText(record['lastName'], 'Sobrenome', MAX_NAME_LENGTH),
     email: readEmail(record['email']),

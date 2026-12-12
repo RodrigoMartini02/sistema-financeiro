@@ -3,6 +3,7 @@ import { after, describe, test } from 'node:test';
 import bcrypt from 'bcryptjs';
 import { eq } from 'drizzle-orm';
 import { accountMembers, accounts, users } from '../db/identity';
+import { tenderDocuments } from '../db/schema';
 import { RequestInputError } from '../utils/requestInput';
 import { closeLocalTestDatabase, createTestAccount, databaseTestsSkipReason, withRollback } from '../collector/dbTestSupport';
 import { createMemoryStorage } from '../objectStorageTestSupport';
@@ -21,6 +22,7 @@ import {
   updateTeamMember,
 } from './team';
 import { changeUserPhoto, readPhotoUpload } from './userPhoto';
+import { createPerson, listPeople, updatePerson } from './vaultPeople';
 
 // Usuários do módulo (titular) e cortesia das contas (admin da plataforma).
 
@@ -104,6 +106,52 @@ describe('usuários e cortesia (banco local)', { skip: databaseTestsSkipReason }
       assert.deepEqual(member, { status: 'ativo', type: 'membro' });
 
       await assert.rejects(createTeamMember(tx, account.accountId, account.ownerId, input), isBadRequest, 'e-mail já cadastrado');
+    });
+  });
+
+  test('criar acesso para ficha existente conserva documento e vínculo ao revogar acesso', async () => {
+    await withRollback(async (tx) => {
+      const account = await createTestAccount(tx, 'equipe-ficha');
+      const actor = { accountId: account.accountId, userId: account.ownerId };
+      const person = await createPerson(tx, actor, {
+        name: 'Representante', cpf: CPF_ONE, roles: ['PROCURADOR'], jobTitle: null, email: null, phone: null,
+      });
+      const [document] = await tx.insert(tenderDocuments).values({
+        accountId: account.accountId, type: 'PROCURACAO', personId: person.id,
+        fileKey: 'test/equipe/procuracao', fileName: 'procuracao.pdf', fileType: 'application/pdf', fileSize: 42,
+      }).returning({ id: tenderDocuments.id });
+      const mismatched = { ...newMemberInput('equipe-cpf-divergente'), document: CPF_TWO, personId: person.id };
+      await assert.rejects(createTeamMember(tx, account.accountId, account.ownerId, mismatched), isBadRequest);
+      assert.equal((await listTeam(tx, account.accountId)).length, 0);
+      assert.equal((await listPeople(tx, account.accountId)).items[0]?.userId, null);
+
+      const input = { ...newMemberInput('equipe-com-ficha'), document: CPF_ONE, personId: person.id };
+      const member = await createTeamMember(tx, account.accountId, account.ownerId, input);
+      assert.equal(await countModuleUsers(tx, account.accountId), 2);
+      const [linked] = (await listPeople(tx, account.accountId)).items;
+      assert.deepEqual([linked?.id, linked?.userId, linked?.documentCount], [person.id, member.userId, 1]);
+      await assert.rejects(updateTeamMember(tx, account.accountId, member.userId, { document: CPF_TWO }), isBadRequest);
+      await setTeamMemberAccess(tx, account.accountId, account.ownerId, member.userId, false);
+      assert.equal(await countModuleUsers(tx, account.accountId), 1);
+      const [saved] = await tx.select().from(tenderDocuments).where(eq(tenderDocuments.id, document!.id));
+      assert.equal(saved?.personId, person.id);
+      assert.equal((await listPeople(tx, account.accountId)).items[0]?.userId, member.userId);
+    });
+  });
+
+  test('vincular ficha existente exige usuário da empresa e conserva o acesso atual', async () => {
+    await withRollback(async (tx) => {
+      const account = await createTestAccount(tx, 'equipe-vinculo');
+      const other = await createTestAccount(tx, 'equipe-vinculo-outra');
+      const actor = { accountId: account.accountId, userId: account.ownerId };
+      const person = await createPerson(tx, actor, {
+        name: 'Titular', cpf: CPF_ONE, roles: ['SOCIO'], jobTitle: null, email: null, phone: null,
+      });
+      await assert.rejects(updatePerson(tx, account.accountId, person.id, { userId: other.ownerId }), isNotFound);
+      const bound = await updatePerson(tx, account.accountId, person.id, { userId: account.ownerId });
+      assert.equal(bound.userId, account.ownerId);
+      assert.equal((await updatePerson(tx, account.accountId, person.id, { userId: account.ownerId })).id, person.id);
+      assert.equal(await countModuleUsers(tx, account.accountId), 1);
     });
   });
 

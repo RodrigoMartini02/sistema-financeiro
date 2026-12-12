@@ -1,6 +1,6 @@
 import { findDocumentType, PERSON_ROLE_IDS, supportsDocumentReview, type DocumentCatalogEntry, type DocumentTypeDefinition, type PersonRole } from '../domains';
 import { isValidCpf } from '../middleware/validation';
-import { RequestInputError, isValidIsoDate, readOptionalText, readRecord } from '../utils/requestInput';
+import { RequestInputError, isValidIsoDate, readOptionalPositiveId, readOptionalText, readRecord } from '../utils/requestInput';
 
 // Leitura dos pedidos do cofre (item 5): pessoas e documentos, com as mensagens em português. Sem acesso ao banco: a
 // unicidade do CPF, a pessoa ser da conta e os limites por conta são conferidos nos serviços (vaultPeople e
@@ -18,6 +18,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NOTHING_TO_CHANGE = 'Informe o que alterar';
 
 export interface PersonInput {
+  userId?: number;
   name: string;
   /** Só os 11 dígitos, com os dígitos verificadores certos. */
   cpf: string;
@@ -75,7 +76,9 @@ function readPersonEmail(value: unknown): string | null {
 
 export function readPersonInput(body: unknown): PersonInput {
   const record = readRecord(body, 'Pedido inválido');
+  const userId = readOptionalPositiveId(record['userId'], 'Usuário inválido', 2_147_483_647);
   return {
+    ...(userId === undefined ? {} : { userId }),
     name: readPersonName(record['name']),
     cpf: readPersonCpf(record['cpf']),
     roles: readPersonRoles(record['roles']),
@@ -88,6 +91,8 @@ export function readPersonInput(body: unknown): PersonInput {
 export function readPersonChanges(body: unknown): PersonChanges {
   const record = readRecord(body, 'Pedido inválido');
   const changes: PersonChanges = {};
+  const userId = readOptionalPositiveId(record['userId'], 'Usuário inválido', 2_147_483_647);
+  if (userId !== undefined) changes.userId = userId;
   if (record['name'] !== undefined) {
     changes.name = readPersonName(record['name']);
   }
