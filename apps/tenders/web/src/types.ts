@@ -799,6 +799,7 @@ export interface TeamMemberChange {
 
 /** Corpo de POST /api/tenders/team. Campos opcionais ausentes ficam em branco. */
 export interface NewTeamUser {
+  personId?: number;
   name: string;
   lastName?: string;
   email: string;
@@ -1084,6 +1085,7 @@ export interface VaultDocumentChanges {
 /** Pessoa ligada à empresa (API `/vault/people`, só o titular). */
 export interface VaultPerson {
   id: number;
+  userId?: number | null;
   name: string;
   /** Só os 11 dígitos. */
   cpf: string;
@@ -1103,6 +1105,7 @@ export interface VaultPersonList {
 }
 
 export interface NewVaultPerson {
+  userId?: number;
   name: string;
   cpf: string;
   roles: string[];

@@ -23,14 +23,6 @@ export function subscribeToSession(listener: () => void): () => void {
 
 export const rememberLoginDestination = session.setLoginOrigin;
 
-export function selectedTenderAccount(): string | null {
-  return session.getTabPreference('accountId');
-}
-
-export function selectTenderAccount(accountId: number): void {
-  session.setTabPreference('accountId', String(accountId));
-}
-
 export function readMenuPinned(): boolean {
   return session.getTabPreference('menuPinned') === '1';
 }

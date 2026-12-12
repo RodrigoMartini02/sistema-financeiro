@@ -7,7 +7,8 @@ import { Z_DROPDOWN } from '@ui/components/zIndex';
 import { normalizeSearchText } from '@ui/utils/text';
 import { changeNoticeInterests, fetchNoticeInterests } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
-import { getToken, getUser, selectedTenderAccount } from '../services/session';
+import { getToken, getUser } from '../services/session';
+import { useTenderAccountKey, type TenderAccess } from '../hooks/useTenderAccess';
 import { cnpjFromSearchText, cnpjPagePath } from '../utils/cnpj';
 import { parseSearchSubmission, type SearchText } from '../utils/searchKeywords';
 import { TagInput } from './TagInput';
@@ -72,7 +73,7 @@ interface SearchDraft {
 }
 
 export function TenderSearchForm<Value extends string>({ label, applied, onSearch, order }: TenderSearchFormProps<Value>) {
-  const account = selectedTenderAccount();
+  const account = useTenderAccountKey();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [draft, setDraft] = useState<SearchDraft>();
@@ -88,7 +89,8 @@ export function TenderSearchForm<Value extends string>({ label, applied, onSearc
   });
   const mutationKey = [...interestsKey, 'change'];
   const saving = useIsMutating({ mutationKey }) > 0;
-  const isCurrent = (token: string | null) => getToken() === token && selectedTenderAccount() === account;
+  const isCurrent = (token: string | null) => getToken() === token
+    && String(queryClient.getQueryData<TenderAccess>(tendersQueryKeys.access)?.account.id ?? '') === (account ?? '');
   const save = useMutation({
     mutationKey,
     mutationFn: ({ operation, terms, token }: { operation: 'add' | 'remove'; terms: string[]; token: string | null }) => {

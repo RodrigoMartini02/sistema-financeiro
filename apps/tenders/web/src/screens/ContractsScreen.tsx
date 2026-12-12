@@ -42,7 +42,7 @@ import {
   type ContractSearchState,
 } from '../utils/contractFilters';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
-import { selectedTenderAccount } from '../services/session';
+import { useTenderAccountKey } from '../hooks/useTenderAccess';
 import { hasSearchText, readQuotedKeywords } from '../utils/searchKeywords';
 import { contractKeyFromParam } from '../utils/contractKey';
 import { setListPaging } from '../utils/listPaging';
@@ -64,7 +64,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   const sphere = useOutletContext<CatalogSphere>();
   const location = useLocation();
   const navigate = useNavigate();
-  const account = selectedTenderAccount();
+  const account = useTenderAccountKey();
   const paramsText = params.toString();
   const state = useMemo(() => {
     const parsed = parseContractSearchParams(new URLSearchParams(paramsText));

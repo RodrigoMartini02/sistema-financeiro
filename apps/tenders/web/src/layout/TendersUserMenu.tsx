@@ -1,16 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import { Building2, ChevronDown, LogOut, Settings, UserRound } from 'lucide-react';
+import { ChevronDown, LogOut, Settings, UserRound } from 'lucide-react';
 import { Z_DROPDOWN } from '@ui/components/zIndex';
 import { Dialog } from '@ui/components/dialog';
 import { OwnerProfileDialog } from '../components/settings/OwnerProfileDialog';
 import { LoadError, LoadingBlock } from '../components/LoadStates';
 import { useOwnerProfile } from '../hooks/useOwnerProfile';
 import type { TenderAccess } from '../hooks/useTenderAccess';
-import { getUser, logout, selectTenderAccount } from '../services/session';
-import { tendersRequest } from '../services/tendersApi';
+import { getUser, logout } from '../services/session';
 import { TENDERS_PUBLIC_ADDRESS } from '../utils/loginAddress';
-import { TENDERS_APP_BASE } from '../utils/modulePaths';
 import { initials } from '../utils/teamMembers';
 
 // Menu do usuário: nome, conta e sair. Licitações não leva ao FINGERENCE: são
@@ -25,18 +22,10 @@ interface TendersUserMenuProps {
 export function TendersUserMenu({ userName, access, openSettings }: TendersUserMenuProps) {
   const [open, setOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [accountsOpen, setAccountsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const profile = useOwnerProfile(profileOpen && access.permissions.manageTeam);
   const email = getUser()?.email;
-  const switchAccount = useMutation({
-    mutationFn: (accountId: number) => tendersRequest<TenderAccess>(`/access?compact=1&accountId=${accountId}`),
-    onSuccess: ({ account }) => {
-      selectTenderAccount(account.id);
-      // Recarregar desmonta todas as queries e descarta os dados privados do contexto anterior.
-      window.location.replace(`${TENDERS_APP_BASE}/`);
-    },
-  });
 
   useEffect(() => {
     if (!open) return;
@@ -65,6 +54,7 @@ export function TendersUserMenu({ userName, access, openSettings }: TendersUserM
   return (
     <div ref={containerRef} className="relative shrink-0">
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-haspopup="menu"
@@ -91,15 +81,16 @@ export function TendersUserMenu({ userName, access, openSettings }: TendersUserM
             <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{userName}</p>
             {email && <p className="truncate text-xs text-slate-500 dark:text-slate-400">{email}</p>}
           </div>
-          <button role="menuitem" type="button" onClick={() => { setOpen(false); setProfileOpen(true); }} className={itemClass}>
+          <button role="menuitem" type="button" onClick={() => {
+            triggerRef.current?.focus({ preventScroll: true });
+            setOpen(false);
+            setProfileOpen(true);
+          }} className={itemClass}>
             <UserRound size={16} aria-hidden="true" /> Meus dados
           </button>
           {openSettings && <button role="menuitem" type="button" onClick={() => { setOpen(false); openSettings(); }} className={itemClass}>
             <Settings size={16} aria-hidden="true" /> Configurações
           </button>}
-          <button role="menuitem" type="button" onClick={() => { setOpen(false); setAccountsOpen(true); }} className={itemClass}>
-            <Building2 size={16} aria-hidden="true" /> Trocar de conta
-          </button>
           <button role="menuitem" type="button" onClick={signOut} className={itemClass}>
             <LogOut size={16} aria-hidden="true" />
             Sair
@@ -107,21 +98,10 @@ export function TendersUserMenu({ userName, access, openSettings }: TendersUserM
         </div>
       )}
       <OwnerProfileDialog profile={profileOpen && profile.data ? profile.data.profile : null} onClose={() => setProfileOpen(false)} />
-      <Dialog title="Meus dados" open={profileOpen && !profile.data} onClose={() => setProfileOpen(false)} size="sm">
+      <Dialog portal title="Meus dados" open={profileOpen && !profile.data} onClose={() => setProfileOpen(false)} size="sm">
         {access.permissions.manageTeam
           ? profile.isError ? <LoadError message={profile.error.message} onRetry={() => void profile.refetch()} /> : <LoadingBlock />
           : <div className="space-y-2 text-sm"><p>{userName}</p>{email && <p>{email}</p>}</div>}
-      </Dialog>
-      <Dialog title="Trocar de conta" open={accountsOpen} onClose={() => { setAccountsOpen(false); switchAccount.reset(); }} size="sm">
-        <ul className="space-y-2">
-          {access.accounts.map(({ id, name }) => (
-            <li key={id}><button type="button" disabled={id === access.account.id || switchAccount.isPending} onClick={() => switchAccount.mutate(id)}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-left text-sm hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:hover:bg-slate-800">
-              {name}{id === access.account.id ? ' (conta atual)' : ''}
-            </button></li>
-          ))}
-        </ul>
-        {switchAccount.isError && <LoadError message={switchAccount.error.message} />}
       </Dialog>
     </div>
   );

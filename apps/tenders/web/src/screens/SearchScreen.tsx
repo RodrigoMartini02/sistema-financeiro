@@ -20,7 +20,7 @@ import { useSearchListPage } from '../hooks/useSearchListPage';
 import { fetchNotices } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { fetchSavedSearches } from '../services/savedSearchesService';
-import { selectedTenderAccount } from '../services/session';
+import { useTenderAccountKey } from '../hooks/useTenderAccess';
 import { NOTICE_SORTS, type NoticeListItem } from '../types';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import { hasSearchText } from '../utils/searchKeywords';
@@ -64,7 +64,7 @@ export function SearchScreen() {
   const sphere = useOutletContext<CatalogSphere>();
   const location = useLocation();
   const navigate = useNavigate();
-  const account = selectedTenderAccount();
+  const account = useTenderAccountKey();
   const paramsText = params.toString();
   const state = useMemo(() => ({ ...parseSearchParams(new URLSearchParams(paramsText)), spheres: [] }), [paramsText]);
   const todayIso = getLocalTodayIso();

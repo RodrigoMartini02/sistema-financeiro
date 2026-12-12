@@ -138,8 +138,8 @@ function SanctionsContent({ overview }: { overview: SanctionOverview }) {
             <EmptyState
               icon={Users}
               title="Nenhuma pessoa cadastrada ainda."
-              description="Cadastre sócios, representantes legais e procuradores em Configurações para consultá-los aqui."
-              action={<Button type="button" size="sm" variant="secondary" onClick={() => settings.open('pessoas')}>Abrir Pessoas</Button>}
+              description="Cadastre a ficha de sócios, representantes e procuradores em Usuários para consultá-los aqui."
+              action={<Button type="button" size="sm" variant="secondary" onClick={() => settings.open('usuarios')}>Abrir Usuários</Button>}
             />
           ) : (
             <ul className="grid gap-5">

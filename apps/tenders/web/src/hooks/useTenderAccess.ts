@@ -29,3 +29,8 @@ export function useTenderAccess(enabled: boolean) {
     staleTime: 5 * 60 * 1000,
   });
 }
+
+export function useTenderAccountKey(): string | null {
+  const account = useTenderAccess(true).data?.account;
+  return account ? String(account.id) : null;
+}

@@ -11,7 +11,8 @@ import { useMarkAllNotificationsRead, useMarkNotificationRead, useOpenNotificati
 import { useUnreadNotificationsCount } from '../hooks/useUnreadNotificationsCount';
 import { fetchNotificationGroup, fetchNotifications, NOTIFICATION_CATEGORY_LABELS } from '../services/notificationsService';
 import { tendersQueryKeys } from '../services/queryKeys';
-import { getUser, selectedTenderAccount } from '../services/session';
+import { getUser } from '../services/session';
+import { useTenderAccountKey } from '../hooks/useTenderAccess';
 import { isTransientTenderReadError, tenderForegroundRetry, type TendersApiError } from '../services/tendersApiError';
 import type { Paginated, TenderNotification, TenderNotificationType } from '../types';
 import { formatIsoDateTime } from '../utils/dates';
@@ -109,7 +110,8 @@ export function NotificationsBell({ buttonClassName }: NotificationsBellProps) {
   const query = new URLSearchParams({ page: String(page), perPage: '15', grouped: 'true', unread: String(tab === 'unread') });
   if (category) query.set('category', category);
   const queryText = query.toString();
-  const scope = JSON.stringify([selectedTenderAccount(), getUser()?.id, tab, category]);
+  const accountKey = useTenderAccountKey();
+  const scope = JSON.stringify([accountKey, getUser()?.id, tab, category]);
   const lastPage = useRef<{ scope: string; data: Paginated<TenderNotification> } | undefined>(undefined);
   const list = useQuery<Paginated<TenderNotification>, TendersApiError>({
     queryKey: [...tendersQueryKeys.notificationList(queryText), scope],

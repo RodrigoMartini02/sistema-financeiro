@@ -5,7 +5,7 @@ import type { TendersPermissions } from './navigation';
 // navegador fecha o modal, e o endereço pode ser compartilhado. A rota antiga `/configuracoes` é a que o Mercado Pago
 // usa na volta da cobrança: ela redireciona para a página inicial com o modal aberto na Assinatura.
 
-export type SettingsItemId = 'perfil' | 'pessoas' | 'usuarios' | 'assinatura' | 'notificacoes' | 'contas' | 'coleta';
+export type SettingsItemId = 'perfil' | 'usuarios' | 'assinatura' | 'notificacoes' | 'contas' | 'coleta';
 export type SettingsGroup = 'Empresa' | 'Conta' | 'Admin';
 
 export interface SettingsItem {
@@ -17,7 +17,6 @@ export interface SettingsItem {
 /** Cada seção e a permissão de `GET /access` que a libera (a API confere de novo em cada rota). */
 const SETTINGS_ITEMS: ReadonlyArray<SettingsItem & { permission?: keyof TendersPermissions }> = [
   { id: 'perfil', label: 'Perfil', group: 'Empresa', permission: 'manageCompany' },
-  { id: 'pessoas', label: 'Pessoas', group: 'Empresa', permission: 'manageVaultPeople' },
   { id: 'usuarios', label: 'Usuários', group: 'Empresa', permission: 'manageTeam' },
   { id: 'assinatura', label: 'Assinatura', group: 'Conta', permission: 'manageBilling' },
   { id: 'notificacoes', label: 'Notificações', group: 'Conta' },
@@ -53,6 +52,7 @@ function isSettingsItemId(value: string | null): value is SettingsItemId {
 /** A seção pedida na URL: só vale um código conhecido; sem parâmetro ou com código desconhecido, o modal fica fechado. */
 export function readSettingsRequest(search: string): SettingsItemId | null {
   const value = new URLSearchParams(search).get(SETTINGS_PARAM);
+  if (value === 'pessoas') return 'usuarios';
   return isSettingsItemId(value) ? value : null;
 }
 
@@ -82,5 +82,5 @@ export function settingsRouteTarget(permissions: TendersPermissions): { pathname
 }
 
 export function peopleSettingsTarget(permissions: TendersPermissions): string {
-  return permissions.manageVaultPeople ? `/${withSettingsParam('', 'pessoas')}` : '/documentacao?aba=habilitacao';
+  return permissions.manageTeam ? `/${withSettingsParam('', 'usuarios')}` : '/documentacao?aba=habilitacao';
 }

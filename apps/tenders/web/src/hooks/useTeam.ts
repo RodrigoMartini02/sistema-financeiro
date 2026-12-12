@@ -32,6 +32,7 @@ export function useTeamUserMutations() {
     mutationFn: createTeamUser,
     onSuccess: () => {
       void refreshTeam();
+      void queryClient.invalidateQueries({ queryKey: tendersQueryKeys.vaultPeople });
       void queryClient.invalidateQueries({ queryKey: tendersQueryKeys.billingAll });
       void queryClient.invalidateQueries({ queryKey: tendersQueryKeys.access });
     },

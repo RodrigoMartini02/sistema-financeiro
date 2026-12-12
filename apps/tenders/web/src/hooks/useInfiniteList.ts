@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { useInfiniteQuery, type QueryKey } from '@tanstack/react-query';
-import { getUser, selectedTenderAccount } from '../services/session';
+import { getUser } from '../services/session';
+import { useTenderAccountKey } from './useTenderAccess';
 import { isContractStoreUpdating, isTransientTenderReadError, tenderForegroundRetry, type TendersApiError } from '../services/tendersApiError';
 import type { Paginated } from '../types';
 import { flattenPages, nextPageNumber, type InfiniteListData } from '../utils/infiniteList';
@@ -49,8 +50,9 @@ export function useInfiniteList<Item, Page extends Paginated<Item>>({
   getKey,
   retryWhileStoreUpdating = false,
 }: UseInfiniteListOptions<Item, Page>): InfiniteList<Item, Page> {
+  const accountKey = useTenderAccountKey();
   const query = useInfiniteQuery<Page, TendersApiError, InfiniteListData<Page>, QueryKey, number>({
-    queryKey: [...queryKey, selectedTenderAccount(), getUser()?.id ?? null],
+    queryKey: [...queryKey, accountKey, getUser()?.id ?? null],
     enabled,
     queryFn: ({ pageParam, signal }) => fetchPage(pageParam, signal),
     initialPageParam: 1,

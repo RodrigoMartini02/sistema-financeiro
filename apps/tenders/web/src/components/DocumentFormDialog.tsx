@@ -53,6 +53,7 @@ export function DocumentFormDialog({ target, types, people, storageAvailable, co
     : !target ? '' : editing ? 'Editar documento' : target.owner === 'PESSOA' ? 'Guardar documento da pessoa' : 'Guardar documento da empresa';
   return (
     <Dialog
+      portal
       open={target !== null}
       title={title}
       description={editing ? undefined : 'O arquivo fica guardado com segurança e abre por um link de vida curta.'}
@@ -223,7 +224,7 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
           label="Pessoa"
           required
           error={errors.personId}
-          hint={personalWithoutPeople ? 'Cadastre a pessoa em Configurações para guardar o documento dela.' : undefined}
+          hint={personalWithoutPeople ? 'Cadastre a ficha em Usuários para guardar o documento.' : undefined}
         >
           <Select
             aria-label="Pessoa"

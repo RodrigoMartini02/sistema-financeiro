@@ -1,5 +1,5 @@
 import { getApiUrl } from './apiUrl';
-import { getToken, logout, selectedTenderAccount } from './session';
+import { getToken, logout } from './session';
 import { NETWORK_ERROR_MESSAGE, TendersApiError, tendersErrorFrom } from './tendersApiError';
 
 // Cliente da API de Licitações, com sessão própria e o status HTTP no erro.
@@ -54,23 +54,15 @@ export async function apiJson<T>(apiPath: string, init: RequestInit = {}): Promi
   return ('data' in envelope ? envelope.data : payload) as T;
 }
 
-function tendersPath(path: string): string {
-  const accountId = selectedTenderAccount();
-  const [pathname, query] = path.split('?', 2);
-  const params = new URLSearchParams(query);
-  if (accountId && !params.has('accountId')) params.set('accountId', accountId);
-  return `/tenders${pathname}${params.size ? `?${params}` : ''}`;
-}
-
 /** Pedido às rotas do módulo (`/api/tenders...`). */
 export function tendersRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-  return apiJson<T>(tendersPath(path), init);
+  return apiJson<T>(`/tenders${path}`, init);
 }
 
 export async function fetchTenderDownload(path: string): Promise<{ blob: Blob; filename: string }> {
   const init: RequestInit = { signal: AbortSignal.timeout(60_000), redirect: 'error' };
   const token = getToken();
-  const response = await apiResponse(tendersPath(path), init, token);
+  const response = await apiResponse(`/tenders${path}`, init, token);
   if (!response.ok) {
     const payload = await readJson(response, init);
     if (response.status === 401 && token && token === getToken()) logout();

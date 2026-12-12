@@ -23,7 +23,9 @@ import {
 // Cadastrar ou editar uma pessoa ligada à empresa (sócio, representante legal, procurador, responsável técnico). Só o titular
 // a vê. O CPF é único na conta; a API confere de novo tudo o que aqui se confere e responde "já existe" se o CPF repetir.
 
-export type PersonFormTarget = { mode: 'create' } | { mode: 'edit'; person: VaultPerson };
+export type PersonFormTarget =
+  | { mode: 'create'; user?: { id: number; name: string; cpf: string; email: string; phone: string } }
+  | { mode: 'edit'; person: VaultPerson };
 
 interface PersonFormDialogProps {
   target: PersonFormTarget | null;
@@ -36,13 +38,13 @@ export function PersonFormDialog({ target, roles, onClose }: PersonFormDialogPro
   const editing = target?.mode === 'edit';
   return (
     <Dialog
-      open={target !== null}
-      title={editing ? `Editar ${target.person.name}` : 'Cadastrar pessoa'}
+      portal open={target !== null}
+      title={editing ? `Ficha de ${target.person.name}` : 'Cadastrar ficha de documentos'}
       description={editing ? undefined : 'Sócios, representantes legais, procuradores e responsáveis técnicos que a empresa usa nas licitações.'}
       onClose={onClose}
       size="card"
     >
-      {target && <PersonForm key={target.mode === 'edit' ? target.person.id : 'new'} target={target} roles={roles} onClose={onClose} />}
+      {target && <PersonForm key={target.mode === 'edit' ? target.person.id : target.user?.id ?? 'new'} target={target} roles={roles} onClose={onClose} />}
     </Dialog>
   );
 }
@@ -50,7 +52,12 @@ export function PersonFormDialog({ target, roles, onClose }: PersonFormDialogPro
 function PersonForm({ target, roles, onClose }: { target: PersonFormTarget; roles: PersonFormDialogProps['roles']; onClose: () => void }) {
   const create = useCreateVaultPerson();
   const update = useUpdateVaultPerson();
-  const [values, setValues] = useState<PersonFormValues>(() => (target.mode === 'edit' ? personFormFrom(target.person, formatCpf) : EMPTY_PERSON_FORM));
+  const [values, setValues] = useState<PersonFormValues>(() => {
+    if (target.mode === 'edit') return personFormFrom(target.person, formatCpf);
+    if (!target.user) return EMPTY_PERSON_FORM;
+    return { ...EMPTY_PERSON_FORM, name: target.user.name, cpf: formatCpf(target.user.cpf),
+      email: target.user.email, phone: target.user.phone };
+  });
   const [errors, setErrors] = useState<PersonFormErrors>({});
   const saving = create.isPending || update.isPending;
   const submitError = (create.error ?? update.error)?.message ?? null;
@@ -75,7 +82,8 @@ function PersonForm({ target, roles, onClose }: { target: PersonFormTarget; role
       update.mutate({ id: target.person.id, changes: buildPersonChanges(values) }, { onSuccess: onClose });
       return;
     }
-    create.mutate(buildNewPerson(values), { onSuccess: onClose });
+    const input = buildNewPerson(values);
+    create.mutate(target.user ? { ...input, userId: target.user.id } : input, { onSuccess: onClose });
   };
 
   return (

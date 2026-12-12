@@ -5,7 +5,7 @@ import { Dialog } from '@ui/components/dialog';
 import { Field, Input, PasswordInput, Select, inputBase } from '@ui/components/form';
 import { formatCpf, formatPhone } from '@ui/utils/brazilDocuments';
 import { useTeamUserMutations } from '../../hooks/useTeam';
-import type { DomainLists, TeamMember } from '../../types';
+import type { DomainLists, TeamMember, VaultPerson } from '../../types';
 import { optionsWithCurrent } from '../../utils/listOptions';
 import {
   EMPTY_TEAM_USER_FORM,
@@ -21,7 +21,7 @@ import {
 import { PhotoControl } from './PhotoControl';
 
 /** Cadastro de usuário novo ou edição do colaborador; fechado: null. */
-export type MemberFormTarget = { kind: 'new' } | { kind: 'edit'; member: TeamMember };
+export type MemberFormTarget = { kind: 'new'; person?: VaultPerson } | { kind: 'edit'; member: TeamMember };
 
 interface MemberFormDialogProps {
   target: MemberFormTarget | null;
@@ -36,16 +36,18 @@ interface MemberFormDialogProps {
  * setor e admissão, das listas padrão) e senha. O usuário é só de Licitações: nada é criado em Finanças.
  */
 export function MemberFormDialog({ target, lists, onClose, onWarning }: MemberFormDialogProps) {
-  const title = target?.kind === 'edit' ? `Editar ${fullName(target.member)}` : 'Adicionar usuário';
+  const title = target?.kind === 'edit' ? `Editar ${fullName(target.member)}`
+    : target?.person ? `Criar acesso para ${target.person.name}` : 'Adicionar usuário';
   const description = target?.kind === 'new' ? 'Ele entra com o próprio e-mail e senha e usa Licitações nesta conta.' : undefined;
 
   return (
-    <Dialog open={target !== null} title={title} description={description} onClose={onClose} size="card">
+    <Dialog portal open={target !== null} title={title} description={description} onClose={onClose} size="card">
       {target && (
         <MemberForm
           // O formulário nasce de novo a cada abertura e a cada usuário: o estado dos campos não vaza de um para outro.
-          key={target.kind === 'edit' ? target.member.userId : 'new'}
+          key={target.kind === 'edit' ? target.member.userId : target.person?.id ?? 'new'}
           member={target.kind === 'edit' ? target.member : null}
+          person={target.kind === 'new' ? target.person : undefined}
           lists={lists}
           onClose={onClose}
           onWarning={onWarning}
@@ -57,17 +59,21 @@ export function MemberFormDialog({ target, lists, onClose, onWarning }: MemberFo
 
 interface MemberFormProps {
   member: TeamMember | null;
+  person?: VaultPerson;
   lists: DomainLists | undefined;
   onClose: () => void;
   onWarning: (warning: string) => void;
 }
 
-function MemberForm({ member, lists, onClose, onWarning }: MemberFormProps) {
+function MemberForm({ member, person, lists, onClose, onWarning }: MemberFormProps) {
   const { create, update, uploadPhoto, removePhoto } = useTeamUserMutations();
   const mode = member ? 'edit' : 'create';
-  const [values, setValues] = useState<TeamUserFormValues>(() =>
-    member ? formValuesFromMember(member, formatCpf) : EMPTY_TEAM_USER_FORM,
-  );
+  const [values, setValues] = useState<TeamUserFormValues>(() => {
+    if (member) return formValuesFromMember(member, formatCpf);
+    if (!person) return EMPTY_TEAM_USER_FORM;
+    return { ...EMPTY_TEAM_USER_FORM, name: person.name, email: person.email ?? '',
+      phone: person.phone ?? '', document: formatCpf(person.cpf) };
+  });
   const [errors, setErrors] = useState<TeamUserFormErrors>({});
 
   const saving = create.isPending || update.isPending;
@@ -89,7 +95,8 @@ function MemberForm({ member, lists, onClose, onWarning }: MemberFormProps) {
       update.mutate({ userId: member.userId, changes: buildTeamUserUpdate(values) }, { onSuccess: onClose });
       return;
     }
-    create.mutate(buildNewTeamUser(values), {
+    const input = buildNewTeamUser(values);
+    create.mutate(person ? { ...input, personId: person.id } : input, {
       onSuccess: (change) => {
         if (change.warning) {
           onWarning(change.warning);
@@ -114,7 +121,7 @@ function MemberForm({ member, lists, onClose, onWarning }: MemberFormProps) {
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Nome" required error={errors.name}>
-          <Input aria-label="Nome" value={values.name} onChange={(event) => setField('name', event.target.value)} maxLength={255} autoFocus />
+          <Input aria-label="Nome" value={values.name} onChange={(event) => setField('name', event.target.value)} maxLength={255} data-dialog-autofocus />
         </Field>
         <Field label="Sobrenome">
           <Input aria-label="Sobrenome" value={values.lastName} onChange={(event) => setField('lastName', event.target.value)} maxLength={255} />
@@ -135,6 +142,7 @@ function MemberForm({ member, lists, onClose, onWarning }: MemberFormProps) {
             inputMode="numeric"
             placeholder="000.000.000-00"
             value={values.document}
+            readOnly={person !== undefined}
             onChange={(event) => setField('document', formatCpf(event.target.value))}
             maxLength={14}
           />

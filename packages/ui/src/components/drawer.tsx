@@ -97,7 +97,7 @@ export function Drawer({ open, title, subtitle, onClose, onBack, children, foote
         className={isCentered
           ? [
               'motion-safe:animate-[drawer-in-centered_180ms_cubic-bezier(0.22,1,0.36,1)]',
-              'absolute left-1/2 top-1/2 flex h-[calc(100vh-64px)] max-h-[840px] w-full max-w-full -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_32px_80px_-24px_rgba(13,47,63,0.38)]',
+              'absolute left-1/2 top-1/2 flex h-[calc(100dvh-64px)] max-h-[840px] w-full max-w-full -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_32px_80px_-24px_rgba(13,47,63,0.38)]',
               'dark:border-slate-700 dark:bg-slate-900',
               'sm:max-w-[calc(100vw-48px)]',
               widthBySize[size],

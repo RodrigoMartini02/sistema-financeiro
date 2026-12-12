@@ -26,7 +26,7 @@ interface OwnerProfileDialogProps {
  */
 export function OwnerProfileDialog({ profile, onClose }: OwnerProfileDialogProps) {
   return (
-    <Dialog open={profile !== null} title="Meus dados" onClose={onClose} size="sm">
+    <Dialog portal open={profile !== null} title="Meus dados" onClose={onClose} size="sm">
       {profile && <OwnerProfileForm key={profile.userId} profile={profile} onClose={onClose} />}
     </Dialog>
   );
@@ -67,7 +67,7 @@ function OwnerProfileForm({ profile, onClose }: { profile: OwnerProfile; onClose
             value={values.name}
             onChange={(event) => setValues((current) => ({ ...current, name: event.target.value }))}
             maxLength={255}
-            autoFocus
+            data-dialog-autofocus
           />
         </Field>
         <Field label="Sobrenome">

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Activity, Bell, Building2, ContactRound, Crown, Users, type LucideIcon } from 'lucide-react';
+import { Activity, Bell, Building2, Crown, Users, type LucideIcon } from 'lucide-react';
 import { Drawer } from '@ui/components/drawer';
 import { CFG, CONFIG_SCOPE_CLASS, cfgNavGroupLabelStyle } from '@ui/components/configTokens';
 import {
@@ -9,7 +9,6 @@ import {
 } from '../../utils/settings';
 import { BillingPanel } from '../BillingPanel';
 import { CollectionPanel } from '../CollectionPanel';
-import { VaultPeopleTab } from '../VaultPeopleTab';
 import { CompanyProfileSection } from './CompanyProfileSection';
 import { UsersSection } from './UsersSection';
 import { AdminAccountsScreen } from '../../screens/AdminAccountsScreen';
@@ -21,7 +20,6 @@ import { NotificationPreferences } from './NotificationPreferences';
 
 const ICONS: Record<SettingsItemId, LucideIcon> = {
   perfil: Building2,
-  pessoas: ContactRound,
   usuarios: Users,
   assinatura: Crown,
   notificacoes: Bell,
@@ -94,8 +92,7 @@ export function SettingsModal({ open, items, activeItem, accountId, onSelect, on
 
         <div ref={setScrollElement} className="scrollbar-thin min-w-0 flex-1 overflow-y-auto">
           {current?.id === 'perfil' && <CompanyProfileSection />}
-          {current?.id === 'pessoas' && <VaultPeopleTab key={accountId} />}
-          {current?.id === 'usuarios' && <UsersSection accountId={accountId} />}
+          {current?.id === 'usuarios' && <UsersSection key={accountId} accountId={accountId} />}
           {current?.id === 'assinatura' && <BillingPanel accountId={accountId} />}
           {current?.id === 'coleta' && <CollectionPanel scrollElement={scrollElement} />}
           {current?.id === 'contas' && <AdminAccountsScreen />}

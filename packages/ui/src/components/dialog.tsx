@@ -1,4 +1,5 @@
 import { type ReactNode, useLayoutEffect, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { Z_MODAL } from './zIndex';
 import { GUIDE_LAYER_MODAL, useFirstAccessGuideSurface } from '../context/FirstAccessGuideContext';
@@ -11,6 +12,7 @@ interface DialogProps {
   children: ReactNode;
   size?: 'xs' | 'sm' | 'md' | 'card' | 'lg' | 'xl' | 'xxl';
   scrollBody?: boolean;
+  portal?: boolean;
   /** Altura fixa de 85% da tela, em vez de crescer com o conteúdo (modais de lançamento em grade). */
   fullHeight?: boolean;
 }
@@ -26,7 +28,7 @@ const maxWSize: Record<NonNullable<DialogProps['size']>, string> = {
   xxl: 'max-w-[1240px]',
 };
 
-export function Dialog({ open, title, description, onClose, children, size = 'md', scrollBody = true, fullHeight = false }: DialogProps) {
+export function Dialog({ open, title, description, onClose, children, size = 'md', scrollBody = true, fullHeight = false, portal = false }: DialogProps) {
   useFirstAccessGuideSurface(GUIDE_LAYER_MODAL, open);
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -74,7 +76,7 @@ export function Dialog({ open, title, description, onClose, children, size = 'md
 
   if (!open) return null;
 
-  return (
+  const dialog = (
     <div className={['fixed inset-0', 'flex items-end justify-center p-4 sm:items-center', Z_MODAL].join(' ')}>
       <div
         className="absolute inset-0 bg-slate-950/50 backdrop-blur-sm"
@@ -90,7 +92,7 @@ export function Dialog({ open, title, description, onClose, children, size = 'md
         tabIndex={-1}
         className={[
           'dialog-panel relative z-10 w-full flex flex-col',
-          fullHeight ? 'h-[85vh]' : 'max-h-[85vh]',
+          fullHeight ? 'h-[85dvh] max-h-[calc(100dvh-2rem)]' : 'max-h-[min(85dvh,calc(100dvh-2rem))]',
           // overflow-hidden recorta o rodapé (que tem fundo próprio) nos cantos
           // arredondados do painel.
           'overflow-hidden rounded-[18px] bg-white shadow-[0_32px_80px_-24px_rgba(13,47,63,0.38),0_0_0_1px_rgba(13,47,63,0.06)]',
@@ -128,4 +130,5 @@ export function Dialog({ open, title, description, onClose, children, size = 'md
       </div>
     </div>
   );
+  return portal ? createPortal(dialog, document.body) : dialog;
 }

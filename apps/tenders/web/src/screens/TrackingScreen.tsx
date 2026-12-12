@@ -11,7 +11,8 @@ import { useNoticeTrackingMove } from '../hooks/useNoticeTrackingMove';
 import { useNow } from '../hooks/useNow';
 import { fetchTrackingBoard } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
-import { getUser, selectedTenderAccount } from '../services/session';
+import { getUser } from '../services/session';
+import { useTenderAccountKey } from '../hooks/useTenderAccess';
 import { TRACKING_STATUSES, type NoticeListItem, type TrackingStatus } from '../types';
 import { buildBoardColumns } from '../utils/trackingBoard';
 import type { CatalogSphere } from '../utils/catalogSphere';
@@ -45,8 +46,9 @@ export function TrackingScreen() {
     }
   };
   const now = useNow();
+  const accountKey = useTenderAccountKey();
   const tracking = useQuery({
-    queryKey: tendersQueryKeys.trackingBoard(selectedTenderAccount(), getUser()?.id ?? null, sphere, byDeadline ? getBrasiliaTodayIso() : null),
+    queryKey: tendersQueryKeys.trackingBoard(accountKey, getUser()?.id ?? null, sphere, byDeadline ? getBrasiliaTodayIso() : null),
     queryFn: ({ signal }) => fetchTrackingBoard(sphere, byDeadline, signal),
     networkMode: 'always',
     retry: false,

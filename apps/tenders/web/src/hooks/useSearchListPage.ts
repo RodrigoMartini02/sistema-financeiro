@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useLocation, useSearchParams, type NavigateOptions } from 'react-router-dom';
-import { getUser, selectedTenderAccount } from '../services/session';
+import { getUser } from '../services/session';
+import { useTenderAccountKey } from './useTenderAccess';
 import { isContractStoreUpdating, isTransientTenderReadError, tenderForegroundRetry, type TendersApiError } from '../services/tendersApiError';
 import type { ListPart } from '../types';
 import { withPaging, type ApiPaging } from '../utils/infiniteList';
@@ -18,7 +19,7 @@ export function useSearchListPage<Page extends ApiPaging & { items: unknown[]; t
   const queryClient = useQueryClient();
   const { page: requestedPage, perPage } = readListPaging(params);
   const query = withPaging(apiQuery, { page: requestedPage, perPage });
-  const account = selectedTenderAccount();
+  const account = useTenderAccountKey();
   const userId = getUser()?.id ?? null;
   const key = queryKey(query);
   const searchKey = listSearchContext(query);
