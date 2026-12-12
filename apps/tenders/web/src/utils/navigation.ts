@@ -15,6 +15,8 @@ export type TendersRouteKey =
   | 'favoritos'
   | 'acompanhamento'
   | 'documentacao'
+  | 'pessoas'
+  | 'sancoes'
   | 'configuracoes'
   | 'contas';
 
@@ -42,6 +44,8 @@ export const TENDERS_ROUTES: readonly TendersRoute[] = [
   { key: 'acompanhamento', path: '/acompanhamento', title: TRACKING_PAGE_TITLE, inMenu: true, platformAdminOnly: false },
   // Documentação: o cofre de documentos da empresa e das pessoas (e, mais adiante, os modelos de documentos).
   { key: 'documentacao', path: '/documentacao', title: 'Documentação', inMenu: true, platformAdminOnly: false },
+  { key: 'pessoas', path: '/pessoas', title: 'Pessoas', inMenu: true, platformAdminOnly: false },
+  { key: 'sancoes', path: '/sancoes', title: 'Sanções', inMenu: true, platformAdminOnly: false },
   // Configurações não é uma página: abre em modal (botão no menu lateral). A rota fica só para o retorno da cobrança do
   // Mercado Pago, que redireciona para o modal (utils/settings.ts).
   { key: 'configuracoes', path: '/configuracoes', title: 'Configurações', inMenu: false, platformAdminOnly: false },
@@ -65,7 +69,8 @@ export interface TendersPermissions {
 }
 
 export function menuRoutes(permissions: TendersPermissions): TendersRoute[] {
-  return TENDERS_ROUTES.filter((route) => route.inMenu && (!route.platformAdminOnly || permissions.manageEnabledAccounts));
+  return TENDERS_ROUTES.filter((route) => route.inMenu && (!route.platformAdminOnly || permissions.manageEnabledAccounts)
+    && (route.key !== 'pessoas' || permissions.manageVaultPeople));
 }
 
 /** Rota do caminho (relativo à base), para o título da barra; desconhecido: null. */

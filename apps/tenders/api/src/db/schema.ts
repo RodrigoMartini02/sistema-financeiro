@@ -5,6 +5,7 @@ import {
   integer,
   smallint,
   varchar,
+  uuid,
   char,
   text,
   boolean,
@@ -417,6 +418,8 @@ export const tenderDocuments = tendersSchema.table(
     fileSize: integer('arquivo_bytes').notNull(),
     createdBy: integer('criado_por').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestampWithZone('criado_em').defaultNow().notNull(),
+    signatureConfirmedAt: timestampWithZone('assinatura_confirmada_em'),
+    supersededAt: timestampWithZone('substituido_em'),
     updatedAt: timestampWithZone('atualizado_em').defaultNow().notNull(),
   },
   (table) => ({
@@ -603,3 +606,43 @@ export const tenderDetailCache = tendersSchema.table(
 
 export type TenderNotice = typeof tenderNotices.$inferSelect;
 export type NewTenderNotice = typeof tenderNotices.$inferInsert;
+
+export const tenderProposalDrafts = tendersSchema.table(
+  'proposta_rascunho',
+  {
+    accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+    id: uuid('id').notNull(),
+    title: varchar('nome', { length: 120 }).notNull(),
+    revision: integer('revisao').default(1).notNull(),
+    updatedAt: timestampWithZone('atualizado_em').defaultNow().notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.accountId, table.id] }),
+    accountUpdatedIdx: index('ix_proposta_rascunho_conta_atualizado').on(table.accountId, table.updatedAt.desc(), table.id),
+  }),
+);
+
+export const tenderProposalItems = tendersSchema.table(
+  'proposta_rascunho_item',
+  {
+    accountId: integer('conta_id').notNull(),
+    draftId: uuid('proposta_id').notNull(),
+    position: integer('posicao').notNull(),
+    number: varchar('numero', { length: 20 }).notNull(),
+    description: varchar('descricao', { length: 1200 }).notNull(),
+    unit: varchar('unidade', { length: 32 }).notNull(),
+    quantity: numeric('quantidade', { precision: 18, scale: 6 }),
+    unitPrice: numeric('valor_unitario', { precision: 18, scale: 6 }),
+    discount: numeric('desconto', { precision: 9, scale: 6 }),
+    total: numeric('valor_total', { precision: 14, scale: 2 }),
+    basis: varchar('base', { length: 5 }).$type<'price' | 'total'>().notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.accountId, table.draftId, table.position] }),
+    draftFk: foreignKey({
+      columns: [table.accountId, table.draftId],
+      foreignColumns: [tenderProposalDrafts.accountId, tenderProposalDrafts.id],
+      name: 'proposta_rascunho_item_conta_id_proposta_id_fkey',
+    }).onDelete('cascade'),
+  }),
+);

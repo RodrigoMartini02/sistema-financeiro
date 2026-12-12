@@ -219,6 +219,16 @@ export interface DocumentTypeDefinition {
  */
 export const DOCUMENT_TYPES = [
   {
+    id: 'DECLARACAO',
+    name: 'Declaração',
+    owner: 'EMPRESA',
+    validityRequired: false,
+    defaultValidityDays: null,
+    descriptionRequired: true,
+    latestOnly: false,
+    issuerUrl: null,
+  },
+  {
     id: 'CONTRATO_SOCIAL',
     name: 'Contrato social ou estatuto, com alterações',
     owner: 'EMPRESA',

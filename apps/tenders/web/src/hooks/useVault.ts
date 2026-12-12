@@ -9,6 +9,7 @@ import {
   fetchVaultDocumentLink,
   fetchVaultDocuments,
   fetchVaultPeople,
+  updateDeclarationSignature,
   updateVaultDocument,
   updateVaultPerson,
 } from '../services/vaultService';
@@ -61,6 +62,14 @@ export function useUpdateVaultDocument() {
   const invalidate = useInvalidateVault();
   return useMutation<VaultDocument, TendersApiError, { id: number; changes: VaultDocumentChanges }>({
     mutationFn: ({ id, changes }) => updateVaultDocument(id, changes),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRecordDeclarationSignature() {
+  const invalidate = useInvalidateVault();
+  return useMutation<VaultDocument, TendersApiError, { id: number; signed: boolean }>({
+    mutationFn: ({ id, signed }) => updateDeclarationSignature(id, signed),
     onSuccess: invalidate,
   });
 }

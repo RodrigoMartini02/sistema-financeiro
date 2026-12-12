@@ -1038,6 +1038,8 @@ export interface VaultDocument {
   /** O vigente do tipo (e da pessoa); falso: histórico de um documento mais novo do mesmo tipo. */
   current: boolean;
   createdAt: string | null;
+  signatureConfirmedAt?: string | null;
+  supersededAt?: string | null;
   updatedAt: string | null;
 }
 

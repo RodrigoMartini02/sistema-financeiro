@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { after, describe, test } from 'node:test';
+import { closeLocalTestDatabase, createTestAccount, databaseTestsSkipReason, withRollback } from '../collector/dbTestSupport';
+import { getProposalDraft, listProposalDrafts, readProposalDraftInput, saveProposalDraft } from './proposalDrafts';
+
+describe('rascunhos de propostas (banco local)', { skip: databaseTestsSkipReason }, () => {
+  after(closeLocalTestDatabase);
+  test('persiste a ordem, limita a revisão e isola as contas', () => withRollback(async (db) => {
+    const owner = await createTestAccount(db, 'propostas-conta');
+    const other = await createTestAccount(db, 'propostas-outra');
+    const id = randomUUID();
+    const items = ['Primeiro', 'Segundo'].map((description, index) => ({
+      number: String(index + 1), description, quantity: '2', unit: 'un.',
+      unitPrice: '1.50', discount: null, total: null, basis: 'price' as const,
+    }));
+    const first = readProposalDraftInput({ title: 'Rascunho', revision: 0, items });
+    assert.equal((await saveProposalDraft(db, owner.accountId, id, first)).revision, 1);
+    assert.deepEqual((await getProposalDraft(db, owner.accountId, id)).items.map((item) => item.description), ['Primeiro', 'Segundo']);
+    assert.equal((await listProposalDrafts(db, other.accountId)).length, 0);
+    await assert.rejects(getProposalDraft(db, other.accountId, id), { status: 404 });
+    await assert.rejects(saveProposalDraft(db, other.accountId, id, { ...first, revision: 1 }), { status: 404 });
+    const updated = await saveProposalDraft(db, owner.accountId, id, { ...first, items: [...first.items].reverse(), revision: 1 });
+    assert.equal(updated.revision, 2);
+    await assert.rejects(saveProposalDraft(db, owner.accountId, id, { ...first, revision: 1 }), { status: 409 });
+    assert.deepEqual((await getProposalDraft(db, owner.accountId, id)).items.map((item) => item.description), ['Segundo', 'Primeiro']);
+  }));
+});

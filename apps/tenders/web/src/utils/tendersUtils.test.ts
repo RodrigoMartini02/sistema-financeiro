@@ -33,8 +33,8 @@ test('menu: as páginas do módulo; Configurações abre em modal e não é item
   const titular = { manageTeam: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: true, manageEnabledAccounts: false };
   const colaborador = { manageTeam: false, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: false, manageEnabledAccounts: false };
   const pages = ['dashboard', 'buscar', 'contratos', 'concorrentes', 'acompanhamento', 'documentacao'];
-  assert.deepEqual(menuRoutes(titular).map((route) => route.key), pages);
-  assert.deepEqual(menuRoutes(colaborador).map((route) => route.key), pages, 'os itens têm a mesma ordem para o colaborador');
+  assert.deepEqual(menuRoutes(titular).map((route) => route.key), [...pages, 'pessoas', 'sancoes']);
+  assert.deepEqual(menuRoutes(colaborador).map((route) => route.key), [...pages, 'sancoes']);
   assert.equal(routeForPath('/acompanhamento')?.title, 'Meus editais');
   assert.equal(menuRoutes(titular).some((route) => route.key === 'configuracoes'), false);
   assert.equal(routeForPath('/configuracoes')?.title, 'Configurações', 'a rota fica para o retorno da cobrança do Mercado Pago');
@@ -60,6 +60,8 @@ test('título da barra pela rota; rota desconhecida não tem título de menu', (
   assert.equal(routeForPath('/concorrentes')?.title, 'Concorrentes');
   assert.equal(routeForPath('/favoritos')?.title, 'Favoritos');
   assert.equal(routeForPath('/documentacao')?.title, 'Documentação');
+  assert.equal(routeForPath('/pessoas')?.title, 'Pessoas');
+  assert.equal(routeForPath('/sancoes')?.title, 'Sanções');
   assert.equal(routeForPath('/nao-existe'), null);
   assert.equal(NOT_FOUND_TITLE, 'Página não encontrada');
 });

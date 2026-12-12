@@ -19,8 +19,8 @@ import { addCalendarDays } from './dates';
 // pessoa (dado pessoal de terceiros). Só contas com acesso valendo recebem (licitacoes.fn_conta_com_acesso).
 
 const INSERT_BATCH_SIZE = 500;
-const COMPANY_DOCUMENTS_LINK = '/documentacao';
-const PEOPLE_DOCUMENTS_LINK = '/documentacao?aba=pessoas';
+const COMPANY_DOCUMENTS_LINK = '/documentacao?aba=habilitacao';
+const PEOPLE_DOCUMENTS_LINK = '/pessoas';
 
 /** Os tipos em que vários documentos convivem: todos são vigentes, sem histórico. */
 const COEXISTING_TYPE_IDS: DocumentTypeId[] = DOCUMENT_TYPES.filter((type) => !type.latestOnly).map((type) => type.id);

@@ -183,7 +183,7 @@ describe('pessoas do cofre (banco local)', { skip: databaseTestsSkipReason }, ()
         userId: account.ownerId,
         type: 'DOCUMENTO_VENCE_30D',
         title: 'vence',
-        link: '/documentacao?aba=pessoas',
+        link: '/pessoas',
         documentId: anaDocument,
         reference: '2026-12-01',
       });

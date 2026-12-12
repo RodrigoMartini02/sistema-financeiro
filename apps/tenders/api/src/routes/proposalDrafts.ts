@@ -1,0 +1,26 @@
+import { Router } from 'express';
+import { param } from 'express-validator';
+import { tenderAccessOf } from '../middleware/tenderAccess';
+import { validate } from '../middleware/validation';
+import { getProposalDraft, listProposalDrafts, readProposalDraftInput, saveProposalDraft } from '../services/proposalDrafts';
+import type { TendersApiDeps } from './deps';
+import { tenderRoute } from './handler';
+
+export function proposalDraftRoutes(deps: TendersApiDeps): Router {
+  const router = Router();
+  const validateId = [param('id').isUUID(4).withMessage('Proposta inválida.'), validate];
+  router.get('/', tenderRoute('Tender proposals list failed:', 'Não foi possível listar as propostas.', async (req, res) => {
+    const data = await listProposalDrafts(deps.db, tenderAccessOf(req).account.id);
+    res.json({ success: true, data });
+  }));
+  router.get('/:id', validateId, tenderRoute('Tender proposal read failed:', 'Não foi possível abrir a proposta.', async (req, res) => {
+    const data = await getProposalDraft(deps.db, tenderAccessOf(req).account.id, String(req.params['id']));
+    res.json({ success: true, data });
+  }));
+  router.put('/:id', validateId, tenderRoute('Tender proposal save failed:', 'Não foi possível salvar a proposta.', async (req, res) => {
+    const input = readProposalDraftInput(req.body);
+    const data = await saveProposalDraft(deps.db, tenderAccessOf(req).account.id, String(req.params['id']), input);
+    res.json({ success: true, data });
+  }));
+  return router;
+}

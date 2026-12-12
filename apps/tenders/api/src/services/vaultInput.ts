@@ -176,6 +176,9 @@ function readDocumentDate(value: unknown, label: string): string | null {
  * tipos que vencem, a descrição nos tipos genéricos, e a emissão não pode ser depois da validade.
  */
 export function assertDocumentFields(type: DocumentTypeDefinition, fields: DocumentFields): void {
+  if (type.id === 'DECLARACAO' && (fields.issuedOn !== null || fields.validUntil !== null)) {
+    throw new RequestInputError('A declaração usa apenas o registro de assinatura.');
+  }
   if (type.descriptionRequired && fields.description === null) {
     throw new RequestInputError('Descreva o documento');
   }

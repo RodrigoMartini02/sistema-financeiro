@@ -62,6 +62,8 @@ export interface DocumentView {
   current: boolean;
   createdAt: string | null;
   updatedAt: string | null;
+  signatureConfirmedAt?: string | null;
+  supersededAt?: string | null;
 }
 
 export interface DocumentList {
@@ -85,11 +87,13 @@ const viewColumns = {
   fileSize: tenderDocuments.fileSize,
   createdAt: tenderDocuments.createdAt,
   updatedAt: tenderDocuments.updatedAt,
+  signatureConfirmedAt: tenderDocuments.signatureConfirmedAt,
+  supersededAt: tenderDocuments.supersededAt,
 };
 
 type DocumentViewRow = Pick<
   typeof tenderDocuments.$inferSelect,
-  'id' | 'type' | 'personId' | 'description' | 'issuedOn' | 'validUntil' | 'fileName' | 'fileType' | 'fileSize' | 'createdAt' | 'updatedAt'
+  'id' | 'type' | 'personId' | 'description' | 'issuedOn' | 'validUntil' | 'fileName' | 'fileType' | 'fileSize' | 'createdAt' | 'updatedAt' | 'signatureConfirmedAt' | 'supersededAt'
 >;
 
 /** O colaborador só vê os documentos da empresa; o titular vê todos. */
@@ -115,6 +119,10 @@ function toView(row: DocumentViewRow, current: boolean, today: string): Document
     current,
     createdAt: toBrasiliaIso(row.createdAt),
     updatedAt: toBrasiliaIso(row.updatedAt),
+    ...(row.type === 'DECLARACAO' ? {
+      signatureConfirmedAt: toBrasiliaIso(row.signatureConfirmedAt),
+      supersededAt: toBrasiliaIso(row.supersededAt),
+    } : {}),
   };
 }
 
@@ -131,7 +139,9 @@ export async function listDocuments(deps: VaultDeps, actor: VaultActor): Promise
   const items = rows.map((row) => {
     const group = `${row.type}:${row.personId ?? ''}`;
     // Nos tipos em que o novo substitui o anterior, só o primeiro do grupo (o mais recente) é o vigente.
-    const current = findDocumentType(row.type)?.latestOnly !== true || !seenGroups.has(group);
+    const current = row.type === 'DECLARACAO'
+      ? row.supersededAt === null
+      : findDocumentType(row.type)?.latestOnly !== true || !seenGroups.has(group);
     seenGroups.add(group);
     return toView(row, current, today);
   });
@@ -174,7 +184,10 @@ async function assertPersonInAccount(db: TendersDb, accountId: number, personId:
  * Guarda um documento: confere o tipo, a pessoa (da conta; só o titular guarda documento de pessoa) e o limite, grava o
  * arquivo no R2 e só então a linha; se a linha falhar, o objeto novo é desfeito. Sem R2 configurado, 503.
  */
-export async function createDocument(deps: VaultDeps, actor: VaultActor, input: NewDocumentInput, upload: DocumentUpload): Promise<DocumentView> {
+export async function createDocument(
+  deps: VaultDeps, actor: VaultActor, input: NewDocumentInput, upload: DocumentUpload,
+  replaces?: { id: number; updatedAt: string },
+): Promise<DocumentView> {
   if (input.type.owner === 'PESSOA') {
     if (actor.role !== 'TITULAR') {
       throw new RequestInputError(TITULAR_ONLY_MESSAGE, 403);
@@ -191,9 +204,8 @@ export async function createDocument(deps: VaultDeps, actor: VaultActor, input: 
 
   const storage = requireDocumentStorage(deps.storage);
   const fileKey = await storeDocumentFile(storage, actor.accountId, upload);
-  let documentId: number;
-  try {
-    const [row] = await deps.db
+  const insert = async (db: TendersDb) => {
+    const [row] = await db
       .insert(tenderDocuments)
       .values({
         accountId: actor.accountId,
@@ -212,7 +224,22 @@ export async function createDocument(deps: VaultDeps, actor: VaultActor, input: 
     if (!row) {
       throw new Error('Documento não gravado');
     }
-    documentId = row.id;
+    return row.id;
+  };
+  let documentId: number;
+  try {
+    documentId = replaces ? await deps.db.transaction(async (tx) => {
+      const [prior] = await tx.update(tenderDocuments).set({ supersededAt: sql`now()`, updatedAt: sql`now()` })
+        .where(and(
+          eq(tenderDocuments.id, replaces.id),
+          eq(tenderDocuments.accountId, actor.accountId),
+          eq(tenderDocuments.type, 'DECLARACAO'),
+          eq(tenderDocuments.updatedAt, replaces.updatedAt),
+          isNull(tenderDocuments.supersededAt),
+        )).returning({ id: tenderDocuments.id });
+      if (!prior) throw new RequestInputError('A declaração foi alterada. Reabra a versão atual e tente novamente.', 409);
+      return insert(tx);
+    }) : await insert(deps.db);
   } catch (error) {
     await removeDocumentFiles(storage, [fileKey]);
     throw error;
@@ -243,11 +270,21 @@ export async function updateDocument(
     assertDocumentFields(type, merged);
   }
 
+  if (type?.id === 'DECLARACAO') {
+    if (current.supersededAt) throw new RequestInputError('Esta via já foi substituída.', 409);
+    if (upload) {
+      return createDocument(deps, actor, { ...merged, type, personId: null }, upload, {
+        id: current.id,
+        updatedAt: current.updatedAt,
+      });
+    }
+  }
+
   // Arquivo novo: o objeto vai para o R2 antes da linha (sem R2, 503 e nada muda).
   const storage = upload ? requireDocumentStorage(deps.storage) : null;
   const replacement = upload && storage ? { storage, upload, key: await storeDocumentFile(storage, actor.accountId, upload) } : null;
   try {
-    await deps.db
+    const [updated] = await deps.db
       .update(tenderDocuments)
       .set({
         ...merged,
@@ -261,7 +298,10 @@ export async function updateDocument(
           : {}),
         updatedAt: sql`now()`,
       })
-      .where(and(eq(tenderDocuments.accountId, actor.accountId), eq(tenderDocuments.id, documentId)));
+      .where(and(eq(tenderDocuments.accountId, actor.accountId), eq(tenderDocuments.id, documentId),
+        eq(tenderDocuments.updatedAt, current.updatedAt)))
+      .returning({ id: tenderDocuments.id });
+    if (!updated) throw new RequestInputError('O documento foi alterado. Reabra o arquivo e tente novamente.', 409);
   } catch (error) {
     if (replacement) {
       await removeDocumentFiles(replacement.storage, [replacement.key]);
@@ -273,6 +313,20 @@ export async function updateDocument(
     await removeDocumentFiles(replacement.storage, [current.fileKey]);
   }
   return readDocumentView(deps, actor, documentId);
+}
+
+export async function recordDeclarationSignature(
+  deps: VaultDeps, actor: VaultActor, id: number, signed: boolean,
+): Promise<DocumentView> {
+  const current = await findVisibleDocument(deps.db, actor, id);
+  if (current.type !== 'DECLARACAO') throw new RequestInputError(NOT_FOUND_MESSAGE, 404);
+  const [updated] = await deps.db.update(tenderDocuments)
+    .set({ signatureConfirmedAt: signed ? sql`coalesce(${tenderDocuments.signatureConfirmedAt}, now())` : null, updatedAt: sql`now()` })
+    .where(and(eq(tenderDocuments.id, id), eq(tenderDocuments.accountId, actor.accountId),
+      eq(tenderDocuments.type, 'DECLARACAO'), isNull(tenderDocuments.supersededAt)))
+    .returning({ id: tenderDocuments.id });
+  if (!updated) throw new RequestInputError('Esta via já foi substituída.', 409);
+  return readDocumentView(deps, actor, id);
 }
 
 /** Apaga o documento (e os avisos dele, por cascata) e, depois, o arquivo no R2. */

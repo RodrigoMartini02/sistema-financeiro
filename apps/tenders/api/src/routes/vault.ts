@@ -4,9 +4,9 @@ import { userRateLimiter } from '../middleware/userRateLimiter';
 import { validate } from '../middleware/validation';
 import { readDocumentUpload } from '../services/documentUpload';
 import { readDocumentChanges, readNewDocumentInput, readPersonChanges, readPersonInput } from '../services/vaultInput';
-import { createDocument, deleteDocument, documentLink, listDocuments, updateDocument, type VaultActor, type VaultDeps } from '../services/vaultDocuments';
+import { createDocument, deleteDocument, documentLink, listDocuments, recordDeclarationSignature, updateDocument, type VaultActor, type VaultDeps } from '../services/vaultDocuments';
 import { createPerson, deletePerson, listPeople, updatePerson } from '../services/vaultPeople';
-import { readRecord } from '../utils/requestInput';
+import { RequestInputError, readRecord } from '../utils/requestInput';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 import { idParam } from './validators';
@@ -92,6 +92,17 @@ export function vaultRoutes(deps: TendersApiDeps): Router {
     [idParam('id'), validate],
     tenderRoute('Tender vault document link failed:', 'Não foi possível abrir o documento agora.', async (req, res) => {
       res.json({ success: true, data: await documentLink(vaultDeps(), actorOf(req), Number(req.params['id'])) });
+    }),
+  );
+
+  router.patch(
+    '/documents/:id/signature',
+    [idParam('id'), validate],
+    tenderRoute('Tender declaration signature failed:', 'Não foi possível registrar a assinatura.', async (req, res) => {
+      const { signed } = readRecord(req.body, 'Pedido inválido');
+      if (typeof signed !== 'boolean') throw new RequestInputError('Informe se a via foi assinada.');
+      const document = await recordDeclarationSignature(vaultDeps(), actorOf(req), Number(req.params['id']), signed);
+      res.json({ success: true, data: { document } });
     }),
   );
 

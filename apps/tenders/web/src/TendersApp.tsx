@@ -20,6 +20,8 @@ const CompetitorsScreen = lazy(() => import('./screens/CompetitorsScreen').then(
 const CompetitorScreen = lazy(() => import('./screens/CompetitorScreen').then(({ CompetitorScreen }) => ({ default: CompetitorScreen })));
 const ContractScreen = lazy(() => import('./screens/ContractScreen').then(({ ContractScreen }) => ({ default: ContractScreen })));
 const DocumentationScreen = lazy(() => import('./screens/DocumentationScreen').then(({ DocumentationScreen }) => ({ default: DocumentationScreen })));
+const PeopleScreen = lazy(() => import('./components/VaultPeopleTab').then(({ VaultPeopleTab }) => ({ default: VaultPeopleTab })));
+const SanctionsScreen = lazy(() => import('./components/SanctionsTab').then(({ SanctionsTab }) => ({ default: SanctionsTab })));
 const ExpiredScreen = lazy(() => import('./screens/GateScreens').then(({ ExpiredScreen }) => ({ default: ExpiredScreen })));
 const NoAccessScreen = lazy(() => import('./screens/GateScreens').then(({ NoAccessScreen }) => ({ default: NoAccessScreen })));
 const NoticeScreen = lazy(() => import('./screens/NoticeScreen').then(({ NoticeScreen }) => ({ default: NoticeScreen })));
@@ -90,6 +92,9 @@ export function TendersApp() {
             <Route path="favoritos" element={<LegacyFavorites />} />
             <Route path="acompanhamento" element={<TrackingScreen />} />
             <Route path="documentacao" element={<DocumentationScreen />} />
+            <Route path="pessoas" element={activeAccess.permissions.manageVaultPeople
+              ? <PeopleScreen /> : <Navigate to="/documentacao?aba=habilitacao" replace />} />
+            <Route path="sancoes" element={<SanctionsScreen />} />
             {/* O Mercado Pago volta por aqui depois da cobrança e abre Configurações. */}
             <Route path="configuracoes" element={<Navigate to={settingsRouteTarget(activeAccess.permissions)} replace />} />
             <Route path="admin/contas" element={<Navigate to="/?config=contas" replace />} />

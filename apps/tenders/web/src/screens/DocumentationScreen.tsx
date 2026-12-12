@@ -1,32 +1,54 @@
 import { useId } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { SanctionsTab } from '../components/SanctionsTab';
+import { Navigate, useSearchParams } from 'react-router-dom';
+import { DocumentationFilesTab } from '../components/DocumentationFilesTab';
+import { ProposalDraftsTab } from '../components/ProposalDraftsTab';
 import { TabPanel, Tabs } from '../components/Tabs';
-import { VaultDocumentsTab } from '../components/VaultDocumentsTab';
-import { VaultPeopleTab } from '../components/VaultPeopleTab';
 import { useTenderAccess } from '../hooks/useTenderAccess';
-import { vaultTabOf, vaultTabParams, vaultTabsFor, type VaultTab } from '../utils/vault';
 
-// Documentação (planos .plans/licitacoes-5-cofre-de-documentos.md e .plans/licitacoes-6-sancoes.md): o cofre de documentos da
-// empresa, as pessoas ligadas a ela com os documentos pessoais e a consulta de sanções. A aba de Pessoas é só do titular (dado
-// pessoal de terceiros); o Cofre e as Sanções são de todos com acesso ao módulo (nas Sanções, o colaborador só vê a empresa). Os
-// modelos de documentos entram mais adiante como outra aba. A aba fica na URL (`?aba=pessoas` ou `?aba=sancoes`), que é o destino
-// do aviso de vencimento de documento de pessoa.
+const DOCUMENTATION_TABS = [
+  { id: 'proposta', label: 'Proposta de preço' },
+  { id: 'habilitacao', label: 'Documentos de habilitação' },
+  { id: 'declaracoes', label: 'Declarações' },
+] as const;
+
+type DocumentationTab = (typeof DOCUMENTATION_TABS)[number]['id'];
 
 export function DocumentationScreen() {
   const access = useTenderAccess(true);
-  const canSeePeople = access.data?.permissions.manageVaultPeople === true;
   const [params, setParams] = useSearchParams();
   const idPrefix = useId();
-  const tabs = vaultTabsFor(canSeePeople);
-  const tab = vaultTabOf(params, canSeePeople);
+  const requested = params.get('aba');
+  if (requested === 'pessoas' || requested === 'sancoes') {
+    const search = new URLSearchParams(params);
+    search.delete('aba');
+    return <Navigate to={{ pathname: '/' + requested, search: search.toString() }} replace />;
+  }
+
+  const accountId = access.data?.account.id;
+  if (accountId === undefined) return null;
+  const tab = requested === 'cofre' ? 'habilitacao' : DOCUMENTATION_TABS.find((item) => item.id === requested)?.id ?? 'proposta';
+  function changeTab(next: DocumentationTab) {
+    setParams((current) => {
+      const search = new URLSearchParams(current);
+      if (next === 'proposta') search.delete('aba');
+      else search.set('aba', next);
+      return search;
+    });
+  }
 
   return (
-    <section>
-      <Tabs tabs={tabs} active={tab} onChange={(next: VaultTab) => setParams(vaultTabParams(next))} label="Documentação" idPrefix={idPrefix} />
-      <TabPanel idPrefix={idPrefix} tabId={tab}>
-        {tab === 'pessoas' ? <VaultPeopleTab /> : tab === 'sancoes' ? <SanctionsTab /> : <VaultDocumentsTab />}
-      </TabPanel>
+    <section className="min-w-0 [&_[role=tablist]]:flex-wrap">
+      <Tabs tabs={DOCUMENTATION_TABS} active={tab} onChange={changeTab} label="Documentação" idPrefix={idPrefix} />
+      <div hidden={tab !== 'proposta'}>
+        <TabPanel idPrefix={idPrefix} tabId="proposta">
+          <ProposalDraftsTab key={accountId} accountId={accountId} active={tab === 'proposta'} onContinue={() => changeTab('habilitacao')} />
+        </TabPanel>
+      </div>
+      {tab !== 'proposta' && <TabPanel idPrefix={idPrefix} tabId={tab}>
+        {tab === 'declaracoes'
+          ? <DocumentationFilesTab key={accountId + '-decl'} declarations />
+          : <DocumentationFilesTab key={accountId + '-docs'} onContinue={() => changeTab('declaracoes')} />}
+      </TabPanel>}
     </section>
   );
 }

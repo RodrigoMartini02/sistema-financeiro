@@ -8,6 +8,7 @@ import { InfoBanner } from '@ui/components/InfoBanner';
 import { useCreateVaultDocument, useUpdateVaultDocument } from '../hooks/useVault';
 import type { DocumentOwner, DocumentTypeInfo, VaultDocument, VaultPerson } from '../types';
 import {
+  DECLARATION_DOCUMENT_TYPE,
   DOCUMENT_FILE_ACCEPT,
   EMPTY_DOCUMENT_FORM,
   MAX_DOCUMENT_DESCRIPTION_LENGTH,
@@ -31,7 +32,7 @@ import {
 // o tipo e a pessoa não mudam. O arquivo vai à API como data URL e a API confere de novo tudo o que aqui se confere.
 
 export type DocumentFormTarget =
-  | { mode: 'create'; owner: DocumentOwner; /** Pessoa já escolhida (aberto pelo cartão da pessoa); sem ela, a pessoa escolhe. */ personId?: number }
+  | { mode: 'create'; owner: DocumentOwner; /** Pessoa já escolhida (aberto pelo cartão da pessoa); sem ela, a pessoa escolhe. */ personId?: number; type?: string }
   | { mode: 'edit'; document: VaultDocument };
 
 interface DocumentFormDialogProps {
@@ -46,7 +47,12 @@ interface DocumentFormDialogProps {
 
 export function DocumentFormDialog({ target, types, people, storageAvailable, onClose }: DocumentFormDialogProps) {
   const editing = target?.mode === 'edit';
-  const title = !target ? '' : editing ? 'Editar documento' : target.owner === 'PESSOA' ? 'Guardar documento da pessoa' : 'Guardar documento da empresa';
+  const declaration = target?.mode === 'edit'
+    ? target.document.type === DECLARATION_DOCUMENT_TYPE
+    : target?.type === DECLARATION_DOCUMENT_TYPE;
+  const title = declaration
+    ? (editing ? 'Editar declaração' : 'Adicionar declaração')
+    : !target ? '' : editing ? 'Editar documento' : target.owner === 'PESSOA' ? 'Guardar documento da pessoa' : 'Guardar documento da empresa';
   return (
     <Dialog
       open={target !== null}
@@ -72,7 +78,7 @@ export function DocumentFormDialog({ target, types, people, storageAvailable, on
 
 function initialValues(target: DocumentFormTarget): DocumentFormValues {
   if (target.mode === 'edit') return documentFormFrom(target.document);
-  return { ...EMPTY_DOCUMENT_FORM, personId: target.personId === undefined ? '' : String(target.personId) };
+  return { ...EMPTY_DOCUMENT_FORM, type: target.type ?? '', personId: target.personId === undefined ? '' : String(target.personId) };
 }
 
 interface DocumentFormProps extends Omit<DocumentFormDialogProps, 'target'> {
@@ -93,6 +99,7 @@ function DocumentForm({ target, types, people, storageAvailable, onClose }: Docu
   const [validityTyped, setValidityTyped] = useState(mode === 'edit');
 
   const type = findDocumentTypeInfo(types, values.type);
+  const declaration = type?.id === DECLARATION_DOCUMENT_TYPE;
   const saving = reading || create.isPending || update.isPending;
   const submitError = (create.error ?? update.error)?.message ?? null;
   const fixedPerson = target.mode === 'create' && target.personId !== undefined;
@@ -148,7 +155,7 @@ function DocumentForm({ target, types, people, storageAvailable, onClose }: Docu
         <InfoBanner variant="warn">O envio de arquivos está indisponível agora. Tente de novo mais tarde.</InfoBanner>
       )}
 
-      <Field label="Tipo de documento" required error={errors.type}>
+      {!declaration && <Field label="Tipo de documento" required error={errors.type}>
         {mode === 'edit' ? (
           <Input aria-label="Tipo de documento" value={type?.name ?? values.type} readOnly disabled />
         ) : (
@@ -161,7 +168,7 @@ function DocumentForm({ target, types, people, storageAvailable, onClose }: Docu
             ))}
           </Select>
         )}
-      </Field>
+      </Field>}
 
       {owner === 'PESSOA' && mode === 'create' && (
         <Field
@@ -203,7 +210,7 @@ function DocumentForm({ target, types, people, storageAvailable, onClose }: Docu
             />
           </Field>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {!declaration && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Emitido em" error={errors.issuedOn}>
               <IsoDateField label="Emitido em" value={values.issuedOn} onChange={(iso) => setField('issuedOn', iso)}
                 inputClassName={`${inputBase} ui-field-with-action`}
@@ -232,7 +239,7 @@ function DocumentForm({ target, types, people, storageAvailable, onClose }: Docu
                 calendarButtonClassName="tenders-date-action text-slate-600 dark:text-slate-300"
               />
             </Field>
-          </div>
+          </div>}
 
           {type.issuerUrl && (
             <a

@@ -17,6 +17,7 @@ import {
   deleteDocument,
   documentLink,
   listDocuments,
+  recordDeclarationSignature,
   updateDocument,
   type VaultActor,
   type VaultDeps,
@@ -75,6 +76,28 @@ async function storedKeyOf(tx: TendersDb, documentId: number): Promise<string> {
 
 describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
+
+  test('declaração trocada preserva a assinatura e o arquivo da via anterior', async () => {
+    await withRollback(async (tx) => {
+      const actor = actorOf(await createTestAccount(tx, 'declaracao-vias'));
+      const other = actorOf(await createTestAccount(tx, 'declaracao-outra'));
+      const { storage, objects } = createMemoryStorage();
+      const context = deps(tx, storage);
+      const original = await createDocument(context, actor, newDocument('DECLARACAO', { description: 'Declaração de teste' }), PDF);
+      const signed = await recordDeclarationSignature(context, actor, original.id, true);
+      assert.ok(signed.signatureConfirmedAt);
+      assert.equal((await rejectedWith(recordDeclarationSignature(context, other, original.id, true))).status, 404);
+
+      const replacement = await updateDocument(context, actor, original.id, {}, PNG);
+      assert.notEqual(replacement.id, original.id);
+      assert.equal(replacement.signatureConfirmedAt, null);
+      const history = (await listDocuments(context, actor)).items.find((file) => file.id === original.id);
+      assert.equal(history?.current, false);
+      assert.equal(history?.signatureConfirmedAt, signed.signatureConfirmedAt);
+      assert.equal(objects.size, 2);
+      assert.equal((await rejectedWith(recordDeclarationSignature(context, actor, original.id, false))).status, 409);
+    });
+  });
 
   test('guardar documento da empresa: o arquivo vai ao R2 com a chave da conta, a linha guarda a chave e a resposta não a mostra', async () => {
     await withRollback(async (tx) => {
@@ -374,7 +397,7 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
         userId: account.ownerId,
         type: 'DOCUMENTO_VENCE_7D',
         title: 'vence',
-        link: '/documentacao',
+        link: '/documentacao?aba=habilitacao',
         documentId: mine.id,
         reference: inDays(5),
       });

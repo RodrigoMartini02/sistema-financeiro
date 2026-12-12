@@ -17,10 +17,15 @@ const APP_PATH = /^\/(?!\/)\S*$/;
  * contrato; sem nenhum, null (a notificação só é marcada como lida).
  */
 export function notificationTarget(
-  notification: Pick<TenderNotification, 'link' | 'noticeId'> & Partial<Pick<TenderNotification, 'contractKey'>>,
+  notification: Pick<TenderNotification, 'link' | 'noticeId'> & Partial<Pick<TenderNotification, 'contractKey' | 'type'>>,
 ): string | null {
   const link = notification.link.trim();
   const withoutBase = link === TENDERS_APP_BASE ? '/' : link.startsWith(`${TENDERS_APP_BASE}/`) ? link.slice(TENDERS_APP_BASE.length) : link;
+  if (withoutBase === '/documentacao?aba=pessoas') return '/pessoas';
+  if (withoutBase === '/documentacao' &&
+    (notification.type === 'DOCUMENTO_VENCE_30D' || notification.type === 'DOCUMENTO_VENCE_7D')) {
+    return '/documentacao?aba=habilitacao';
+  }
   if (APP_PATH.test(withoutBase)) return withoutBase;
   if (notification.noticeId) return `/editais/${notification.noticeId}`;
   return isContractKey(notification.contractKey) ? contractPath(notification.contractKey) : null;

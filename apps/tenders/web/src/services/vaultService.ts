@@ -30,6 +30,13 @@ export async function updateVaultDocument(id: number, changes: VaultDocumentChan
   return data.document;
 }
 
+export async function updateDeclarationSignature(id: number, signed: boolean): Promise<VaultDocument> {
+  const data = await tendersRequest<{ document: VaultDocument }>('/vault/documents/' + id + '/signature', {
+    method: 'PATCH', body: JSON.stringify({ signed }),
+  });
+  return data.document;
+}
+
 export function deleteVaultDocument(id: number): Promise<{ id: number }> {
   return tendersRequest<{ id: number }>(`/vault/documents/${id}`, { method: 'DELETE' });
 }
