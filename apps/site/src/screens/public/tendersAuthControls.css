@@ -46,6 +46,10 @@
   --auth-success: #86efac;
 }
 
+.tenders-auth-controls h2[tabindex="-1"]:focus {
+  outline: none;
+}
+
 .tenders-auth-controls :is(.tenders-auth-input, .tenders-auth-button) {
   box-sizing: border-box;
   width: 100%;
