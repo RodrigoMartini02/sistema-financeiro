@@ -3,7 +3,7 @@ import path from 'node:path';
 
 // Depois do vite build: uma cópia do index.html por página pública, com título,
 // descrição, endereço canônico, prévia do link e um conteúdo de reserva para
-// quem lê sem JavaScript. As páginas vêm de apps/site/src/screens/public/publicPages.json,
+// quem lê sem JavaScript. O sitemap vem da mesma lista de páginas em apps/site/src/screens/public/publicPages.json,
 // o mesmo arquivo do SEO das telas (PublicSeo).
 
 const distDir = path.resolve(process.argv[2] ?? 'dist');
@@ -33,6 +33,24 @@ function upsertMeta(html, selector, tag) {
 }
 
 const navLinks = pages.map((page) => `    <a href="${page.path}">${escapeHtml(page.navLabel)}</a>`);
+
+function sitemapXml() {
+  const urls = pages.map(({ path: pathname, sitemap }) => [
+    '  <url>',
+    `    <loc>${escapeHtml(siteUrl + pathname)}</loc>`,
+    sitemap.lastModified && `    <lastmod>${escapeHtml(sitemap.lastModified)}</lastmod>`,
+    `    <changefreq>${escapeHtml(sitemap.changeFrequency)}</changefreq>`,
+    `    <priority>${escapeHtml(sitemap.priority)}</priority>`,
+    '  </url>',
+  ].filter(Boolean).join('\n'));
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ...urls,
+    '</urlset>',
+    '',
+  ].join('\n');
+}
 
 function withPageData(template, page) {
   const canonical = `${siteUrl}${page.path}`;
@@ -70,6 +88,7 @@ function withPageData(template, page) {
 }
 
 const template = await readFile(path.join(distDir, 'index.html'), 'utf8');
+await writeFile(path.join(distDir, 'sitemap.xml'), sitemapXml(), 'utf8');
 
 for (const page of pages) {
   const outputPath = path.join(distDir, page.file);

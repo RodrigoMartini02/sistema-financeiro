@@ -9,6 +9,11 @@
       "solution": null,
       "title": "FINGERENCE | Tecnologia e automação",
       "description": "Sistemas que automatizam a gestão financeira pessoal e empresarial e o acompanhamento de licitações públicas. Teste grátis por 15 dias.",
+      "sitemap": {
+        "lastModified": "2026-10-13",
+        "changeFrequency": "weekly",
+        "priority": "1.00"
+      },
       "fallback": {
         "label": "FINGERENCE",
         "heading": "Tempo para planejar o próximo passo.",
@@ -22,6 +27,10 @@
       "solution": null,
       "title": "Serviços | FINGERENCE",
       "description": "Conheça os sistemas de gestão financeira e acompanhamento de licitações da FINGERENCE.",
+      "sitemap": {
+        "changeFrequency": "monthly",
+        "priority": "0.80"
+      },
       "fallback": {
         "label": "FINGERENCE",
         "heading": "Serviços",
@@ -35,6 +44,11 @@
       "solution": "finance",
       "title": "FINGERENCE Finanças | Controle financeiro pessoal e empresarial",
       "description": "Receitas, despesas, cartões, faturas e relatórios da vida pessoal e da empresa em um só lugar. Planos a partir de R$ 4,99/mês, com 15 dias grátis.",
+      "sitemap": {
+        "lastModified": "2026-10-13",
+        "changeFrequency": "monthly",
+        "priority": "0.90"
+      },
       "fallback": {
         "label": "FINGERENCE Finanças",
         "heading": "Quanto sobra no fim do mês?",
@@ -48,6 +62,11 @@
       "solution": "tenders",
       "title": "FINGERENCE Licitações | Editais, contratos e documentação",
       "description": "Encontre editais do seu ramo, acompanhe contratos de concorrentes e organize documentos de habilitação.",
+      "sitemap": {
+        "lastModified": "2026-10-13",
+        "changeFrequency": "monthly",
+        "priority": "0.90"
+      },
       "fallback": {
         "label": "FINGERENCE Licitações",
         "heading": "Do rastreamento à documentação.",
@@ -61,6 +80,11 @@
       "solution": null,
       "title": "Sobre | FINGERENCE",
       "description": "Conheça a FINGERENCE: sistemas que automatizam a gestão financeira e o acompanhamento de licitações, com transparência, segurança e preço acessível.",
+      "sitemap": {
+        "lastModified": "2026-10-13",
+        "changeFrequency": "monthly",
+        "priority": "0.70"
+      },
       "fallback": {
         "label": "Sobre",
         "heading": "Tecnologia para simplificar o trabalho de todos os dias.",
@@ -74,6 +98,11 @@
       "solution": null,
       "title": "Contato | FINGERENCE",
       "description": "Fale com a equipe da FINGERENCE por e-mail ou WhatsApp: dúvidas comerciais, suporte e parcerias, com resposta em até 1 dia útil.",
+      "sitemap": {
+        "lastModified": "2026-10-13",
+        "changeFrequency": "monthly",
+        "priority": "0.60"
+      },
       "fallback": {
         "label": "Contato",
         "heading": "Vamos conversar.",
@@ -87,6 +116,11 @@
       "solution": null,
       "title": "Termos de Uso | FINGERENCE",
       "description": "Condições de uso do FINGERENCE Finanças e do FINGERENCE Licitações.",
+      "sitemap": {
+        "lastModified": "2026-11-11",
+        "changeFrequency": "yearly",
+        "priority": "0.30"
+      },
       "fallback": {
         "label": "Termos de Uso",
         "heading": "Termos de Uso.",
@@ -100,6 +134,11 @@
       "solution": null,
       "title": "Política de Privacidade | FINGERENCE",
       "description": "Como a FINGERENCE trata os dados pessoais no FINGERENCE Finanças e no FINGERENCE Licitações, conforme a LGPD.",
+      "sitemap": {
+        "lastModified": "2026-11-11",
+        "changeFrequency": "yearly",
+        "priority": "0.30"
+      },
       "fallback": {
         "label": "Privacidade e LGPD",
         "heading": "Política de Privacidade e Proteção de Dados.",

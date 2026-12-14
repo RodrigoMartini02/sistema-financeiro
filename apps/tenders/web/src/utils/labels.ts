@@ -32,11 +32,6 @@ export const TRACKING_HISTORY_LABELS: Record<TrackingHistoryStatus, string> = {
   REMOVIDO: 'Removido',
 };
 
-/** Ações rápidas: o verbo de cada status. */
-export const TRACKING_ACTION_LABELS: Record<TrackingStatus, string> = {
-  ...TRACKING_STATUS_LABELS,
-};
-
 export const NOTICE_SORT_LABELS: Record<NoticeSort, string> = {
   closingAsc: 'Prazo mais próximo',
   publishedDesc: 'Publicação mais recente',

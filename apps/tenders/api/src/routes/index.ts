@@ -37,7 +37,7 @@ export { tendersApiDepsFromPool, tendersAuthDepsFromEnv, type TendersApiDeps, ty
  * (./auth.ts), montado em /api/tenders/auth antes de tudo isso.
  * Nenhuma usa requireActivePlan: o módulo tem assinatura própria.
  */
-export function createTendersRoutes(deps: TendersApiDeps): {
+export function createTendersRoutes(deps: TendersApiDeps, companyPreviewSecret: string): {
   routes: Router;
   adminRoutes: Router;
   billingWebhook: RequestHandler;
@@ -54,7 +54,7 @@ export function createTendersRoutes(deps: TendersApiDeps): {
   routes.use('/notifications', notificationRoutes(deps));
   routes.use('/team', teamRoutes(deps));
   routes.use('/profile', profileRoutes(deps));
-  routes.use('/company', companyRoutes(deps));
+  routes.use('/company', companyRoutes(deps, companyPreviewSecret));
   routes.use('/vault', vaultRoutes(deps));
   routes.use('/proposal-drafts', proposalDraftRoutes(deps));
   routes.use('/sanctions', sanctionRoutes(deps));

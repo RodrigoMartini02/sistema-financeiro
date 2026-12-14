@@ -1,6 +1,4 @@
 import type { ReactNode } from 'react';
-import type { TrackingStatus } from '../types';
-import { TRACKING_STATUS_LABELS } from '../utils/labels';
 
 // Selo pequeno do módulo, com as cores do tema claro e do escuro (o Badge de
 // packages/ui só tem o claro).
@@ -33,17 +31,4 @@ export function Pill({ tone = 'neutral', icon, title, children }: PillProps) {
       {children}
     </span>
   );
-}
-
-const TRACKING_TONES: Record<TrackingStatus, PillTone> = {
-  INTERESSE: 'neutral',
-  ANALISAR: 'brand',
-  PARTICIPAR: 'success',
-  PARTICIPEI: 'success',
-  DESCARTADO: 'muted',
-};
-
-/** Status do acompanhamento da conta. */
-export function TrackingStatusPill({ status }: { status: TrackingStatus }) {
-  return <Pill tone={TRACKING_TONES[status]}>{TRACKING_STATUS_LABELS[status]}</Pill>;
 }

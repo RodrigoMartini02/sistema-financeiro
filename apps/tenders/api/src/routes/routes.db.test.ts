@@ -200,7 +200,7 @@ async function withApi(
     userFiles,
     sanctions,
     now: () => new Date(),
-  });
+  }, 'secret-for-company-preview-route-tests');
   app.use(
     '/api/tenders/admin',
     (req: Request, res: Response, next: NextFunction) => {

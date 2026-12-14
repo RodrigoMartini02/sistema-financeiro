@@ -10,7 +10,6 @@ import type { ObjectStorage } from '../objectStorage';
 import type { TenderCoverage } from '../config/coverage';
 import { contractCoverageCondition, openDuckDb, parquetSource, sqlLiteral, toDuckDbPath } from './duckdb';
 import {
-  FILES_FOLDER,
   MANIFEST_KEY,
   MAX_ROWS_PER_FILE,
   PARQUET_CONTENT_TYPE,
@@ -30,7 +29,7 @@ import {
   type StoredContract,
 } from './layout';
 import { downloadManifestFiles, localPath, removeUnusedLocalFiles } from './localCopy';
-import { datasetFiles, manifestFiles, readManifest, serializeManifest, type ManifestFile, type StoreManifest } from './manifest';
+import { datasetFiles, manifestFiles, normalizeManifestSlices, readManifest, removeUnusedRemoteFiles, serializeManifest, type ManifestFile, type StoreManifest } from './manifest';
 import { contractFilesVersion, initialPageRowCounts, validateInitialPage, type ContractInitialPage } from './initialPage';
 import { queryInitialContractRows } from './queries';
 import type { ContractSearchFieldsProvider } from './textSearch';
@@ -685,7 +684,7 @@ export class ContractStoreWriter {
     }
     let filesDeleted = 0;
     try {
-      filesDeleted = await this.removeUnusedRemoteFiles([previous, next]);
+      filesDeleted = await removeUnusedRemoteFiles(this.options.storage, [previous, next]);
     } catch (error) {
       this.options.logger.warn('Armazém publicado; limpeza remota adiada', { revision, error });
     }
@@ -927,7 +926,7 @@ export class ContractStoreWriter {
       }
     }
 
-    return this.normalizedSlices([...kept.filter((file): file is ManifestFile => file !== null), ...rewritten]);
+    return normalizeManifestSlices([...kept.filter((file): file is ManifestFile => file !== null), ...rewritten]);
   }
 
   /**
@@ -968,14 +967,6 @@ export class ContractStoreWriter {
       files.push(await this.writeFile(dataset, partition, revision, start, `SELECT ${columns} FROM ${source} WHERE ${filter}`, written));
     }
     return files;
-  }
-
-  /** Em ordem de ano e faixa, com a primeira parte de cada ano começando em "". */
-  private normalizedSlices(files: ManifestFile[]): ManifestFile[] {
-    const sorted = [...files].sort((a, b) =>
-      a.partition !== b.partition ? (a.partition < b.partition ? -1 : 1) : a.from < b.from ? -1 : a.from > b.from ? 1 : 0,
-    );
-    return sorted.map((file, index) => (index === 0 || sorted[index - 1]?.partition !== file.partition ? { ...file, from: '' } : file));
   }
 
   /**
@@ -1053,22 +1044,9 @@ export class ContractStoreWriter {
         FROM ${this.currentRows('vencimento')}`);
     const [contracts, active, withoutExpiry] = (counts.getRows()[0] ?? [0, 0, 0]).map(Number);
     return {
-      vigentes: this.normalizedSlices([...kept, ...rewritten]),
+      vigentes: normalizeManifestSlices([...kept, ...rewritten]),
       totals: { contracts: contracts ?? 0, active: active ?? 0, withoutExpiry: withoutExpiry ?? 0 },
     };
-  }
-
-  /** Apaga do bucket os arquivos do armazém que nenhum dos manifestos usa. */
-  private async removeUnusedRemoteFiles(keep: ReadonlyArray<StoreManifest | null>): Promise<number> {
-    const used = new Set(keep.flatMap((manifest) => manifestFiles(manifest).map((file) => file.path)));
-    let deleted = 0;
-    for (const key of await this.options.storage.listKeys(`${FILES_FOLDER}/`)) {
-      if (!used.has(key)) {
-        await this.options.storage.deleteObject(key);
-        deleted += 1;
-      }
-    }
-    return deleted;
   }
 
   /**

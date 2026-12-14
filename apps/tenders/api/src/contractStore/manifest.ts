@@ -1,7 +1,7 @@
 import { z } from 'zod/v4';
 import type { CollectorLogger } from '../collector/logger';
 import type { ObjectStorage } from '../objectStorage';
-import { MANIFEST_KEY, STORE_DATASETS, type StoreDataset } from './layout';
+import { FILES_FOLDER, MANIFEST_KEY, STORE_DATASETS, type StoreDataset } from './layout';
 import { contractFilesVersion, validateInitialPage, type ContractInitialPage } from './initialPage';
 
 // Manifesto do armazém de contratos: a lista dos arquivos em uso de cada
@@ -99,4 +99,25 @@ export function manifestFiles(manifest: StoreManifest | null, datasets: readonly
 
 export function datasetFiles(manifest: StoreManifest | null, dataset: StoreDataset): ManifestFile[] {
   return manifest?.datasets[dataset] ?? [];
+}
+
+/** Ordena as partes por partição e faixa. A primeira parte de cada partição começa em "". */
+export function normalizeManifestSlices(files: readonly ManifestFile[]): ManifestFile[] {
+  const sorted = [...files].sort((a, b) =>
+    a.partition !== b.partition ? (a.partition < b.partition ? -1 : 1) : a.from < b.from ? -1 : a.from > b.from ? 1 : 0,
+  );
+  return sorted.map((file, index) => (index === 0 || sorted[index - 1]?.partition !== file.partition ? { ...file, from: '' } : file));
+}
+
+/** Preserva os arquivos de todos os conjuntos nos manifestos informados. */
+export async function removeUnusedRemoteFiles(storage: ObjectStorage, keep: ReadonlyArray<StoreManifest | null>): Promise<number> {
+  const used = new Set(keep.flatMap((manifest) => manifestFiles(manifest).map((file) => file.path)));
+  let deleted = 0;
+  for (const key of await storage.listKeys(`${FILES_FOLDER}/`)) {
+    if (!used.has(key)) {
+      await storage.deleteObject(key);
+      deleted += 1;
+    }
+  }
+  return deleted;
 }

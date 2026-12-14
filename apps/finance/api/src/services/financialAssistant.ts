@@ -283,7 +283,7 @@ export function interpretFinancialAssistantText(message: string, context?: Assis
     kind,
     description: extractDescription(normalizedMessage),
     amount: extractAmountFromText(normalizedMessage),
-    paymentMethod: inferPaymentMethod(normalizedMessage, undefined, null, context),
+    paymentMethod: inferPaymentMethod(normalizedMessage, null, context),
     paid: inferPaid(normalizedMessage, kind, undefined, context),
   };
 }
@@ -387,7 +387,7 @@ export function inferKind(text: string, context?: AssistantDraftContext, financi
   return inferKindWithOrigin(text, context, financial).kind;
 }
 
-function inferPaymentMethod(text: string, financial?: FinancialInfo | null, pix?: PixInfo | null, context?: AssistantDraftContext): PaymentMethod {
+function inferPaymentMethod(text: string, pix: PixInfo | null, context?: AssistantDraftContext): PaymentMethod {
   const lower = text.toLowerCase();
   if (pix || /\b(pics|pixs)\b/.test(lower)) return 'pix';
   if (pix || /\bpix\b/.test(lower)) return 'pix';
@@ -534,7 +534,7 @@ export async function createFinancialAssistantDraft(input: {
   const category = description
     ? await classifyCategory(description, input.userId)
     : input.context?.category ?? null;
-  const paymentMethod = inferPaymentMethod(combinedText, financial, pix, input.context);
+  const paymentMethod = inferPaymentMethod(combinedText, pix, input.context);
   const paid = inferPaid(combinedText, kind, financial, input.context);
 
   const baseDraft = {

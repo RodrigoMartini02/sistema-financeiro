@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
+import jwt from 'jsonwebtoken';
 import type { TendersDb } from '../collector/database';
 import { accounts, type CnaeEntry } from '../db/identity';
 import { RequestInputError } from '../utils/requestInput';
@@ -23,6 +24,10 @@ const LOOKUP_UNAVAILABLE_MESSAGE =
   'A consulta de CNPJ não está disponível agora. Tente de novo em instantes ou preencha os dados à mão.';
 /** contas.nome: varchar(100). */
 const MAX_ACCOUNT_NAME_LENGTH = 100;
+const COMPANY_PREVIEW_AUDIENCE = 'licitacoes:company-lookup-preview';
+const COMPANY_PREVIEW_SECONDS = 5 * 60;
+const MAX_REVISION_LENGTH = 384 * 1024;
+const STALE_PREVIEW_MESSAGE = 'Os dados da consulta mudaram ou expiraram. Consulte novamente antes de aplicar as alterações.';
 
 /** O perfil como a API devolve. Texto vazio é `null`; o CNPJ vem só com os dígitos e não se edita aqui. */
 export interface CompanyProfileView {
@@ -141,7 +146,7 @@ export function readCompanyLookupSelection(body: unknown): CompanyLookupSelectio
     return undefined;
   }
   const { revision, groups } = (body ?? {}) as Record<string, unknown>;
-  if (typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) || !Array.isArray(groups)
+  if (typeof revision !== 'string' || revision.length === 0 || revision.length > MAX_REVISION_LENGTH || !Array.isArray(groups)
     || groups.length > COMPANY_LOOKUP_GROUPS.length || groups.some((group: unknown) => !COMPANY_LOOKUP_GROUPS.includes(group as LookupGroup))) {
     throw new RequestInputError('Selecione os grupos de dados da consulta.');
   }
@@ -250,34 +255,69 @@ async function lookupOwnCompany(current: ProfileRow, source: CompanyLookupSource
   }
 }
 
-function lookupRevision(current: ProfileRow, lookup: CompanyLookup): string {
-  return createHash('sha256').update(JSON.stringify([current, lookup])).digest('hex');
+function profileRevision(current: ProfileRow): string {
+  return createHash('sha256').update(JSON.stringify(current)).digest('hex');
 }
 
-export async function previewCompanyLookup(db: TendersDb, accountId: number, source: CompanyLookupSource) {
+export async function previewCompanyLookup(
+  db: TendersDb, accountId: number, source: CompanyLookupSource, now: Date, secret: string,
+) {
   const current = await readProfileRow(db, accountId);
   const lookup = await lookupOwnCompany(current, source);
+  const revision = jwt.sign({
+    accountId,
+    profileRevision: profileRevision(current),
+    lookup,
+    iat: Math.floor(now.getTime() / 1000),
+  }, secret, { algorithm: 'HS256', audience: COMPANY_PREVIEW_AUDIENCE, expiresIn: COMPANY_PREVIEW_SECONDS });
   return {
     company: toProfileView({ ...current, ...lookupColumns(lookup) }),
-    revision: lookupRevision(current, lookup),
+    revision,
   };
 }
 
-/** Consulta o CNPJ da conta. Uma revisão só é aplicada enquanto os dados de origem e de cadastro forem os conferidos. */
+/** Consulta e grava o CNPJ no fluxo antigo que envia o pedido sem revisão. */
 export async function applyCompanyLookup(
-  db: TendersDb, accountId: number, source: CompanyLookupSource, now: Date, selection?: CompanyLookupSelection,
+  db: TendersDb, accountId: number, source: CompanyLookupSource, now: Date,
 ): Promise<CompanyProfileView> {
   const before = await readProfileRow(db, accountId);
   const lookup = await lookupOwnCompany(before, source);
+  return saveCompanyLookup(db, accountId, lookup, now, { document: before.document });
+}
 
+/** Aplica o resultado conferido. A revisão é específica da conta, tem prazo curto e expira quando o cadastro muda. */
+export async function applyCompanyLookupPreview(
+  db: TendersDb, accountId: number, now: Date, selection: CompanyLookupSelection, secret: string,
+): Promise<CompanyProfileView> {
+  let preview: string | jwt.JwtPayload;
+  try {
+    preview = jwt.verify(selection.revision, secret, {
+      algorithms: ['HS256'], audience: COMPANY_PREVIEW_AUDIENCE, clockTimestamp: Math.floor(now.getTime() / 1000),
+    });
+  } catch (error) {
+    if (!(error instanceof jwt.JsonWebTokenError)) throw error;
+    throw new RequestInputError(STALE_PREVIEW_MESSAGE, 409);
+  }
+  if (typeof preview === 'string' || preview['accountId'] !== accountId || typeof preview['profileRevision'] !== 'string'
+    || !preview['lookup'] || typeof preview['lookup'] !== 'object') {
+    throw new RequestInputError(STALE_PREVIEW_MESSAGE, 409);
+  }
+  return saveCompanyLookup(db, accountId, preview['lookup'] as CompanyLookup, now, { revision: preview['profileRevision'] }, selection.groups);
+}
+
+async function saveCompanyLookup(
+  db: TendersDb, accountId: number, lookup: CompanyLookup, now: Date,
+  expected: { document: string | null } | { revision: string }, groups?: readonly LookupGroup[],
+): Promise<CompanyProfileView> {
   return db.transaction(async (tx) => {
     const [current] = await profileQuery(tx, accountId).for('update');
     if (!current) throw new RequestInputError(COMPANY_NOT_FOUND_MESSAGE, 404);
-    if (current.document !== before.document || (selection && selection.revision !== lookupRevision(current, lookup))) {
-      throw new RequestInputError('Os dados da consulta mudaram. Consulte novamente antes de aplicar as alterações.', 409);
+    const changed = 'revision' in expected ? profileRevision(current) !== expected.revision : current.document !== expected.document;
+    if (changed) {
+      throw new RequestInputError(STALE_PREVIEW_MESSAGE, 409);
     }
 
-    const columns = lookupColumns(lookup, selection?.groups);
+    const columns = lookupColumns(lookup, groups);
     if (columns.legalName !== undefined || columns.tradeName !== undefined) {
       columns.name = accountDisplayName(columns.legalName ?? current.legalName, columns.tradeName ?? current.tradeName, current.name);
     }

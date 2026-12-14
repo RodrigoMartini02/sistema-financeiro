@@ -50,7 +50,7 @@ export const accounts = pgTable('contas', {
   tradeName: varchar('nome_fantasia', { length: 150 }),
   openingDate: date('data_abertura'),
   // Perfil da empresa (item 1C). Porte e tipo jurídico são códigos das listas do módulo (domains.ts), validados no
-  // código. A coluna `enquadramento` do cadastro antigo continua no banco até a 0004, mas nada mais a lê ou grava.
+  // código. A aplicação usa estes campos no lugar da coluna antiga `enquadramento`.
   size: varchar('porte', { length: 10 }),
   legalType: varchar('tipo_juridico', { length: 10 }),
   // Natureza jurídica, situação cadastral e CNAEs: só a consulta do CNPJ grava, porque são fatos da Receita.

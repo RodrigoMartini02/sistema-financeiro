@@ -5,7 +5,16 @@ import test from 'node:test';
 
 const root = path.resolve(__dirname, '..');
 const file = (...parts: string[]) => path.join(root, 'dist', ...parts);
-const publicPages = JSON.parse(readFileSync(path.join(root, 'apps/site/src/screens/public/publicPages.json'), 'utf8')) as { pages: { file: string }[] };
+const publicPages = JSON.parse(readFileSync(path.join(root, 'apps/site/src/screens/public/publicPages.json'), 'utf8')) as {
+  siteUrl: string;
+  pages: { file: string; path: string }[];
+};
+
+function checkSitemap(...directory: string[]): void {
+  const xml = readFileSync(file(...directory, 'sitemap.xml'), 'utf8');
+  const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+  assert.deepEqual(urls, publicPages.pages.map(({ path }) => publicPages.siteUrl + path));
+}
 
 async function withPreview(config: string, run: (origin: string) => Promise<void>): Promise<void> {
   const { preview } = await import('vite');
@@ -58,6 +67,7 @@ test('build atual preserva entradas, páginas públicas, PWA e rotas de Licitaç
     assert.ok(existsSync(file(entry)), `Execute npm run build: ${entry}`);
   }
   for (const page of publicPages.pages) assert.ok(existsSync(file(page.file)), page.file);
+  checkSitemap();
   await withPreview('vite.config.ts', async origin => {
     const html = await readPage(origin, '/licitacoes/app/configuracoes?case=legacy');
     await checkHtmlAssets(origin, html);
@@ -71,6 +81,7 @@ test('build principal preserva site e Finanças sem a entrada do app de Licitaç
   }
   assert.equal(existsSync(file('main', 'tenders.html')), false);
   for (const page of publicPages.pages) assert.ok(existsSync(file('main', page.file)), page.file);
+  checkSitemap('main');
   await withPreview('vite.main.config.ts', async origin => {
     await checkHtmlAssets(origin, await readPage(origin, '/app.html'));
     await readPage(origin, '/financas/');

@@ -3,7 +3,9 @@ import { requireTenderTitular, tenderAccessOf } from '../middleware/tenderAccess
 import { userRateLimiter } from '../middleware/userRateLimiter';
 import { readCompanyUpdateInput } from '../services/companyInput';
 import { changeCompanyLogo, readCompanyLogo } from '../services/companyLogo';
-import { applyCompanyLookup, previewCompanyLookup, readCompanyLookupSelection, readCompanyProfile, updateCompanyProfile } from '../services/companyProfile';
+import {
+  applyCompanyLookup, applyCompanyLookupPreview, previewCompanyLookup, readCompanyLookupSelection, readCompanyProfile, updateCompanyProfile,
+} from '../services/companyProfile';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 
@@ -13,7 +15,7 @@ import { tenderRoute } from './handler';
 /** Consultas ao CNPJ por usuário: 5 a cada 10 minutos (em memória, vale por instância do servidor). */
 export const COMPANY_LOOKUP_RATE_LIMIT = { max: 5, windowMs: 10 * 60 * 1000 };
 
-export function companyRoutes(deps: TendersApiDeps): Router {
+export function companyRoutes(deps: TendersApiDeps, previewSecret: string): Router {
   const router = Router();
   router.use(requireTenderTitular);
   const lookupLimiter = userRateLimiter({
@@ -57,8 +59,8 @@ export function companyRoutes(deps: TendersApiDeps): Router {
     '/lookup/preview',
     lookupLimiter,
     tenderRoute('Tender company lookup preview failed:', 'Não foi possível consultar o CNPJ agora.', async (req, res) => {
-      const data = await previewCompanyLookup(deps.db, tenderAccessOf(req).account.id, deps.companyLookup);
-      res.json({ success: true, data });
+      const data = await previewCompanyLookup(deps.db, tenderAccessOf(req).account.id, deps.companyLookup, deps.now(), previewSecret);
+      res.set('Cache-Control', 'private, no-store').json({ success: true, data });
     }),
   );
 
@@ -68,7 +70,11 @@ export function companyRoutes(deps: TendersApiDeps): Router {
     lookupLimiter,
     tenderRoute('Tender company lookup failed:', 'Não foi possível consultar o CNPJ agora.', async (req, res) => {
       const selection = readCompanyLookupSelection(req.body);
-      const company = await applyCompanyLookup(deps.db, tenderAccessOf(req).account.id, deps.companyLookup, deps.now(), selection);
+      const accountId = tenderAccessOf(req).account.id;
+      const now = deps.now();
+      const company = selection
+        ? await applyCompanyLookupPreview(deps.db, accountId, now, selection, previewSecret)
+        : await applyCompanyLookup(deps.db, accountId, deps.companyLookup, now);
       res.json({ success: true, data: { company } });
     }),
   );

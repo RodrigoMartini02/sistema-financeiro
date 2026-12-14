@@ -13,8 +13,8 @@ import {
 import { CNPJ_PAGE_LINK_LABEL, cnpjLinkPath } from '../utils/cnpj';
 import { MAX_SUPPLIERS } from '../utils/contractSearchForm';
 import { formatCnpj } from '../utils/labels';
-import { decimalToReais, reaisToDecimal } from '../utils/money';
-import { MAX_AGENCIES, MAX_MUNICIPALITIES, VALUE_RANGE_MESSAGE } from '../utils/savedSearchForm';
+import { useValueRangeFilter } from '../hooks/useValueRangeFilter';
+import { MAX_AGENCIES, MAX_MUNICIPALITIES } from '../utils/savedSearchForm';
 import { MAX_NUMBER_LENGTH, isValidNumberSearch } from '../utils/searchFilters';
 import { CheckList, StatePicker } from './ChoicePickers';
 import { FilterDateField } from './FilterDateField';
@@ -49,34 +49,19 @@ export function ContractFiltersPanel({ state, onChange, domains, lookups, todayI
   const update = (changes: Partial<ContractSearchState>) => onChange(withContractFilters(state, changes));
   const locked = state.savedSearchId !== null;
 
-  const [minDraft, setMinDraft] = useState<number | null>(() => decimalToReais(state.minValue));
-  const [maxDraft, setMaxDraft] = useState<number | null>(() => decimalToReais(state.maxValue));
+  const { minDraft, setMinDraft, maxDraft, setMaxDraft, valueError, hasValueRange, commitValues } = useValueRangeFilter(state, update);
   const [publishedError, setPublishedError] = useState<string | null>(null);
   const [expiryError, setExpiryError] = useState<string | null>(null);
   const [numberDraft, setNumberDraft] = useState(state.number);
   const [numberError, setNumberError] = useState<string | null>(null);
 
   // Filtro trocado de fora (chip, Limpar tudo): os rascunhos acompanham.
-  useEffect(() => setMinDraft(decimalToReais(state.minValue)), [state.minValue]);
-  useEffect(() => setMaxDraft(decimalToReais(state.maxValue)), [state.maxValue]);
   useEffect(() => setPublishedError(null), [state.publishedFrom, state.publishedTo]);
   useEffect(() => setExpiryError(null), [state.expiryFrom, state.expiryTo]);
   useEffect(() => {
     setNumberDraft(state.number);
     setNumberError(null);
   }, [state.number]);
-
-  const valueError = minDraft !== null && maxDraft !== null && minDraft > maxDraft ? VALUE_RANGE_MESSAGE : null;
-  const hasValueRange = state.minValue !== null || state.maxValue !== null;
-
-  const commitValues = () => {
-    if (valueError) return;
-    const minValue = reaisToDecimal(minDraft);
-    const maxValue = reaisToDecimal(maxDraft);
-    if (minValue === state.minValue && maxValue === state.maxValue) return;
-    const keepsRange = minValue !== null || maxValue !== null;
-    update({ minValue, maxValue, includeWithoutValue: keepsRange && state.includeWithoutValue });
-  };
 
   const commitPublished = (publishedFrom: string | null, publishedTo: string | null) => {
     if (publishedFrom && publishedTo && publishedFrom > publishedTo) {

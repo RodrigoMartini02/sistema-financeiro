@@ -9,6 +9,15 @@ const PAYPAL_MODE = process.env['PAYPAL_MODE'] ?? 'sandbox';
 const PAYPAL_CLIENT_ID = process.env['PAYPAL_CLIENT_ID'];
 const PAYPAL_SECRET = process.env['PAYPAL_CLIENT_SECRET'];
 const PAYPAL_BASE = PAYPAL_MODE === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
+
+function paypalDiagnostic(response: globalThis.Response, code: unknown) {
+  const debugId = response.headers.get('paypal-debug-id');
+  return {
+    status: response.status,
+    code: typeof code === 'string' && /^[A-Z0-9_]{1,64}$/.test(code) ? code : undefined,
+    debugId: debugId && /^[A-Za-z0-9_-]{1,64}$/.test(debugId) ? debugId : undefined,
+  };
+}
 const FRONTEND_URL = process.env['FRONTEND_URL'] ?? 'https://sistema-financeiro-kxed.onrender.com';
 
 async function getAccessToken(): Promise<string> {
@@ -83,16 +92,16 @@ router.post('/create-order', authenticate, requireNotAccountMember, async (req: 
       }),
     });
 
-    const order = (await orderRes.json()) as { id?: string };
+    const order = (await orderRes.json()) as { id?: string; name?: string };
     if (!order.id) {
-      console.error('[PayPal] Error creating order:', order);
+      console.error('[PayPal] Error creating order:', paypalDiagnostic(orderRes, order.name));
       res.status(500).json({ success: false, message: 'Failed to create PayPal order' });
       return;
     }
 
     res.json({ success: true, orderID: order.id });
-  } catch (error) {
-    console.error('[PayPal] create-order error:', error);
+  } catch {
+    console.error('[PayPal] create-order request failed');
     res.status(500).json({ success: false, message: 'Internal error processing PayPal' });
   }
 });
@@ -117,7 +126,7 @@ router.post('/capture-order', authenticate, requireNotAccountMember, async (req:
     const capture = (await captureRes.json()) as Record<string, unknown>;
 
     if (capture['status'] !== 'COMPLETED') {
-      console.error('[PayPal] Capture not completed:', capture);
+      console.error('[PayPal] Capture not completed:', paypalDiagnostic(captureRes, capture['name'] ?? capture['status']));
       res.status(400).json({ success: false, message: 'Payment not approved by PayPal' });
       return;
     }
@@ -131,8 +140,8 @@ router.post('/capture-order', authenticate, requireNotAccountMember, async (req:
     console.log(`[PayPal] Plan ${confirmedType} activated for user ${req.user!.id} (order: ${orderID})`);
 
     res.json({ success: true, message: 'Plan activated successfully!', tipo: confirmedType });
-  } catch (error) {
-    console.error('[PayPal] capture-order error:', error);
+  } catch {
+    console.error('[PayPal] capture-order request failed');
     res.status(500).json({ success: false, message: 'Failed to confirm PayPal payment' });
   }
 });
@@ -156,7 +165,7 @@ router.post('/webhook', async (req: Request, res: Response): Promise<void> => {
       // PayPal para confirmar que a captura é real antes de ativar o plano.
       const capture = await fetchCaptureDetails(captureId);
       if (!capture || capture['status'] !== 'COMPLETED') {
-        console.warn(`[PayPal Webhook] Captura ${captureId} não confirmada como COMPLETED na API da PayPal`);
+        console.warn('[PayPal Webhook] Capture not confirmed by PayPal');
         return;
       }
 
@@ -172,8 +181,8 @@ router.post('/webhook', async (req: Request, res: Response): Promise<void> => {
       await activatePlan(parseInt(userId), planType, orderId);
       console.log(`[PayPal Webhook] Plan ${planType} activated for user ${userId} (captura confirmada na API da PayPal)`);
     }
-  } catch (error) {
-    console.error('[PayPal Webhook] Error:', error);
+  } catch {
+    console.error('[PayPal Webhook] Processing failed');
   }
 });
 

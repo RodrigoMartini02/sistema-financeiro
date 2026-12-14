@@ -92,23 +92,6 @@ export async function googleLogin(code: string, redirectUri: string): Promise<Lo
   }, PUBLIC_AUTH);
 }
 
-export function buildGoogleOAuthUrl(redirectUri: string): string {
-  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string;
-  const params = new URLSearchParams({
-    client_id: clientId,
-    redirect_uri: redirectUri,
-    response_type: 'code',
-    scope: 'openid email profile',
-    access_type: 'offline',
-    prompt: 'select_account',
-  });
-  return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
-}
-
-export function getGoogleRedirectUri(): string {
-  return `${window.location.origin}/index.html`;
-}
-
 export async function forgotPassword(email: string): Promise<{ success: boolean; message: string }> {
   return apiRequest('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }, PUBLIC_AUTH);
 }

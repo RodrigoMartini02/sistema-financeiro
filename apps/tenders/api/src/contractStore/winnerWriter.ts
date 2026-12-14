@@ -6,7 +6,6 @@ import type { CollectorLogger } from '../collector/logger';
 import type { ObjectStorage } from '../objectStorage';
 import { openDuckDb, parquetList, sqlLiteral, toDuckDbPath } from './duckdb';
 import {
-  FILES_FOLDER,
   MANIFEST_KEY,
   MAX_ROWS_PER_FILE,
   PARQUET_CONTENT_TYPE,
@@ -18,7 +17,7 @@ import {
   storeFileKey,
 } from './layout';
 import { downloadManifestFiles, localPath, removeUnusedLocalFiles } from './localCopy';
-import { datasetFiles, manifestFiles, readManifest, serializeManifest, type ManifestFile, type StoreManifest } from './manifest';
+import { datasetFiles, normalizeManifestSlices, readManifest, removeUnusedRemoteFiles, serializeManifest, type ManifestFile, type StoreManifest } from './manifest';
 import {
   applyResults,
   fromWinnerRecord,
@@ -33,7 +32,7 @@ import {
 // Gravação do conjunto `vencedores` do armazém (plano .plans/licitacoes-vencedores.md), usada pelo Cron Job com a
 // mesma trava dos contratos: os dois gravadores publicam no mesmo manifesto e usam a mesma pasta de trabalho, então
 // nunca rodam juntos. É um gravador irmão do dos contratos (writer.ts): o que se repete aqui (gravar um arquivo,
-// dividir em partes e limpar o bucket) é cópia consciente de writeFile, writeParts e removeUnusedRemoteFiles de lá, de
+// dividir em partes) acompanha writeFile e writeParts do gravador de contratos, de
 // propósito, para não mexer no escritor que está em produção. Se uma parte nova pedir outro conjunto, vale unificar.
 //   1. abre: baixa o manifesto e só os arquivos dos vencedores para a cópia de trabalho;
 //   2. durante a coleta: as mudanças ficam na tabela `mudancas_vencedores`, e o estado anterior de cada compra sai
@@ -98,14 +97,6 @@ const EMPTY_COUNTS: ApplyCounts = { inserted: 0, updated: 0, removed: 0, unchang
 
 const WINNER_JSON_COLUMNS = `{${[...columnsOf('vencedores').map((spec) => `${spec.column}: ${sqlLiteral(spec.type)}`), `removido: ${sqlLiteral('BOOLEAN')}`].join(', ')}}`;
 const WINNER_CHANGE_COLUMNS = `${columnList('vencedores')}, removido`;
-
-/** Em ordem de ano e faixa, com a primeira parte de cada ano começando em "". */
-function normalizedSlices(files: ManifestFile[]): ManifestFile[] {
-  const sorted = [...files].sort((a, b) =>
-    a.partition !== b.partition ? (a.partition < b.partition ? -1 : 1) : a.from < b.from ? -1 : a.from > b.from ? 1 : 0,
-  );
-  return sorted.map((file, index) => (index === 0 || sorted[index - 1]?.partition !== file.partition ? { ...file, from: '' } : file));
-}
 
 export class WinnerStoreWriter {
   // A new identity database can reuse run ids while the R2 history remains.
@@ -251,7 +242,7 @@ export class WinnerStoreWriter {
       await this.options.storage.putObject(file.path, await readFile(file.localPath), PARQUET_CONTENT_TYPE);
     }
     const kept = datasetFiles(previous, 'vencedores').filter((file) => !touched.has(file.partition));
-    const vencedores = normalizedSlices([...kept, ...rewritten]);
+    const vencedores = normalizeManifestSlices([...kept, ...rewritten]);
     const publishedAt = this.options.now().toISOString();
     const next: StoreManifest = previous
       ? { ...previous, revision, publishedAt, datasets: { ...previous.datasets, vencedores } }
@@ -269,7 +260,7 @@ export class WinnerStoreWriter {
     this.manifest = next;
     await this.connection.run('DELETE FROM mudancas_vencedores');
     await this.refreshCurrentView();
-    const filesDeleted = await this.removeUnusedRemoteFiles([previous, next]);
+    const filesDeleted = await removeUnusedRemoteFiles(this.options.storage, [previous, next]);
     await this.removeUnusedLocalCopies(next);
 
     const summary: WinnerPublishSummary = {
@@ -371,19 +362,6 @@ export class WinnerStoreWriter {
       files.push(await this.writeFile(partition, revision, start, `SELECT ${columns} FROM ${source} WHERE ${filter}`, written));
     }
     return files;
-  }
-
-  /** Apaga do bucket os arquivos do armazém que nenhum dos manifestos usa (de qualquer conjunto). */
-  private async removeUnusedRemoteFiles(keep: ReadonlyArray<StoreManifest | null>): Promise<number> {
-    const used = new Set(keep.flatMap((manifest) => manifestFiles(manifest).map((file) => file.path)));
-    let deleted = 0;
-    for (const key of await this.options.storage.listKeys(`${FILES_FOLDER}/`)) {
-      if (!used.has(key)) {
-        await this.options.storage.deleteObject(key);
-        deleted += 1;
-      }
-    }
-    return deleted;
   }
 
   /**

@@ -5,15 +5,12 @@ import {
   COMPETITOR_CNPJ_MESSAGE,
   EMPTY_COMPETITOR_FORM,
   MAX_COMPETITOR_NICKNAME_LENGTH,
-  competitorContextLines,
   competitorFormSchema,
   competitorFormToBody,
   competitorLimitText,
-  competitorMetrics,
   competitorNicknameSchema,
   competitorTitle,
   findCompetitor,
-  findCompetitorSummary,
 } from './competitors';
 
 const CNPJ = '11222333000181';
@@ -61,26 +58,6 @@ test('título do card: o apelido; senão o nome no contrato mais recente; senão
   assert.equal(competitorTitle(competitor(), null), '11.222.333/0001-81');
 });
 
-test('linhas de contexto: o nome quando o título é o apelido, e o CNPJ quando o título não é o CNPJ', () => {
-  assert.deepEqual(competitorContextLines(competitor({ nickname: 'Alfa Rival' }), summary()), ['Alfa Ltda', 'CNPJ 11.222.333/0001-81']);
-  assert.deepEqual(competitorContextLines(competitor({ nickname: 'Alfa Ltda' }), summary()), ['CNPJ 11.222.333/0001-81'], 'apelido igual ao nome: sem repetir');
-  assert.deepEqual(competitorContextLines(competitor(), summary()), ['CNPJ 11.222.333/0001-81'], 'o título é o nome');
-  assert.deepEqual(competitorContextLines(competitor({ nickname: 'Alfa' }), undefined), ['CNPJ 11.222.333/0001-81'], 'sem resumo: só o CNPJ');
-  assert.deepEqual(competitorContextLines(competitor(), undefined), [], 'o título já é o CNPJ');
-  assert.deepEqual(competitorContextLines(competitor(), summary({ name: null })), [], 'o título já é o CNPJ');
-});
-
-test('números do card: contratos, vigentes, novos em 30 dias e o último publicado; sem resumo, nenhum', () => {
-  assert.deepEqual(competitorMetrics(summary()), [
-    { label: 'Contratos', value: (1234).toLocaleString('pt-BR') },
-    { label: 'Vigentes', value: '12' },
-    { label: 'Novos em 30 dias', value: '3' },
-    { label: 'Último publicado', value: '19/10/2026' },
-  ]);
-  assert.equal(competitorMetrics(summary({ total: 0, active: 0, last30Days: 0, lastPublishedAt: null, name: null }))[3]?.value, '—', 'sem contrato, sem data');
-  assert.deepEqual(competitorMetrics(undefined), []);
-});
-
 test('limite no cabeçalho e busca na lista', () => {
   assert.equal(competitorLimitText(2, 30), '2 de 30 concorrentes');
   assert.equal(competitorLimitText(0, 1), '0 de 1 concorrente');
@@ -88,6 +65,4 @@ test('limite no cabeçalho e busca na lista', () => {
   assert.equal(findCompetitor(list, '22493902000140')?.nickname, 'Beta');
   assert.equal(findCompetitor(list, '06990590000123'), undefined);
   assert.equal(findCompetitor(undefined, CNPJ), undefined);
-  assert.equal(findCompetitorSummary([summary(), summary({ cnpj: '22493902000140' })], '22493902000140')?.cnpj, '22493902000140');
-  assert.equal(findCompetitorSummary(undefined, CNPJ), undefined);
 });
