@@ -1,4 +1,7 @@
-import { findDocumentType, PERSON_ROLE_IDS, supportsDocumentReview, type DocumentCatalogEntry, type DocumentTypeDefinition, type PersonRole } from '../domains';
+import {
+  findDocumentType, isCompanyPartnerRole, PERSON_ROLE_IDS, supportsDocumentReview,
+  type CompanyPartnerRole, type DocumentCatalogEntry, type DocumentTypeDefinition, type PersonRole,
+} from '../domains';
 import { isValidCpf } from '../middleware/validation';
 import { RequestInputError, isValidIsoDate, readOptionalPositiveId, readOptionalText, readRecord } from '../utils/requestInput';
 
@@ -30,7 +33,7 @@ export interface PersonInput {
 }
 
 /** Na edição, campo ausente mantém o que está gravado; o que pode ficar vazio, vazio limpa. */
-export type PersonChanges = Partial<PersonInput>;
+export type PersonChanges = Partial<PersonInput> & { partnerRole?: CompanyPartnerRole | null };
 
 function readPersonName(value: unknown): string {
   const name = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
@@ -101,6 +104,13 @@ export function readPersonChanges(body: unknown): PersonChanges {
   }
   if (record['roles'] !== undefined) {
     changes.roles = readPersonRoles(record['roles']);
+  }
+  const partnerRole = record['partnerRole'];
+  if (partnerRole !== undefined) {
+    if (changes.roles || (partnerRole !== null && !isCompanyPartnerRole(partnerRole))) {
+      throw new RequestInputError('Qualificação de sócio inválida');
+    }
+    changes.partnerRole = partnerRole;
   }
   if (record['jobTitle'] !== undefined) {
     changes.jobTitle = readOptionalText(record['jobTitle'], 'Cargo', MAX_PERSON_JOB_TITLE_LENGTH);

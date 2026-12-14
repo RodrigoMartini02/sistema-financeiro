@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import { accounts, type CnaeEntry } from '../db/identity';
@@ -127,6 +128,26 @@ export async function readCompanyProfile(db: TendersDb, accountId: number): Prom
 
 type AccountColumns = Partial<typeof accounts.$inferInsert>;
 
+export const COMPANY_LOOKUP_GROUPS = ['identity', 'address', 'contact'] as const;
+type LookupGroup = (typeof COMPANY_LOOKUP_GROUPS)[number];
+
+export interface CompanyLookupSelection {
+  revision: string;
+  groups: LookupGroup[];
+}
+
+export function readCompanyLookupSelection(body: unknown): CompanyLookupSelection | undefined {
+  if (body === undefined || (body !== null && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 0)) {
+    return undefined;
+  }
+  const { revision, groups } = (body ?? {}) as Record<string, unknown>;
+  if (typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) || !Array.isArray(groups)
+    || groups.length > COMPANY_LOOKUP_GROUPS.length || groups.some((group: unknown) => !COMPANY_LOOKUP_GROUPS.includes(group as LookupGroup))) {
+    throw new RequestInputError('Selecione os grupos de dados da consulta.');
+  }
+  return { revision, groups: groups as LookupGroup[] };
+}
+
 /** O nome da conta (o que o app mostra) é o nome fantasia ou, sem ele, a razão social. */
 function accountDisplayName(legalName: string | null, tradeName: string | null, fallback: string): string {
   return (tradeName ?? legalName ?? fallback).slice(0, MAX_ACCOUNT_NAME_LENGTH);
@@ -172,8 +193,14 @@ export async function updateCompanyProfile(
  * O que a consulta grava. Nunca apaga: o que a fonte não informou (`null`) fica como está. A lista de CNAEs
  * secundários é a exceção, porque lista vazia da fonte é um fato ("sem CNAE secundário"), e `null` é "não veio".
  */
-function lookupColumns(lookup: CompanyLookup): AccountColumns {
-  const columns: AccountColumns = { legalName: lookup.legalName };
+const editableLookupColumns = {
+  identity: ['legalName', 'tradeName', 'openingDate', 'size', 'legalType'],
+  address: ['zipCode', 'street', 'streetNumber', 'complement', 'district', 'city', 'state'],
+  contact: ['phone', 'contactEmail'],
+} as const satisfies Record<LookupGroup, readonly (keyof AccountColumns)[]>;
+
+function lookupColumns(lookup: CompanyLookup, groups: readonly LookupGroup[] = COMPANY_LOOKUP_GROUPS) {
+  const columns: Partial<ProfileRow> = { legalName: lookup.legalName };
   if (lookup.tradeName !== null) columns.tradeName = lookup.tradeName;
   if (lookup.openingDate !== null) columns.openingDate = lookup.openingDate;
   if (lookup.size !== null) columns.size = lookup.size;
@@ -196,46 +223,66 @@ function lookupColumns(lookup: CompanyLookup): AccountColumns {
   if (lookup.state !== null) columns.state = lookup.state;
   if (lookup.phone !== null) columns.phone = lookup.phone;
   if (lookup.email !== null) columns.contactEmail = lookup.email;
+  for (const group of COMPANY_LOOKUP_GROUPS) {
+    if (!groups.includes(group)) {
+      for (const column of editableLookupColumns[group]) delete columns[column];
+    }
+  }
   return columns;
 }
 
-/**
- * Consulta o CNPJ da própria conta e grava o resultado. O CNPJ vem sempre da conta (a rota nunca aceita outro).
- * Fonte sem o CNPJ: 422; fonte fora do ar ou resposta inesperada: 503; conta sem CNPJ: 400.
- */
-export async function applyCompanyLookup(
-  db: TendersDb,
-  accountId: number,
-  source: CompanyLookupSource,
-  now: Date,
-): Promise<CompanyProfileView> {
-  const current = await readProfileRow(db, accountId);
+async function lookupOwnCompany(current: ProfileRow, source: CompanyLookupSource): Promise<CompanyLookup> {
   if (!current.document) {
     throw new RequestInputError(NO_DOCUMENT_MESSAGE);
   }
 
-  let lookup: CompanyLookup;
   try {
-    lookup = await source.lookup(current.document);
+    return await source.lookup(current.document);
   } catch (error) {
     if (error instanceof CompanyNotFoundError) {
       throw new RequestInputError(LOOKUP_NOT_FOUND_MESSAGE, 422);
     }
     if (error instanceof CompanyLookupUnavailableError) {
-      console.error('Company lookup unavailable:', { accountId, reason: error.message });
+      console.error('Company lookup unavailable:', { accountId: current.accountId, reason: error.message });
       throw new RequestInputError(LOOKUP_UNAVAILABLE_MESSAGE, 503);
     }
     throw error;
   }
+}
 
-  const columns = lookupColumns(lookup);
-  columns.name = accountDisplayName(
-    lookup.legalName,
-    lookup.tradeName ?? current.tradeName,
-    current.name ?? '',
-  );
-  columns.lookedUpAt = now.toISOString();
+function lookupRevision(current: ProfileRow, lookup: CompanyLookup): string {
+  return createHash('sha256').update(JSON.stringify([current, lookup])).digest('hex');
+}
 
-  await db.update(accounts).set(columns).where(eq(accounts.id, accountId));
-  return readCompanyProfile(db, accountId);
+export async function previewCompanyLookup(db: TendersDb, accountId: number, source: CompanyLookupSource) {
+  const current = await readProfileRow(db, accountId);
+  const lookup = await lookupOwnCompany(current, source);
+  return {
+    company: toProfileView({ ...current, ...lookupColumns(lookup) }),
+    revision: lookupRevision(current, lookup),
+  };
+}
+
+/** Consulta o CNPJ da conta. Uma revisão só é aplicada enquanto os dados de origem e de cadastro forem os conferidos. */
+export async function applyCompanyLookup(
+  db: TendersDb, accountId: number, source: CompanyLookupSource, now: Date, selection?: CompanyLookupSelection,
+): Promise<CompanyProfileView> {
+  const before = await readProfileRow(db, accountId);
+  const lookup = await lookupOwnCompany(before, source);
+
+  return db.transaction(async (tx) => {
+    const [current] = await profileQuery(tx, accountId).for('update');
+    if (!current) throw new RequestInputError(COMPANY_NOT_FOUND_MESSAGE, 404);
+    if (current.document !== before.document || (selection && selection.revision !== lookupRevision(current, lookup))) {
+      throw new RequestInputError('Os dados da consulta mudaram. Consulte novamente antes de aplicar as alterações.', 409);
+    }
+
+    const columns = lookupColumns(lookup, selection?.groups);
+    if (columns.legalName !== undefined || columns.tradeName !== undefined) {
+      columns.name = accountDisplayName(columns.legalName ?? current.legalName, columns.tradeName ?? current.tradeName, current.name);
+    }
+    columns.lookedUpAt = now.toISOString();
+    await tx.update(accounts).set(columns).where(eq(accounts.id, accountId));
+    return readCompanyProfile(tx, accountId);
+  });
 }

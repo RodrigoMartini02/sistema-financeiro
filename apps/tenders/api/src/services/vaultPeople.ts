@@ -2,7 +2,7 @@ import { and, asc, count, eq, exists, isNotNull, or, sql } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import { accountMembers, accounts, users } from '../db/identity';
 import { tenderDocuments, tenderPeople, tenderSanctionChecks } from '../db/schema';
-import type { PersonRole } from '../domains';
+import { isCompanyPartnerRole, type CompanyPartnerRole, type PersonRole } from '../domains';
 import type { ObjectStorage } from '../objectStorage';
 import { isValidCpf } from '../middleware/validation';
 import { isUniqueViolation } from '../utils/dbErrors';
@@ -210,7 +210,15 @@ export function createPerson(
  * Altera os campos que vieram; o CPF novo não pode ser de outra pessoa da conta. Pessoa de outra conta: não encontrada. Mudar
  * o CPF apaga as consultas de sanções guardadas da pessoa (item 6), na mesma transação: eram do CPF antigo.
  */
-export function updatePerson(db: TendersDb, accountId: number, personId: number, changes: PersonChanges): Promise<PersonView> {
+export function changePartnerRole(roles: readonly PersonRole[], partnerRole: CompanyPartnerRole | null): PersonRole[] {
+  const next = roles.filter((role) => !isCompanyPartnerRole(role));
+  if (partnerRole !== null) return [...next, partnerRole];
+  return next.length > 0 ? next : ['EQUIPE'];
+}
+
+export function updatePerson(
+  db: TendersDb, accountId: number, personId: number, { partnerRole, ...changes }: PersonChanges,
+): Promise<PersonView> {
   return writingPerson('update', async () => {
     const row = await db.transaction(async (tx) => {
       await lockPeopleForAccount(tx, accountId);
@@ -224,6 +232,7 @@ export function updatePerson(db: TendersDb, accountId: number, personId: number,
       if (userId !== null && (changes.userId !== undefined || newCpf !== null)) {
         await assertUserLink(tx, accountId, userId, newCpf ?? current.cpf);
       }
+      if (partnerRole !== undefined) changes.roles = changePartnerRole(current.roles, partnerRole);
       const [updated] = await tx
         .update(tenderPeople)
         .set({ ...changes, updatedAt: sql`now()` })

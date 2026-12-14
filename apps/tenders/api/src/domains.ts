@@ -293,6 +293,7 @@ export const DOCUMENT_TYPES = [
     { descriptionRequired: true }),
   documentType('DOCUMENTO_IDENTIDADE', 'Documento de identificação (RG ou CNH)', null,
     { owner: 'PESSOA', latestOnly: true }),
+  documentType('CPF_PESSOA', 'CPF', null, { owner: 'PESSOA', latestOnly: true }),
   documentType('PROCURACAO', 'Procuração', null,
     { owner: 'PESSOA' }),
   documentType('CPF_PROCURADOR', 'CPF do Procurador', null,
@@ -341,9 +342,17 @@ export const PERSON_ROLES = [
   { id: 'REPRESENTANTE_LEGAL', name: 'Representante legal' },
   { id: 'PROCURADOR', name: 'Procurador' },
   { id: 'RESPONSAVEL_TECNICO', name: 'Responsável técnico' },
+  { id: 'PREPOSTO', name: 'Preposto' },
+  { id: 'EQUIPE', name: 'Equipe' },
 ] as const;
 export type PersonRole = (typeof PERSON_ROLES)[number]['id'];
 export const PERSON_ROLE_IDS: readonly string[] = PERSON_ROLES.map((role) => role.id);
+export const COMPANY_PARTNER_ROLES = ['SOCIO', 'SOCIO_ADMINISTRADOR'] as const;
+export type CompanyPartnerRole = (typeof COMPANY_PARTNER_ROLES)[number];
+
+export function isCompanyPartnerRole(role: unknown): role is CompanyPartnerRole {
+  return COMPANY_PARTNER_ROLES.some((partnerRole) => partnerRole === role);
+}
 
 /** Situação do documento no dia: calculada da validade, nunca gravada (services/documentStatus.ts). */
 export const DOCUMENT_STATUSES = ['VALID', 'EXPIRING', 'EXPIRED'] as const;
