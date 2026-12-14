@@ -98,7 +98,6 @@ export function DocumentationFilesTab({ declarations = false, isTitular }: { dec
   const confirm = useConfirm();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
-  const [status, setStatus] = useState('');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [form, setForm] = useState<DocumentFormTarget | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
@@ -142,7 +141,6 @@ export function DocumentationFilesTab({ declarations = false, isTitular }: { dec
   const categories = [...new Set(rows.map((row) => row.category))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const visible = rows.filter((row) =>
     (!category || row.category === category) &&
-    (!declarations || !status || (row.document && standing(row.document, true).label === status)) &&
     normalizeSearchText([row.title, row.category, row.document?.fileName, row.document?.description].filter(Boolean).join(' ')).includes(query),
   );
   const visibleFiles = visible.filter((row) => row.document).length;
@@ -182,9 +180,9 @@ export function DocumentationFilesTab({ declarations = false, isTitular }: { dec
   }
 
   return (
-    <section className="grid min-w-0 gap-3" aria-label={label}>
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-3" aria-label={label}>
       <input type="file" ref={attachmentInput} accept={DOCUMENT_FILE_ACCEPT} hidden onChange={attachFile} />
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
         <div className="min-w-48 flex-1">
           <Input type="search" aria-label={declarations ? 'Buscar declaração' : 'Buscar documento'} placeholder={declarations ? 'Buscar declaração' : 'Buscar documento'}
             value={search} onChange={(event) => setSearch(event.target.value)} />
@@ -198,10 +196,6 @@ export function DocumentationFilesTab({ declarations = false, isTitular }: { dec
           {declarations ? 'Adicionar declaração' : 'Adicionar documento'}
         </Button>
       </div>
-      {declarations && <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por situação">
-        {['', 'Pendente', 'Assinatura registrada', 'Via anterior'].map((value) => <Button key={value} type="button" size="sm" variant={status === value ? 'primary' : 'secondary'}
-          aria-pressed={status === value} onClick={() => setStatus(value)}>{value || 'Todos'}</Button>)}
-      </div>}
       {lists.isError && <LoadError title="Não foi possível carregar os tipos de documento" message={lists.error.message}
         onRetry={() => void lists.refetch()} retrying={lists.isFetching} />}
       {documents.data && !storageAvailable && <InfoBanner variant="warn">O envio e a abertura de arquivos estão indisponíveis agora.</InfoBanner>}
@@ -214,7 +208,7 @@ export function DocumentationFilesTab({ declarations = false, isTitular }: { dec
           {rows.length ? 'Nenhum resultado para os filtros selecionados.' : 'Nenhum tipo de documento disponível.'}
         </p>
       ) : (
-        <CompactTable label={label} items={visible} getKey={(row) => row.document?.id ?? row.type}
+        <CompactTable scrollRows label={label} items={visible} getKey={(row) => row.document?.id ?? row.type}
           rowAction={{
             enabled: (row) => Boolean(row.document) || storageAvailable,
             label: (row) => row.document ? row.title : 'Anexar ' + row.title,
@@ -250,7 +244,7 @@ export function DocumentationFilesTab({ declarations = false, isTitular }: { dec
             ) },
           ]} />
       )}
-      {entries.length > 0 && <p aria-live="polite" className="text-xs text-slate-500 dark:text-slate-400">
+      {entries.length > 0 && <p aria-live="polite" className="shrink-0 text-xs text-slate-500 dark:text-slate-400">
         {visibleFiles} de {entries.length} {declarations ? 'declarações anexadas' : 'documentos anexados'}
       </p>}
       {selected && <Dialog open title={titleOf(selected)} onClose={() => setSelectedId(null)} size="card">

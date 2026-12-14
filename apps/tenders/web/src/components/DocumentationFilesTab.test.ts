@@ -47,12 +47,13 @@ test('habilitação mantém categoria e prazo e retira os filtros por situação
   assert.doesNotMatch(html, /aria-label="Anexar Atestado de capacidade técnica"/);
 });
 
-test('declarações mostram o tipo e o prazo junto do registro de assinatura', () => {
+test('declarações mostram situação e prazo na grade, sem filtros por situação', () => {
   const html = render(true);
   assert.match(html, /Declaração Conjunta/);
   assert.match(html, /28\/12\/2026/);
+  assert.match(html, />Pendente<\/span>/);
   assert.match(html, /Registro de assinatura/);
-  assert.doesNotMatch(html, /Atestado de capacidade técnica/);
+  assert.doesNotMatch(html, /Filtrar por situação|Atestado de capacidade técnica/);
 });
 
 test('conta sem arquivos já pode anexar os tipos do catálogo pela grade de cada aba', () => {
@@ -66,4 +67,15 @@ test('conta sem arquivos já pode anexar os tipos do catálogo pela grade de cad
   assert.match(declarations, /aria-label="Anexar Declaração Conjunta"/);
   assert.match(declarations, /aria-label="Anexar Declaração de Não Emprego de Menores"/);
   assert.equal([...declarations.matchAll(/>Sem arquivo<\/span>/g)].length, 7);
+});
+
+test('a área de rolagem da grade fica abaixo da busca e mantém o cabeçalho das colunas', () => {
+  for (const [declarations, label] of [[false, 'documentos de habilitação'], [true, 'declarações']] as const) {
+    const html = render(declarations);
+    const region = html.indexOf(`role="region" aria-label="Rolagem de ${label}"`);
+    const search = html.indexOf('type="search"');
+    assert.ok(search >= 0 && region > search);
+    assert.match(html.slice(region), /^role="region"[^>]*tabindex="0"[^>]*overflow-auto/);
+    assert.match(html.slice(region), /<thead class="[^"]*sticky top-0/);
+  }
 });

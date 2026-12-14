@@ -60,9 +60,15 @@ export function Tabs<T extends string>({ tabs, active, onChange, label, idPrefix
   );
 }
 
-export function TabPanel({ idPrefix, tabId, children }: { idPrefix: string; tabId: string; children: ReactNode }) {
+export function TabPanel({ idPrefix, tabId, children, className }: {
+  idPrefix: string;
+  tabId: string;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <div role="tabpanel" id={`${idPrefix}-panel-${tabId}`} aria-labelledby={`${idPrefix}-tab-${tabId}`} tabIndex={0} className="pt-4 focus:outline-none">
+    <div role="tabpanel" id={`${idPrefix}-panel-${tabId}`} aria-labelledby={`${idPrefix}-tab-${tabId}`} tabIndex={0}
+      className={`pt-4 focus:outline-none${className ? ' ' + className : ''}`}>
       {children}
     </div>
   );

@@ -32,6 +32,7 @@ export function DocumentationScreen() {
   const noticeParam = Number(params.get('edital'));
   const requestedNoticeId = Number.isSafeInteger(noticeParam) && noticeParam > 0 ? noticeParam : null;
   const tab = requested === 'cofre' ? 'habilitacao' : DOCUMENTATION_TABS.find((item) => item.id === requested)?.id ?? 'proposta';
+  const filesTab = tab === 'habilitacao' || tab === 'declaracoes';
   function changeTab(next: DocumentationTab) {
     setParams((current) => {
       const search = new URLSearchParams(current);
@@ -42,7 +43,7 @@ export function DocumentationScreen() {
   }
 
   return (
-    <section className="min-w-0 [&_[role=tablist]]:flex-wrap">
+    <section className={`min-w-0 [&_[role=tablist]]:flex-wrap${filesTab ? ' flex min-h-0 flex-1 flex-col [&>[role=tablist]]:shrink-0' : ''}`}>
       <Tabs tabs={DOCUMENTATION_TABS} active={tab} onChange={changeTab} label="Documentação" idPrefix={idPrefix} />
       <div hidden={tab !== 'proposta'}>
         <TabPanel idPrefix={idPrefix} tabId="proposta">
@@ -50,11 +51,8 @@ export function DocumentationScreen() {
             requestedNoticeId={requestedNoticeId} isTitular={access.data.role === 'TITULAR'} onContinue={() => changeTab('habilitacao')} />
         </TabPanel>
       </div>
-      {tab === 'habilitacao' && <TabPanel idPrefix={idPrefix} tabId={tab}>
-        <DocumentationFilesTab key={accountId + '-docs'} isTitular={access.data.role === 'TITULAR'} />
-      </TabPanel>}
-      {tab === 'declaracoes' && <TabPanel idPrefix={idPrefix} tabId={tab}>
-        <DocumentationFilesTab key={accountId + '-decl'} isTitular={access.data.role === 'TITULAR'} declarations />
+      {filesTab && <TabPanel idPrefix={idPrefix} tabId={tab} className="flex min-h-0 flex-1 flex-col">
+        <DocumentationFilesTab key={accountId + '-' + tab} isTitular={access.data.role === 'TITULAR'} declarations={tab === 'declaracoes'} />
       </TabPanel>}
       {tab === 'sancoes' && <TabPanel idPrefix={idPrefix} tabId={tab}>
         <Suspense fallback={<LoadingBlock label="Carregando as consultas de sanções…" />}>

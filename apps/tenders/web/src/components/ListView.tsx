@@ -27,17 +27,22 @@ interface ListColumn<Item> {
   className?: string;
 }
 
-export function CompactTable<Item>({ items, getKey, columns, label, rowAction }: {
+export function CompactTable<Item>({ items, getKey, columns, label, rowAction, scrollRows = false }: {
   items: readonly Item[];
   getKey: (item: Item) => string | number;
   columns: Array<ListColumn<Item>>;
   label: string;
   rowAction?: RowAction<Item>;
+  scrollRows?: boolean;
 }) {
   return (
-    <div className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+    <div role={scrollRows ? 'region' : undefined} aria-label={scrollRows ? 'Rolagem de ' + label.toLowerCase() : undefined}
+      tabIndex={scrollRows ? 0 : undefined}
+      className={`max-w-full rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800 ${scrollRows
+        ? 'scrollbar-thin min-h-0 overflow-auto overscroll-contain focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600'
+        : 'overflow-x-auto'}`}>
       <table aria-label={label} className="w-full border-collapse text-left text-sm text-slate-700 dark:text-slate-200">
-        <thead className="bg-slate-50 dark:bg-slate-900">
+        <thead className={`bg-slate-50 dark:bg-slate-900${scrollRows ? ' sticky top-0 z-10' : ''}`}>
           <tr>{columns.map((column) => <th key={column.key} scope="col" aria-sort={column.sort} className={`whitespace-nowrap px-3 py-2 text-xs font-semibold ${column.className ?? ''}`}>
             {column.onSort ? <button type="button" onClick={column.onSort} className="rounded hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600">
               {column.label} {column.sort === 'ascending' ? '↑' : column.sort === 'descending' ? '↓' : '↕'}

@@ -41,6 +41,9 @@ export function TendersShell({ access }: { access?: TenderAccess }) {
   const route = routeForPath(location.pathname);
   const title = route?.title ?? NOT_FOUND_TITLE;
   const [searchParams, setSearchParams] = useSearchParams();
+  const documentationTab = searchParams.get('aba');
+  const scrollDocumentGrid = route?.key === 'documentacao'
+    && (documentationTab === 'habilitacao' || documentationTab === 'cofre' || documentationTab === 'declaracoes');
   const [sessionSphere, setSessionSphere] = useState(readSessionCatalogSphere);
   const explicitSphere = catalogSphereFromUrl(searchParams);
   const sphere = explicitSphere ?? sessionSphere;
@@ -84,7 +87,7 @@ export function TendersShell({ access }: { access?: TenderAccess }) {
   }, [drawerOpen]);
 
   return (
-    <div className="tenders-controls min-h-screen bg-slate-50 dark:bg-slate-900 md:flex">
+    <div className={`tenders-controls bg-slate-50 dark:bg-slate-900 md:flex ${scrollDocumentGrid ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}>
       <aside className={`group/sidebar sticky top-0 z-40 hidden h-dvh shrink-0 self-start border-r border-[rgba(14,196,216,0.18)] shadow-sm md:flex md:flex-col ${pinned ? 'w-60' : 'w-16 hover:w-60 focus-within:w-60'}`}>
         <TendersSidebar routes={routes} labels={pinned ? 'always' : 'responsive'} onOpenSettings={openSettings} onNavigate={navigateFromMenu} />
       </aside>
@@ -98,7 +101,7 @@ export function TendersShell({ access }: { access?: TenderAccess }) {
         </div>
       )}
 
-      <div className="min-w-0 flex-1">
+      <div className={`min-w-0 flex-1${scrollDocumentGrid ? ' flex h-full min-h-0 flex-col [&>header]:shrink-0' : ''}`}>
         {access ? <TendersTopBar
           title={title}
           userName={userName}
@@ -124,7 +127,7 @@ export function TendersShell({ access }: { access?: TenderAccess }) {
           </header>
         )}
         {/* Tokens de tela (claro e escuro) do `.config-scope`, os mesmos que o EmptyState usa. */}
-        <main className={`${CONFIG_SCOPE_CLASS} px-4 py-6 sm:px-6 lg:px-8`}>
+        <main className={`${CONFIG_SCOPE_CLASS} px-4 py-6 sm:px-6 lg:px-8${scrollDocumentGrid ? ' flex min-h-0 flex-1 flex-col overflow-hidden' : ''}`}>
           <ScreenBoundary key={location.pathname}>
             <Suspense fallback={<LoadingBlock label={`Carregando ${title}…`} />}>
               <Outlet context={sphere} />
