@@ -51,10 +51,10 @@ export function DocumentationScreen() {
         </TabPanel>
       </div>
       {tab === 'habilitacao' && <TabPanel idPrefix={idPrefix} tabId={tab}>
-        <DocumentationFilesTab key={accountId + '-docs'} onContinue={() => changeTab('declaracoes')} />
+        <DocumentationFilesTab key={accountId + '-docs'} isTitular={access.data.role === 'TITULAR'} />
       </TabPanel>}
       {tab === 'declaracoes' && <TabPanel idPrefix={idPrefix} tabId={tab}>
-        <DocumentationFilesTab key={accountId + '-decl'} declarations />
+        <DocumentationFilesTab key={accountId + '-decl'} isTitular={access.data.role === 'TITULAR'} declarations />
       </TabPanel>}
       {tab === 'sancoes' && <TabPanel idPrefix={idPrefix} tabId={tab}>
         <Suspense fallback={<LoadingBlock label="Carregando as consultas de sanções…" />}>

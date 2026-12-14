@@ -16,7 +16,6 @@ import { addDaysToIsoDate, formatIsoDate, isValidIsoDate } from './dates';
 // validade, o agrupamento dos documentos (o vigente de cada tipo e o histórico), o resumo, os formulários de documento e de
 // pessoa (com as mesmas regras da API, que confere de novo) e a leitura do arquivo. Sem React, para ter teste.
 
-export const DECLARATION_DOCUMENT_TYPE = 'DECLARACAO';
 
 // --- Limites (os da API) ------------------------------------------------------------------------------------------------
 

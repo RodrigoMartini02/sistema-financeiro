@@ -7,10 +7,9 @@ import { Field, Input, Select, inputBase } from '@ui/components/form';
 import { InfoBanner } from '@ui/components/InfoBanner';
 import { useCreateVaultDocument, useUpdateVaultDocument } from '../hooks/useVault';
 import type { DocumentOwner, DocumentTypeInfo, VaultDocument, VaultPerson } from '../types';
-import { supportsDocumentReview } from '../../../api/src/domains';
+import { isDeclarationType, supportsDocumentReview } from '../../../api/src/domains';
 import { supportsCertificateReading, type CertificateDates } from '../utils/certificateDates';
 import {
-  DECLARATION_DOCUMENT_TYPE,
   DOCUMENT_FILE_ACCEPT,
   EMPTY_DOCUMENT_FORM,
   MAX_DOCUMENT_DESCRIPTION_LENGTH,
@@ -29,7 +28,7 @@ import {
 } from '../utils/vault';
 
 export type DocumentFormTarget =
-  | { mode: 'create'; owner: DocumentOwner; /** Pessoa já escolhida (aberto pelo cartão da pessoa); sem ela, a pessoa escolhe. */ personId?: number; type?: string }
+  | { mode: 'create'; owner: DocumentOwner; personId?: number; type?: string; declaration?: boolean }
   | { mode: 'edit'; document: VaultDocument };
 
 interface DocumentFormDialogProps {
@@ -46,8 +45,8 @@ interface DocumentFormDialogProps {
 export function DocumentFormDialog({ target, types, people, storageAvailable, companyCnpj, onClose }: DocumentFormDialogProps) {
   const editing = target?.mode === 'edit';
   const declaration = target?.mode === 'edit'
-    ? target.document.type === DECLARATION_DOCUMENT_TYPE
-    : target?.type === DECLARATION_DOCUMENT_TYPE;
+    ? isDeclarationType(target.document.type)
+    : target?.declaration;
   const title = declaration
     ? (editing ? 'Editar declaração' : 'Adicionar declaração')
     : !target ? '' : editing ? 'Editar documento' : target.owner === 'PESSOA' ? 'Guardar documento da pessoa' : 'Guardar documento da empresa';
@@ -63,7 +62,7 @@ export function DocumentFormDialog({ target, types, people, storageAvailable, co
       {target && (
         <DocumentForm
           // O formulário nasce de novo a cada abertura e a cada documento: o estado dos campos não vaza de um para outro.
-          key={target.mode === 'edit' ? target.document.id : `new-${target.owner}-${target.personId ?? ''}`}
+          key={target.mode === 'edit' ? target.document.id : `new-${target.owner}-${target.personId ?? ''}-${Boolean(target.declaration)}`}
           target={target}
           types={types}
           people={people}
@@ -100,7 +99,6 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
   const scan = useRef<AbortController | null>(null);
 
   const type = findDocumentTypeInfo(types, values.type);
-  const declaration = type?.id === DECLARATION_DOCUMENT_TYPE;
   const saving = reading || create.isPending || update.isPending;
   const submitError = (create.error ?? update.error)?.message ?? null;
   const fixedPerson = target.mode === 'create' && target.personId !== undefined;
@@ -194,7 +192,15 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
     if (upload) create.mutate(buildNewDocument(values, upload, types), { onSuccess: onClose });
   };
 
-  const typeOptions = typesOfOwner(types, owner);
+  const isProcurator = people.some(({ id, roles }) => String(id) === values.personId && roles.includes('PROCURADOR'));
+  const typeOptions = typesOfOwner(types, owner).filter((entry) => !entry.legacy && (!entry.procuratorOnly || isProcurator));
+  const optionsByCategory = new Map<string, DocumentTypeInfo[]>();
+  for (const entry of typeOptions) {
+    const category = entry.category ?? (owner === 'PESSOA' ? 'Documentos pessoais' : 'Outros documentos');
+    const group = optionsByCategory.get(category) ?? [];
+    group.push(entry);
+    optionsByCategory.set(category, group);
+  }
   const personalWithoutPeople = owner === 'PESSOA' && people.length === 0;
   const fileBlocked = !storageAvailable && (mode === 'create' || file !== null);
 
@@ -204,20 +210,20 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
         <InfoBanner variant="warn">O envio de arquivos está indisponível agora. Tente de novo mais tarde.</InfoBanner>
       )}
 
-      {!declaration && <Field label="Tipo de documento" required error={errors.type}>
+      <Field label="Tipo de documento" required error={errors.type}>
         {mode === 'edit' ? (
           <Input aria-label="Tipo de documento" value={type?.name ?? values.type} readOnly disabled />
         ) : (
           <Select aria-label="Tipo de documento" value={values.type} onChange={(event) => setField('type', event.target.value)} data-dialog-autofocus>
             <option value="">Escolha o tipo</option>
-            {typeOptions.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
+            {[...optionsByCategory].map(([category, entries]) => (
+              <optgroup key={category} label={category}>
+                {entries.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </optgroup>
             ))}
           </Select>
         )}
-      </Field>}
+      </Field>
 
       {owner === 'PESSOA' && mode === 'create' && (
         <Field
@@ -259,7 +265,7 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
             />
           </Field>
 
-          {!declaration && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {type.id !== 'DECLARACAO' && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Emitido em" error={errors.issuedOn}>
               <IsoDateField label="Emitido em" value={values.issuedOn} onChange={(iso) => setField('issuedOn', iso)}
                 inputClassName={`${inputBase} ui-field-with-action`}

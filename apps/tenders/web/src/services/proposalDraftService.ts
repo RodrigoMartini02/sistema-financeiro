@@ -8,6 +8,7 @@ export interface ProposalSummary {
   revision: number;
   updatedAt: string;
   noticeId?: number | null;
+  adaptationId?: string | null;
 }
 
 export type ProposalDocument = Pick<VaultDocument, 'id' | 'type' | 'personId' | 'fileName' | 'issuedOn' | 'validUntil'
@@ -19,6 +20,7 @@ export interface ProposalRequirement {
 }
 
 export interface ProposalDraft extends ProposalSummary {
+  originalId?: string | null;
   items: ProposalLine[];
   referenceDate?: string | null;
   noticeDeadline?: string | null;
@@ -27,7 +29,7 @@ export interface ProposalDraft extends ProposalSummary {
   selectedDocuments?: ProposalDocument[];
 }
 
-type ProposalSaveInput = Omit<ProposalDraft, 'updatedAt' | 'currentDeadline' | 'selectedDocuments'> & {
+type ProposalSaveInput = Omit<ProposalDraft, 'updatedAt' | 'currentDeadline' | 'selectedDocuments' | 'originalId' | 'adaptationId'> & {
   selectedDocuments?: Array<{ id: number; version: string }>;
 };
 
@@ -42,5 +44,11 @@ export function fetchProposalDraft(id: string, signal?: AbortSignal) {
 export function saveProposalDraft({ id, ...draft }: ProposalSaveInput) {
   return tendersRequest<ProposalDraft>('/proposal-drafts/' + id, {
     method: 'PUT', body: JSON.stringify(draft),
+  });
+}
+
+export function createProposalAdaptation({ id, revision }: { id: string; revision: number }) {
+  return tendersRequest<ProposalDraft>(`/proposal-drafts/${id}/adaptation`, {
+    method: 'POST', body: JSON.stringify({ revision }),
   });
 }

@@ -1012,6 +1012,10 @@ export interface DocumentTypeInfo {
   id: string;
   name: string;
   owner: DocumentOwner;
+  category?: string | null;
+  legacy?: boolean;
+  holderOnly?: boolean;
+  procuratorOnly?: boolean;
   /** Certidões e registros que vencem: a validade é obrigatória. */
   validityRequired: boolean;
   /** Dias de validade a partir da emissão, só para sugerir a data (o prazo real varia). */
@@ -1055,6 +1059,7 @@ export interface VaultDocument {
 
 export interface VaultDocumentList {
   items: VaultDocument[];
+  technicalEvidence?: Array<{ certificateId: number; contractId: number }>;
   companyCnpj?: string | null;
   /** O limite por conta (300). */
   limit: number;

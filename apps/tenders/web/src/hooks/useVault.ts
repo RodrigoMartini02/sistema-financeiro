@@ -9,6 +9,7 @@ import {
   fetchVaultDocumentLink,
   fetchVaultDocuments,
   fetchVaultPeople,
+  setTechnicalEvidence,
   updateDeclarationSignature,
   updateVaultDocument,
   updateVaultPerson,
@@ -77,6 +78,11 @@ export function useRecordDeclarationSignature() {
 export function useDeleteVaultDocument() {
   const invalidate = useInvalidateVault();
   return useMutation<{ id: number }, TendersApiError, number>({ mutationFn: deleteVaultDocument, onSuccess: invalidate });
+}
+
+export function useSetTechnicalEvidence() {
+  const invalidate = useInvalidateVault();
+  return useMutation({ mutationFn: setTechnicalEvidence, onSuccess: invalidate });
 }
 
 /**

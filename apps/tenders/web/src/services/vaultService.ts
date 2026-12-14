@@ -41,6 +41,12 @@ export function deleteVaultDocument(id: number): Promise<{ id: number }> {
   return tendersRequest<{ id: number }>(`/vault/documents/${id}`, { method: 'DELETE' });
 }
 
+export function setTechnicalEvidence({ certificateId, contractId, linked }: { certificateId: number; contractId: number; linked: boolean }) {
+  return tendersRequest<{ linked: boolean }>(`/vault/documents/${certificateId}/contracts/${contractId}`, {
+    method: 'PUT', body: JSON.stringify({ linked }),
+  });
+}
+
 /** O link de abertura do arquivo (vale por 2 minutos): pede-se a cada clique em "Abrir". */
 export function fetchVaultDocumentLink(id: number): Promise<VaultDocumentLink> {
   return tendersRequest<VaultDocumentLink>(`/vault/documents/${id}/link`);

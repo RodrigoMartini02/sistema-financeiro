@@ -1,10 +1,11 @@
+import { isDeclarationType } from '../../../api/src/domains';
 import type { ProposalDocument, ProposalRequirement } from '../services/proposalDraftService';
 import { addDaysToIsoDate, isValidIsoDate } from './dates';
 
 export function proposalDocumentIssue(
   document: ProposalDocument, referenceDate: string, maxAgeDays: number | null = null,
 ): string | null {
-  if (document.type === 'DECLARACAO' && !document.signatureConfirmedAt) return 'Assinatura pendente';
+  if (isDeclarationType(document.type) && !document.signatureConfirmedAt) return 'Assinatura pendente';
   if (!isValidIsoDate(referenceDate)) return 'Informe a data de conferência';
   if (document.issuedOn && document.issuedOn > referenceDate) return 'Emitido após a data de conferência';
   if (document.validUntil && document.validUntil < referenceDate) return 'Vencido na data de conferência';

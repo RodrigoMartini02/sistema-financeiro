@@ -35,7 +35,7 @@ export function ProposalDocumentsPanel({
   const idPrefix = useId();
   const [newType, setNewType] = useState('');
   const types = lists.data?.documentTypes;
-  const allowedTypes = (types ?? []).filter(({ owner }) => isTitular || owner === 'EMPRESA');
+  const allowedTypes = (types ?? []).filter(({ owner, holderOnly }) => isTitular || (owner === 'EMPRESA' && !holderOnly));
   const visibleRequirements = isTitular ? requirements : requirements.filter((item) => allowedTypes.some(({ id }) => id === item.type));
   const available = (documents.data?.items ?? []).filter((item) => item.current && !item.supersededAt && item.version);
   const recordsById = new Map(documents.data?.items.map((item) => [item.id, item]));
@@ -85,7 +85,7 @@ export function ProposalDocumentsPanel({
           <Field label="Tipo exigido" htmlFor={idPrefix + '-type'}>
             <Select id={idPrefix + '-type'} value={newType} onChange={(event) => setNewType(event.target.value)}>
               <option value="">Selecione um tipo</option>
-              {allowedTypes.filter(({ id }) => !requirements.some((item) => item.type === id)).map(({ id, name }) =>
+              {allowedTypes.filter(({ id, legacy }) => !legacy && !requirements.some((item) => item.type === id)).map(({ id, name }) =>
                 <option key={id} value={id}>{name}</option>)}
             </Select>
           </Field>
