@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, describe, test } from 'node:test';
 import { closeLocalTestDatabase, createTestAccount, databaseTestsSkipReason, withRollback } from '../collector/dbTestSupport';
-import { getProposalDraft, listProposalDrafts, readProposalDraftInput, saveProposalDraft } from './proposalDrafts';
+import { createProposalAdaptation, getProposalDraft, listProposalDrafts, readProposalDraftInput, saveProposalDraft } from './proposalDrafts';
 
 describe('rascunhos de propostas (banco local)', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
@@ -24,5 +24,31 @@ describe('rascunhos de propostas (banco local)', { skip: databaseTestsSkipReason
     assert.equal(updated.revision, 2);
     await assert.rejects(saveProposalDraft(db, owner.accountId, id, { ...first, revision: 1 }), { status: 409 });
     assert.deepEqual((await getProposalDraft(db, owner.accountId, id)).items.map((item) => item.description), ['Segundo', 'Primeiro']);
+  }));
+
+  test('readequada tem revisão própria e preserva uma única original na lista', () => withRollback(async (db) => {
+    const { accountId } = await createTestAccount(db, 'readequada');
+    const other = await createTestAccount(db, 'readequada-outra');
+    const id = randomUUID();
+    const line = { number: '1', description: 'Item original', quantity: '2', unit: 'un.',
+      unitPrice: '10.00', discount: null, total: null, basis: 'price' as const };
+    const first = readProposalDraftInput({ title: 'Original', revision: 0, items: [line] });
+    await saveProposalDraft(db, accountId, id, first);
+    await assert.rejects(createProposalAdaptation(db, other.accountId, id, 1, 'TITULAR'), { status: 404 });
+    await assert.rejects(createProposalAdaptation(db, accountId, id, 2, 'TITULAR'), { status: 409 });
+    const adaptation = await createProposalAdaptation(db, accountId, id, 1, 'TITULAR');
+    assert.equal(adaptation.originalId, id);
+    assert.equal(adaptation.items[0]?.description, 'Item original');
+    assert.equal((await createProposalAdaptation(db, accountId, id, 1, 'TITULAR')).id, adaptation.id);
+    assert.deepEqual((await listProposalDrafts(db, accountId)).map(({ id, adaptationId }) => ({ id, adaptationId })),
+      [{ id, adaptationId: adaptation.id }]);
+    await assert.rejects(createProposalAdaptation(db, accountId, adaptation.id, 1, 'TITULAR'), { status: 409 });
+    await saveProposalDraft(db, accountId, adaptation.id, readProposalDraftInput({
+      title: 'Readequada', revision: 1, items: [{ ...line, description: 'Item readequado', unitPrice: '9.00' }],
+    }));
+    const original = await getProposalDraft(db, accountId, id);
+    assert.equal(original.items[0]?.description, 'Item original');
+    assert.equal(original.revision, 1);
+    assert.equal((await getProposalDraft(db, accountId, adaptation.id)).items[0]?.description, 'Item readequado');
   }));
 });

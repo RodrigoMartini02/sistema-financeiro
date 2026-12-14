@@ -197,6 +197,10 @@ export interface DocumentTypeDefinition {
   id: string;
   name: string;
   owner: DocumentOwner;
+  category: string | null;
+  legacy?: boolean;
+  holderOnly?: boolean;
+  procuratorOnly?: boolean;
   /** Certidões e registros que vencem: sem a data de validade o documento não tem situação, então ela é obrigatória. */
   validityRequired: boolean;
   /** Dias de validade a partir da emissão, só para a tela sugerir a data (o prazo real varia e vale o do documento). */
@@ -217,191 +221,117 @@ export interface DocumentTypeDefinition {
  * Catálogo de tipos do cofre, na ordem da tela. Fica no código (como as outras listas do módulo): a API valida o código e a
  * lista cresce sem migration. Os prazos são só sugestões de preenchimento.
  */
+const documentCategories = {
+  company: 'Documentos da empresa',
+  corporate: 'Documentos societários',
+  tax: 'Habilitação fiscal e trabalhista',
+  financial: 'Habilitação econômico-financeira',
+  technical: 'Habilitação técnica',
+  declarations: 'Declarações',
+};
+
+function documentType<Id extends string>(
+  id: Id, name: string, category: string | null,
+  options: Partial<Omit<DocumentTypeDefinition, 'id' | 'name' | 'category'>> = {},
+): DocumentTypeDefinition & { id: Id } {
+  return {
+    id, name, category, owner: 'EMPRESA', validityRequired: false, defaultValidityDays: null,
+    descriptionRequired: false, latestOnly: false, issuerUrl: null, ...options,
+  };
+}
+
 export const DOCUMENT_TYPES = [
-  {
-    id: 'DECLARACAO',
-    name: 'Declaração',
-    owner: 'EMPRESA',
-    validityRequired: false,
-    defaultValidityDays: null,
-    descriptionRequired: true,
-    latestOnly: false,
-    issuerUrl: null,
-  },
-  {
-    id: 'CONTRATO_SOCIAL',
-    name: 'Contrato social ou estatuto, com alterações',
-    owner: 'EMPRESA',
-    validityRequired: false,
-    defaultValidityDays: null,
-    descriptionRequired: false,
-    latestOnly: true,
-    issuerUrl: null,
-  },
-  {
-    id: 'CARTAO_CNPJ',
-    name: 'Cartão do CNPJ',
-    owner: 'EMPRESA',
-    validityRequired: false,
-    defaultValidityDays: null,
-    descriptionRequired: false,
-    latestOnly: true,
-    issuerUrl: 'https://solucoes.receita.fazenda.gov.br/servicos/cnpjreva/cnpjreva_solicitacao.asp',
-  },
-  {
-    id: 'CERTIDAO_FEDERAL',
-    name: 'Certidão de débitos federais e dívida ativa da União',
-    owner: 'EMPRESA',
-    validityRequired: true,
-    defaultValidityDays: 180,
-    descriptionRequired: false,
-    latestOnly: true,
-    issuerUrl: 'https://www.gov.br/pt-br/servicos/emitir-certidao-de-regularidade-fiscal',
-  },
-  {
-    id: 'CERTIDAO_ESTADUAL',
-    name: 'Certidão negativa de débitos estaduais',
-    owner: 'EMPRESA',
-    validityRequired: true,
-    defaultValidityDays: 90,
-    descriptionRequired: false,
-    latestOnly: true,
-    issuerUrl: null,
-  },
-  {
-    id: 'CERTIDAO_MUNICIPAL',
-    name: 'Certidão negativa de débitos municipais',
-    owner: 'EMPRESA',
-    validityRequired: true,
-    defaultValidityDays: 90,
-    descriptionRequired: false,
-    latestOnly: true,
-    issuerUrl: null,
-  },
-  {
-    id: 'CERTIDAO_FGTS',
-    name: 'Certificado de regularidade do FGTS',
-    owner: 'EMPRESA',
-    validityRequired: true,
-    defaultValidityDays: 30,
-    descriptionRequired: false,
-    latestOnly: true,
-    issuerUrl: 'https://consulta-crf.caixa.gov.br/consultacrf/pages/consultaEmpregador.jsf',
-  },
-  {
-    id: 'CERTIDAO_TRABALHISTA',
-    name: 'Certidão negativa de débitos trabalhistas (CNDT)',
-    owner: 'EMPRESA',
-    validityRequired: true,
-    defaultValidityDays: 180,
-    descriptionRequired: false,
-    latestOnly: true,
-    issuerUrl: 'https://cndt-certidao.tst.jus.br/',
-  },
-  {
-    id: 'CERTIDAO_FALENCIA',
-    name: 'Certidão negativa de falência e recuperação judicial',
-    owner: 'EMPRESA',
-    validityRequired: true,
-    defaultValidityDays: 90,
-    descriptionRequired: false,
-    latestOnly: true,
-    issuerUrl: null,
-  },
-  {
-    id: 'REGISTRO_CONSELHO',
-    name: 'Registro no conselho profissional (CREA, CAU, CRA...)',
-    owner: 'EMPRESA',
-    validityRequired: true,
-    defaultValidityDays: 365,
-    descriptionRequired: false,
-    latestOnly: true,
-    issuerUrl: null,
-  },
-  {
-    id: 'BALANCO_PATRIMONIAL',
-    name: 'Balanço patrimonial e demonstrações contábeis',
-    owner: 'EMPRESA',
-    validityRequired: false,
-    defaultValidityDays: null,
-    descriptionRequired: false,
-    latestOnly: false,
-    issuerUrl: null,
-  },
-  {
-    id: 'ATESTADO_CAPACIDADE',
-    name: 'Atestado de capacidade técnica',
-    owner: 'EMPRESA',
-    validityRequired: false,
-    defaultValidityDays: null,
-    descriptionRequired: false,
-    latestOnly: false,
-    issuerUrl: null,
-  },
-  {
-    id: 'OUTRO_EMPRESA',
-    name: 'Outro documento da empresa',
-    owner: 'EMPRESA',
-    validityRequired: false,
-    defaultValidityDays: null,
-    descriptionRequired: true,
-    latestOnly: false,
-    issuerUrl: null,
-  },
-  {
-    id: 'DOCUMENTO_IDENTIDADE',
-    name: 'Documento de identificação (RG ou CNH)',
-    owner: 'PESSOA',
-    validityRequired: false,
-    defaultValidityDays: null,
-    descriptionRequired: false,
-    latestOnly: true,
-    issuerUrl: null,
-  },
-  {
-    id: 'PROCURACAO',
-    name: 'Procuração',
-    owner: 'PESSOA',
-    validityRequired: false,
-    defaultValidityDays: null,
-    descriptionRequired: false,
-    latestOnly: false,
-    issuerUrl: null,
-  },
-  {
-    id: 'REGISTRO_PROFISSIONAL',
-    name: 'Registro profissional do responsável técnico',
-    owner: 'PESSOA',
-    validityRequired: false,
-    defaultValidityDays: null,
-    descriptionRequired: false,
-    latestOnly: true,
-    issuerUrl: null,
-  },
-  {
-    id: 'OUTRO_PESSOA',
-    name: 'Outro documento da pessoa',
-    owner: 'PESSOA',
-    validityRequired: false,
-    defaultValidityDays: null,
-    descriptionRequired: true,
-    latestOnly: false,
-    issuerUrl: null,
-  },
-] as const satisfies readonly DocumentTypeDefinition[];
+  documentType('DECLARACAO', 'Declaração', documentCategories.declarations,
+    { legacy: true, descriptionRequired: true }),
+  documentType('CONTRATO_SOCIAL', 'Contrato social ou estatuto, com alterações', documentCategories.corporate,
+    { legacy: true, latestOnly: true }),
+  documentType('BALANCO_PATRIMONIAL', 'Balanço patrimonial e demonstrações contábeis', documentCategories.financial,
+    { legacy: true }),
+  documentType('CARTAO_CNPJ', 'Cartão do CNPJ', documentCategories.company,
+    { latestOnly: true, issuerUrl: 'https://solucoes.receita.fazenda.gov.br/servicos/cnpjreva/cnpjreva_solicitacao.asp' }),
+  documentType('INSCRICAO_ESTADUAL', 'Inscrição Estadual', documentCategories.company),
+  documentType('INSCRICAO_MUNICIPAL', 'Inscrição Municipal', documentCategories.company),
+  documentType('CADASTRO_CONTRIBUINTE', 'Comprovante de Cadastro de Contribuinte', documentCategories.company),
+  documentType('ALVARA_FUNCIONAMENTO', 'Alvará de Funcionamento', documentCategories.company),
+  documentType('CERTIFICADO_INPI', 'Certificado de Registro do INPI', documentCategories.company),
+  documentType('CONTRATO_SOCIAL_INDIVIDUAL', 'Contrato Social', documentCategories.corporate),
+  documentType('ALTERACAO_CONTRATUAL', 'Alteração Contratual', documentCategories.corporate),
+  documentType('CONTRATO_SOCIAL_CONSOLIDADO', 'Contrato Social Consolidado', documentCategories.corporate),
+  documentType('CERTIDAO_SIMPLIFICADA', 'Certidão Simplificada', documentCategories.corporate),
+  documentType('CERTIDAO_ESPECIFICA', 'Certidão Específica', documentCategories.corporate),
+  documentType('IDENTIFICACAO_SOCIO', 'Documento de Identificação do Sócio', documentCategories.corporate,
+    { holderOnly: true }),
+  documentType('CPF_SOCIO', 'CPF do Sócio', documentCategories.corporate,
+    { holderOnly: true }),
+  documentType('IDENTIFICACAO_ADMINISTRADOR', 'Documento de Identificação do Administrador', documentCategories.corporate,
+    { holderOnly: true }),
+  documentType('CERTIDAO_FEDERAL', 'Certidão de débitos federais e dívida ativa da União', documentCategories.tax,
+    { validityRequired: true, defaultValidityDays: 180, latestOnly: true, issuerUrl: 'https://www.gov.br/pt-br/servicos/emitir-certidao-de-regularidade-fiscal' }),
+  documentType('CERTIDAO_ESTADUAL', 'Certidão negativa de débitos estaduais', documentCategories.tax,
+    { validityRequired: true, defaultValidityDays: 90, latestOnly: true }),
+  documentType('CERTIDAO_MUNICIPAL', 'Certidão negativa de débitos municipais', documentCategories.tax,
+    { validityRequired: true, defaultValidityDays: 90, latestOnly: true }),
+  documentType('CERTIDAO_FGTS', 'Certificado de regularidade do FGTS', documentCategories.tax,
+    { validityRequired: true, defaultValidityDays: 30, latestOnly: true, issuerUrl: 'https://consulta-crf.caixa.gov.br/consultacrf/pages/consultaEmpregador.jsf' }),
+  documentType('CERTIDAO_TRABALHISTA', 'Certidão negativa de débitos trabalhistas (CNDT)', documentCategories.tax,
+    { validityRequired: true, defaultValidityDays: 180, latestOnly: true, issuerUrl: 'https://cndt-certidao.tst.jus.br/' }),
+  documentType('CERTIDAO_CORRECIONAL_CGU', 'Certidão Negativa Correcional da CGU (CEIS, CNEP e CEPIM)', documentCategories.tax),
+  documentType('CERTIDAO_FALENCIA', 'Certidão negativa de falência e recuperação judicial', documentCategories.financial,
+    { validityRequired: true, defaultValidityDays: 90, latestOnly: true }),
+  documentType('BALANCO_PATRIMONIAL_AVULSO', 'Balanço Patrimonial', documentCategories.financial),
+  documentType('DRE', 'Demonstração do Resultado do Exercício (DRE)', documentCategories.financial),
+  documentType('DEMONSTRACAO_CONTABIL', 'Demonstração Contábil', documentCategories.financial),
+  documentType('ECD', 'Escrituração Contábil Digital (ECD/SPED Contábil)', documentCategories.financial),
+  documentType('RECIBO_ECD', 'Recibo de Entrega da ECD', documentCategories.financial),
+  documentType('TERMOS_ECD', 'Termo de Abertura e Encerramento da ECD', documentCategories.financial),
+  documentType('COEFICIENTES_ANALISE', 'Demonstrativo de Coeficientes de Análise', documentCategories.financial),
+  documentType('REGISTRO_CONSELHO', 'Registro no conselho profissional (CREA, CAU, CRA...)', documentCategories.technical,
+    { validityRequired: true, defaultValidityDays: 365, latestOnly: true }),
+  documentType('ATESTADO_CAPACIDADE', 'Atestado de capacidade técnica', documentCategories.technical),
+  documentType('CONTRATO_ATESTADO', 'Contrato vinculado ao Atestado de Capacidade Técnica', documentCategories.technical),
+  documentType('OUTRO_EMPRESA', 'Outro documento da empresa', null,
+    { descriptionRequired: true }),
+  documentType('DOCUMENTO_IDENTIDADE', 'Documento de identificação (RG ou CNH)', null,
+    { owner: 'PESSOA', latestOnly: true }),
+  documentType('PROCURACAO', 'Procuração', null,
+    { owner: 'PESSOA' }),
+  documentType('CPF_PROCURADOR', 'CPF do Procurador', null,
+    { owner: 'PESSOA', procuratorOnly: true, latestOnly: true }),
+  documentType('REGISTRO_PROFISSIONAL', 'Registro profissional do responsável técnico', null,
+    { owner: 'PESSOA', latestOnly: true }),
+  documentType('OUTRO_PESSOA', 'Outro documento da pessoa', null,
+    { owner: 'PESSOA', descriptionRequired: true }),
+  documentType('DECLARACAO_CONJUNTA', 'Declaração Conjunta', documentCategories.declarations),
+  documentType('DECLARACAO_ISENCAO', 'Declaração de Isenção Tributária', documentCategories.declarations),
+  documentType('DECLARACAO_INDICES', 'Declaração de Atendimento aos Índices Econômico-Financeiros', documentCategories.declarations),
+  documentType('DECLARACAO_TECNICA_POC', 'Declaração de Atendimento às Especificações Técnicas e Submissão à Prova de Conceito', documentCategories.declarations),
+  documentType('DECLARACAO_HABILITACAO', 'Declaração de Cumprimento dos Requisitos de Habilitação', documentCategories.declarations),
+  documentType('DECLARACAO_MENORES', 'Declaração de Não Emprego de Menores', documentCategories.declarations),
+  documentType('DECLARACAO_PREPOSTO', 'Declaração de Indicação do Preposto ou Responsável Técnico', documentCategories.declarations),
+] as const;
+
 export type DocumentTypeId = (typeof DOCUMENT_TYPES)[number]['id'];
+export type DocumentCatalogEntry = (typeof DOCUMENT_TYPES)[number];
+export const OWNER_ONLY_DOCUMENT_TYPES = DOCUMENT_TYPES.filter((type) => type.holderOnly).map(({ id }) => id);
+
+export function isDeclarationType(type: string): boolean {
+  return type === 'DECLARACAO' || type.startsWith('DECLARACAO_');
+}
 
 export function supportsDocumentReview(type: string): boolean {
   return type.startsWith('CERTIDAO_');
 }
 
 export const DEFAULT_DOCUMENT_REVIEW_DAYS = 90;
-/** Uma entrada do catálogo, com o código do tipo já estreito (o que a coluna `documento.tipo` aceita). */
-export type DocumentCatalogEntry = (typeof DOCUMENT_TYPES)[number];
 
 /** O tipo do catálogo pelo código; código fora do catálogo, undefined. */
 export function findDocumentType(id: string): DocumentCatalogEntry | undefined {
   return DOCUMENT_TYPES.find((type) => type.id === id);
+}
+
+export function isPrivateDocumentType(id: string): boolean {
+  const type = findDocumentType(id);
+  return type?.owner === 'PESSOA' || type?.holderOnly === true;
 }
 
 /** Papéis da pessoa na empresa (item 5), gravados em `pessoa.papeis`: a pessoa pode ter mais de um. */

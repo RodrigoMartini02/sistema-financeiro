@@ -1,8 +1,9 @@
-import { and, asc, count, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, notInArray, sql, type SQL } from 'drizzle-orm';
 import { brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
-import { tenderDocuments, tenderPeople, tenderProposalDocuments } from '../db/schema';
-import { findDocumentType, type DocumentStatus, type DocumentTypeId, type TenderRole } from '../domains';
+import { accounts } from '../db/identity';
+import { tenderDocuments, tenderPeople, tenderProposalDocuments, tenderTechnicalEvidence } from '../db/schema';
+import { findDocumentType, isDeclarationType, isPrivateDocumentType, OWNER_ONLY_DOCUMENT_TYPES, type DocumentStatus, type DocumentTypeId, type TenderRole } from '../domains';
 import type { ObjectStorage } from '../objectStorage';
 import { RequestInputError } from '../utils/requestInput';
 import { toBrasiliaIso } from './dates';
@@ -99,10 +100,14 @@ type DocumentViewRow = Pick<
   'id' | 'type' | 'personId' | 'description' | 'issuedOn' | 'validUntil' | 'reviewOn' | 'fileName' | 'fileType' | 'fileSize' | 'createdAt' | 'updatedAt' | 'signatureConfirmedAt' | 'supersededAt'
 >;
 
-/** O colaborador só vê os documentos da empresa; o titular vê todos. */
+/** Documentos de empresa compartilhados, sem os tipos de identificação reservados ao titular. */
+export function sharedDocumentCondition() {
+  return and(isNull(tenderDocuments.personId), notInArray(tenderDocuments.type, OWNER_ONLY_DOCUMENT_TYPES));
+}
+
 function visibleTo(actor: VaultActor): SQL | undefined {
   const ofAccount = eq(tenderDocuments.accountId, actor.accountId);
-  return actor.role === 'TITULAR' ? ofAccount : and(ofAccount, isNull(tenderDocuments.personId));
+  return actor.role === 'TITULAR' ? ofAccount : and(ofAccount, sharedDocumentCondition());
 }
 
 function toView(row: DocumentViewRow, current: boolean, today: string): DocumentView {
@@ -125,7 +130,7 @@ function toView(row: DocumentViewRow, current: boolean, today: string): Document
     updatedAt: toBrasiliaIso(row.updatedAt),
     version: row.updatedAt,
     supersededAt: toBrasiliaIso(row.supersededAt),
-    ...(row.type === 'DECLARACAO' ? { signatureConfirmedAt: toBrasiliaIso(row.signatureConfirmedAt) } : {}),
+    ...(isDeclarationType(row.type) ? { signatureConfirmedAt: toBrasiliaIso(row.signatureConfirmedAt) } : {}),
   };
 }
 
@@ -170,15 +175,66 @@ async function readDocumentView(deps: VaultDeps, actor: VaultActor, documentId: 
   return view;
 }
 
-async function assertPersonInAccount(db: TendersDb, accountId: number, personId: number): Promise<void> {
+async function assertPersonInAccount(db: TendersDb, accountId: number, personId: number, procuratorOnly: boolean): Promise<void> {
   const [person] = await db
-    .select({ id: tenderPeople.id })
+    .select({ roles: tenderPeople.roles })
     .from(tenderPeople)
     .where(and(eq(tenderPeople.accountId, accountId), eq(tenderPeople.id, personId)))
     .limit(1);
   if (!person) {
     throw new RequestInputError(PERSON_NOT_FOUND_MESSAGE, 404);
   }
+  if (procuratorOnly && !person.roles.includes('PROCURADOR')) {
+    throw new RequestInputError('Escolha uma pessoa cadastrada como procurador.');
+  }
+}
+
+export function listTechnicalEvidence(db: TendersDb, accountId: number) {
+  return db.select({ certificateId: tenderTechnicalEvidence.certificateId, contractId: tenderTechnicalEvidence.contractId })
+    .from(tenderTechnicalEvidence).where(eq(tenderTechnicalEvidence.accountId, accountId))
+    .orderBy(asc(tenderTechnicalEvidence.certificateId), asc(tenderTechnicalEvidence.contractId));
+}
+
+// Serializa a alteração dos vínculos com a troca de via dos dois documentos da mesma conta.
+async function lockTechnicalEvidence(db: TendersDb, accountId: number): Promise<void> {
+  await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, accountId)).for('no key update');
+}
+
+export function setTechnicalEvidence(db: TendersDb, actor: VaultActor, certificateId: number, contractId: number, linked: boolean) {
+  return db.transaction(async (tx) => {
+    await lockTechnicalEvidence(tx, actor.accountId);
+    const files = await tx.select({ id: tenderDocuments.id, type: tenderDocuments.type, replaced: tenderDocuments.supersededAt })
+      .from(tenderDocuments).where(and(visibleTo(actor), inArray(tenderDocuments.id, [certificateId, contractId])))
+      .orderBy(asc(tenderDocuments.id)).for('update');
+    const certificate = files.find(({ id }) => id === certificateId);
+    const contract = files.find(({ id }) => id === contractId);
+    if (!certificate || !contract) throw new RequestInputError(NOT_FOUND_MESSAGE, 404);
+    if (certificate.type !== 'ATESTADO_CAPACIDADE' || contract.type !== 'CONTRATO_ATESTADO') {
+      throw new RequestInputError('Escolha um atestado e um contrato comprobatório.');
+    }
+    const { accountId } = actor;
+    if (linked) {
+      if (certificate.replaced || contract.replaced) throw new RequestInputError('Selecione os arquivos atuais.', 409);
+      await tx.insert(tenderTechnicalEvidence).values({ accountId, certificateId, contractId }).onConflictDoNothing();
+    } else {
+      await tx.delete(tenderTechnicalEvidence).where(and(eq(tenderTechnicalEvidence.accountId, accountId),
+        eq(tenderTechnicalEvidence.certificateId, certificateId), eq(tenderTechnicalEvidence.contractId, contractId)));
+    }
+  });
+}
+
+async function copyTechnicalEvidence(db: TendersDb, accountId: number, previous: number, replacement: number, type: DocumentTypeId) {
+  const evidence = tenderTechnicalEvidence;
+  const isCertificate = type === 'ATESTADO_CAPACIDADE';
+  const sourceId = isCertificate ? evidence.certificateId : evidence.contractId;
+  const otherId = isCertificate ? evidence.contractId : evidence.certificateId;
+  const links = await db.select({ otherId }).from(evidence)
+    .innerJoin(tenderDocuments, and(eq(tenderDocuments.id, otherId), eq(tenderDocuments.accountId, accountId)))
+    .where(and(eq(evidence.accountId, accountId), eq(sourceId, previous), isNull(tenderDocuments.supersededAt)));
+  if (!links.length) return;
+  await db.insert(evidence).values(links.map(({ otherId }) => ({
+    accountId, certificateId: isCertificate ? replacement : otherId, contractId: isCertificate ? otherId : replacement,
+  }))).onConflictDoNothing();
 }
 
 /**
@@ -189,14 +245,15 @@ export async function createDocument(
   deps: VaultDeps, actor: VaultActor, input: NewDocumentInput, upload: DocumentUpload,
   replaces?: { id: number; updatedAt: string },
 ): Promise<DocumentView> {
+  if (isPrivateDocumentType(input.type.id) && actor.role !== 'TITULAR') {
+    throw new RequestInputError(input.type.owner === 'PESSOA'
+      ? TITULAR_ONLY_MESSAGE : 'Só o titular da conta pode guardar este documento.', 403);
+  }
   if (input.type.owner === 'PESSOA') {
-    if (actor.role !== 'TITULAR') {
-      throw new RequestInputError(TITULAR_ONLY_MESSAGE, 403);
-    }
     if (input.personId === null) {
       throw new RequestInputError(PERSON_NOT_FOUND_MESSAGE, 404);
     }
-    await assertPersonInAccount(deps.db, actor.accountId, input.personId);
+    await assertPersonInAccount(deps.db, actor.accountId, input.personId, input.type.procuratorOnly === true);
   }
   const [existing] = await deps.db.select({ total: count() }).from(tenderDocuments).where(eq(tenderDocuments.accountId, actor.accountId));
   if ((existing?.total ?? 0) >= MAX_DOCUMENTS_PER_ACCOUNT) {
@@ -235,7 +292,7 @@ export async function createDocument(
         .where(and(
           eq(tenderDocuments.id, replaces.id),
           eq(tenderDocuments.accountId, actor.accountId),
-          eq(tenderDocuments.type, 'DECLARACAO'),
+          eq(tenderDocuments.type, input.type.id),
           eq(tenderDocuments.updatedAt, replaces.updatedAt),
           isNull(tenderDocuments.supersededAt),
         )).returning({ id: tenderDocuments.id });
@@ -274,7 +331,7 @@ export async function updateDocument(
     assertDocumentFields(type, merged);
   }
 
-  if (type?.id === 'DECLARACAO') {
+  if (type && isDeclarationType(type.id)) {
     if (upload) {
       return createDocument(deps, actor, { ...merged, type, personId: null }, upload, {
         id: current.id,
@@ -286,9 +343,11 @@ export async function updateDocument(
   // Arquivo novo: o objeto vai para o R2 antes da linha (sem R2, 503 e nada muda).
   const storage = upload ? requireDocumentStorage(deps.storage) : null;
   const replacement = upload && storage ? { storage, upload, key: await storeDocumentFile(storage, actor.accountId, upload) } : null;
+  const technicalEvidence = current.type === 'ATESTADO_CAPACIDADE' || current.type === 'CONTRATO_ATESTADO';
   let savedId: number;
   try {
     savedId = await deps.db.transaction(async (tx) => {
+      if (technicalEvidence && replacement) await lockTechnicalEvidence(tx, actor.accountId);
       const target = and(visibleTo(actor), eq(tenderDocuments.id, documentId),
         eq(tenderDocuments.updatedAt, current.updatedAt), isNull(tenderDocuments.supersededAt));
       const [locked] = await tx.select({ id: tenderDocuments.id }).from(tenderDocuments).where(target).for('update');
@@ -313,6 +372,7 @@ export async function updateDocument(
             ...merged, ...newFile, accountId: actor.accountId, type: current.type, personId: current.personId, createdBy: actor.userId,
           }).returning({ id: tenderDocuments.id });
           if (!newVersion) throw new Error('Nova via não gravada');
+          if (technicalEvidence) await copyTechnicalEvidence(tx, actor.accountId, documentId, newVersion.id, current.type);
           return newVersion.id;
         }
       }
@@ -335,11 +395,11 @@ export async function recordDeclarationSignature(
   deps: VaultDeps, actor: VaultActor, id: number, signed: boolean,
 ): Promise<DocumentView> {
   const current = await findVisibleDocument(deps.db, actor, id);
-  if (current.type !== 'DECLARACAO') throw new RequestInputError(NOT_FOUND_MESSAGE, 404);
+  if (!isDeclarationType(current.type)) throw new RequestInputError(NOT_FOUND_MESSAGE, 404);
   const [updated] = await deps.db.update(tenderDocuments)
     .set({ signatureConfirmedAt: signed ? sql`coalesce(${tenderDocuments.signatureConfirmedAt}, now())` : null, updatedAt: sql`now()` })
     .where(and(eq(tenderDocuments.id, id), eq(tenderDocuments.accountId, actor.accountId),
-      eq(tenderDocuments.type, 'DECLARACAO'), isNull(tenderDocuments.supersededAt)))
+      eq(tenderDocuments.type, current.type), isNull(tenderDocuments.supersededAt)))
     .returning({ id: tenderDocuments.id });
   if (!updated) throw new RequestInputError('Esta via já foi substituída.', 409);
   return readDocumentView(deps, actor, id);

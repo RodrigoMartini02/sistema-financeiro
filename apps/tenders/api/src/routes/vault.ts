@@ -6,7 +6,8 @@ import { userRateLimiter } from '../middleware/userRateLimiter';
 import { validate } from '../middleware/validation';
 import { readDocumentUpload } from '../services/documentUpload';
 import { readDocumentChanges, readNewDocumentInput, readPersonChanges, readPersonInput } from '../services/vaultInput';
-import { createDocument, deleteDocument, documentLink, isProposalDocumentReferenceError, listDocuments, recordDeclarationSignature, updateDocument, type VaultActor, type VaultDeps } from '../services/vaultDocuments';
+import { createDocument, deleteDocument, documentLink, isProposalDocumentReferenceError, listDocuments, listTechnicalEvidence,
+  recordDeclarationSignature, setTechnicalEvidence, updateDocument, type VaultActor, type VaultDeps } from '../services/vaultDocuments';
 import { createPerson, deletePerson, listPeople, updatePerson } from '../services/vaultPeople';
 import { RequestInputError, readRecord } from '../utils/requestInput';
 import type { TendersApiDeps } from './deps';
@@ -48,11 +49,25 @@ export function vaultRoutes(deps: TendersApiDeps): Router {
     '/documents',
     tenderRoute('Tender vault documents list failed:', 'Não foi possível carregar os documentos agora.', async (req, res) => {
       const actor = actorOf(req);
-      const [documents, [account]] = await Promise.all([
+      const [documents, [account], evidence] = await Promise.all([
         listDocuments(vaultDeps(), actor),
         deps.db.select({ document: accounts.document }).from(accounts).where(eq(accounts.id, actor.accountId)).limit(1),
+        listTechnicalEvidence(deps.db, actor.accountId),
       ]);
-      res.json({ success: true, data: { ...documents, companyCnpj: account?.document ?? null } });
+      const visible = new Set(documents.items.map(({ id }) => id));
+      const technicalEvidence = evidence.filter(({ certificateId, contractId }) => visible.has(certificateId) && visible.has(contractId));
+      res.json({ success: true, data: { ...documents, technicalEvidence, companyCnpj: account?.document ?? null } });
+    }),
+  );
+
+  router.put(
+    '/documents/:id/contracts/:contractId',
+    [idParam('id'), idParam('contractId'), validate],
+    tenderRoute('Tender technical evidence update failed:', 'Não foi possível atualizar o vínculo do contrato.', async (req, res) => {
+      const { linked } = readRecord(req.body, 'Pedido inválido');
+      if (typeof linked !== 'boolean') throw new RequestInputError('Informe se o contrato deve ficar vinculado.');
+      await setTechnicalEvidence(deps.db, actorOf(req), Number(req.params['id']), Number(req.params['contractId']), linked);
+      res.json({ success: true, data: { linked } });
     }),
   );
 

@@ -12,14 +12,16 @@ import { createMemoryStorage } from '../objectStorageTestSupport';
 import { RequestInputError } from '../utils/requestInput';
 import { addAccountMember, requesterOf, testCpf, type TestAccount } from './apiTestSupport';
 import { DOCUMENT_LINK_TTL_SECONDS, type DocumentUpload } from './documentUpload';
-import { getProposalDraft, readProposalDraftInput, saveProposalDraft } from './proposalDrafts';
+import { createProposalAdaptation, getProposalDraft, readProposalDraftInput, saveProposalDraft } from './proposalDrafts';
 import {
   MAX_DOCUMENTS_PER_ACCOUNT,
   createDocument,
   deleteDocument,
   documentLink,
   listDocuments,
+  listTechnicalEvidence,
   recordDeclarationSignature,
+  setTechnicalEvidence,
   updateDocument,
   type VaultActor,
   type VaultDeps,
@@ -134,6 +136,80 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
       assert.equal((await rejectedWith(recordDeclarationSignature(context, actor, original.id, false))).status, 409);
     });
   });
+
+  test('declarações tipificadas têm validade própria e a troca de uma via preserva sua assinatura anterior', () => withRollback(async (tx) => {
+    const actor = actorOf(await createTestAccount(tx, 'declaracoes-independentes'));
+    const context = deps(tx, createMemoryStorage().storage);
+    const joint = await createDocument(context, actor, newDocument('DECLARACAO_CONJUNTA', { validUntil: inDays(10) }), PDF);
+    const exemption = await createDocument(context, actor, newDocument('DECLARACAO_ISENCAO', { validUntil: inDays(20) }), PDF);
+    const signed = await recordDeclarationSignature(context, actor, joint.id, true);
+    const replacement = await updateDocument(context, actor, joint.id, { validUntil: inDays(30) }, PNG);
+    const files = (await listDocuments(context, actor)).items;
+    assert.ok(signed.signatureConfirmedAt);
+    assert.equal(files.find(({ id }) => id === joint.id)?.signatureConfirmedAt, signed.signatureConfirmedAt);
+    assert.equal(files.find(({ id }) => id === exemption.id)?.validUntil, inDays(20));
+    assert.equal(replacement.validUntil, inDays(30));
+    assert.equal(replacement.signatureConfirmedAt, null);
+  }));
+
+  test('atestados mantêm seus contratos ao trocar uma via e o vínculo não cruza contas', () => withRollback(async (tx) => {
+    const actor = actorOf(await createTestAccount(tx, 'atestado-contrato'));
+    const other = actorOf(await createTestAccount(tx, 'atestado-outra'));
+    const context = deps(tx, createMemoryStorage().storage);
+    const first = await createDocument(context, actor, newDocument('ATESTADO_CAPACIDADE'), PDF);
+    const second = await createDocument(context, actor, newDocument('ATESTADO_CAPACIDADE'), PDF);
+    const contract = await createDocument(context, actor, newDocument('CONTRATO_ATESTADO'), PDF);
+    const anotherContract = await createDocument(context, actor, newDocument('CONTRATO_ATESTADO'), PDF);
+    const foreignContract = await createDocument(context, other, newDocument('CONTRATO_ATESTADO'), PDF);
+    await assert.rejects(setTechnicalEvidence(tx, actor, first.id, foreignContract.id, true), { status: 404 });
+    await assert.rejects(setTechnicalEvidence(tx, actor, first.id, second.id, true), { status: 400 });
+    await setTechnicalEvidence(tx, actor, first.id, contract.id, true);
+    await setTechnicalEvidence(tx, actor, second.id, anotherContract.id, true);
+    const noticeId = await insertTestNotice(tx);
+    await tx.insert(tenderTrackings).values({ accountId: actor.accountId, noticeId, status: 'PARTICIPAR' });
+    const originalId = randomUUID();
+    await saveProposalDraft(tx, actor.accountId, originalId, readProposalDraftInput({
+      title: 'Proposta com atestado', revision: 0, items: [], noticeId,
+      selectedDocuments: [{ id: first.id, version: first.version }],
+    }));
+    const replacement = await updateDocument(context, actor, first.id, {}, PNG);
+    assert.notEqual(replacement.id, first.id);
+    assert.deepEqual(await listTechnicalEvidence(tx, actor.accountId), [
+      { certificateId: first.id, contractId: contract.id },
+      { certificateId: second.id, contractId: anotherContract.id },
+      { certificateId: replacement.id, contractId: contract.id },
+    ]);
+    const adaptation = await createProposalAdaptation(tx, actor.accountId, originalId, 1, 'TITULAR');
+    assert.deepEqual(adaptation.selectedDocuments.map(({ id }) => id), [first.id]);
+    await setTechnicalEvidence(tx, actor, replacement.id, contract.id, false);
+    assert.deepEqual(await listTechnicalEvidence(tx, actor.accountId), [
+      { certificateId: first.id, contractId: contract.id }, { certificateId: second.id, contractId: anotherContract.id },
+    ]);
+    assert.ok((await documentLink(context, actor, contract.id)).url);
+  }));
+
+  test('identificação societária só pode ser enviada, aberta ou selecionada pelo titular', () => withRollback(async (tx) => {
+    const account = await createTestAccount(tx, 'identificacao-societaria');
+    const actor = actorOf(account);
+    const collaborator = actorOf(account, 'COLABORADOR');
+    const context = deps(tx, createMemoryStorage().storage);
+    const identity = await createDocument(context, actor, newDocument('CPF_SOCIO'), PDF);
+    await assert.rejects(createDocument(context, collaborator, newDocument('CPF_SOCIO'), PDF), { status: 403 });
+    await assert.rejects(documentLink(context, collaborator, identity.id), { status: 404 });
+    assert.deepEqual((await listDocuments(context, collaborator)).items, []);
+    const noticeId = await insertTestNotice(tx);
+    await tx.insert(tenderTrackings).values({ accountId: actor.accountId, noticeId, status: 'PARTICIPAR' });
+    const id = randomUUID();
+    const input = readProposalDraftInput({
+      title: 'Proposta', revision: 0, items: [], noticeId,
+      requirements: [{ type: 'CPF_SOCIO', maxAgeDays: null }], selectedDocuments: [{ id: identity.id, version: identity.version }],
+    });
+    await assert.rejects(saveProposalDraft(tx, actor.accountId, id, input, 'COLABORADOR'), { status: 404 });
+    await saveProposalDraft(tx, actor.accountId, id, input, 'TITULAR');
+    const proposal = await getProposalDraft(tx, actor.accountId, id, 'COLABORADOR');
+    assert.deepEqual(proposal.selectedDocuments, []);
+    assert.deepEqual(proposal.requirements, []);
+  }));
 
   test('guardar documento da empresa: o arquivo vai ao R2 com a chave da conta, a linha guarda a chave e a resposta não a mostra', async () => {
     await withRollback(async (tx) => {

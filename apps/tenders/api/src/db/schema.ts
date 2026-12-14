@@ -19,6 +19,7 @@ import {
   unique,
   primaryKey,
   foreignKey,
+  check,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { accounts, users } from './identity';
@@ -434,8 +435,34 @@ export const tenderDocuments = tendersSchema.table(
     }).onDelete('cascade'),
     accountTypeIdx: index('ix_documento_conta_tipo').on(table.accountId, table.type, table.personId),
     accountDocumentKey: unique('documento_conta_id_key').on(table.accountId, table.id),
+    declarationSignature: check('documento_estado_declaracao',
+      sql`${table.signatureConfirmedAt} is null or ${table.type} = 'DECLARACAO' or left(${table.type}, 11) = 'DECLARACAO_'`),
     validityIdx: index('ix_documento_validade').on(table.validUntil).where(sql`valido_ate IS NOT NULL`),
     personIdx: index('ix_documento_pessoa').on(table.personId, table.accountId).where(sql`pessoa_id IS NOT NULL`),
+  }),
+);
+
+export const tenderTechnicalEvidence = tendersSchema.table(
+  'documento_atestado_contrato',
+  {
+    accountId: integer('conta_id').notNull(),
+    certificateId: bigint('atestado_id', { mode: 'number' }).notNull(),
+    contractId: bigint('contrato_id', { mode: 'number' }).notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.accountId, table.certificateId, table.contractId] }),
+    certificateFk: foreignKey({
+      name: 'documento_atestado_contrato_atestado_fkey',
+      columns: [table.accountId, table.certificateId],
+      foreignColumns: [tenderDocuments.accountId, tenderDocuments.id],
+    }).onDelete('cascade'),
+    contractFk: foreignKey({
+      name: 'documento_atestado_contrato_contrato_fkey',
+      columns: [table.accountId, table.contractId],
+      foreignColumns: [tenderDocuments.accountId, tenderDocuments.id],
+    }).onDelete('cascade'),
+    contractIdx: index('ix_documento_atestado_contrato_contrato').on(table.accountId, table.contractId),
+    differentDocuments: check('documento_atestado_contrato_distintos', sql`${table.certificateId} <> ${table.contractId}`),
   }),
 );
 
@@ -616,6 +643,7 @@ export const tenderProposalDrafts = tendersSchema.table(
   {
     accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
     id: uuid('id').notNull(),
+    originalId: uuid('proposta_original_id'),
     title: varchar('nome', { length: 120 }).notNull(),
     noticeId: bigint('edital_id', { mode: 'number' }).references(() => tenderNotices.id, { onDelete: 'set null' }),
     referenceDate: date('data_conferencia', { mode: 'string' }),
@@ -628,6 +656,13 @@ export const tenderProposalDrafts = tendersSchema.table(
     pk: primaryKey({ columns: [table.accountId, table.id] }),
     accountUpdatedIdx: index('ix_proposta_rascunho_conta_atualizado').on(table.accountId, table.updatedAt.desc(), table.id),
     accountNoticeIdx: index('ix_proposta_rascunho_conta_edital').on(table.accountId, table.noticeId),
+    originalFk: foreignKey({
+      name: 'proposta_rascunho_original_fkey',
+      columns: [table.accountId, table.originalId],
+      foreignColumns: [table.accountId, table.id],
+    }).onDelete('cascade'),
+    adaptationKey: unique('proposta_rascunho_original_key').on(table.accountId, table.originalId),
+    differentVersions: check('proposta_rascunho_original_distinta', sql`${table.originalId} <> ${table.id}`),
   }),
 );
 

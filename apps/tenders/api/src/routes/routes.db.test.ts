@@ -1277,7 +1277,12 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
 
           // As listas do cofre vão em /domains.
           const domains = await call<DomainLists>('GET', '/api/tenders/domains', { as: owner });
-          assert.equal(domains.body.data.documentTypes.length, 16);
+          const catalog = domains.body.data.documentTypes;
+          assert.equal(new Set(catalog.map(({ id }) => id)).size, catalog.length);
+          assert.ok(catalog.every(({ id }) => id.length <= 30));
+          assert.equal(catalog.find(({ id }) => id === 'CPF_SOCIO')?.holderOnly, true);
+          assert.equal(catalog.find(({ id }) => id === 'CPF_PROCURADOR')?.owner, 'PESSOA');
+          assert.equal(catalog.find(({ id }) => id === 'DECLARACAO_CONJUNTA')?.category, 'Declarações');
           assert.equal(domains.body.data.personRoles.length, 5);
           assert.equal(domains.body.data.documentTypes.find((type) => type.id === 'CERTIDAO_FGTS')?.defaultValidityDays, 30);
           assert.deepEqual(domains.body.data.personRoles[0], { id: 'SOCIO', name: 'Sócio' });

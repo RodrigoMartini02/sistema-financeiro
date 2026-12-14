@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { param } from 'express-validator';
 import { tenderAccessOf } from '../middleware/tenderAccess';
 import { validate } from '../middleware/validation';
-import { getProposalDraft, listProposalDrafts, readProposalDraftInput, saveProposalDraft } from '../services/proposalDrafts';
+import { createProposalAdaptation, getProposalDraft, listProposalDrafts, readProposalDraftInput, saveProposalDraft } from '../services/proposalDrafts';
+import { RequestInputError, readRecord } from '../utils/requestInput';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 
@@ -16,6 +17,15 @@ export function proposalDraftRoutes(deps: TendersApiDeps): Router {
   router.get('/:id', validateId, tenderRoute('Tender proposal read failed:', 'Não foi possível abrir a proposta.', async (req, res) => {
     const access = tenderAccessOf(req);
     const data = await getProposalDraft(deps.db, access.account.id, String(req.params['id']), access.role);
+    res.json({ success: true, data });
+  }));
+  router.post('/:id/adaptation', validateId, tenderRoute('Tender proposal adaptation failed:', 'Não foi possível criar a readequada.', async (req, res) => {
+    const access = tenderAccessOf(req);
+    const { revision } = readRecord(req.body, 'Pedido inválido');
+    if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1) {
+      throw new RequestInputError('Salve a proposta original antes de criar uma readequada.');
+    }
+    const data = await createProposalAdaptation(deps.db, access.account.id, String(req.params['id']), revision, access.role);
     res.json({ success: true, data });
   }));
   router.put('/:id', validateId, tenderRoute('Tender proposal save failed:', 'Não foi possível salvar a proposta.', async (req, res) => {

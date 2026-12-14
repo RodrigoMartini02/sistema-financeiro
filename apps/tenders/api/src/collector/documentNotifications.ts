@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { tenderDocuments, tenderEnabledAccounts, tenderNotifications, tenderPeople, tenderUsersWithAccess } from '../db/schema';
-import { DOCUMENT_TYPES, findDocumentType, type DocumentTypeId, type TenderNotificationType, type TenderRole } from '../domains';
+import { DOCUMENT_TYPES, findDocumentType, isDeclarationType, isPrivateDocumentType, type DocumentTypeId, type TenderNotificationType, type TenderRole } from '../domains';
 import { documentRecencyOrder } from '../services/documentRecency';
 import { DOCUMENT_WARNING_DAYS, calendarDaysBetween, expiryNoticeType } from '../services/documentStatus';
 import type { TendersDb } from './database';
@@ -64,10 +64,11 @@ export function documentNoticeContent(
   const usesDescriptionAsName = entry?.descriptionRequired === true && document.description !== null;
   const name = usesDescriptionAsName ? (document.description as string) : (entry?.name ?? 'Documento');
   const owner = document.personName === null ? '' : ` de ${document.personName}`;
+  const companyLink = isDeclarationType(document.type) ? '/documentacao?aba=declaracoes' : COMPANY_DOCUMENTS_LINK;
   return {
     title: document.review ? `Revisar ${name}${owner} até ${formatDay(document.validUntil)}` : `${name}${owner} vence em ${formatDay(document.validUntil)}`,
     message: usesDescriptionAsName ? null : document.description,
-    link: document.personId === null ? COMPANY_DOCUMENTS_LINK : PEOPLE_DOCUMENTS_LINK,
+    link: document.personId === null ? companyLink : PEOPLE_DOCUMENTS_LINK,
   };
 }
 
@@ -151,7 +152,8 @@ export async function notifyExpiringDocuments(db: TendersDb, today: string): Pro
     }
     const content = documentNoticeContent(document);
     // Documento de pessoa: só o titular. Documento da empresa: o titular e os colaboradores com acesso.
-    const recipients = (usersByAccount.get(document.accountId) ?? []).filter((user) => document.personId === null || user.role === 'TITULAR');
+    const recipients = (usersByAccount.get(document.accountId) ?? [])
+      .filter((user) => user.role === 'TITULAR' || (document.personId === null && !isPrivateDocumentType(document.type)));
     return recipients.map((user) => ({
       accountId: document.accountId,
       userId: user.userId,

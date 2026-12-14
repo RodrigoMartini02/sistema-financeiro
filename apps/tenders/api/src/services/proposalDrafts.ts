@@ -1,16 +1,19 @@
+import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { TendersDb } from '../collector/database';
 import { tenderDocuments as documents, tenderNotices as notices, tenderProposalDocuments as selections,
   tenderProposalDrafts as drafts, tenderProposalItems as items, tenderTrackings as trackings } from '../db/schema';
-import { findDocumentType, type TenderRole } from '../domains';
+import { findDocumentType, isPrivateDocumentType, type TenderRole } from '../domains';
 import { RequestInputError } from '../utils/requestInput';
 import { toBrasiliaIso } from './dates';
 import { MAX_PROPOSAL_ITEMS, priceProposalLine, type ProposalLine } from './proposalPricing';
 import { readDocumentDate } from './vaultInput';
+import { sharedDocumentCondition } from './vaultDocuments';
 
 const draftFields = { id: drafts.id, title: drafts.title, revision: drafts.revision, updatedAt: drafts.updatedAt, noticeId: drafts.noticeId };
+const adaptedDraft = alias(drafts, 'adaptation');
 const itemFields = {
   number: items.number, description: items.description, unit: items.unit, quantity: items.quantity,
   unitPrice: items.unitPrice, discount: items.discount, total: items.total, basis: items.basis,
@@ -69,8 +72,10 @@ export function readProposalDraftInput(body: unknown) {
 }
 
 export async function listProposalDrafts(db: TendersDb, accountId: number) {
-  return db.select(draftFields).from(drafts).where(eq(drafts.accountId, accountId))
-    .orderBy(desc(drafts.updatedAt), asc(drafts.id));
+  return db.select({ ...draftFields, adaptationId: adaptedDraft.id }).from(drafts)
+    .leftJoin(adaptedDraft, and(eq(adaptedDraft.accountId, drafts.accountId), eq(adaptedDraft.originalId, drafts.id)))
+    .where(and(eq(drafts.accountId, accountId), isNull(drafts.originalId)))
+    .orderBy(desc(sql`greatest(${drafts.updatedAt}, ${adaptedDraft.updatedAt})`), asc(drafts.id));
 }
 
 const proposalDocumentFields = {
@@ -84,27 +89,57 @@ async function readDraft(db: TendersDb, accountId: number, id: string, role: Ten
   const draft = alias(drafts, 'draft');
   const [head] = await db.select({
     id: draft.id, title: draft.title, revision: draft.revision, updatedAt: draft.updatedAt, noticeId: draft.noticeId,
-    referenceDate: draft.referenceDate, noticeDeadline: draft.noticeDeadline,
+    referenceDate: draft.referenceDate, noticeDeadline: draft.noticeDeadline, originalId: draft.originalId, adaptationId: adaptedDraft.id,
     requirements: draft.requirements, currentDeadline: notices.proposalClosesAt,
   }).from(draft).leftJoin(notices, eq(draft.noticeId, notices.id))
+    .leftJoin(adaptedDraft, and(eq(adaptedDraft.accountId, draft.accountId), eq(adaptedDraft.originalId, draft.id)))
     .where(and(eq(draft.accountId, accountId), eq(draft.id, id))).for('share', { of: draft });
   if (!head) throw new RequestInputError('Proposta não encontrada.', 404);
   const [lines, selectedDocuments] = await Promise.all([
     db.select(itemFields).from(items).where(and(eq(items.accountId, accountId), eq(items.draftId, id))).orderBy(asc(items.position)),
     db.select(proposalDocumentFields).from(selections)
       .innerJoin(documents, and(eq(documents.id, selections.documentId), eq(documents.accountId, selections.accountId)))
-      .where(and(eq(selections.accountId, accountId), eq(selections.draftId, id), role === 'TITULAR' ? undefined : isNull(documents.personId)))
+      .where(and(eq(selections.accountId, accountId), eq(selections.draftId, id), role === 'TITULAR' ? undefined : sharedDocumentCondition()))
       .orderBy(asc(documents.id)),
   ]);
   return {
     ...head, noticeDeadline: toBrasiliaIso(head.noticeDeadline), currentDeadline: toBrasiliaIso(head.currentDeadline),
-    requirements: role === 'TITULAR' ? head.requirements : head.requirements.filter(({ type }) => findDocumentType(type)?.owner !== 'PESSOA'),
+    requirements: role === 'TITULAR' ? head.requirements : head.requirements.filter(({ type }) => !isPrivateDocumentType(type)),
     items: lines, selectedDocuments: selectedDocuments.map(({ updatedAt, ...row }) => ({ ...row, version: updatedAt })),
   };
 }
 
 export function getProposalDraft(db: TendersDb, accountId: number, id: string, role: TenderRole = 'TITULAR') {
   return db.transaction((tx) => readDraft(tx, accountId, id, role));
+}
+
+export function createProposalAdaptation(db: TendersDb, accountId: number, id: string, revision: number, role: TenderRole) {
+  return db.transaction(async (tx) => {
+    const [source] = await tx.select({ originalId: drafts.originalId, revision: drafts.revision })
+      .from(drafts).where(and(eq(drafts.accountId, accountId), eq(drafts.id, id))).for('update');
+    if (!source) throw new RequestInputError('Proposta não encontrada.', 404);
+    if (source.originalId) throw new RequestInputError('Abra a proposta original para criar uma readequação.', 409);
+    const [existing] = await tx.select({ id: drafts.id }).from(drafts)
+      .where(and(eq(drafts.accountId, accountId), eq(drafts.originalId, id)));
+    if (existing) return readDraft(tx, accountId, existing.id, role);
+    if (source.revision !== revision) {
+      throw new RequestInputError('A proposta foi atualizada. Reabra a proposta original para criar a readequada.', 409);
+    }
+
+    const original = await readDraft(tx, accountId, id, role);
+    const adaptationId = randomUUID();
+    await tx.insert(drafts).values({
+      accountId, id: adaptationId, originalId: id, title: original.title, noticeId: original.noticeId,
+      requirements: original.requirements, referenceDate: original.referenceDate, noticeDeadline: original.noticeDeadline,
+    });
+    if (original.items.length) {
+      await tx.insert(items).values(original.items.map((line, position) => ({ ...line, accountId, draftId: adaptationId, position })));
+    }
+    if (original.selectedDocuments.length) {
+      await tx.insert(selections).values(original.selectedDocuments.map(({ id: documentId }) => ({ accountId, draftId: adaptationId, documentId })));
+    }
+    return readDraft(tx, accountId, adaptationId, role);
+  });
 }
 
 async function replaceSelections(
@@ -114,7 +149,7 @@ async function replaceSelections(
   const existing = await db.select({ id: selections.documentId }).from(selections)
     .innerJoin(documents, and(eq(documents.id, selections.documentId), eq(documents.accountId, selections.accountId)))
     .where(and(eq(selections.accountId, accountId), eq(selections.draftId, draftId),
-      role === 'TITULAR' ? undefined : isNull(documents.personId)));
+      role === 'TITULAR' ? undefined : sharedDocumentCondition()));
   const saved = new Set(existing.map(({ id }) => id));
   const wanted = new Set(picks.map(({ id }) => id));
   const additions = picks.filter(({ id }) => !saved.has(id));
@@ -123,7 +158,7 @@ async function replaceSelections(
       id: documents.id, updatedAt: documents.updatedAt, supersededAt: documents.supersededAt,
     }).from(documents)
       .where(and(eq(documents.accountId, accountId), inArray(documents.id, additions.map(({ id }) => id)),
-        role === 'TITULAR' ? undefined : isNull(documents.personId)))
+        role === 'TITULAR' ? undefined : sharedDocumentCondition()))
       .orderBy(asc(documents.id)).for('update');
     const byId = new Map(rows.map((row) => [row.id, row]));
     if (rows.length !== additions.length) throw new RequestInputError('Documento não encontrado.', 404);
@@ -174,8 +209,8 @@ export async function saveProposalDraft(
       noticeDeadline = input.noticeDeadline;
     }
     const requirements = input.requirements && role !== 'TITULAR' ? [
-      ...input.requirements.filter(({ type }) => findDocumentType(type)?.owner !== 'PESSOA'),
-      ...(existing?.requirements ?? []).filter(({ type }) => findDocumentType(type)?.owner === 'PESSOA'),
+      ...input.requirements.filter(({ type }) => !isPrivateDocumentType(type)),
+      ...(existing?.requirements ?? []).filter(({ type }) => isPrivateDocumentType(type)),
     ] : input.requirements;
     const changes = { title: input.title, referenceDate: input.referenceDate, noticeDeadline, requirements };
     const [draft] = input.revision === 0
