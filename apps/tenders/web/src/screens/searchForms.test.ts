@@ -31,6 +31,13 @@ test('Editais e Contratos exibem as etiquetas explícitas e abrem sem aplicar pa
     const initial = render(path);
     assert.equal([...initial.matchAll(/type="search"/g)].length, 1, path);
     assert.match(initial, /type="submit"[^>]*>Buscar<\/button>/);
+    const label = path === '/buscar' ? 'editais' : 'contratos';
+    const resultsArea = initial.indexOf(`aria-label="Rolagem de ${label}"`);
+    const search = initial.indexOf('type="search"');
+    const filters = initial.indexOf('>Filtros</button>');
+    assert.ok(search >= 0 && resultsArea > search, path);
+    assert.ok(filters >= 0 && resultsArea > filters, path);
+    assert.ok(initial.indexOf('aria-label="Paginação"') > resultsArea, path);
     assert.match(initial, /Palavras salvas/);
     assert.doesNotMatch(initial, /aria-label="Remover |meu ramo/i);
     const explicit = render(`${path}?termo=gest%C3%A3o+escolar&modo=ou`);

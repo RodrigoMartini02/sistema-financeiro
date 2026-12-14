@@ -10,7 +10,7 @@ import { ScreenBoundary } from '../components/ScreenBoundary';
 import { ContractFiltersPanel } from '../components/ContractFiltersPanel';
 import { FilterChips, QuickFilterChips } from '../components/FilterChips';
 import { DetailDrawer } from '../components/DetailDrawer';
-import { ListView } from '../components/ListView';
+import { ListScrollArea, ListView } from '../components/ListView';
 import { ListPagination } from '../components/ListPagination';
 import { PageHeader } from '../components/PageHeader';
 import { TenderSearchForm } from '../components/TenderSearchForm';
@@ -115,6 +115,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   });
   const items = data?.items ?? [];
   const sortOptions = CONTRACT_SORTS.filter((sort) => sort !== 'relevance' || hasSearchText(state));
+  const resultKey = `${searchQuery}:${page}:${perPage}`;
 
   const detailLinkFor = (key: string) => {
     const next = new URLSearchParams(params);
@@ -174,7 +175,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     const cards = <ContractCardList items={items} todayIso={todayIso} detailLinkFor={detailLinkFor}
       detailLinkState={CONTRACT_DRAWER_STATE} />;
     content = supplierCnpj ? (
-      <ListView screen="concorrente-contratos" label="Contratos" items={items} getKey={contractListKey}
+      <ListView screen="concorrente-contratos" label="Contratos" items={items} getKey={contractListKey} scrollRows resetKey={resultKey}
         rowAction={{ label: (contract) => sentenceText(contract.contractObject), run: (contract) => navigate(detailLinkFor(contract.pncpControlNumber), { state: CONTRACT_DRAWER_STATE }) }}
         columns={[
           { key: 'object', label: 'Objeto', render: (contract) => <span className="line-clamp-2">{sentenceText(contract.contractObject)}</span> },
@@ -191,58 +192,59 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   const pagination = (
     <ListPagination page={page} perPage={perPage} hasNext={hasNext} pending={dates !== null && (results.isPending || waitingForPage)}
       onChange={(paging) => {
-        if (!supplierCnpj) {
-          resultsHeader.current?.focus({ preventScroll: true });
-          resultsHeader.current?.scrollIntoView({ block: 'start' });
-        }
+        if (!supplierCnpj) resultsHeader.current?.focus({ preventScroll: true });
         changePaging(paging);
       }} />
   );
 
   return (
-    <section className="flex flex-col">
-      {!supplierCnpj && <PageHeader title="Contratos" subtitle="Consulte vigências e monitore os contratos de interesse." />}
-      <TenderSearchForm
-        key={JSON.stringify([account, supplierCnpj, state.q, state.terms, state.termsMode, state.savedSearchId])}
-        label="Buscar contratos por palavras-chave ou abrir um CNPJ"
-        order={{
-          value: sortOptions.includes(state.sort) ? state.sort : defaultContractSort(state.vigency),
-          options: sortOptions.map((value) => ({ value, label: CONTRACT_SORT_LABELS[value] })),
-          onChange: (sort) => applyState({ ...state, sort }),
-        }}
-        applied={legacyKeywords ? { q: '', terms: legacyKeywords, termsMode: state.termsMode } : state}
-        onSearch={(search) => applyState(withContractFilters(state, { ...search, savedSearchId: null }))}
-      />
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="shrink-0">
+        {!supplierCnpj && <PageHeader title="Contratos" subtitle="Consulte vigências e monitore os contratos de interesse." />}
+        <TenderSearchForm
+          key={JSON.stringify([account, supplierCnpj, state.q, state.terms, state.termsMode, state.savedSearchId])}
+          label="Buscar contratos por palavras-chave ou abrir um CNPJ"
+          order={{
+            value: sortOptions.includes(state.sort) ? state.sort : defaultContractSort(state.vigency),
+            options: sortOptions.map((value) => ({ value, label: CONTRACT_SORT_LABELS[value] })),
+            onChange: (sort) => applyState({ ...state, sort }),
+          }}
+          applied={legacyKeywords ? { q: '', terms: legacyKeywords, termsMode: state.termsMode } : state}
+          onSearch={(search) => applyState(withContractFilters(state, { ...search, savedSearchId: null }))}
+        />
 
-      <div className="mt-2 flex justify-end lg:hidden">
-        <Button type="button" variant="secondary" size="sm" onClick={() => setFiltersOpen(true)}
-          icon={<SlidersHorizontal size={15} aria-hidden="true" />}>
-          Filtros{chips.length > 0 ? ` (${chips.length})` : ''}
-        </Button>
+        <div className="mt-2 flex justify-end lg:hidden">
+          <Button type="button" variant="secondary" size="sm" onClick={() => setFiltersOpen(true)}
+            icon={<SlidersHorizontal size={15} aria-hidden="true" />}>
+            Filtros{chips.length > 0 ? ` (${chips.length})` : ''}
+          </Button>
+        </div>
       </div>
 
-      <div className="mt-5 flex flex-1 items-start gap-6">
+      <div className="mt-5 flex min-h-0 flex-1 items-start gap-6">
         <ResponsiveSearchFilters open={filtersOpen} onClose={closeFilters} action="Ver os contratos">
           {filtersPanel}
         </ResponsiveSearchFilters>
 
-        <div className="flex min-w-0 flex-1 flex-col gap-3 self-stretch">
-          {state.vigency === 'vigentes' && <QuickFilterChips label="Prazo de vencimento"
-            choices={EXPIRY_SHORTCUT_DAYS.map((days) => {
-              const range = expiryWithinDays(days, todayIso);
-              return { id: days, label: `${days} dias`, active: state.expiryFrom === range.expiryFrom && state.expiryTo === range.expiryTo };
-            })}
-            onChange={(days) => {
-              const range = expiryWithinDays(days, todayIso);
-              applyState(withContractFilters(state, range.expiryFrom === state.expiryFrom && range.expiryTo === state.expiryTo
-                ? { expiryFrom: null, expiryTo: null } : range));
-            }} />}
-          <FilterChips chips={chips.map((chip) =>
-            chip.key === 'favoritesOnly' ? { ...chip, label: 'Monitorados' } : chip)}
-            onRemove={applyState} onClearAll={() => applyState(clearAllContractFilters(state))} />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 self-stretch">
+          {(state.vigency === 'vigentes' || chips.length > 0) && <div className="scrollbar-thin grid max-h-28 shrink-0 gap-3 overflow-y-auto">
+            {state.vigency === 'vigentes' && <QuickFilterChips label="Prazo de vencimento"
+              choices={EXPIRY_SHORTCUT_DAYS.map((days) => {
+                const range = expiryWithinDays(days, todayIso);
+                return { id: days, label: `${days} dias`, active: state.expiryFrom === range.expiryFrom && state.expiryTo === range.expiryTo };
+              })}
+              onChange={(days) => {
+                const range = expiryWithinDays(days, todayIso);
+                applyState(withContractFilters(state, range.expiryFrom === state.expiryFrom && range.expiryTo === state.expiryTo
+                  ? { expiryFrom: null, expiryTo: null } : range));
+              }} />}
+            <FilterChips chips={chips.map((chip) =>
+              chip.key === 'favoritesOnly' ? { ...chip, label: 'Monitorados' } : chip)}
+              onRemove={applyState} onClearAll={() => applyState(clearAllContractFilters(state))} />
+          </div>}
 
           <div ref={resultsHeader} tabIndex={supplierCnpj ? undefined : -1}
-            className="flex scroll-mt-20 flex-wrap items-center justify-between gap-2">
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
               Contratos
               {results.isFetching && !results.isPending && <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />}
@@ -254,9 +256,9 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
               ? 'O acervo está sendo preparado. Exibindo a última consulta.'
               : 'Exibindo a última consulta. A atualização falhou.'}
             onRetry={() => void results.refetch()} retrying={results.isFetching} />}
-          {supplierCnpj && pagination}
-          {content}
-          {!supplierCnpj && pagination}
+          {supplierCnpj && <div className="shrink-0">{pagination}</div>}
+          {supplierCnpj && items.length > 0 ? content : <ListScrollArea label="Contratos" resetKey={resultKey}>{content}</ListScrollArea>}
+          {!supplierCnpj && <div className="shrink-0">{pagination}</div>}
         </div>
       </div>
 

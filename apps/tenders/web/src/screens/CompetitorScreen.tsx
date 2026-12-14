@@ -50,8 +50,8 @@ export function CompetitorScreen() {
   const totals = profile.data?.supplier?.contracts;
   const nickname = monitored.data?.items.find((item) => item.cnpj === cnpj)?.nickname;
   return (
-    <section className="min-w-0">
-      <Link to="/concorrentes" className="mb-3 inline-block text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">← Concorrentes</Link>
+    <section className={`min-w-0${active === 'contratos' ? ' flex min-h-0 flex-1 flex-col [&>[role=tablist]]:shrink-0' : ''}`}>
+      <Link to="/concorrentes" className="mb-3 inline-block shrink-0 self-start text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">← Concorrentes</Link>
       <PageHeader title={nickname || profile.data?.name || 'Concorrente'} subtitle={`CNPJ ${formatCnpj(cnpj)}`} action={<CompetitorButton cnpj={cnpj} />} />
       <Tabs tabs={tabs} active={active} onChange={(tab) => {
         const next = new URLSearchParams(params);
@@ -59,7 +59,7 @@ export function CompetitorScreen() {
         next.delete('contrato');
         setParams(next, { replace: true });
       }} label="Perfil do concorrente" idPrefix="competitor" />
-      <TabPanel idPrefix="competitor" tabId={active}>
+      <TabPanel idPrefix="competitor" tabId={active} className={active === 'contratos' ? 'flex min-h-0 flex-1 flex-col' : undefined}>
         {active === 'contratos' && <ContractsScreen supplierCnpj={cnpj} />}
         {active === 'orgaos' && <CnpjPartners cnpj={cnpj} role="fornecedor" />}
         {active === 'resumo' && <div className="grid gap-4">

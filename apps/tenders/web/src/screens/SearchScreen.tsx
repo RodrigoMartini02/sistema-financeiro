@@ -6,6 +6,7 @@ import { Button } from '@ui/components/button';
 import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
 import { Drawer } from '@ui/components/drawer';
 import { ListPagination } from '../components/ListPagination';
+import { ListScrollArea } from '../components/ListView';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState } from '@ui/components/EmptyState';
 import { getLocalTodayIso } from '@ui/utils/date';
@@ -192,37 +193,41 @@ export function SearchScreen() {
   }
 
   return (
-    <section className="flex flex-col">
-      <PageHeader title="Editais" subtitle={newInMySearches ? 'Editais novos nas suas buscas salvas.' : 'Encontre oportunidades e acompanhe as etapas em Meus editais.'}
-        action={newInMySearches ? <Link to={`/buscar?sphere=${sphere}`} className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver todos os editais</Link> : undefined} />
-      <TenderSearchForm
-        key={JSON.stringify([account, state.q, state.terms, state.termsMode, state.savedSearchId, newInMySearches])}
-        label="Buscar editais por palavras-chave ou abrir um CNPJ"
-        order={{
-          value: sortOptions.includes(state.sort) ? state.sort : state.openOnly ? 'closingAsc' : 'publishedDesc',
-          options: sortOptions.map((value) => ({ value, label: NOTICE_SORT_LABELS[value] })),
-          onChange: (sort) => applyState({ ...state, sort }),
-        }}
-        applied={state}
-        onSearch={(search) => applyState(withFilters(state, { ...search, savedSearchId: null }))}
-      />
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="shrink-0">
+        <PageHeader title="Editais" subtitle={newInMySearches ? 'Editais novos nas suas buscas salvas.' : 'Encontre oportunidades e acompanhe as etapas em Meus editais.'}
+          action={newInMySearches ? <Link to={`/buscar?sphere=${sphere}`} className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver todos os editais</Link> : undefined} />
+        <TenderSearchForm
+          key={JSON.stringify([account, state.q, state.terms, state.termsMode, state.savedSearchId, newInMySearches])}
+          label="Buscar editais por palavras-chave ou abrir um CNPJ"
+          order={{
+            value: sortOptions.includes(state.sort) ? state.sort : state.openOnly ? 'closingAsc' : 'publishedDesc',
+            options: sortOptions.map((value) => ({ value, label: NOTICE_SORT_LABELS[value] })),
+            onChange: (sort) => applyState({ ...state, sort }),
+          }}
+          applied={state}
+          onSearch={(search) => applyState(withFilters(state, { ...search, savedSearchId: null }))}
+        />
 
-      <div className="mt-2 flex justify-end lg:hidden">
-        <Button type="button" variant="secondary" size="sm" onClick={() => setFiltersOpen(true)}
-          icon={<SlidersHorizontal size={15} aria-hidden="true" />}>
-          Filtros{chips.length > 0 ? ` (${chips.length})` : ''}
-        </Button>
+        <div className="mt-2 flex justify-end lg:hidden">
+          <Button type="button" variant="secondary" size="sm" onClick={() => setFiltersOpen(true)}
+            icon={<SlidersHorizontal size={15} aria-hidden="true" />}>
+            Filtros{chips.length > 0 ? ` (${chips.length})` : ''}
+          </Button>
+        </div>
       </div>
 
-      <div className="mt-5 flex flex-1 items-start gap-6">
+      <div className="mt-5 flex min-h-0 flex-1 items-start gap-6">
         <ResponsiveSearchFilters open={filtersOpen} onClose={closeFilters} action="Ver os editais">
           {filtersPanel}
         </ResponsiveSearchFilters>
 
-        <div className="flex min-w-0 flex-1 flex-col gap-3 self-stretch">
-          <FilterChips chips={chips} onRemove={applyState} onClearAll={() => applyState(clearAllFilters(state))} />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 self-stretch">
+          {chips.length > 0 && <div className="scrollbar-thin max-h-24 shrink-0 overflow-y-auto">
+            <FilterChips chips={chips} onRemove={applyState} onClearAll={() => applyState(clearAllFilters(state))} />
+          </div>}
 
-          <div ref={resultsHeader} tabIndex={-1} className="flex scroll-mt-20 flex-wrap items-center justify-between gap-2">
+          <div ref={resultsHeader} tabIndex={-1} className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
               Editais
               {results.isFetching && !results.isPending && (
@@ -231,31 +236,34 @@ export function SearchScreen() {
             </p>
           </div>
 
-          {minimumFilterApplied && (
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-              <Clock size={14} className="shrink-0" aria-hidden="true" />
-              <span>
-                Prazo mínimo de {MIN_DAYS_TO_CLOSE} dias. A lista inclui editais que encerram a partir de {formatIsoDate(minimumClosingDate(todayIso)).slice(0, 5)}.
-              </span>
-              <button
-                type="button"
-                onClick={() => applyState(withFilters(state, { includeClosingSoon: true }))}
-                className="tenders-control-chip rounded font-semibold underline underline-offset-2 hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600"
-              >
-                Incluir prazos mais curtos
-              </button>
-            </p>
-          )}
+          <ListScrollArea label="Editais" resetKey={`${apiQuery}:${page}:${perPage}`} className="flex flex-col gap-3">
+            {minimumFilterApplied && (
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                <Clock size={14} className="shrink-0" aria-hidden="true" />
+                <span>
+                  Prazo mínimo de {MIN_DAYS_TO_CLOSE} dias. A lista inclui editais que encerram a partir de {formatIsoDate(minimumClosingDate(todayIso)).slice(0, 5)}.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => applyState(withFilters(state, { includeClosingSoon: true }))}
+                  className="tenders-control-chip rounded font-semibold underline underline-offset-2 hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600"
+                >
+                  Incluir prazos mais curtos
+                </button>
+              </p>
+            )}
 
-          {showingLastResult && <RetainedListNotice message="Exibindo a última consulta. A atualização falhou."
-            onRetry={() => void results.refetch()} retrying={results.isFetching} />}
-          {content}
-          <ListPagination page={page} perPage={perPage} hasNext={hasNext} pending={results.isPending || waitingForPage}
-            onChange={(paging) => {
-              resultsHeader.current?.focus({ preventScroll: true });
-              resultsHeader.current?.scrollIntoView({ block: 'start' });
-              changePaging(paging);
-            }} />
+            {showingLastResult && <RetainedListNotice message="Exibindo a última consulta. A atualização falhou."
+              onRetry={() => void results.refetch()} retrying={results.isFetching} />}
+            {content}
+          </ListScrollArea>
+          <div className="shrink-0">
+            <ListPagination page={page} perPage={perPage} hasNext={hasNext} pending={results.isPending || waitingForPage}
+              onChange={(paging) => {
+                resultsHeader.current?.focus({ preventScroll: true });
+                changePaging(paging);
+              }} />
+          </div>
         </div>
       </div>
 

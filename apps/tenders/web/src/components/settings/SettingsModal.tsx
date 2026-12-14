@@ -90,7 +90,8 @@ export function SettingsModal({ open, items, activeItem, accountId, onSelect, on
           ))}
         </nav>
 
-        <div ref={setScrollElement} className="scrollbar-thin min-w-0 flex-1 overflow-y-auto">
+        <div ref={setScrollElement} className={`min-h-0 min-w-0 flex-1 ${current?.id === 'contas'
+          ? 'flex flex-col overflow-hidden' : 'scrollbar-thin overflow-y-auto'}`}>
           {current?.id === 'perfil' && <CompanyProfileSection />}
           {current?.id === 'usuarios' && <UsersSection key={accountId} accountId={accountId} />}
           {current?.id === 'assinatura' && <BillingPanel accountId={accountId} />}

@@ -152,14 +152,6 @@
   font-size: var(--control-font-chip);
 }
 
-.tenders-search-filters {
-  position: sticky;
-  top: 5rem;
-  max-height: calc(100dvh - 6rem);
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-
 .tenders-date-range {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
 }

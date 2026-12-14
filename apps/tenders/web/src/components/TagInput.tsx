@@ -109,7 +109,7 @@ export function TagInput({
           'tenders-tag-field flex min-h-8 flex-wrap items-center gap-1 rounded-[10px] border bg-white px-1.5 py-1 transition',
           'focus-within:border-[#0891b2] focus-within:ring-[3px] focus-within:ring-[rgba(8,145,178,0.12)]',
           'dark:bg-slate-700 dark:focus-within:border-brand-400',
-          search ? 'tenders-primary-search gap-x-2 px-3' : '',
+          search ? 'tenders-primary-search scrollbar-thin max-h-24 gap-x-2 overflow-y-auto px-3' : '',
           invalid || error ? 'border-red-400' : 'border-[#d8e0e8] dark:border-slate-600',
           disabled ? 'cursor-not-allowed opacity-50' : '',
         ].join(' ')}

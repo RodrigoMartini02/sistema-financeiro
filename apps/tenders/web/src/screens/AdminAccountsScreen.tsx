@@ -4,6 +4,7 @@ import { Building2, Search } from 'lucide-react';
 import { useConfirm } from '@ui/context/ConfirmContext';
 import { EmptyState } from '@ui/components/EmptyState';
 import { Input, ToggleRow } from '@ui/components/form';
+import { ListScrollArea } from '../components/ListView';
 import { LoadError, LoadingBlock } from '../components/LoadStates';
 import { useTenderAccess } from '../hooks/useTenderAccess';
 import { fetchAdminAccounts, setAccountCourtesy } from '../services/adminAccountsService';
@@ -111,8 +112,8 @@ export function AdminAccountsScreen() {
   }
 
   return (
-    <section>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-600 dark:text-slate-300">
           {accounts.data
             ? `${courtesyCount} com cortesia e ${subscriptionCount} pela assinatura, de ${list.length} contas ativas. Ligado = cortesia: sem cobrança e sem limite de usuários.`
@@ -133,7 +134,7 @@ export function AdminAccountsScreen() {
           {toggle.error.message}
         </p>
       )}
-      {content}
+      <ListScrollArea label="Contas habilitadas" resetKey={searchText}>{content}</ListScrollArea>
     </section>
   );
 }

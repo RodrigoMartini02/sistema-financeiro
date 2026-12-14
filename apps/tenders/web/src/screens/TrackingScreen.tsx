@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } fro
 import { LoadError, LoadingBlock, RetainedListNotice, useFirstContentMark } from '../components/LoadStates';
 import { TrackingBoard } from '../components/TrackingBoard';
 import { Drawer } from '@ui/components/drawer';
-import { ListView } from '../components/ListView';
+import { ListScrollArea, ListView } from '../components/ListView';
 import { NoticeDetailView } from '../components/NoticeDetailView';
 import { PageHeader } from '../components/PageHeader';
 import { TrackAction } from '../components/TrackAction';
@@ -61,6 +61,7 @@ export function TrackingScreen() {
     status, tracking.data?.find((column) => column.status === status)?.total ?? null,
   ])) as Record<TrackingStatus, number | null>;
   const allNotices = TRACKING_STATUSES.flatMap((status) => columns[status]);
+  const resultKey = `${accountKey}:${sphere}:${byDeadline}`;
   const board = <TrackingBoard columns={columns} totals={totals} movingIds={movingIds} onMove={move}
     detailLink={detailLink} detailState={detailState} empty={allNotices.length === 0} />;
 
@@ -77,9 +78,10 @@ export function TrackingScreen() {
       />
     );
   } else if (allNotices.length === 0) {
-    content = board;
+    content = <ListScrollArea label={TRACKING_PAGE_TITLE} resetKey={resultKey}>{board}</ListScrollArea>;
   } else {
     content = <ListView screen="pipeline" cardLabel="Kanban" label={TRACKING_PAGE_TITLE} items={allNotices} getKey={(notice) => notice.id}
+      scrollRows resetKey={resultKey}
       rowAction={{ label: (notice) => sentenceText(notice.procurementObject), run: (notice) => navigate(detailLink(notice.id), { state: detailState }) }}
       columns={[
         { key: 'object', label: 'Edital', render: (notice: NoticeListItem) => <span>{sentenceText(notice.procurementObject)}</span> },
@@ -92,7 +94,7 @@ export function TrackingScreen() {
   }
 
   return (
-    <section className="grid min-w-0 grid-cols-1 gap-4">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
       <PageHeader title={TRACKING_PAGE_TITLE} subtitle={byDeadline ? 'Editais com prazo nos próximos 7 dias.' : 'Organize os editais acompanhados e a próxima etapa da equipe.'}
         action={byDeadline && <Link to="/acompanhamento" className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver todos os prazos</Link>} />
       {moveError && (

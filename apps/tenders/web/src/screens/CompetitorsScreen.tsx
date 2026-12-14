@@ -5,7 +5,7 @@ import { Button } from '@ui/components/button';
 import { Drawer } from '@ui/components/drawer';
 import { EmptyState } from '@ui/components/EmptyState';
 import { useConfirm } from '@ui/context/ConfirmContext';
-import { CompactTable } from '../components/ListView';
+import { CompactTable, ListScrollArea } from '../components/ListView';
 import { CompetitorFormDialog, type CompetitorFormTarget } from '../components/CompetitorFormDialog';
 import { ContractCardList } from '../components/ContractCardList';
 import { ListPagination } from '../components/ListPagination';
@@ -87,33 +87,37 @@ function CompetitorContracts({ competitor, summary, sphere }: {
     ['Valor vigente', formatMoneyValue(summary?.activeValue ?? null)],
   ];
   return (
-    <div className="grid gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+      <div className="flex shrink-0 flex-wrap items-start justify-between gap-3">
         <div><h2 className="text-lg font-medium">{competitorTitle(competitor, summary)}</h2><p>{formatCnpj(competitor.cnpj)}</p></div>
         <CompetitorContractSearch term={term} onSearch={search} />
       </div>
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <dl className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-4">
         {metrics.map(([label, value]) => <div key={label} className="rounded-lg border border-slate-200 p-2 dark:border-slate-700">
           <dt className="text-xs">{label}</dt><dd className="font-semibold tabular-nums">{value}</dd>
         </div>)}
       </dl>
-      <section aria-label="Contratos da empresa" className="grid gap-3">
-        {showingLastResult && <RetainedListNotice message="Exibindo a última consulta. A atualização falhou."
-          onRetry={retry} retrying={result.isFetching} />}
-        {data ? (
-          <>
-            {data.items.length ? <ContractCardList items={data.items} todayIso={getBrasiliaTodayIso()} detailLinkFor={contractPath} />
+      <section aria-label="Contratos da empresa" className="flex min-h-0 flex-1 flex-col gap-3">
+        <ListScrollArea label="Contratos da empresa" resetKey={`${query}:${page}:${perPage}`} className="flex flex-col gap-3">
+          {showingLastResult && <RetainedListNotice message="Exibindo a última consulta. A atualização falhou."
+            onRetry={retry} retrying={result.isFetching} />}
+          {data ? (
+            data.items.length ? <ContractCardList items={data.items} todayIso={getBrasiliaTodayIso()} detailLinkFor={contractPath} />
               : <p className="text-sm text-slate-600 dark:text-slate-300">
                 {page > 1 ? 'Esta página está vazia.' : term
                   ? 'Nenhum contrato corresponde à busca.'
                   : 'Nenhum contrato encontrado para esta empresa na esfera selecionada.'}
-              </p>}
-            {(data.items.length > 0 || page > 1) && <ListPagination page={page} perPage={perPage} hasNext={hasNext}
-              pending={waitingForPage} onChange={(paging) => changePaging(paging, { replace: true, state })} />}
-          </>
-        ) : result.isPending ? <LoadingBlock label="Carregando contratos…" /> : isContractStoreUpdating(result.error) ? (
-          <ContractsUpdating message={result.error?.message} onRetry={retry} retrying={result.isFetching} />
-        ) : <LoadError message={result.error?.message ?? 'Não foi possível buscar os contratos.'} onRetry={retry} retrying={result.isFetching} />}
+              </p>
+          ) : result.isPending ? <LoadingBlock label="Carregando contratos…" /> : isContractStoreUpdating(result.error) ? (
+            <ContractsUpdating message={result.error?.message} onRetry={retry} retrying={result.isFetching} />
+          ) : <LoadError message={result.error?.message ?? 'Não foi possível buscar os contratos.'} onRetry={retry} retrying={result.isFetching} />}
+        </ListScrollArea>
+        {data && (data.items.length > 0 || page > 1) && (
+          <div className="shrink-0">
+            <ListPagination page={page} perPage={perPage} hasNext={hasNext} pending={waitingForPage}
+              onChange={(paging) => changePaging(paging, { replace: true, state })} />
+          </div>
+        )}
       </section>
     </div>
   );
@@ -165,7 +169,7 @@ export function CompetitorsScreen() {
   const selected = rows.find(({ cnpj }) => cnpj === current);
 
   return (
-    <section className="min-w-0">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col">
       <PageHeader title="Concorrentes" subtitle={list.data ? competitorLimitText(items.length, limit) + ' acompanhados nesta conta.' : 'Acompanhe fornecedores e oportunidades de vencimento.'} action={items.length ? add : undefined} />
       {list.isPending && <LoadingBlock label="Carregando concorrentes…" />}
       {list.isError && <LoadError message={list.error.message} onRetry={() => void list.refetch()} retrying={list.isFetching} />}
@@ -174,7 +178,7 @@ export function CompetitorsScreen() {
       {rows.length > 0 && <>
         {summaries.isPending && <p role="status" className="mb-2 text-xs text-slate-600 dark:text-slate-300">Carregando indicadores…</p>}
         {summaries.isError && <LoadError message={summaries.error.message} onRetry={() => void summaries.refetch()} retrying={summaries.isFetching} />}
-        <CompactTable items={rows} label="Concorrentes acompanhados" getKey={(item) => item.cnpj}
+        <CompactTable scrollRows items={rows} label="Concorrentes acompanhados" getKey={(item) => item.cnpj}
           rowAction={{ label: (item) => `Ver contratos de ${competitorTitle(item, byCnpj.get(item.cnpj))}`, run: openCompetitor }} columns={[
           { key: 'name', label: 'Nome / apelido', ...sortColumn('name'), render: (item) => <span className="font-semibold">{competitorTitle(item, byCnpj.get(item.cnpj))}</span> },
           { key: 'cnpj', label: 'CNPJ', render: (item) => <span className="whitespace-nowrap">{formatCnpj(item.cnpj)}</span> },
@@ -205,7 +209,7 @@ export function CompetitorsScreen() {
           </details> },
         ]} />
       </>}
-      <Drawer open={Boolean(selected)} title="Concorrente"
+      <Drawer open={Boolean(selected)} title="Concorrente" scrollBody={false}
         onClose={() => {
           if (location.state?.competitorDrawer) {
             navigate(-1);

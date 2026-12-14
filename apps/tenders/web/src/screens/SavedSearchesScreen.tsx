@@ -7,6 +7,7 @@ import { Button } from '@ui/components/button';
 import { EmptyState } from '@ui/components/EmptyState';
 import { ContractSearchCard } from '../components/ContractSearchCard';
 import { ContractSearchFormDialog, type ContractSearchFormTarget } from '../components/ContractSearchFormDialog';
+import { ListScrollArea } from '../components/ListView';
 import { LoadError, LoadingBlock } from '../components/LoadStates';
 import { SavedSearchCard } from '../components/SavedSearchCard';
 import { SavedSearchFormDialog, type SavedSearchFormTarget } from '../components/SavedSearchFormDialog';
@@ -37,7 +38,7 @@ interface ListHeaderProps {
 function ListHeader({ description, canCreate, onCreate, error }: ListHeaderProps) {
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-600 dark:text-slate-300">{description}</p>
         <Button type="button" size="sm" onClick={onCreate} disabled={!canCreate} icon={<Plus size={15} aria-hidden="true" />}>
           Nova busca
@@ -127,7 +128,7 @@ function NoticeSavedSearches() {
         onCreate={openCreate}
         error={remove.error ?? duplicate.error}
       />
-      {content}
+      <ListScrollArea label="Buscas de editais">{content}</ListScrollArea>
       <SavedSearchFormDialog target={formTarget} onClose={closeForm} />
     </>
   );
@@ -208,7 +209,7 @@ function ContractSavedSearches() {
         onCreate={openCreate}
         error={remove.error ?? duplicate.error}
       />
-      {content}
+      <ListScrollArea label="Buscas de contratos">{content}</ListScrollArea>
       <ContractSearchFormDialog target={formTarget} onClose={closeForm} />
     </>
   );
@@ -220,9 +221,9 @@ export function SavedSearchesScreen() {
   const idPrefix = useId();
   const tab = listTabOf(params);
   return (
-    <section>
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col [&>[role=tablist]]:shrink-0">
       <Tabs tabs={LIST_TABS} active={tab} onChange={(next: ListTab) => setParams(listTabParams(next))} label="Tipo de busca salva" idPrefix={idPrefix} />
-      <TabPanel idPrefix={idPrefix} tabId={tab}>
+      <TabPanel idPrefix={idPrefix} tabId={tab} className="flex min-h-0 flex-1 flex-col">
         {tab === 'editais' ? <NoticeSavedSearches /> : <ContractSavedSearches />}
       </TabPanel>
     </section>

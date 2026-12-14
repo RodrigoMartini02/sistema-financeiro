@@ -194,7 +194,7 @@ export function TenderSearchForm<Value extends string>({ label, applied, onSearc
           <SearchOrderControl {...order} />
         </div>
       </div>
-      <div role="group" aria-label="Palavras salvas" className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+      <div role="group" aria-label="Palavras salvas" className="scrollbar-thin mt-2 flex max-h-20 flex-wrap items-center gap-2 overflow-y-auto px-0.5 text-xs">
         {saved.isPending && <p role="status">Carregando palavras salvas…</p>}
         {saved.isError && <button type="button" className="text-red-700 underline dark:text-red-300" onClick={() => void saved.refetch()}>Tentar carregar palavras salvas novamente</button>}
         {saved.data && savedTerms.length === 0 && <p className="text-slate-500 dark:text-slate-400">Nenhuma palavra salva.</p>}
