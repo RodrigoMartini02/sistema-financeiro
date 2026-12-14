@@ -28,7 +28,7 @@ import {
 } from '../utils/vault';
 
 export type DocumentFormTarget =
-  | { mode: 'create'; owner: DocumentOwner; personId?: number; type?: string; declaration?: boolean }
+  | { mode: 'create'; owner: DocumentOwner; personId?: number; type?: string; declaration?: boolean; file?: File }
   | { mode: 'edit'; document: VaultDocument };
 
 interface DocumentFormDialogProps {
@@ -47,7 +47,8 @@ export function DocumentFormDialog({ target, types, people, storageAvailable, co
   const declaration = target?.mode === 'edit'
     ? isDeclarationType(target.document.type)
     : target?.declaration;
-  const title = declaration
+  const attachmentType = target?.mode === 'create' && target.file && findDocumentTypeInfo(types, target.type ?? '');
+  const title = attachmentType ? 'Anexar ' + attachmentType.name : declaration
     ? (editing ? 'Editar declaração' : 'Adicionar declaração')
     : !target ? '' : editing ? 'Editar documento' : target.owner === 'PESSOA' ? 'Guardar documento da pessoa' : 'Guardar documento da empresa';
   return (
@@ -55,14 +56,14 @@ export function DocumentFormDialog({ target, types, people, storageAvailable, co
       portal
       open={target !== null}
       title={title}
-      description={editing ? undefined : 'O arquivo fica guardado com segurança e abre por um link de vida curta.'}
+      description={editing || attachmentType ? undefined : 'O arquivo fica guardado com segurança e abre por um link de vida curta.'}
       onClose={onClose}
       size="card"
     >
       {target && (
         <DocumentForm
           // O formulário nasce de novo a cada abertura e a cada documento: o estado dos campos não vaza de um para outro.
-          key={target.mode === 'edit' ? target.document.id : `new-${target.owner}-${target.personId ?? ''}-${Boolean(target.declaration)}`}
+          key={target.mode === 'edit' ? target.document.id : `new-${target.owner}-${target.personId ?? ''}-${target.type ?? ''}-${Boolean(target.declaration)}`}
           target={target}
           types={types}
           people={people}
@@ -91,7 +92,7 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
   const owner: DocumentOwner = target.mode === 'edit' ? (findDocumentTypeInfo(types, target.document.type)?.owner ?? 'EMPRESA') : target.owner;
   const fileInput = useRef<HTMLInputElement>(null);
   const [values, setValues] = useState<DocumentFormValues>(() => initialValues(target));
-  const [file, setFile] = useState<File | null>(null);
+  const [file, setFile] = useState<File | null>(() => target.mode === 'create' ? target.file ?? null : null);
   const [errors, setErrors] = useState<DocumentFormErrors>({});
   const [reading, setReading] = useState(false);
   const [certificateDates, setCertificateDates] = useState<CertificateDates | null>(null);
@@ -102,6 +103,7 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
   const saving = reading || create.isPending || update.isPending;
   const submitError = (create.error ?? update.error)?.message ?? null;
   const fixedPerson = target.mode === 'create' && target.personId !== undefined;
+  const fixedType = target.mode === 'create' && Boolean(target.type && target.file);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -210,7 +212,7 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
         <InfoBanner variant="warn">O envio de arquivos está indisponível agora. Tente de novo mais tarde.</InfoBanner>
       )}
 
-      <Field label="Tipo de documento" required error={errors.type}>
+      {!fixedType && <Field label="Tipo de documento" required error={errors.type}>
         {mode === 'edit' ? (
           <Input aria-label="Tipo de documento" value={type?.name ?? values.type} readOnly disabled />
         ) : (
@@ -223,7 +225,7 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
             ))}
           </Select>
         )}
-      </Field>
+      </Field>}
 
       {owner === 'PESSOA' && mode === 'create' && (
         <Field

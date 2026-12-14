@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Download, Plus } from 'lucide-react';
+import { useRef, useState, type ChangeEvent } from 'react';
+import { Download, Paperclip, Plus } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
 import { Input, Select } from '@ui/components/form';
@@ -12,13 +12,21 @@ import type { VaultDocument } from '../types';
 import { isDeclarationType } from '../../../api/src/domains';
 import { formatIsoDate, formatIsoDateTime } from '../utils/dates';
 import {
-  DOCUMENT_STATUS_LABELS, DOCUMENT_STATUS_TONES, buildDocumentEntries,
+  DOCUMENT_FILE_ACCEPT, DOCUMENT_STATUS_LABELS, DOCUMENT_STATUS_TONES, buildDocumentEntries,
   companyDocuments, documentExpiryText, documentTitle, fileSizeText, findDocumentTypeInfo,
+  validateDocumentFile,
 } from '../utils/vault';
 import { DocumentFormDialog, type DocumentFormTarget } from './DocumentFormDialog';
 import { CompactTable } from './ListView';
 import { LoadError, LoadingBlock } from './LoadStates';
 import { Pill, type PillTone } from './Pill';
+
+interface DocumentationRow {
+  type: string;
+  title: string;
+  category: string;
+  document?: VaultDocument;
+}
 
 function standing(document: VaultDocument, declarations: boolean): { label: string; tone: PillTone } {
   if (document.supersededAt) return { label: 'Via anterior', tone: 'muted' };
@@ -93,6 +101,9 @@ export function DocumentationFilesTab({ declarations = false, isTitular }: { dec
   const [status, setStatus] = useState('');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [form, setForm] = useState<DocumentFormTarget | null>(null);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const attachmentInput = useRef<HTMLInputElement>(null);
+  const attachmentType = useRef<string | null>(null);
   const allTypes = lists.data?.documentTypes;
   const types = allTypes?.filter((type) => type.owner === 'EMPRESA' && (isTitular || !type.holderOnly)
     && isDeclarationType(type.id) === declarations);
@@ -114,19 +125,53 @@ export function DocumentationFilesTab({ declarations = false, isTitular }: { dec
       ? title + ' · ' + (document.description || document.fileName)
       : title;
   };
-  const categoryOf = (document: VaultDocument) => findDocumentTypeInfo(types, document.type)?.category ?? 'Outros documentos';
   const query = normalizeSearchText(search);
-  const categories = [...new Set([...(types ?? []).map((type) => type.category ?? 'Outros documentos'),
-    ...entries.map(({ document }) => categoryOf(document))])].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  const visible = entries.filter(({ document }) =>
-    (!category || categoryOf(document) === category) && (!declarations || !status || standing(document, true).label === status) &&
-    normalizeSearchText([titleOf(document), categoryOf(document), document.fileName, document.description].filter(Boolean).join(' ')).includes(query),
+  const withAttachment = new Set(entries.filter(({ document }) => document.current && !document.supersededAt)
+    .map(({ document }) => document.type));
+  const typeOrder = new Map((types ?? []).map(({ id }, index) => [id, index]));
+  const orderOf = (type: string) => typeOrder.get(type) ?? Number.MAX_SAFE_INTEGER;
+  const rows: DocumentationRow[] = entries.map(({ document }) => ({
+    type: document.type, title: titleOf(document), document,
+    category: findDocumentTypeInfo(types, document.type)?.category ?? 'Outros documentos',
+  }));
+  for (const type of types ?? []) {
+    if (type.legacy || type.descriptionRequired || withAttachment.has(type.id)) continue;
+    rows.push({ type: type.id, title: type.name, category: type.category ?? 'Outros documentos' });
+  }
+  rows.sort((a, b) => orderOf(a.type) - orderOf(b.type));
+  const categories = [...new Set(rows.map((row) => row.category))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const visible = rows.filter((row) =>
+    (!category || row.category === category) &&
+    (!declarations || !status || (row.document && standing(row.document, true).label === status)) &&
+    normalizeSearchText([row.title, row.category, row.document?.fileName, row.document?.description].filter(Boolean).join(' ')).includes(query),
   );
+  const visibleFiles = visible.filter((row) => row.document).length;
   const label = declarations ? 'Declarações' : 'Documentos de habilitação';
   const openForm = (target: DocumentFormTarget) => {
     setSelectedId(null);
     setForm(target);
   };
+
+  function chooseAttachment(type: string) {
+    if (!storageAvailable || !attachmentInput.current) return;
+    setAttachmentError(null);
+    attachmentType.current = type;
+    attachmentInput.current.value = '';
+    attachmentInput.current.click();
+  }
+
+  function attachFile(event: ChangeEvent<HTMLInputElement>) {
+    const type = attachmentType.current;
+    attachmentType.current = null;
+    const file = event.currentTarget.files?.[0];
+    if (!type || !file) return;
+    const error = validateDocumentFile(file);
+    if (error) {
+      setAttachmentError(error);
+      return;
+    }
+    openForm({ mode: 'create', owner: 'EMPRESA', type, declaration: declarations, file });
+  }
 
   async function removeFile(document: VaultDocument) {
     if (!await confirm({
@@ -138,6 +183,7 @@ export function DocumentationFilesTab({ declarations = false, isTitular }: { dec
 
   return (
     <section className="grid min-w-0 gap-3" aria-label={label}>
+      <input type="file" ref={attachmentInput} accept={DOCUMENT_FILE_ACCEPT} hidden onChange={attachFile} />
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-48 flex-1">
           <Input type="search" aria-label={declarations ? 'Buscar declaração' : 'Buscar documento'} placeholder={declarations ? 'Buscar declaração' : 'Buscar documento'}
@@ -159,36 +205,54 @@ export function DocumentationFilesTab({ declarations = false, isTitular }: { dec
       {lists.isError && <LoadError title="Não foi possível carregar os tipos de documento" message={lists.error.message}
         onRetry={() => void lists.refetch()} retrying={lists.isFetching} />}
       {documents.data && !storageAvailable && <InfoBanner variant="warn">O envio e a abertura de arquivos estão indisponíveis agora.</InfoBanner>}
+      {attachmentError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{attachmentError}</p>}
       {opener.error && !selected && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{opener.error.message}</p>}
-      {documents.isPending ? <LoadingBlock label={'Carregando ' + label.toLowerCase() + '…'} /> : documents.isError && !documents.data ? (
+      {documents.isPending || (lists.isPending && rows.length === 0) ? <LoadingBlock label={'Carregando ' + label.toLowerCase() + '…'} /> : documents.isError && !documents.data ? (
         <LoadError message={documents.error.message} onRetry={() => void documents.refetch()} retrying={documents.isFetching} />
       ) : visible.length === 0 ? (
         <p role="status" className="rounded-xl border border-slate-200 px-4 py-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-          {entries.length ? 'Nenhum arquivo para os filtros selecionados.' : declarations ? 'Nenhuma declaração anexada.' : 'Nenhum documento de habilitação guardado.'}
+          {rows.length ? 'Nenhum resultado para os filtros selecionados.' : 'Nenhum tipo de documento disponível.'}
         </p>
       ) : (
-        <CompactTable label={label} items={visible.map(({ document }) => document)} getKey={(document) => document.id}
-          rowAction={{ label: titleOf, run: (document) => { signature.reset(); remove.reset(); setSelectedId(document.id); } }}
+        <CompactTable label={label} items={visible} getKey={(row) => row.document?.id ?? row.type}
+          rowAction={{
+            enabled: (row) => Boolean(row.document) || storageAvailable,
+            label: (row) => row.document ? row.title : 'Anexar ' + row.title,
+            run: (row) => {
+              if (!row.document) {
+                chooseAttachment(row.type);
+                return;
+              }
+              signature.reset();
+              remove.reset();
+              setSelectedId(row.document.id);
+            },
+          }}
           columns={[
-            { key: 'title', label: declarations ? 'Declaração' : 'Documento', render: (document) => titleOf(document) },
-            ...(!declarations ? [{ key: 'category', label: 'Categoria', render: categoryOf }] : []),
-            { key: 'status', label: 'Situação', render: (document) => {
+            { key: 'title', label: declarations ? 'Declaração' : 'Documento', render: (row) => row.title },
+            ...(!declarations ? [{ key: 'category', label: 'Categoria', render: (row: DocumentationRow) => row.category }] : []),
+            { key: 'status', label: 'Situação', render: ({ document }) => {
+              if (!document) return <Pill tone="muted">Sem arquivo</Pill>;
               const state = standing(document, declarations);
               return <Pill tone={state.tone}>{state.label}</Pill>;
             } },
-            { key: 'validUntil', label: 'Prazo', render: (document) => document.reviewOn
-              ? 'Revisar em ' + formatIsoDate(document.reviewOn) : document.validUntil ? formatIsoDate(document.validUntil) : '—' },
+            { key: 'validUntil', label: 'Prazo', render: ({ document }) => document?.reviewOn
+              ? 'Revisar em ' + formatIsoDate(document.reviewOn) : formatIsoDate(document?.validUntil) },
             ...(declarations ? [{ key: 'signedAt', label: 'Registro de assinatura',
-              render: (document: VaultDocument) => formatIsoDateTime(document.signatureConfirmedAt) }] : []),
-            { key: 'updatedAt', label: 'Atualizado em', render: (document) => formatIsoDateTime(document.updatedAt) },
-            { key: 'file', label: 'Arquivo', render: (document) =>
+              render: ({ document }: DocumentationRow) => formatIsoDateTime(document?.signatureConfirmedAt) }] : []),
+            { key: 'updatedAt', label: 'Atualizado em', render: ({ document }) => formatIsoDateTime(document?.updatedAt) },
+            { key: 'file', label: 'Arquivo', render: ({ document, type, title }) => document ? (
               <Button type="button" variant="secondary" size="sm" disabled={!storageAvailable || opener.isOpening}
-                onClick={() => opener.open(document.id)} icon={<Download size={14} aria-hidden="true" />}>Abrir</Button> },
+                onClick={() => opener.open(document.id)} icon={<Download size={14} aria-hidden="true" />}>Abrir</Button>
+            ) : (
+              <Button type="button" variant="secondary" size="sm" aria-label={'Anexar ' + title} disabled={!storageAvailable}
+                onClick={() => chooseAttachment(type)} icon={<Paperclip size={14} aria-hidden="true" />}>Anexar</Button>
+            ) },
           ]} />
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-        <span aria-live="polite">{visible.length} de {entries.length} {declarations ? 'declarações' : 'documentos'}</span>
-      </div>
+      {entries.length > 0 && <p aria-live="polite" className="text-xs text-slate-500 dark:text-slate-400">
+        {visibleFiles} de {entries.length} {declarations ? 'declarações anexadas' : 'documentos anexados'}
+      </p>}
       {selected && <Dialog open title={titleOf(selected)} onClose={() => setSelectedId(null)} size="card">
         <div className="grid gap-4 text-sm">
           <dl className="grid gap-3 sm:grid-cols-2">

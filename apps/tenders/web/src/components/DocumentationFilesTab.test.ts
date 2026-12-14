@@ -18,16 +18,16 @@ const declaracao: VaultDocument = {
   ...atestado, id: 2, type: 'DECLARACAO_CONJUNTA', fileName: 'declaracao.pdf', validUntil: '2026-12-28',
 };
 
-function render(declarations: boolean) {
+function render(declarations: boolean, items = [atestado, declaracao], isTitular = true) {
   const client = new QueryClient();
   const previousReact = Object.getOwnPropertyDescriptor(globalThis, 'React');
   Object.defineProperty(globalThis, 'React', { configurable: true, value: React });
   const { createElement } = React;
   client.setQueryData(tendersQueryKeys.domains, { documentTypes: DOCUMENT_TYPES });
-  client.setQueryData(tendersQueryKeys.vaultDocuments, { items: [atestado, declaracao], storageAvailable: true });
+  client.setQueryData(tendersQueryKeys.vaultDocuments, { items, storageAvailable: true });
   try {
     return renderToStaticMarkup(createElement(QueryClientProvider, { client },
-      createElement(ConfirmProvider, { children: createElement(DocumentationFilesTab, { declarations, isTitular: true }) })));
+      createElement(ConfirmProvider, { children: createElement(DocumentationFilesTab, { declarations, isTitular }) })));
   } finally {
     if (previousReact) Object.defineProperty(globalThis, 'React', previousReact);
     else Reflect.deleteProperty(globalThis, 'React');
@@ -41,8 +41,10 @@ test('habilitação mantém categoria e prazo e retira os filtros por situação
   assert.match(html, /Documentos societários/);
   assert.match(html, /Adicionar documento/);
   assert.match(html, /Atestado de capacidade técnica/);
+  assert.match(html, /aria-label="Anexar Balanço Patrimonial"/);
   assert.match(html, /Sem validade/);
   assert.doesNotMatch(html, /Filtrar por situação|Continuar para declarações|Declaração Conjunta/);
+  assert.doesNotMatch(html, /aria-label="Anexar Atestado de capacidade técnica"/);
 });
 
 test('declarações mostram o tipo e o prazo junto do registro de assinatura', () => {
@@ -51,4 +53,17 @@ test('declarações mostram o tipo e o prazo junto do registro de assinatura', (
   assert.match(html, /28\/12\/2026/);
   assert.match(html, /Registro de assinatura/);
   assert.doesNotMatch(html, /Atestado de capacidade técnica/);
+});
+
+test('conta sem arquivos já pode anexar os tipos do catálogo pela grade de cada aba', () => {
+  const documents = render(false, [], false);
+  assert.match(documents, /aria-label="Anexar Cartão do CNPJ"/);
+  assert.match(documents, /aria-label="Anexar Atestado de capacidade técnica"/);
+  assert.match(documents, /Sem arquivo/);
+  assert.doesNotMatch(documents, /CPF do Sócio|Declaração Conjunta|CPF do Procurador/);
+
+  const declarations = render(true, []);
+  assert.match(declarations, /aria-label="Anexar Declaração Conjunta"/);
+  assert.match(declarations, /aria-label="Anexar Declaração de Não Emprego de Menores"/);
+  assert.equal([...declarations.matchAll(/>Sem arquivo<\/span>/g)].length, 7);
 });
