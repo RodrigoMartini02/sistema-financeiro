@@ -232,7 +232,7 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
           label="Pessoa"
           required
           error={errors.personId}
-          hint={personalWithoutPeople ? 'Cadastre a ficha em Usuários para guardar o documento.' : undefined}
+          hint={personalWithoutPeople ? 'Cadastre a ficha em Dependentes para guardar o documento.' : undefined}
         >
           <Select
             aria-label="Pessoa"

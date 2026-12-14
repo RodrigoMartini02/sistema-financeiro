@@ -9,8 +9,7 @@ import {
 } from '../../utils/settings';
 import { BillingPanel } from '../BillingPanel';
 import { CollectionPanel } from '../CollectionPanel';
-import { CompanyProfileSection } from './CompanyProfileSection';
-import { UsersSection } from './UsersSection';
+import { CompanyWorkspace } from './CompanyWorkspace';
 import { AdminAccountsScreen } from '../../screens/AdminAccountsScreen';
 import { NotificationPreferences } from './NotificationPreferences';
 
@@ -42,6 +41,8 @@ export function SettingsModal({ open, items, activeItem, accountId, onSelect, on
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
   const current = items.find((item) => item.id === activeItem) ?? items[0];
   const groups = groupSettingsItems(items);
+  const companyTab = current?.id === 'perfil' || current?.id === 'usuarios' ? current.id : null;
+  const companyEntry = items.find(({ group }) => group === 'Empresa');
 
   return (
     <Drawer open={open && current !== undefined} title="Configurações" subtitle={current?.label} onClose={onClose} variant="centered" scrollBody={false}>
@@ -54,9 +55,9 @@ export function SettingsModal({ open, items, activeItem, accountId, onSelect, on
           {groups.map(({ group, items: groupItems }) => (
             <div key={group} className="flex shrink-0 gap-1 sm:block sm:w-full">
               <span style={cfgNavGroupLabelStyle} className="hidden sm:block">{group}</span>
-              {groupItems.map((item) => {
+              {groupItems.filter((item) => group !== 'Empresa' || item === companyEntry).map((item) => {
                 const Icon = ICONS[item.id];
-                const isActive = item.id === current?.id;
+                const isActive = item.id === current?.id || (group === 'Empresa' && companyTab !== null);
                 return (
                   <button
                     key={item.id}
@@ -82,7 +83,7 @@ export function SettingsModal({ open, items, activeItem, accountId, onSelect, on
                     }}
                   >
                     <Icon size={13} style={{ flex: 'none' }} aria-hidden="true" />
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate">{group === 'Empresa' ? 'Empresa e dependentes' : item.label}</span>
                   </button>
                 );
               })}
@@ -90,10 +91,9 @@ export function SettingsModal({ open, items, activeItem, accountId, onSelect, on
           ))}
         </nav>
 
-        <div ref={setScrollElement} className={`min-h-0 min-w-0 flex-1 ${current?.id === 'contas'
+        <div ref={setScrollElement} className={`min-h-0 min-w-0 flex-1 ${companyTab !== null || current?.id === 'contas'
           ? 'flex flex-col overflow-hidden' : 'scrollbar-thin overflow-y-auto'}`}>
-          {current?.id === 'perfil' && <CompanyProfileSection />}
-          {current?.id === 'usuarios' && <UsersSection key={accountId} accountId={accountId} />}
+          {companyTab !== null && <CompanyWorkspace key={accountId} active={companyTab} items={items} accountId={accountId} onChange={onSelect} />}
           {current?.id === 'assinatura' && <BillingPanel accountId={accountId} />}
           {current?.id === 'coleta' && <CollectionPanel scrollElement={scrollElement} />}
           {current?.id === 'contas' && <AdminAccountsScreen />}

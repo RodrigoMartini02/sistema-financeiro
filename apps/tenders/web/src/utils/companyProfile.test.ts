@@ -4,13 +4,10 @@ import type { CompanyProfile } from '../types';
 import {
   buildCompanyUpdate,
   cnaeLabel,
-  companyFormKey,
   companyFormValuesFrom,
   formatCnae,
   hasCompanyChanges,
-  hasCompanyData,
   legalNatureLabel,
-  lookupConfirmation,
   lookupDateText,
   registrationStatusView,
   validateCompanyForm,
@@ -71,29 +68,6 @@ test('data da consulta: com a hora de Brasília; nunca consultou, nada', () => {
   assert.equal(lookupDateText(null), null);
 });
 
-test('já tem dados: só a razão social não conta; qualquer outro campo, a consulta ou um fato da Receita contam', () => {
-  assert.equal(hasCompanyData(company()), false);
-  assert.equal(hasCompanyData(company({ phone: '(11) 3000-0000' })), true);
-  assert.equal(hasCompanyData(company({ state: 'SP' })), true);
-  assert.equal(hasCompanyData(company({ lookedUpAt: '2026-11-10T12:00:00-03:00' })), true);
-  assert.equal(hasCompanyData(company({ registrationStatus: { code: 'ATIVA', since: null } })), true);
-  assert.equal(hasCompanyData(company({ mainCnae: { code: '6319400', description: '' } })), true);
-  assert.equal(hasCompanyData(company({ secondaryCnaes: [{ code: '6204000', description: '' }] })), true);
-  assert.equal(hasCompanyData(company({ legalNature: { code: '2062', description: null } })), true);
-  assert.equal(hasCompanyData(FILLED), true);
-});
-
-test('confirmação da consulta: mostra o CNPJ com pontuação e avisa o que acontece; só fala em descartar se há alteração não salva', () => {
-  const plain = lookupConfirmation('11222333000181', false);
-  assert.equal(plain.title, 'Buscar dados do CNPJ');
-  assert.equal(plain.confirmLabel, 'Buscar dados');
-  assert.match(plain.message, /CNPJ 11\.222\.333\/0001-81/);
-  assert.match(plain.message, /será substituído/);
-  assert.match(plain.message, /fica como está/);
-  assert.equal(plain.message.includes('descartadas'), false);
-  assert.match(lookupConfirmation('11222333000181', true).message, /ainda não salvou serão descartadas/);
-});
-
 test('formulário: o perfil vira texto dos campos (vazio onde não há dado, CEP com máscara)', () => {
   assert.deepEqual(companyFormValuesFrom(company()), {
     legalName: 'Empresa Alfa Ltda', tradeName: '', openingDate: '', size: '', legalType: '', zipCode: '', street: '', number: '',
@@ -139,12 +113,4 @@ test('corpo da edição: apagar um campo manda o texto vazio (a API limpa); a ra
     { tradeName: '', openingDate: '', size: '', legalType: '', zipCode: '', complement: '' },
   );
   assert.deepEqual(validateCompanyForm({ ...initial, legalName: '' }), { legalName: 'Informe a razão social' });
-});
-
-test('chave do formulário: muda quando os dados salvos mudam e quando há consulta nova; não muda se nada mudou', () => {
-  const key = companyFormKey(FILLED);
-  assert.equal(companyFormKey({ ...FILLED }), key);
-  assert.notEqual(companyFormKey({ ...FILLED, phone: '(11) 4000-0000' }), key, 'salvou outro telefone');
-  assert.notEqual(companyFormKey({ ...FILLED, lookedUpAt: '2026-11-11T09:30:00-03:00' }), key, 'consultou de novo, mesmo sem mudar nada');
-  assert.equal(companyFormKey({ ...FILLED, registrationStatus: { code: 'BAIXADA', since: null } }), key, 'fato da Receita não é do formulário');
 });

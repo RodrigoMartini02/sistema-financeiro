@@ -42,7 +42,7 @@ export function NoAccessScreen() {
       <Lock size={28} className="mx-auto text-slate-400" aria-hidden="true" />
       <h1 className="mt-3 text-lg font-bold text-slate-900 dark:text-slate-100">Sua conta não tem acesso a Licitações</h1>
       <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-        O titular da conta ainda não liberou o seu acesso ao módulo. Peça a ele em Configurações → Usuários.
+        O titular da conta ainda não liberou o seu acesso ao módulo. Peça a ele em Configurações → Dependentes.
       </p>
       <GateActions />
     </GateCard>

@@ -65,6 +65,7 @@ export const tendersQueryKeys = {
   notificationGroup: (id: number | null) => ['tenders', 'notifications', 'group', id] as const,
   notificationPreferences: ['tenders', 'notifications', 'preferences'] as const,
   team: ['tenders', 'team'] as const,
+  companyLogo: (accountId: number) => ['tenders', 'company-logo', accountId] as const,
   /** Perfil do titular (nome, telefone e foto): só ele o lê e o edita. */
   ownerProfile: ['tenders', 'profile'] as const,
   /** Perfil da empresa (dados cadastrais da conta): só o titular o lê e o edita. */

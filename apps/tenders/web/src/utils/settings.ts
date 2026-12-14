@@ -16,8 +16,8 @@ export interface SettingsItem {
 
 /** Cada seção e a permissão de `GET /access` que a libera (a API confere de novo em cada rota). */
 const SETTINGS_ITEMS: ReadonlyArray<SettingsItem & { permission?: keyof TendersPermissions }> = [
-  { id: 'perfil', label: 'Perfil', group: 'Empresa', permission: 'manageCompany' },
-  { id: 'usuarios', label: 'Usuários', group: 'Empresa', permission: 'manageTeam' },
+  { id: 'perfil', label: 'Dados da empresa', group: 'Empresa', permission: 'manageCompany' },
+  { id: 'usuarios', label: 'Dependentes', group: 'Empresa', permission: 'manageTeam' },
   { id: 'assinatura', label: 'Assinatura', group: 'Conta', permission: 'manageBilling' },
   { id: 'notificacoes', label: 'Notificações', group: 'Conta' },
   { id: 'contas', label: 'Contas habilitadas', group: 'Admin', permission: 'manageEnabledAccounts' },
@@ -52,7 +52,7 @@ function isSettingsItemId(value: string | null): value is SettingsItemId {
 /** A seção pedida na URL: só vale um código conhecido; sem parâmetro ou com código desconhecido, o modal fica fechado. */
 export function readSettingsRequest(search: string): SettingsItemId | null {
   const value = new URLSearchParams(search).get(SETTINGS_PARAM);
-  if (value === 'pessoas') return 'usuarios';
+  if (value === 'pessoas' || value === 'dependentes') return 'usuarios';
   return isSettingsItemId(value) ? value : null;
 }
 

@@ -66,9 +66,33 @@ export function updateCompany(changes: CompanyUpdate): Promise<CompanyChange> {
   return tendersRequest<CompanyChange>('/company', { method: 'PATCH', body: JSON.stringify(changes) });
 }
 
-/** Consulta o CNPJ da conta (sempre o dela; não leva corpo) e grava o resultado. */
-export function lookupCompany(): Promise<CompanyChange> {
-  return tendersRequest<CompanyChange>('/company/lookup', { method: 'POST' });
+export interface CompanyLogo {
+  available: boolean;
+  url: string | null;
+}
+
+export type CompanyLookupGroup = 'identity' | 'address' | 'contact';
+export interface CompanyLookupSelection {
+  revision: string;
+  groups: CompanyLookupGroup[];
+}
+
+export function previewCompany(): Promise<CompanyChange & { revision: string }> {
+  return tendersRequest<CompanyChange & { revision: string }>('/company/lookup/preview', { method: 'POST' });
+}
+
+export function lookupCompany(selection: CompanyLookupSelection): Promise<CompanyChange> {
+  return tendersRequest<CompanyChange>('/company/lookup', { method: 'POST', body: JSON.stringify(selection) });
+}
+
+export function fetchCompanyLogo(): Promise<CompanyLogo> {
+  return tendersRequest<CompanyLogo>('/company/logo');
+}
+
+export function updateCompanyLogo(image: string | null): Promise<CompanyLogo> {
+  return tendersRequest<CompanyLogo>('/company/logo', image === null ? { method: 'DELETE' } : {
+    method: 'PUT', body: JSON.stringify({ image }),
+  });
 }
 
 export function fetchCollectionStatus(): Promise<CollectionStatus> {

@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
-import { Checkbox, Field, Input } from '@ui/components/form';
-import { InfoBanner } from '@ui/components/InfoBanner';
+import { Field, Input } from '@ui/components/form';
 import { formatCpf, formatPhone } from '@ui/utils/brazilDocuments';
+import { isCompanyPartnerRole } from '../../../api/src/domains';
 import { useCreateVaultPerson, useUpdateVaultPerson } from '../hooks/useVault';
 import type { VaultPerson } from '../types';
 import {
@@ -39,8 +39,7 @@ export function PersonFormDialog({ target, roles, onClose }: PersonFormDialogPro
   return (
     <Dialog
       portal open={target !== null}
-      title={editing ? `Ficha de ${target.person.name}` : 'Cadastrar ficha de documentos'}
-      description={editing ? undefined : 'Sócios, representantes legais, procuradores e responsáveis técnicos que a empresa usa nas licitações.'}
+      title={editing ? `Editar ficha de ${target.person.name}` : target?.user ? 'Cadastrar ficha pessoal' : 'Cadastrar dependente'}
       onClose={onClose}
       size="card"
     >
@@ -54,8 +53,9 @@ function PersonForm({ target, roles, onClose }: { target: PersonFormTarget; role
   const update = useUpdateVaultPerson();
   const [values, setValues] = useState<PersonFormValues>(() => {
     if (target.mode === 'edit') return personFormFrom(target.person, formatCpf);
-    if (!target.user) return EMPTY_PERSON_FORM;
-    return { ...EMPTY_PERSON_FORM, name: target.user.name, cpf: formatCpf(target.user.cpf),
+    const defaults = { ...EMPTY_PERSON_FORM, roles: ['EQUIPE'] };
+    if (!target.user) return defaults;
+    return { ...defaults, name: target.user.name, cpf: formatCpf(target.user.cpf),
       email: target.user.email, phone: target.user.phone };
   });
   const [errors, setErrors] = useState<PersonFormErrors>({});
@@ -88,10 +88,6 @@ function PersonForm({ target, roles, onClose }: { target: PersonFormTarget; role
 
   return (
     <form className="grid gap-3.5" onSubmit={handleSubmit} noValidate>
-      <InfoBanner variant="info">
-        Guarde só dados de pessoas que a empresa pode guardar para as licitações dela. Só o titular da conta vê as pessoas e os documentos delas.
-      </InfoBanner>
-
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Nome" required error={errors.name}>
           <Input aria-label="Nome" value={values.name} onChange={(event) => setField('name', event.target.value)} maxLength={MAX_PERSON_NAME_LENGTH} data-dialog-autofocus />
@@ -140,10 +136,17 @@ function PersonForm({ target, roles, onClose }: { target: PersonFormTarget; role
 
       <Field label="Papéis na empresa" required error={errors.roles}>
         <div role="group" aria-label="Papéis na empresa" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {roles.map((role) => (
-            <Checkbox key={role.id} label={role.name} checked={values.roles.includes(role.id)} onChange={(checked) => toggleRole(role.id, checked)} />
+          {roles.filter(({ id }) => !isCompanyPartnerRole(id)).map((role) => (
+            <label key={role.id} className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 text-sm dark:border-slate-600">
+              <input type="checkbox" className="size-4 shrink-0 accent-brand-600" checked={values.roles.includes(role.id)}
+                onChange={(event) => toggleRole(role.id, event.target.checked)} />
+              {role.name}
+            </label>
           ))}
         </div>
+        {roles.some(({ id }) => isCompanyPartnerRole(id) && values.roles.includes(id)) && (
+          <p className="text-xs text-slate-500 dark:text-slate-400">A qualificação de sócio é editada no quadro societário.</p>
+        )}
       </Field>
 
       {submitError && (

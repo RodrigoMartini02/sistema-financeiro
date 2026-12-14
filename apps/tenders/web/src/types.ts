@@ -1120,7 +1120,7 @@ export interface NewVaultPerson {
 }
 
 /** Na alteração, campo ausente mantém e vazio limpa (o que pode ficar vazio). */
-export type VaultPersonChanges = Partial<NewVaultPerson>;
+export type VaultPersonChanges = Partial<NewVaultPerson> & { partnerRole?: 'SOCIO' | 'SOCIO_ADMINISTRADOR' | null };
 
 /** O link de abertura do arquivo, de vida curta, direto do R2. */
 export interface VaultDocumentLink {

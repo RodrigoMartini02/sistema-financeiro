@@ -1,10 +1,6 @@
 import { formatCep, onlyDigits } from '@ui/utils/brazilDocuments';
 import type { CnaeEntry, CompanyProfile, CompanyUpdate } from '../types';
 import { formatIsoDate, formatIsoDateTime } from './dates';
-import { formatCnpj } from './labels';
-
-// Perfil da empresa (item 1C): textos de exibição, valores do formulário, o corpo do pedido e o texto da confirmação da
-// consulta do CNPJ. Sem React, para ter teste: o formulário só liga estes passos aos campos.
 
 /** Mesma regra do servidor (services/companyInput.ts); a API confere de novo. */
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -62,40 +58,6 @@ export function registrationStatusView(status: NonNullable<CompanyProfile['regis
 /** "Dados da Receita consultados em 10/11/2026 12:00"; nunca consultou, null. */
 export function lookupDateText(lookedUpAt: string | null): string | null {
   return lookedUpAt === null ? null : `Dados da Receita consultados em ${formatIsoDateTime(lookedUpAt)}`;
-}
-
-/**
- * A empresa já tem dados além do que o cadastro pede (a razão social)? Vale para decidir se a consulta pede
- * confirmação antes de gravar por cima.
- */
-export function hasCompanyData(company: CompanyProfile): boolean {
-  const optionalTexts = [
-    company.tradeName, company.openingDate, company.size, company.legalType, company.zipCode, company.street,
-    company.number, company.complement, company.district, company.city, company.state, company.phone, company.email,
-  ];
-  return (
-    company.lookedUpAt !== null ||
-    optionalTexts.some((value) => value !== null && value !== '') ||
-    company.legalNature !== null ||
-    company.registrationStatus !== null ||
-    company.mainCnae !== null ||
-    company.secondaryCnaes.length > 0
-  );
-}
-
-/** O texto da confirmação antes de consultar o CNPJ por cima de dados que já existem. */
-export function lookupConfirmation(
-  document: string | null,
-  hasUnsavedChanges: boolean,
-): { title: string; message: string; confirmLabel: string } {
-  const unsaved = hasUnsavedChanges ? ' As alterações que você ainda não salvou serão descartadas.' : '';
-  return {
-    title: 'Buscar dados do CNPJ',
-    message:
-      `Vamos consultar o CNPJ ${formatCnpj(document)} e atualizar o perfil com o que a consulta informar. ` +
-      `O que você preencheu e a consulta também informa será substituído; o que ela não informar fica como está.${unsaved}`,
-    confirmLabel: 'Buscar dados',
-  };
 }
 
 /** Campos editáveis do formulário: tudo texto, como nos campos da tela. */
@@ -203,12 +165,4 @@ export function buildCompanyUpdate(values: CompanyFormValues, initial: CompanyFo
 
 export function hasCompanyChanges(values: CompanyFormValues, initial: CompanyFormValues): boolean {
   return Object.keys(buildCompanyUpdate(values, initial)).length > 0;
-}
-
-/**
- * Chave do formulário: muda quando os dados salvos mudam (salvar ou consultar), e o formulário recomeça dos valores
- * novos. A hora da consulta entra para que uma consulta sempre descarte o que estava digitado, como a confirmação avisa.
- */
-export function companyFormKey(company: CompanyProfile): string {
-  return JSON.stringify([companyFormValuesFrom(company), company.lookedUpAt]);
 }

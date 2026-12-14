@@ -133,13 +133,13 @@ function SanctionsContent({ overview }: { overview: SanctionOverview }) {
         <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">Só o titular da conta consulta as pessoas do cofre.</p>
       ) : (
         <div className="mt-6">
-          <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Pessoas do cofre</h2>
+          <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Consultas por pessoa</h2>
           {people.length === 0 ? (
             <EmptyState
               icon={Users}
               title="Nenhuma pessoa cadastrada ainda."
-              description="Cadastre a ficha de sócios, representantes e procuradores em Usuários para consultá-los aqui."
-              action={<Button type="button" size="sm" variant="secondary" onClick={() => settings.open('usuarios')}>Abrir Usuários</Button>}
+              description="Cadastre sócios no quadro societário e representantes em Dependentes para consultá-los aqui."
+              action={<Button type="button" size="sm" variant="secondary" onClick={() => settings.open('usuarios')}>Abrir Dependentes</Button>}
             />
           ) : (
             <ul className="grid gap-5">

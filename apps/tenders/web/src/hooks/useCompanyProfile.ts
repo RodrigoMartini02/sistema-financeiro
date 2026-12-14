@@ -1,6 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { tendersQueryKeys } from '../services/queryKeys';
-import { fetchCompany, lookupCompany, updateCompany } from '../services/settingsService';
+import {
+  fetchCompany, fetchCompanyLogo, lookupCompany, previewCompany, updateCompany, updateCompanyLogo,
+  type CompanyLogo, type CompanyLookupSelection,
+} from '../services/settingsService';
 import type { TendersApiError } from '../services/tendersApiError';
 import type { CompanyChange, CompanyUpdate } from '../types';
 
@@ -8,10 +11,11 @@ import type { CompanyChange, CompanyUpdate } from '../types';
  * Perfil da empresa (só o titular o lê). Busca de novo quando a seção abre, mas não ao voltar para a janela: o
  * formulário recomeça dos dados novos, e isso não deve acontecer no meio da digitação.
  */
-export function useCompanyProfile() {
+export function useCompanyProfile(enabled = true) {
   return useQuery<CompanyChange, TendersApiError>({
     queryKey: tendersQueryKeys.company,
     queryFn: fetchCompany,
+    enabled,
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
@@ -32,10 +36,30 @@ export function useCompanyMutations() {
     mutationFn: updateCompany,
     onSuccess: store,
   });
-  const lookup = useMutation<CompanyChange, TendersApiError, void>({
+  const lookup = useMutation<CompanyChange, TendersApiError, CompanyLookupSelection>({
     mutationFn: lookupCompany,
     onSuccess: store,
   });
 
-  return { save, lookup };
+  const preview = useMutation<CompanyChange & { revision: string }, TendersApiError>({ mutationFn: previewCompany });
+
+  return { save, preview, lookup };
+}
+
+export function useCompanyLogo(accountId: number, enabled = true) {
+  return useQuery<CompanyLogo, TendersApiError>({
+    queryKey: tendersQueryKeys.companyLogo(accountId),
+    queryFn: fetchCompanyLogo,
+    enabled,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useCompanyLogoMutation(accountId: number) {
+  const queryClient = useQueryClient();
+  return useMutation<CompanyLogo, TendersApiError, string | null>({
+    mutationFn: updateCompanyLogo,
+    onSuccess: (logo) => queryClient.setQueryData(tendersQueryKeys.companyLogo(accountId), logo),
+  });
 }

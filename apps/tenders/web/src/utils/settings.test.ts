@@ -43,7 +43,7 @@ test('Coleta e Contas habilitadas usam permissões independentes', () => {
 test('menu do modal: seções agrupadas na ordem dos grupos; grupo sem seção visível some', () => {
   assert.deepEqual(
     groupSettingsItems(visibleSettingsItems(titular)).map((entry) => [entry.group, entry.items.map((item) => item.label)]),
-    [['Empresa', ['Perfil', 'Usuários']], ['Conta', ['Assinatura', 'Notificações']]],
+    [['Empresa', ['Dados da empresa', 'Dependentes']], ['Conta', ['Assinatura', 'Notificações']]],
   );
   assert.deepEqual(groupSettingsItems(visibleSettingsItems(platformAdmin)).map((entry) => entry.group), ['Conta', 'Admin']);
   assert.deepEqual(groupSettingsItems([]), []);
@@ -52,6 +52,7 @@ test('menu do modal: seções agrupadas na ordem dos grupos; grupo sem seção v
 test('URL: o modal abre só com um código conhecido em ?config=', () => {
   assert.equal(readSettingsRequest('?config=perfil'), 'perfil');
   assert.equal(readSettingsRequest('?config=pessoas'), 'usuarios');
+  assert.equal(readSettingsRequest('?config=dependentes'), 'usuarios');
   assert.equal(readSettingsRequest('?config=usuarios'), 'usuarios');
   assert.equal(readSettingsRequest('?q=obra&config=assinatura&x=1'), 'assinatura');
   assert.equal(readSettingsRequest('?config=coleta'), 'coleta');
