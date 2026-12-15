@@ -5,6 +5,10 @@ import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { tendersQueryKeys } from '../services/queryKeys';
+import { queryWithCatalogSphere } from '../utils/catalogSphere';
+import { parseContractSearchParams } from '../utils/contractFilters';
+import { withPaging } from '../utils/infiniteList';
+import { parseSearchParams, toApiQuery } from '../utils/searchFilters';
 import { ContractsScreen } from './ContractsScreen';
 import { SearchScreen } from './SearchScreen';
 
@@ -43,5 +47,40 @@ test('Editais e Contratos exibem as etiquetas explícitas e abrem sem aplicar pa
     const explicit = render(`${path}?termo=gest%C3%A3o+escolar&modo=ou`);
     assert.match(explicit, /aria-label="Remover gestão escolar"/);
     assert.doesNotMatch(explicit, /Remover software|Remover GESTAO ESCOLAR/);
+
+    if (path === '/buscar') {
+      const params = new URLSearchParams('q=software&termo=gest%C3%A3o+tribut%C3%A1ria&modo=ou&uf=SC&municipio=4206009&modalidade=6&ano=2024');
+      const query = queryWithCatalogSphere(toApiQuery(parseSearchParams(params)), 'M');
+      for (const page of [1, 2]) {
+        const key = tendersQueryKeys.noticeList(withPaging(query, { page, perPage: 30 }));
+        client.setQueryData([...key, null, null], { items: [], page, perPage: 30, total: 0, hasNext: false });
+      }
+      client.setQueryData(tendersQueryKeys.searchCoverage('dataset=notices&municipality=4206009&year=2024&state=SC&modality=6&catalogSphere=M'), {
+        sources: [{ id: 'pncp', label: 'PNCP', url: 'https://pncp.gov.br/app/editais', status: 'partial', confirmedAt: null,
+          period: { from: '2024-01-01', to: '2024-12-31' } }],
+      });
+      const empty = render(`${path}?${params}`);
+      assert.match(empty, /Nenhum resultado no acervo para este recorte/);
+      assert.match(empty, /Portal oficial do PNCP/);
+      assert.match(empty, /Cobertura parcial/);
+      assert.match(empty, /01\/01\/2024 a 31\/12\/2024/);
+      const href = empty.match(/href="\/contratos\?([^"]+)"[^>]*>Procurar em Contratos/)?.[1];
+      assert.ok(href);
+      const contractParams = new URLSearchParams(href.replace(/&amp;/g, '&'));
+      const contract = parseContractSearchParams(contractParams);
+      assert.equal(contractParams.get('sphere'), 'M');
+      assert.deepEqual(contract.states, ['SC']);
+      assert.deepEqual(contract.municipalityCodes, ['4206009']);
+      assert.equal(contract.q, 'software');
+      assert.deepEqual(contract.terms, ['gestão tributária']);
+      assert.equal(contract.termsMode, 'OU');
+      assert.equal(contract.contractYear, null);
+
+      params.set('pagina', '2');
+      const emptyPage = render(`${path}?${params}`);
+      assert.match(emptyPage, /Esta página está vazia/);
+      assert.match(emptyPage, /Primeira página/);
+      assert.doesNotMatch(emptyPage, /Cobertura e fontes oficiais/);
+    }
   }
 });

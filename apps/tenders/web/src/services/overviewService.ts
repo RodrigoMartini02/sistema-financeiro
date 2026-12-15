@@ -18,6 +18,7 @@ export interface SearchCoverage {
     url: string;
     status: 'verified' | 'partial' | 'pending' | 'unavailable' | 'unknown';
     confirmedAt: string | null;
+    period?: { from: string; to: string };
   }>;
 }
 

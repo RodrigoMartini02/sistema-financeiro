@@ -10,7 +10,8 @@
     daily     A rotina diaria (`npm run daily-jobs`): varredura de editais, contratos do dia, federais e lembretes.
 
   O script so define variaveis do proprio processo: nao edita nenhum .env. Do arquivo de ambiente (-EnvFile) ele le
-  apenas as 5 variaveis do banco e do R2 (aceita aliases antigos); a pasta do R2 e sempre `producao`. Recusa banco local e, sem -Yes, pede
+  as 5 variaveis do banco e do R2 (aceita aliases antigos) e a data opcional de historico de editais no modo daily.
+  A pasta do R2 e sempre `producao`. Recusa banco local e, sem -Yes, pede
   confirmacao digitada. Segredos nunca sao impressos: so o host do banco.
 
   Funciona no Windows PowerShell 5.1 e no PowerShell 7 (pwsh). Mensagens sem acento de proposito: o 5.1 le arquivos sem
@@ -21,8 +22,8 @@
 
 .PARAMETER EnvFile
   Arquivo KEY=VALUE com as 5 variaveis (TENDERS_COLLECTOR_DATABASE_URL, R2_ENDPOINT,
-  R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY). Aceita TENDERS_ARCHIVE_* como aliases, sem editar o arquivo. Outras chaves
-  sao ignoradas. Padrao: <WorkDir>\collector.env. Fica fora do repositorio.
+  R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY). Aceita TENDERS_ARCHIVE_* como aliases e
+  TENDERS_NOTICES_BACKFILL_FROM como opcao do modo daily. Padrao: <WorkDir>\collector.env. Fica fora do repositorio.
 
 .PARAMETER WorkDir
   Pasta da coleta (tmp e logs). Padrao: C:\tmp\coletor no Windows e ~/coletor nos outros sistemas. O coletor mede a
@@ -101,6 +102,7 @@ $RequiredKeys = @(
     'R2_ACCESS_KEY_ID',
     'R2_SECRET_ACCESS_KEY'
 )
+$NoticesHistoryKey = 'TENDERS_NOTICES_BACKFILL_FROM'
 $KeyAliases = @{
     'R2_ENDPOINT' = 'TENDERS_ARCHIVE_ENDPOINT'
     'R2_BUCKET' = 'TENDERS_ARCHIVE_BUCKET'
@@ -136,7 +138,7 @@ function Read-EnvFile {
         if ($value.Length -ge 2 -and $quoted) {
             $value = $value.Substring(1, $value.Length - 2)
         }
-        if ($RequiredKeys -contains $key -or @($KeyAliases.Values) -contains $key) {
+        if ($RequiredKeys -contains $key -or $key -eq $NoticesHistoryKey -or @($KeyAliases.Values) -contains $key) {
             $values[$key] = $value
         }
     }
@@ -309,6 +311,18 @@ $missing = @($RequiredKeys | Where-Object { -not $values.ContainsKey($_) -or $va
 if ($missing.Count -gt 0) {
     Stop-Script ('Faltam no arquivo de ambiente: ' + ($missing -join ', '))
 }
+$noticesHistoryFrom = ''
+if ($Mode -eq 'daily') {
+    $processValue = [Environment]::GetEnvironmentVariable($NoticesHistoryKey, 'Process')
+    $noticesHistoryFrom = if ($null -ne $processValue) { $processValue.Trim() } else { ([string]$values[$NoticesHistoryKey]).Trim() }
+    $date = [DateTime]::MinValue
+    if ($noticesHistoryFrom -ne '' -and -not [DateTime]::TryParseExact(
+        $noticesHistoryFrom, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::None, [ref]$date
+    )) {
+        Stop-Script "$NoticesHistoryKey deve ser uma data valida no formato AAAA-MM-DD."
+    }
+}
 
 # Nunca mostra a URL do banco inteira (tem usuario e senha): so o host, a porta e o nome do banco.
 try {
@@ -331,6 +345,10 @@ Write-Host 'R2: pasta producao'
 Write-Host "Pasta de trabalho: $WorkDir (temporarios em $TempDirectory)"
 Write-Host "Log: $LogFile"
 Write-Host "Memoria do DuckDB: $DuckDbMemoryMb MB | limite de disco: $DiskLimitMb MB | nivel de log: debug"
+if ($Mode -eq 'daily') {
+    $historyLabel = if ($noticesHistoryFrom) { "desde $noticesHistoryFrom" } else { 'desativado' }
+    Write-Host "Historico de editais: $historyLabel"
+}
 
 if ($DryRun) {
     Write-Host ''
@@ -368,6 +386,8 @@ foreach ($key in $RequiredKeys) {
 $env:R2_STORAGE_PREFIX = 'producao'
 if ($Mode -eq 'backfill') {
     $env:TENDERS_COVERAGE = 'national'
+} else {
+    $env:TENDERS_NOTICES_BACKFILL_FROM = $noticesHistoryFrom
 }
 $env:TENDERS_FEDERAL_ENABLED = '1'
 $env:TENDERS_FEDERAL_MINUTES = '30'

@@ -380,14 +380,16 @@ A coleta de editais e contratos roda fora do Render, numa máquina ligada 24 h (
 
 **Preparação, uma vez**
 1. Node 22.17.0 e npm 10.9.2, git, o checkout autorizado e `npm --prefix apps/tenders/api ci`. Atualizar o checkout e as dependências somente entre blocos, na janela combinada.
-2. Um arquivo de ambiente **só com 5 variáveis**, fora do repositório (padrão `C:\tmp\coletor\collector.env`; `~/coletor/collector.env` fora do Windows): `TENDERS_COLLECTOR_DATABASE_URL` (URL externa do Postgres de produção), `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` e `R2_SECRET_ACCESS_KEY`, uma por linha (`CHAVE=valor`). Não copie os `.env` inteiros: têm outros segredos, e o script ignora o que não for dessas 5. A pasta `producao` do R2 o script define sozinho.
+2. Um arquivo de ambiente fora do repositório (padrão `C:\tmp\coletor\collector.env`; `~/coletor/collector.env` fora do Windows) com `TENDERS_COLLECTOR_DATABASE_URL` (URL externa do Postgres de produção), `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` e `R2_SECRET_ACCESS_KEY`, uma por linha (`CHAVE=valor`). A pasta `producao` do R2 é definida pelo script.
    O script aceita os quatro aliases `TENDERS_ARCHIVE_*` existentes sem editar o arquivo. `-EnvFile` continua selecionando o arquivo efetivamente usado pelo PC; `<WorkDir>/collector.env` só é o padrão quando `-EnvFile` não foi passado. O `.env` do repositório não o substitui.
 3. O Postgres do Render (Access Control) precisa aceitar conexões da rede da máquina.
 4. Sem suspensão do sistema, com as atualizações automáticas pausadas durante a carga e ao menos 5 GB livres.
 
 **Modos** (`-Mode`)
 - `backfill`: a carga do histórico. Repete blocos de `contracts-backfill --from 2021-01-01 --max-minutes 600` (`-From`, `-MaxMinutes`) e termina sozinho ao ver "Carga de contratos sem dia pendente". Espera 10 min depois de um bloco curto (menos de 5 min sem concluir: trava presa ou PNCP fora) ou com erro, e para depois de 6 blocos curtos ou 3 com erro seguidos.
-- `daily`: a rotina diária (`npm run daily-jobs`). O script acusa qualquer etapa que falhar, pelo nome que ela registra no log.
+- `daily`: a rotina diária (`npm run daily-jobs`). Para incluir o histórico de editais a partir de 2021, adicione `TENDERS_NOTICES_BACKFILL_FROM=2021-01-01` ao `collector.env` usado pelo PC. Um valor definido no ambiente do processo tem precedência. `-Mode daily -DryRun` mostra a data efetiva ou informa que o histórico está desativado.
+
+No log, procure `tenders-notices-backfill` e `Progresso do bloco histórico de editais` para ver as janelas confirmadas e pendentes daquele bloco. Cada rodada retoma a primeira lacuna registrada por consulta. Quando a cobertura alcançar agosto de 2024, confira o controle PNCP `82892373000189-1-000015/2024` em Editais com o termo `gestão tributária`, o município Governador Celso Ramos/SC e o ano 2024.
 
 **Como o script se protege**
 - Recusa banco local e define `R2_STORAGE_PREFIX=producao` sempre (o código só recusa `producao` com banco local, não o contrário). Sem `-Yes`, pede para digitar `SIM`, mostrando o host do banco. Nunca imprime segredos: só host, porta e nome do banco.

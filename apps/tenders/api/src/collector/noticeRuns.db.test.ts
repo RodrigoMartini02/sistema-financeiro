@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { after, describe, test } from 'node:test';
-import { eq } from 'drizzle-orm';
-import { tenderCollectionRuns } from '../db/schema';
+import { eq, inArray } from 'drizzle-orm';
+import { tenderCollectionRuns, tenderNotices } from '../db/schema';
 import { TENDER_MODALITY_IDS } from '../domains';
 import { createMemoryStorage } from '../objectStorageTestSupport';
+import { readSearchCoverage } from '../services/searchCoverage';
 import { closeLocalTestDatabase, createTestCollectorContext, databaseTestsSkipReason, localTestPool, withRollback } from './dbTestSupport';
+import { recordedQueryWindows } from './queryWindows';
 import { failExpiredSweeps, finishCollectionRun, refreshSweepHeartbeat, startCollectionRun } from './repository';
-import { noticeDailyWindowCompleted, runIncremental } from './runs';
+import { noticeDailyWindowCompleted, runIncremental, runNoticesBackfill } from './runs';
 
 const day = '2026-12-04';
 const now = new Date('2026-12-05T12:00:00Z');
@@ -65,6 +67,97 @@ describe('retomada de editais (banco local e PNCP simulado)', { skip: databaseTe
       assert.deepEqual(sent, keys.slice(19));
       assert.equal(noticeDailyWindowCompleted(await runIncremental(context, options)), true);
       assert.equal(sent.length, 7);
+    });
+  });
+
+  test('a carga histórica retoma uma janela com página gravada, sem duplicar editais ou gerar avisos', async () => {
+    await withRollback(async (tx) => {
+      await tx.delete(tenderCollectionRuns).where(eq(tenderCollectionRuns.type, 'INCREMENTAL'));
+      const records = [1, 2].map((index) => ({
+        numeroControlePNCP: `TESTE-CARGA-HISTORICA-${index}`,
+        orgaoEntidade: { esferaId: 'M' }, unidadeOrgao: { ufSigla: 'SC' }, modalidadeId: 6,
+        objetoCompra: `Edital fictício ${index}`, dataEncerramentoProposta: '2026-12-04T13:00:00',
+      }));
+      const findNotices = () => tx.select({ id: tenderNotices.id, control: tenderNotices.pncpControlNumber })
+        .from(tenderNotices).where(inArray(tenderNotices.pncpControlNumber, records.map((record) => record.numeroControlePNCP)));
+      const sent: string[] = [];
+      let interrupted = true;
+      const context = createTestCollectorContext(tx, {
+        contractsFetch: noRecords, now: () => now, storage: createMemoryStorage().storage,
+        noticesFetch: (url) => {
+          const endpoint = url.pathname.split('/').at(-1);
+          const page = Number(url.searchParams.get('pagina'));
+          sent.push(`${endpoint}/${page}`);
+          if (endpoint === 'atualizacao') return noRecords();
+          if (page === 2 && interrupted) return new Response(null, { status: 400 });
+          return Response.json({ data: [records[page - 1]], totalRegistros: 2, totalPaginas: 2, numeroPagina: page, paginasRestantes: 2 - page });
+        },
+      });
+      context.config.coverage = 'national';
+      context.config.pncp.modalities = [6];
+      context.config.pncp.states = ['SC'];
+      context.config.pncp.historyFrom = day;
+      const deadline = now.getTime() + 30 * 60_000;
+      const first = await runNoticesBackfill(context, deadline);
+      assert.equal(first.skipped, false);
+      assert.equal(first.status, 'PARCIAL');
+      assert.equal(first.notificationCount, 0);
+      assert.deepEqual(recordedQueryWindows(first.details).map(({ key, completed }) => [key, completed]), [
+        ['pncp/publicacao/6/SC', false], ['pncp/atualizacao/6/SC', true],
+      ]);
+      const firstPage = await findNotices();
+      assert.deepEqual(firstPage.map(({ control }) => control), [records[0]!.numeroControlePNCP]);
+      assert.deepEqual(sent, ['publicacao/1', 'publicacao/2', 'atualizacao/1']);
+
+      interrupted = false;
+      sent.length = 0;
+      const resumed = await runNoticesBackfill(context, deadline);
+      assert.equal(resumed.skipped, false);
+      assert.equal(noticeDailyWindowCompleted(resumed), true);
+      assert.equal(resumed.newCount, 1);
+      assert.equal(resumed.notificationCount, 0);
+      assert.deepEqual(sent, ['publicacao/1', 'publicacao/2']);
+      const saved = await findNotices();
+      assert.equal(saved.length, 2);
+      assert.deepEqual(saved.find(({ control }) => control === records[0]!.numeroControlePNCP), firstPage[0]);
+
+      sent.length = 0;
+      assert.equal(noticeDailyWindowCompleted(await runNoticesBackfill(context, deadline)), true);
+      assert.deepEqual(sent, []);
+    });
+  });
+
+  test('cobertura usa período, modalidade, esfera e o recorte efetivo de UF e município', async () => {
+    await withRollback(async (tx) => {
+      await tx.delete(tenderCollectionRuns).where(eq(tenderCollectionRuns.type, 'INCREMENTAL'));
+      const scope = { dataset: 'notices', sphere: 'M', municipalities: ['4206009'], year: 2024, modalities: [6] } as const;
+      const coverage = async (changes: Partial<Parameters<typeof readSearchCoverage>[1]> = {}) =>
+        (await readSearchCoverage(tx, { ...scope, ...changes }, now)).sources[0]!;
+      const complete = (key: string, from: string, to: string) => ({ key: `pncp/${key}`, from, to, completed: true });
+      const save = (coverage: string, queries: ReturnType<typeof complete>[]) => tx.insert(tenderCollectionRuns).values({
+        type: 'INCREMENTAL', status: 'PARCIAL', finishedAt: now.toISOString(), details: { source: 'pncp', coverage, queries },
+      });
+      assert.equal((await coverage()).status, 'unknown');
+      await save('municipal', [complete('publicacao/6/*', '2026-12-01', day)]);
+      assert.equal((await coverage()).status, 'pending');
+      await save('municipal', [
+        complete('publicacao/6/*', '2024-01-01', '2024-07-31'),
+        complete('atualizacao/6/SC', '2024-01-01', '2024-12-31'),
+        complete('publicacao/6/PR', '2024-08-01', '2024-12-31'),
+        complete('publicacao/8/SC', '2024-08-01', '2024-12-31'),
+      ]);
+      await save('E', [complete('publicacao/6/*', '2024-08-01', '2024-12-31')]);
+      assert.equal((await coverage()).status, 'partial');
+      assert.equal((await coverage({ states: ['PR'] })).status, 'unknown');
+      assert.equal((await coverage({ publishedFrom: '2024-06-01', publishedTo: '2024-07-31' })).status, 'verified');
+      await save('national', [complete('publicacao/6/SC', '2024-08-01', '2024-12-31')]);
+      const verified = await coverage({ states: ['SC', 'PR'] });
+      assert.equal(verified.status, 'verified');
+      assert.ok(verified.confirmedAt);
+      assert.deepEqual(verified.period, { from: '2024-01-01', to: '2024-12-31' });
+      assert.equal((await coverage({ municipalities: [] })).status, 'partial');
+      assert.equal((await coverage({ municipalities: [], states: ['SC', 'PR'] })).status, 'partial');
+      assert.equal((await coverage({ modalities: [6, 8] })).status, 'partial');
     });
   });
 

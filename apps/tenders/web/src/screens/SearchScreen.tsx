@@ -14,6 +14,7 @@ import { FilterChips } from '../components/FilterChips';
 import { LoadError, LoadingBlock, RetainedListNotice, useFirstContentMark } from '../components/LoadStates';
 import { NoticeCard } from '../components/NoticeCard';
 import { ScreenBoundary } from '../components/ScreenBoundary';
+import { SearchCoverageDetails } from '../components/SearchCoverageDetails';
 import { SearchFiltersPanel } from '../components/SearchFiltersPanel';
 import { TenderSearchForm } from '../components/TenderSearchForm';
 import { useDomainLists, useDomainLookups } from '../hooks/useDomainLists';
@@ -154,8 +155,15 @@ export function SearchScreen() {
       />
     );
   } else if (items.length === 0) {
+    const savedSearch = savedSearches.data?.find((search) => search.id === state.savedSearchId);
+    const criteriaReady = state.savedSearchId === null || savedSearch !== undefined;
+    const states = savedSearch?.states ?? state.states;
+    const municipalityCodes = savedSearch?.cityIbgeCodes ?? state.municipalityCodes;
     const contractParams = toContractSearchParams({
-      ...DEFAULT_CONTRACT_SEARCH_STATE, q: state.q, terms: state.terms, termsMode: state.termsMode,
+      ...DEFAULT_CONTRACT_SEARCH_STATE, states, municipalityCodes,
+      q: savedSearch ? savedSearch.excludedTerms.map((term) => `-"${term.replace(/"/g, '')}"`).join(' ') : state.q,
+      terms: savedSearch?.terms ?? state.terms,
+      termsMode: savedSearch?.termsMode ?? state.termsMode,
     });
     contractParams.set('sphere', sphere);
     content = (
@@ -164,18 +172,25 @@ export function SearchScreen() {
         title={page > 1 ? 'Esta página está vazia.' : 'Nenhum resultado no acervo para este recorte.'}
         action={(
           <>
-            {page > 1 && <Button type="button" variant="secondary" size="sm" onClick={() => changePaging({ page: 1, perPage })}>Primeira página</Button>}
-            {chips.length > 0 && (
-              <Button type="button" variant="secondary" size="sm" onClick={() => applyState(clearAllFilters(state))}>
-                Limpar filtros
-              </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {page > 1 && <Button type="button" variant="secondary" size="sm" onClick={() => changePaging({ page: 1, perPage })}>Primeira página</Button>}
+              {chips.length > 0 && (
+                <Button type="button" variant="secondary" size="sm" onClick={() => applyState(clearAllFilters(state))}>
+                  Limpar filtros
+                </Button>
+              )}
+              {criteriaReady && <Link to={`/contratos?${contractParams}`} className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Procurar em Contratos</Link>}
+              <button type="button" className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300"
+                onClick={() => {
+                  const field = document.getElementById('tenders-local-search');
+                  if (field instanceof HTMLInputElement) { field.focus(); field.select(); }
+                }}>Abrir CNPJ</button>
+            </div>
+            {page === 1 && !results.isPlaceholderData && (
+              <SearchCoverageDetails dataset="notices" scope={sphere} municipalityCodes={municipalityCodes}
+                stateCodes={states} modalityIds={savedSearch?.modalities ?? state.modalities} year={criteriaReady ? state.purchaseYear : null}
+                publishedFrom={criteriaReady ? state.publishedFrom : null} publishedTo={criteriaReady ? state.publishedTo : null} />
             )}
-            <Link to={`/contratos?${contractParams}`} className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Procurar em Contratos</Link>
-            <button type="button" className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300"
-              onClick={() => {
-                const field = document.getElementById('tenders-local-search');
-                if (field instanceof HTMLInputElement) { field.focus(); field.select(); }
-              }}>Abrir CNPJ</button>
           </>
         )}
       />

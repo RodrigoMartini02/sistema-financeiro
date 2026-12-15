@@ -169,7 +169,7 @@ describe('atualização versionada da fonte municipal', { skip: databaseTestsSki
       advance();
       sourceFailure = true;
       assert.deepEqual(await repeat(), { attempted: 2, failed: 1 });
-      const scope = { sphere: 'M', municipality: window.municipality.code, year: window.year } as const;
+      const scope = { sphere: 'M', municipalities: [window.municipality.code], year: window.year } as const;
       const noticeCoverage = await readSearchCoverage(db, { ...scope, dataset: 'notices' }, now);
       const contractCoverage = await readSearchCoverage(db, { ...scope, dataset: 'contracts' }, now);
       assert.equal(noticeCoverage.sources.find(({ id }) => id === 'tce-rs')?.status, 'unavailable');

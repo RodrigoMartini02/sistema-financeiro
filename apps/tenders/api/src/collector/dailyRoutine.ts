@@ -8,6 +8,7 @@ import { createCollectorLogger } from './logger';
 import { runDueMunicipalRefresh } from './municipalRefresh';
 import { runQueuedMunicipalHistory } from './municipalRuns';
 import { PNCP_UNAVAILABLE } from './pncpClient';
+import { recordedQueryWindows } from './queryWindows';
 import { runResultsBackfill, runResultsDaily } from './resultRuns';
 import { noticeDailyWindowCompleted, runDeadlineReminders, runIncremental, runNoticesBackfill, type CollectorContext, type RunOutcome } from './runs';
 import { COLLECTOR_LOCK_KEYS, tryAcquireCollectorLock } from './repository';
@@ -151,6 +152,13 @@ export async function runTendersStep(
   }
   if (outcome.status === 'FALHA') {
     throw new Error(`A execução ${outcome.runId} do coletor terminou com FALHA`);
+  }
+  if (step === 'tenders-notices-backfill') {
+    const windows = recordedQueryWindows(outcome.details);
+    const confirmed = windows.filter(({ completed }) => completed).length;
+    context.logger.info('Progresso do bloco histórico de editais', {
+      runId: outcome.runId, confirmed, pending: windows.length - confirmed, stoppedBy: outcome.details['stoppedBy'],
+    });
   }
   return 'success';
 }

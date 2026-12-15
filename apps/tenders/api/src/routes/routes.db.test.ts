@@ -16,7 +16,7 @@ import { ContractStoreUnavailableError, type ContractStoreAccess } from '../cont
 import { openTestContractStore, sampleContract, sampleResult, sampleSupplier } from '../contractStore/storeTestSupport';
 import { postgresSearchFields } from '../contractStore/textSearch';
 import { accounts } from '../db/identity';
-import { tenderCompetitors, tenderEnabledAccounts, tenderTrackings } from '../db/schema';
+import { tenderCollectionRuns, tenderCompetitors, tenderEnabledAccounts, tenderTrackings } from '../db/schema';
 import type { ObjectStorage } from '../objectStorage';
 import { createMemoryStorage } from '../objectStorageTestSupport';
 import type { TenderAccount } from '../services/access';
@@ -245,15 +245,30 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'http-cobertura');
       const disabled = await createTestAccount(tx, 'http-cobertura-sem', { enabled: false });
+      await tx.insert(tenderCollectionRuns).values({
+        type: 'INCREMENTAL', status: 'SUCESSO', finishedAt: '2026-12-05T00:00:00Z', details: {
+          source: 'pncp', coverage: 'municipal', queries: ['publicacao', 'atualizacao'].map((endpoint) => ({
+            key: `pncp/${endpoint}/6/SC`, from: '2024-08-01', to: '2024-08-31', completed: true,
+          })),
+        },
+      });
       await withApi(tx, async (call) => {
         const path = '/api/tenders/collection/search-coverage';
         const as = { id: account.ownerId, type: 'titular' as const };
         assert.equal((await call('GET', `${path}?dataset=editais`, { as })).status, 400);
+        assert.equal((await call('GET', `${path}?dataset=notices&dataset=contracts`, { as })).status, 400);
         assert.equal((await call('GET', `${path}?dataset=notices&year=xx`, { as })).status, 400);
+        assert.equal((await call('GET', `${path}?dataset=notices&year=2024&year=2025`, { as })).status, 400);
+        assert.equal((await call('GET', `${path}?dataset=notices&publishedFrom=2024-02-30`, { as })).status, 400);
+        assert.equal((await call('GET', `${path}?dataset=notices&state=XX`, { as })).status, 400);
         assert.equal((await call('GET', `${path}?dataset=notices`, { as: { id: disabled.ownerId, type: 'titular' } })).status, 404);
         const municipal = await call<{ sources: SearchCoverageSource[] }>('GET', `${path}?dataset=notices&municipality=4305702`, { as });
         assert.equal(municipal.status, 200);
         assert.deepEqual(municipal.body.data.sources.map(({ id, status }) => [id, status]), [['pncp', 'unknown'], ['tce-rs', 'unknown']]);
+        const narrowed = await call<{ sources: SearchCoverageSource[] }>('GET',
+          `${path}?dataset=notices&municipality=4206009&state=sc&state=PR&modality=6&publishedFrom=2024-08-01&publishedTo=2024-08-31`, { as });
+        assert.equal(narrowed.status, 200);
+        assert.equal(narrowed.body.data.sources[0]?.status, 'verified');
         const federal = await call<{ sources: SearchCoverageSource[] }>('GET', `${path}?dataset=contracts&municipality=4305702&catalogSphere=F`, { as });
         assert.equal(federal.status, 200);
         assert.deepEqual(federal.body.data.sources.map(({ url }) => url), ['https://pncp.gov.br/app/contratos']);

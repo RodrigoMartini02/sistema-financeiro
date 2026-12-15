@@ -126,6 +126,15 @@ function yearQuery(field: string): ValidationChain {
     .withMessage(`Ano inválido (de ${MIN_PURCHASE_YEAR} a ${MAX_PURCHASE_YEAR})`);
 }
 
+export const searchCoverageValidators: ValidationChain[] = [
+  query('dataset').custom((value) => value === 'notices' || value === 'contracts').withMessage('Informe o tipo de consulta'),
+  listQuery('municipality', isMunicipalityCode, 'Município inválido (código IBGE com 7 dígitos)', MAX_MUNICIPALITIES),
+  listQuery('state', isState, 'UF inválida', MAX_STATES, (item) => item.toUpperCase()),
+  listQuery('modality', isModality, 'Modalidade inválida', MAX_MODALITIES),
+  yearQuery('year').custom((value) => typeof value === 'string').withMessage('Informe um único ano'),
+  ...dateQueries(['publishedFrom', 'publishedTo']),
+];
+
 /** Filtros em comum das buscas de editais e de contratos. */
 function sharedSearchQueryValidators(): ValidationChain[] {
   return [
