@@ -168,6 +168,7 @@ test('cadastro de Licitações usa os dados da empresa, sem modulo e sem enquadr
   await auth.registerCompany({
     documento: '11222333000181',
     razaoSocial: 'Empresa Ltda',
+    ownerName: '  Pessoa Responsável  ',
     nomeFantasia: 'Empresa',
     enquadramento: 'LTDA',
     dataAbertura: '2020-01-01',
@@ -179,6 +180,7 @@ test('cadastro de Licitações usa os dados da empresa, sem modulo e sem enquadr
     body: {
       documento: '11222333000181',
       razao_social: 'Empresa Ltda',
+      nome_responsavel: 'Pessoa Responsável',
       nome_fantasia: 'Empresa',
       data_abertura: '2020-01-01',
       email: 'company@example.test',

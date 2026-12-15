@@ -11,6 +11,7 @@ import { companyDraftForDocument, formatRegistrationDocument, type CompanyDraft 
 
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_COMPANY_NAME_LENGTH = 150;
+const MAX_OWNER_NAME_LENGTH = 255;
 
 interface Props {
   submitClassName: string;
@@ -32,6 +33,7 @@ export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, 
   const companyId = `${id}-company`;
   const tradeId = `${id}-trade`;
   const dateId = `${id}-date`;
+  const ownerId = `${id}-owner`;
   const emailId = `${id}-email`;
   const passwordId = `${id}-password`;
   const termsId = `${id}-terms`;
@@ -39,6 +41,7 @@ export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, 
 
   const [documento, setDocumento] = useState('');
   const [companyDraft, setCompanyDraft] = useState<CompanyDraft>({});
+  const [ownerName, setOwnerName] = useState('');
   const [{ value: email, valid: validEmail }, setEmail] = useState({ value: '', valid: false });
   const [password, setPassword] = useState('');
   const [accepted, setAccepted] = useState(false);
@@ -81,7 +84,7 @@ export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, 
   const passwordError = touched[passwordId] && password && !longEnough ? 'A senha precisa de pelo menos 8 caracteres.' : '';
   const globalError = submissionError && !duplicateCnpj && !duplicateEmail ? submissionError.message : '';
   const canSubmit = validCnpj && !cnpjTaken && Boolean(legalName.trim()) && (!openingDate || Boolean(openingDateIso))
-    && validEmail && !emailTaken && longEnough && accepted;
+    && Boolean(ownerName.trim()) && validEmail && !emailTaken && longEnough && accepted;
 
   const markTouched = (field: string) => setTouched((current) => current[field] ? current : { ...current, [field]: true });
 
@@ -101,6 +104,7 @@ export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, 
         documento,
         razaoSocial: legalName.trim(),
         nomeFantasia: tradeName.trim() || undefined,
+        ownerName: ownerName.trim(),
         dataAbertura: openingDateIso || undefined,
         email,
         senha: password,
@@ -161,7 +165,11 @@ export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, 
           onCommit={() => markTouched(dateId)} completeOnBlur={false}
           invalid={Boolean(dateError)} aria-describedby={dateError ? `${dateId}-error` : undefined} />
       </Field>
-      <Field label="E-mail" htmlFor={emailId} error={emailError} required>
+      <Field label="Nome completo do responsável pela conta" htmlFor={ownerId} required>
+        <Input id={ownerId} name="nome_responsavel" autoComplete="name" required maxLength={MAX_OWNER_NAME_LENGTH}
+          className="tenders-auth-input" value={ownerName} onChange={(event) => setOwnerName(event.target.value)} />
+      </Field>
+      <Field label="E-mail de login" htmlFor={emailId} error={emailError} required>
         <Input id={emailId} name="email" type="email" autoComplete="email" required className="tenders-auth-input"
           value={email} onChange={(event) => {
             const { value, validity } = event.currentTarget;

@@ -33,6 +33,7 @@ export interface PersonalRegistrationInput {
 export interface CompanyRegistrationInput {
   documento: string;
   razaoSocial: string;
+  ownerName?: string;
   nomeFantasia?: string;
   enquadramento?: string;
   dataAbertura?: string;
@@ -168,6 +169,7 @@ export function createAuthAdapter(solution: SiteSolution, configuredBase?: strin
     registerCompany: (input: CompanyRegistrationInput) => post<SessionPayload>('register', {
       documento: input.documento,
       razao_social: input.razaoSocial,
+      nome_responsavel: solution === 'tenders' ? input.ownerName?.trim() || undefined : undefined,
       nome_fantasia: input.nomeFantasia || undefined,
       // Licitações não recebe o enquadramento: porte e tipo jurídico vêm da consulta do CNPJ no Perfil da empresa.
       enquadramento: solution === 'tenders' ? undefined : input.enquadramento || undefined,
