@@ -4,7 +4,7 @@ import type { TendersDb } from '../collector/database';
 import type { ContractTermSummary } from '../collector/contractMapping';
 import { parseMunicipalNoticeReference } from '../collector/municipalSources';
 import { isSacopDetailLink, readSacopDocuments } from '../collector/tceMaSacopSource';
-import { PURCHASE_CONTROL_NUMBER, contractOriginOf, isContractKey, type ContractOrigin } from '../contractStore/layout';
+import { PNCP_CONTRACT_KEY_PATTERN, PURCHASE_CONTROL_NUMBER, contractOriginOf, isContractKey, type ContractOrigin } from '../contractStore/layout';
 import { contractExists, readContract } from '../contractStore/queries';
 import { ContractStoreTimeoutError, ContractStoreUnavailableError } from '../contractStore/reader';
 import { readPncpLiveContract } from './pncpLiveClient';
@@ -184,7 +184,7 @@ export function mergeMunicipalAmendments(existing: ContractAmendmentView[], reco
 }
 
 export async function readRequiredContract(context: Pick<ContractContext, 'contractStore' | 'pncpLiveFetch'>, key: string, preferPncp = false) {
-  const fetcher = /^\d{14}-2-\d{6}\/\d{4}$/.test(key) ? context.pncpLiveFetch : undefined;
+  const fetcher = PNCP_CONTRACT_KEY_PATTERN.test(key) ? context.pncpLiveFetch : undefined;
   if (preferPncp && fetcher) return readPncpLiveContract(key, fetcher);
   try {
     const data = await context.contractStore.query((connection) => readContract(connection, key));

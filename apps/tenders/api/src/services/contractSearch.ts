@@ -15,6 +15,7 @@ import { toBrasiliaIso } from './dates';
 import { numberGroupsOf, termsQuery, type ListResponse, type Paginated, type SearchRequester } from './noticeSearch';
 import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 import { pageLookahead, paginationTotals, type ListRead } from '../utils/listRead';
+import type { SearchNumberReference } from './searchText';
 
 // Busca de contratos da tela "Contratos a vencer" (planos
 // .plans/licitacoes-contratos-a-vencer.md, Parte B, e
@@ -89,6 +90,7 @@ export interface ContractSearchFilters {
   spheres: string[];
   /** Grupos de dígitos do "Número, processo ou controle PNCP" (`numberGroupsOf`); vazio = sem filtro. */
   numberGroups: string[];
+  numberReference?: SearchNumberReference;
   supplierSearch?: string;
   /** Ano do contrato no PNCP; null = qualquer ano. */
   contractYear: number | null;
@@ -269,6 +271,7 @@ export async function searchContracts(
       excludeCommitments: filters.excludeCommitments,
       spheres,
       numberGroups: filters.numberGroups,
+      numberReference: filters.numberReference,
       supplierSearch: supplierText ? { text: supplierText, numberGroups: numberGroupsOf(supplierText), originReferences: [] } : undefined,
       contractYear: filters.contractYear,
       publishedFrom: filters.publishedFrom,

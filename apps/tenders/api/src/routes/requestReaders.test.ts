@@ -33,6 +33,49 @@ test('busca sem parâmetros: só abertos, oculta descartados, prazo mais próxim
   assert.equal(filters.criteria.priceRegistration, null);
 });
 
+test('a barra encaminha o número e ano ao filtro e preserva o recorte de ano selecionado', () => {
+  const notice = readNoticeSearchRequest({ openOnly: 'false', sort: 'relevance' }, ['90030/2024']).filters;
+  assert.deepEqual(notice.criteria.terms, []);
+  assert.deepEqual(notice.numberGroups, ['90030', '2024']);
+  assert.deepEqual(notice.numberReference, { value: '90030/2024', year: 2024, field: 'numberOrProcess' });
+  assert.equal(notice.purchaseYear, null);
+  assert.equal(notice.sort, 'publishedDesc');
+
+  const contract = readContractSearchRequest({ q: 'Processo administrativo 0181 / 2025', contractYear: '2026' }).filters;
+  assert.deepEqual(contract.criteria.terms, []);
+  assert.deepEqual(contract.numberGroups, ['181', '2025']);
+  assert.equal(contract.numberReference?.year, 2025);
+  assert.equal(contract.numberReference?.field, 'process');
+  assert.equal(contract.contractYear, 2026);
+
+  const lettered = readContractSearchRequest({}, ['Contrato AF018413/2025']).filters;
+  assert.deepEqual(lettered.numberGroups, ['18413', '2025']);
+  assert.deepEqual(lettered.numberReference, { value: 'af018413/2025', year: 2025, field: 'number', letteredNumber: 'af018413' });
+
+  const byYear = readNoticeSearchRequest({ q: '90030', purchaseYear: '2024' }).filters;
+  assert.deepEqual(byYear.numberGroups, ['90030']);
+  assert.equal(byYear.numberReference?.year, 2024);
+});
+
+test('a referência numérica mantém outros termos em E, exclusões e a semântica do modo OU', () => {
+  const and = readNoticeSearchRequest({ q: '90030/2024 "gestão tributária" -hospedagem' }).filters;
+  assert.deepEqual(and.numberGroups, ['90030', '2024']);
+  assert.deepEqual(and.criteria.terms, ['gestão tributária']);
+  assert.deepEqual(and.criteria.excludedTerms, ['hospedagem']);
+
+  const or = readContractSearchRequest({ termsMode: 'OU' }, ['181/2025', 'limpeza']).filters;
+  assert.deepEqual(or.numberGroups, []);
+  assert.deepEqual(or.criteria.terms, ['181/2025', 'limpeza']);
+
+  const saved = readNoticeSearchRequest({ savedSearchId: '1' }, ['90030/2024']).filters;
+  assert.deepEqual(saved.numberGroups, []);
+  assert.deepEqual(saved.criteria.terms, ['90030/2024']);
+
+  const explicit = readNoticeSearchRequest({ number: '90030/2024' }, ['90030/2024']).filters;
+  assert.deepEqual(explicit.numberGroups, ['90030', '2024']);
+  assert.deepEqual(explicit.criteria.terms, []);
+});
+
 test('busca com todos os filtros', () => {
   const { filters, savedSearchId } = readNoticeSearchRequest({
     q: 'software -impressora',

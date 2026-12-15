@@ -15,7 +15,7 @@ import {
 } from '../domains';
 import { toBrasiliaIso } from './dates';
 import { ownNewSearchMatch } from './savedSearchMatches';
-import { interactiveTermForms } from './searchText';
+import { interactiveTermForms, type SearchNumberReference } from './searchText';
 import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 import { pageLookahead, paginationTotals, type ListRead } from '../utils/listRead';
 
@@ -82,6 +82,7 @@ export interface NoticeSearchFilters {
   expandPositiveTerms?: boolean;
   /** Grupos de dígitos do "Número, processo ou controle PNCP" (`numberGroupsOf`); vazio = sem filtro. */
   numberGroups: string[];
+  numberReference?: SearchNumberReference;
   /** Ano da compra no PNCP; null = qualquer ano. */
   purchaseYear: number | null;
   sort: NoticeSort;
@@ -195,15 +196,19 @@ export function numberGroupsOf(text: string): string[] {
 
 // As mesmas expressões dos índices da migration 0079, para o banco usá-los:
 // mudar uma exige mudar a outra.
-const NUMBER_FIELD_GROUPS: SQL[] = [
-  sql`licitacoes.fn_grupos_digitos(coalesce(${searchedNotice.purchaseNumber}, '') || ' ' || coalesce(${searchedNotice.purchaseYear}::text, ''))`,
-  sql`licitacoes.fn_grupos_digitos(coalesce(${searchedNotice.processNumber}, '') || ' ' || coalesce(${searchedNotice.purchaseYear}::text, ''))`,
-  sql`licitacoes.fn_grupos_digitos(${searchedNotice.pncpControlNumber})`,
-];
+const PURCHASE_NUMBER_GROUPS = sql`licitacoes.fn_grupos_digitos(coalesce(${searchedNotice.purchaseNumber}, '') || ' ' || coalesce(${searchedNotice.purchaseYear}::text, ''))`;
+const PROCESS_NUMBER_GROUPS = sql`licitacoes.fn_grupos_digitos(coalesce(${searchedNotice.processNumber}, '') || ' ' || coalesce(${searchedNotice.purchaseYear}::text, ''))`;
+const NUMBER_FIELD_GROUPS = {
+  number: [PURCHASE_NUMBER_GROUPS],
+  process: [PROCESS_NUMBER_GROUPS],
+  numberOrProcess: [PURCHASE_NUMBER_GROUPS, PROCESS_NUMBER_GROUPS],
+  legacy: [PURCHASE_NUMBER_GROUPS, PROCESS_NUMBER_GROUPS, sql`licitacoes.fn_grupos_digitos(${searchedNotice.pncpControlNumber})`],
+};
 
 /** Todos os grupos num mesmo campo: número da compra + ano, processo + ano ou controle PNCP. */
-function numberCondition(groups: string[]): SQL {
-  const matches = NUMBER_FIELD_GROUPS.map((field) => sql`${field} @> ${sql.param(groups)}::text[]`);
+function numberCondition(groups: string[], reference: SearchNumberReference | undefined): SQL {
+  if (reference?.field === 'control') return eq(searchedNotice.pncpControlNumber, reference.value);
+  const matches = NUMBER_FIELD_GROUPS[reference?.field ?? 'legacy'].map((field) => sql`${field} @> ${sql.param(groups)}::text[]`);
   return sql`(${sql.join(matches, sql` OR `)})`;
 }
 
@@ -239,7 +244,7 @@ function filterConditions(filters: NoticeSearchFilters, favorite: SQL, query: SQ
     conditions.push(favorite);
   }
   if (filters.numberGroups.length > 0) {
-    conditions.push(numberCondition(filters.numberGroups));
+    conditions.push(numberCondition(filters.numberGroups, filters.numberReference));
   }
   if (filters.purchaseYear !== null) {
     conditions.push(eq(searchedNotice.purchaseYear, filters.purchaseYear));

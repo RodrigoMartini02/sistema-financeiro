@@ -13,7 +13,7 @@ const unit = { codigoIbge: '4206009', municipioNome: 'Governador Celso Ramos', u
 const control = `${agency.cnpj}-1-000015/2024`;
 const notice = {
   numeroControlePNCP: control, objetoCompra: 'Solução de gestão tributária', anoCompra: 2024, numeroCompra: '90030',
-  sequencialCompra: 15, modalidadeId: 6, orgaoEntidade: agency, unidadeOrgao: unit,
+  processo: '30/2024', sequencialCompra: 15, modalidadeId: 6, orgaoEntidade: agency, unidadeOrgao: unit,
   dataPublicacaoPncp: '2024-02-15T12:00:00', dataEncerramentoProposta: '2024-03-01T12:00:00',
 };
 const contract = {
@@ -50,6 +50,35 @@ test('edital remoto aplica cidade, ano e etiquetas sem depender do ID local', as
   const result = await searchPncpLiveNotices(emptyDb, requester, filters, 'M', now, fetcher);
   assert.deepEqual(result.items.map((item) => [item.id, item.pncpControlNumber]), [[null, control]]);
   assert.equal(result.total, 1);
+});
+
+test('número do edital e processo na barra usam a publicação do PNCP com município e ano inferido', async () => {
+  for (const term of ['90030/2024', 'Processo 30/2024']) {
+    const filters = readNoticeSearchRequest({ municipalityCode: unit.codigoIbge, openOnly: 'false' }, [term]).filters;
+    const result = await searchPncpLiveNotices(emptyDb, requester, filters, 'M', now, async (input) => {
+      const url = new URL(String(input));
+      assert.equal(url.pathname, '/api/consulta/v1/contratacoes/publicacao');
+      assert.equal(url.searchParams.get('codigoMunicipioIbge'), unit.codigoIbge);
+      assert.equal(url.searchParams.get('dataInicial'), '20240101');
+      assert.equal(url.searchParams.get('dataFinal'), '20241231');
+      return url.searchParams.get('codigoModalidadeContratacao') === '6'
+        ? listedRows([notice, { ...notice, numeroControlePNCP: `${agency.cnpj}-1-000030/2024`, numeroCompra: '90030', processo: '52/2024' }])
+        : listedRows([]);
+    });
+    const expected = term.startsWith('Processo') ? [control] : [control, `${agency.cnpj}-1-000030/2024`];
+    assert.deepEqual(result.items.map((item) => item.pncpControlNumber).sort(), expected);
+    assert.equal(result.partial, false);
+  }
+});
+
+test('controle de edital com dígito repetido abre pelo identificador completo', async () => {
+  const identifier = `${agency.cnpj}-1-000001/2024`;
+  const filters = readNoticeSearchRequest({ q: identifier, openOnly: 'false' }).filters;
+  const result = await searchPncpLiveNotices(emptyDb, requester, filters, 'M', now, async (input) => {
+    assert.equal(new URL(String(input)).pathname, `/api/consulta/v1/orgaos/${agency.cnpj}/compras/2024/1`);
+    return Response.json({ ...notice, numeroControlePNCP: identifier, sequencialCompra: 1 });
+  });
+  assert.deepEqual(result.items.map((item) => item.pncpControlNumber), [identifier]);
 });
 
 test('resolver reutiliza o mesmo edital sem duplicar o registro', async () => {
@@ -91,6 +120,45 @@ test('contratos consultam o órgão, filtram fornecedor e número e paginam os r
   assert.equal(result.total, 2);
   assert.equal(result.hasNext, false);
   assert.equal((await readPncpLiveContract(contract.numeroControlePNCP, async () => Response.json(contract))).purchaseControlNumber, control);
+});
+
+test('contratos pela barra usam o número do instrumento, inclusive com letras, e o controle PNCP', async () => {
+  for (const [term, number] of [['237/2025', '237'], ['AF018413/2025', 'AF018413']] as const) {
+    const filters = readContractSearchRequest({ agencyCnpj: agency.cnpj, includeClosed: 'true' }, [term]).filters;
+    const result = await searchPncpLiveContracts(emptyDb, requester, filters, 'M', now, async (input) => {
+      const url = new URL(String(input));
+      assert.equal(url.pathname, '/api/consulta/v1/contratos');
+      assert.equal(url.searchParams.get('cnpjOrgao'), agency.cnpj);
+      assert.equal(url.searchParams.get('dataInicial'), '20250101');
+      return listedRows([{ ...contract, numeroContratoEmpenho: number },
+        { ...contract, numeroControlePNCP: `${agency.cnpj}-2-000026/2025`, numeroContratoEmpenho: 'XX018413' }]);
+    });
+    assert.deepEqual(result.items.map((item) => item.pncpControlNumber), [contract.numeroControlePNCP]);
+  }
+
+  const sequence = 1234567;
+  const identifier = `${agency.cnpj}-2-${sequence}/2025`;
+  const filters = readContractSearchRequest({ includeClosed: 'true' }, [identifier]).filters;
+  const result = await searchPncpLiveContracts(emptyDb, requester, filters, 'M', now, async (input) => {
+    assert.equal(new URL(String(input)).pathname, `/api/pncp/v1/orgaos/${agency.cnpj}/contratos/2025/${sequence}`);
+    return Response.json({ ...contract, numeroControlePNCP: identifier, sequencialContrato: sequence });
+  });
+  assert.deepEqual(result.items.map((item) => item.pncpControlNumber), [identifier]);
+});
+
+test('processo de um ano anterior encontra o contrato publicado no ano seguinte pelo órgão', async () => {
+  const filters = readContractSearchRequest({ agencyCnpj: agency.cnpj, includeClosed: 'true' }, ['Processo 181/2024']).filters;
+  const checkedYears = new Set<string | null>();
+  const result = await searchPncpLiveContracts(emptyDb, requester, filters, 'M', now, async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.pathname, '/api/consulta/v1/contratos');
+    assert.equal(url.searchParams.get('cnpjOrgao'), agency.cnpj);
+    const start = url.searchParams.get('dataInicial');
+    checkedYears.add(start);
+    return start === '20250101' ? listedRows([{ ...contract, processo: '181/2024' }]) : listedRows([]);
+  });
+  assert.deepEqual(checkedYears, new Set(['20240101', '20250101']));
+  assert.deepEqual(result.items.map((item) => item.pncpControlNumber), [contract.numeroControlePNCP]);
 });
 
 test('a busca distingue vazio, varredura parcial e erro de origem', async () => {

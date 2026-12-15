@@ -6,8 +6,8 @@ import type { ContractSavedSearchInput } from '../services/contractSavedSearches
 import type { ContractCriteria, ContractSearchFilters } from '../services/contractSearch';
 import { numberGroupsOf, type NoticeCriteria, type NoticeSearchFilters } from '../services/noticeSearch';
 import type { SavedSearchInput } from '../services/savedSearches';
-import { MAX_TERMS, normalizeTerms, parseSearchText } from '../services/searchText';
-import { DEFAULT_PER_PAGE } from './validators';
+import { keywordComparisonKey, MAX_TERMS, normalizeTerms, parseSearchText, type SearchNumberReference } from '../services/searchText';
+import { DEFAULT_PER_PAGE, MAX_PURCHASE_YEAR, MIN_PURCHASE_YEAR } from './validators';
 
 // Leitura dos pedidos já validados (formato) em objetos tipados, com as
 // conferências que envolvem mais de um campo (mínimo ≤ máximo, início ≤ fim).
@@ -74,13 +74,51 @@ export function readPagination(query: RequestValues, defaultPerPage = DEFAULT_PE
   };
 }
 
-function readSearchText(query: RequestValues, keywords: readonly string[]) {
-  const parsed = parseSearchText(typeof query['q'] === 'string' ? query['q'] : '');
+function readNumberReference(text: string, selectedYear: number | null, isContract: boolean): SearchNumberReference | undefined {
+  const normalized = keywordComparisonKey(text);
+  const label = /^(edital|pregao(?: +eletronico)?|processo(?: +administrativo)?|contrato) +(?:n[.º°] +)?/u.exec(normalized);
+  const value = normalized.slice(label?.[0].length ?? 0).replace(/\s*\/\s*/gu, '/');
+  const control = /^\d{14}-(?:1-\d{6}|2-\d{6,10})\/(\d{4})$/.exec(value);
+  const numeric = /^\d{1,16}\/(\d{4})$/.exec(value);
+  const lettered = isContract && !label?.[1]?.startsWith('processo') ? /^([a-z]{1,8}\d{1,16})\/(\d{4})$/.exec(value) : null;
+  const yearText = control?.[1] ?? numeric?.[1] ?? lettered?.[2];
+  if (!yearText && !/^\d{1,10}$/.test(value)) return undefined;
+  const year = yearText ? Number(yearText) : selectedYear;
+  if (year === null || year < MIN_PURCHASE_YEAR || year > MAX_PURCHASE_YEAR) return undefined;
+  const field = control ? 'control' : label?.[1]?.startsWith('processo') ? 'process' : label || lettered ? 'number' : 'numberOrProcess';
+  return { value, year, field, ...(lettered?.[1] ? { letteredNumber: lettered[1] } : {}) };
+}
+
+function readSearchText(query: RequestValues, keywords: readonly string[], selectedYear: number | null, isContract = false) {
+  const text = typeof query['q'] === 'string' ? query['q'] : '';
+  const parsed = parseSearchText(text);
   const terms = normalizeTerms([...keywords, ...parsed.terms]);
   if (terms.length > MAX_TERMS) {
     throw new RequestInputError(`A busca aceita até ${MAX_TERMS} termos.`);
   }
-  return { terms, excludedTerms: parsed.excludedTerms };
+  const explicitNumber = typeof query['number'] === 'string' ? query['number'].trim() : '';
+  const explicitReference = readNumberReference(explicitNumber, selectedYear, isContract);
+  const base = { terms, excludedTerms: parsed.excludedTerms, numberGroups: numberGroupsOf(explicitNumber),
+    numberReference: explicitReference, recognizedNumberTerm: false };
+  if (query['savedSearchId'] !== undefined || query['savedTerms'] === 'true' || query['newInMySearches'] === 'true') return base;
+
+  const wholeTextReference = keywords.length === 0 && parsed.excludedTerms.length === 0
+    ? readNumberReference(text, selectedYear, isContract) : undefined;
+  const referenceTerms = wholeTextReference || (query['termsMode'] === 'OU' && terms.length > 1)
+    ? []
+    : terms.flatMap((term) => {
+      const reference = readNumberReference(term, selectedYear, isContract);
+      return reference ? [{ term, reference }] : [];
+    });
+  const recognized = wholeTextReference ?? (referenceTerms.length === 1 ? referenceTerms[0]?.reference : undefined);
+  if (!recognized || (explicitNumber && explicitReference?.value !== recognized.value)) return base;
+  return {
+    ...base,
+    terms: wholeTextReference ? [] : terms.filter((term) => term !== referenceTerms[0]?.term),
+    numberGroups: numberGroupsOf(recognized.value),
+    numberReference: explicitReference && explicitReference.field !== 'numberOrProcess' ? explicitReference : recognized,
+    recognizedNumberTerm: true,
+  };
 }
 
 export interface NoticeSearchRequest {
@@ -90,7 +128,8 @@ export interface NoticeSearchRequest {
 
 /** `GET /notices`: `q` vira termos, frases e exclusões (modo E por padrão), como na busca salva. */
 export function readNoticeSearchRequest(query: RequestValues, keywords: readonly string[] = []): NoticeSearchRequest {
-  const { terms, excludedTerms } = readSearchText(query, keywords);
+  const purchaseYear = query['purchaseYear'] === undefined ? null : Number(query['purchaseYear']);
+  const { terms, excludedTerms, numberGroups, numberReference, recognizedNumberTerm } = readSearchText(query, keywords, purchaseYear);
   const termsMode: SearchTermsMode = query['termsMode'] === 'OU' ? 'OU' : 'E';
   const minValue = moneyOrNull(query['minValue']);
   const maxValue = moneyOrNull(query['maxValue']);
@@ -117,6 +156,8 @@ export function readNoticeSearchRequest(query: RequestValues, keywords: readonly
     includeWithoutValue: readBoolean(query['includeWithoutValue'], false),
     priceRegistration: null,
   };
+  const openOnly = readBoolean(query['openOnly'], true);
+  const sort = (typeof query['sort'] === 'string' ? query['sort'] : 'closingAsc') as NoticeSort;
 
   return {
     filters: {
@@ -127,13 +168,14 @@ export function readNoticeSearchRequest(query: RequestValues, keywords: readonly
       closingTo,
       spheres: uniqueList(stringList(query['sphere']).map((sphere) => sphere.toUpperCase())),
       situations: uniqueList(stringList(query['situation'])).map(Number),
-      openOnly: readBoolean(query['openOnly'], true),
+      openOnly,
       trackingStatuses: uniqueList(stringList(query['trackingStatus']).map((status) => status.toUpperCase())) as TrackingFilter[],
       hideDiscarded: readBoolean(query['hideDiscarded'], true),
       favoritesOnly: readBoolean(query['favoritesOnly'], false),
-      numberGroups: typeof query['number'] === 'string' ? numberGroupsOf(query['number']) : [],
-      purchaseYear: query['purchaseYear'] === undefined ? null : Number(query['purchaseYear']),
-      sort: (typeof query['sort'] === 'string' ? query['sort'] : 'closingAsc') as NoticeSort,
+      numberGroups,
+      numberReference,
+      purchaseYear,
+      sort: recognizedNumberTerm && !terms.length && sort === 'relevance' ? (openOnly ? 'closingAsc' : 'publishedDesc') : sort,
       ...readPagination(query),
     },
     savedSearchId: query['savedSearchId'] === undefined ? null : Number(query['savedSearchId']),
@@ -176,7 +218,8 @@ export interface ContractSearchRequest {
 
 /** `GET /contracts`: `q` vira termos, frases e exclusões (modo E por padrão), como nos editais. */
 export function readContractSearchRequest(query: RequestValues, keywords: readonly string[] = []): ContractSearchRequest {
-  const { terms, excludedTerms } = readSearchText(query, keywords);
+  const contractYear = query['contractYear'] === undefined ? null : Number(query['contractYear']);
+  const { terms, excludedTerms, numberGroups, numberReference, recognizedNumberTerm } = readSearchText(query, keywords, contractYear, true);
   const minValue = moneyOrNull(query['minValue']);
   const maxValue = moneyOrNull(query['maxValue']);
   assertValueRange(minValue, maxValue);
@@ -206,6 +249,7 @@ export function readContractSearchRequest(query: RequestValues, keywords: readon
   const includeClosed = readBoolean(query['includeClosed'], false);
   // Com os encerrados, a ordem padrão é a publicação mais recente; só com os vigentes, o vencimento mais próximo.
   const defaultSort: ContractSort = includeClosed ? 'publishedDesc' : 'expiryAsc';
+  const sort = (typeof query['sort'] === 'string' ? query['sort'] : defaultSort) as ContractSort;
 
   return {
     filters: {
@@ -219,9 +263,10 @@ export function readContractSearchRequest(query: RequestValues, keywords: readon
       contractTypes: uniqueList(stringList(query['contractType'])).map(Number),
       supplierSearch: typeof query['supplierSearch'] === 'string' ? query['supplierSearch'].trim() : undefined,
       spheres: uniqueList(stringList(query['sphere']).map((sphere) => sphere.toUpperCase())),
-      numberGroups: typeof query['number'] === 'string' ? numberGroupsOf(query['number']) : [],
-      contractYear: query['contractYear'] === undefined ? null : Number(query['contractYear']),
-      sort: (typeof query['sort'] === 'string' ? query['sort'] : defaultSort) as ContractSort,
+      numberGroups,
+      numberReference,
+      contractYear,
+      sort: recognizedNumberTerm && !terms.length && sort === 'relevance' ? defaultSort : sort,
       ...readPagination(query),
     },
     savedSearchId: query['savedSearchId'] === undefined ? null : Number(query['savedSearchId']),

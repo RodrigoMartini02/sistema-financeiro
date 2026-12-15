@@ -16,6 +16,7 @@ import { contractListRowSchema, INITIAL_CONTRACT_PAGE_ROWS, type ContractListRow
 import { columnList, fromStoreRecord, isContractKey, type StoredContract } from './layout';
 import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 import { pageLookahead, type ListRead } from '../utils/listRead';
+import type { SearchNumberReference } from '../services/searchText';
 
 // As consultas que a API e os avisos fazem no armazém de contratos (plano
 // .plans/licitacoes-contratos-no-r2.md, Parte R2). Rodam numa conexão do leitor
@@ -49,6 +50,7 @@ export interface ContractListQuery {
   spheres: readonly string[];
   /** Grupos de dígitos do "Número, processo ou controle PNCP"; vazio = sem filtro. */
   numberGroups: readonly string[];
+  numberReference?: SearchNumberReference;
   supplierSearch?: {
     text: string;
     numberGroups: readonly string[];
@@ -101,6 +103,25 @@ export type { ContractListRow } from './initialPage';
 
 /** Os 4 campos de número: número do contrato + ano, processo + ano, controle do contrato e da compra. */
 const NUMBER_GROUP_COLUMNS = ['grupos_numero', 'grupos_processo', 'grupos_controle', 'grupos_compra'];
+const NUMBER_COLUMNS_FOR_REFERENCE = {
+  number: ['grupos_numero'],
+  process: ['grupos_processo'],
+  numberOrProcess: ['grupos_numero', 'grupos_processo'],
+  legacy: NUMBER_GROUP_COLUMNS,
+};
+
+function contractNumberCondition(query: ContractListQuery, params: SqlParameters): string {
+  const reference = query.numberReference;
+  if (reference?.field === 'control') {
+    const identifier = params.add(reference.value);
+    return `(numero_controle_pncp = ${identifier} OR numero_controle_compra = ${identifier})`;
+  }
+  const groups = params.add(listValue([...query.numberGroups]));
+  const columns = NUMBER_COLUMNS_FOR_REFERENCE[reference?.field ?? 'legacy'];
+  const matches = `(${columns.map((column) => `list_has_all(${column}, ${groups})`).join(' OR ')})`;
+  if (!reference?.letteredNumber) return matches;
+  return `(${matches} AND lower(trim(numero_contrato)) IN (${params.add(reference.letteredNumber)}, ${params.add(reference.value)}))`;
+}
 
 /** Lista de chaves como literais SQL; chave fora do formato não pode ser consultada e fica de fora. */
 function keyLiterals(keys: readonly string[]): string {
@@ -130,8 +151,7 @@ function listConditions(query: ContractListQuery, params: SqlParameters): string
     conditions.push(`list_contains(${params.add(listValue([...query.spheres]))}, upper(trim(esfera)))`);
   }
   if (query.numberGroups.length > 0) {
-    const groups = params.add(listValue([...query.numberGroups]));
-    conditions.push(`(${NUMBER_GROUP_COLUMNS.map((column) => `list_has_all(${column}, ${groups})`).join(' OR ')})`);
+    conditions.push(contractNumberCondition(query, params));
   }
   if (query.supplierSearch) {
     const { text, numberGroups, originReferences } = query.supplierSearch;

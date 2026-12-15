@@ -4,6 +4,7 @@ import { brasiliaDate } from '../collector/dates';
 import { mapPncpRecord, type TenderNoticeRow } from '../collector/mapping';
 import type { TenderContractRow } from '../collector/contractMapping';
 import { isCoveredSphere, type TenderReadScope } from '../config/coverage';
+import { PNCP_CONTRACT_KEY_PATTERN } from '../contractStore/layout';
 import { tenderFavorites, tenderNotices, tenderTrackings } from '../db/schema';
 import { COMMITMENT_CONTRACT_TYPE, TENDER_MODALITY_IDS } from '../domains';
 import { RequestInputError } from '../utils/requestInput';
@@ -12,12 +13,11 @@ import { favoriteKeysAmong } from './contractFavorites';
 import { toBrasiliaIso } from './dates';
 import { noticeSituationLabel, numberGroupsOf, type NoticeListItem, type NoticeSearchFilters, type SearchRequester } from './noticeSearch';
 import { mapLivePncpContract, PncpLiveUnavailable, readPncpLiveContract, readPncpLiveNotice, readPncpLivePage } from './pncpLiveClient';
-import { interactiveTermForms, keywordComparisonKey } from './searchText';
+import { interactiveTermForms, keywordComparisonKey, type SearchNumberReference } from './searchText';
 
 const PAGE_BUDGET = 4;
 const PARALLEL_REQUESTS = 4;
 const PNCP_NOTICE_CONTROL = /^\d{14}-1-\d{6}\/\d{4}$/;
-const PNCP_CONTRACT_CONTROL = /^\d{14}-2-\d{6}\/\d{4}$/;
 
 type Query = { path: Parameters<typeof readPncpLivePage>[0]; params: Record<string, string> };
 type LiveNoticeItem = Omit<NoticeListItem, 'id' | 'pncpControlNumber'> & { id: number | null; pncpControlNumber: string };
@@ -31,8 +31,10 @@ function dateParams(year: number | null, from: string | null, to: string | null)
   return { dataInicial: start.replace(/-/g, ''), dataFinal: end.replace(/-/g, '') };
 }
 
-function portalQueries(dataset: 'edital' | 'contrato', criteria: Criteria, year: number | null, numbers: string[]): Query[] {
-  const terms = numbers.length ? numbers.slice(0, 1) : criteria.termsMode === 'E' ? criteria.terms.slice(0, 1) : criteria.terms;
+function portalQueries(dataset: 'edital' | 'contrato', criteria: Criteria, year: number | null, numbers: string[],
+  reference: SearchNumberReference | undefined): Query[] {
+  const identifier = reference?.letteredNumber ?? (reference?.field === 'control' ? reference.value : numbers[0]);
+  const terms = identifier ? [identifier] : criteria.termsMode === 'E' ? criteria.terms.slice(0, 1) : criteria.terms;
   const params = {
     tipos_documento: dataset, status: 'todos', ordenacao: '-data', tam_pagina: '50',
     ...(year === null ? {} : { anos: String(year) }),
@@ -45,7 +47,8 @@ function portalQueries(dataset: 'edital' | 'contrato', criteria: Criteria, year:
 
 function noticeQueries(filters: NoticeSearchFilters): Query[] {
   const { criteria } = filters;
-  const range = dateParams(filters.purchaseYear, filters.publishedFrom, filters.publishedTo);
+  const year = filters.purchaseYear ?? filters.numberReference?.year ?? null;
+  const range = dateParams(year, filters.publishedFrom, filters.publishedTo);
   const geography: Record<string, string> = {};
   if (criteria.agencyCnpjs.length === 1) geography.cnpj = criteria.agencyCnpjs[0]!;
   if (criteria.cityIbgeCodes.length === 1) geography.codigoMunicipioIbge = criteria.cityIbgeCodes[0]!;
@@ -55,11 +58,11 @@ function noticeQueries(filters: NoticeSearchFilters): Query[] {
     return modalities.map((id) => ({ path: '/api/consulta/v1/contratacoes/publicacao',
       params: { ...range, ...geography, codigoModalidadeContratacao: String(id), tamanhoPagina: '50' } }));
   }
-  return portalQueries('edital', criteria, filters.purchaseYear, filters.numberGroups);
+  return portalQueries('edital', criteria, year, filters.numberGroups, filters.numberReference);
 }
 
-function contractPublicationQuery(filters: ContractSearchFilters): Query | null {
-  const range = dateParams(filters.contractYear, filters.publishedFrom, filters.publishedTo);
+function contractPublicationQuery(filters: ContractSearchFilters, year: number | null): Query | null {
+  const range = dateParams(year, filters.publishedFrom, filters.publishedTo);
   const agency = filters.criteria.agencyCnpjs.length === 1 ? filters.criteria.agencyCnpjs[0] : undefined;
   return range ? { path: '/api/consulta/v1/contratos',
     params: { ...range, ...(agency ? { cnpjOrgao: agency } : {}), tamanhoPagina: '20' } } : null;
@@ -151,7 +154,7 @@ function contractRecord(raw: unknown, indexed: boolean): TenderContractRow | nul
     valorGlobal: data.row['valor_global'], dataAssinatura: date(data.row['data_assinatura']),
     dataVigenciaInicio: date(data.row['data_inicio_vigencia']), dataVigenciaFim: date(data.row['data_fim_vigencia']),
   } : raw);
-  return mapped.ok && PNCP_CONTRACT_CONTROL.test(mapped.row.pncpControlNumber) ? mapped.row : null;
+  return mapped.ok && PNCP_CONTRACT_KEY_PATTERN.test(mapped.row.pncpControlNumber) ? mapped.row : null;
 }
 
 function matchesOne<T>(choices: readonly T[], value: T | null | undefined) {
@@ -170,18 +173,23 @@ function matchesText(criteria: Criteria, text: string) {
   return included && !criteria.excludedTerms.some((term) => normalized.includes(keywordComparisonKey(term)));
 }
 
-function matchesNumbers(groups: string[], control: string, year: number | null | undefined, ...numbers: Array<string | null | undefined>) {
-  return !groups.length || [control, ...numbers.map((number) => `${number ?? ''} ${year ?? ''}`)].some((value) => {
-    const found = numberGroupsOf(value);
+function matchesNumbers(groups: string[], reference: SearchNumberReference | undefined, controls: Array<string | null>,
+  year: number | null | undefined, number: string | null | undefined, process: string | null | undefined) {
+  if (!groups.length) return true;
+  if (reference?.field === 'control') return controls.includes(reference.value);
+  if (reference?.letteredNumber && ![reference.letteredNumber, reference.value].includes(number?.trim().toLowerCase() ?? '')) return false;
+  const numberWithYear = `${number ?? ''} ${year ?? ''}`;
+  const processWithYear = `${process ?? ''} ${year ?? ''}`;
+  const fields = {
+    number: [numberWithYear],
+    process: [processWithYear],
+    numberOrProcess: [numberWithYear, processWithYear],
+    legacy: [numberWithYear, processWithYear, ...controls],
+  };
+  return fields[reference?.field ?? 'legacy'].some((value) => {
+    const found = numberGroupsOf(value ?? '');
     return groups.every((group) => found.includes(group));
   });
-}
-
-function controlFromGroups(groups: string[], type: '1' | '2') {
-  const [agency, kind, sequence, year] = groups;
-  if (groups.length !== 4 || !agency || agency.length > 14 || agency.length < 8 ||
-    kind !== type || !sequence || sequence.length > 6 || year?.length !== 4) return null;
-  return `${agency.padStart(14, '0')}-${type}-${sequence.padStart(6, '0')}/${year}`;
 }
 
 async function readExact<T>(work: () => Promise<T>) {
@@ -226,8 +234,8 @@ function sortLive<T extends { pncpControlNumber: string; publishedAt: string | n
 
 export async function searchPncpLiveNotices(db: TendersDb, requester: SearchRequester, filters: NoticeSearchFilters,
   scope: TenderReadScope | undefined, now: Date, fetcher: typeof fetch = fetch) {
-  const control = controlFromGroups(filters.numberGroups, '1');
-  const { rows, partial } = control
+  const control = filters.numberReference?.value ?? '';
+  const { rows, partial } = PNCP_NOTICE_CONTROL.test(control)
     ? await readExact(() => readPncpLiveNotice(control, fetcher))
     : await readQueries(noticeQueries(filters), noticeRecord, fetcher);
   const { criteria } = filters;
@@ -239,7 +247,7 @@ export async function searchPncpLiveNotices(db: TendersDb, requester: SearchRequ
       matchesOne(criteria.modalities, row.modalityId) && matchesOne(filters.situations, row.situationId) &&
       (criteria.priceRegistration === null || row.isPriceRegistration === criteria.priceRegistration) &&
       (filters.purchaseYear === null || row.purchaseYear === filters.purchaseYear) &&
-      matchesNumbers(filters.numberGroups, row.pncpControlNumber, row.purchaseYear, row.purchaseNumber, row.processNumber) &&
+      matchesNumbers(filters.numberGroups, filters.numberReference, [row.pncpControlNumber], row.purchaseYear, row.purchaseNumber, row.processNumber) &&
       withinDate(row.publishedAt, filters.publishedFrom, filters.publishedTo) &&
       withinDate(row.proposalClosesAt, filters.closingFrom, filters.closingTo)) found.set(row.pncpControlNumber, row);
   }
@@ -281,14 +289,20 @@ export async function resolvePncpNotice(db: TendersDb, control: string, scope: T
   return id;
 }
 
-async function readLiveContractRows(filters: ContractSearchFilters, fetcher: typeof fetch) {
-  const control = controlFromGroups(filters.numberGroups, '2');
-  if (control) return readExact(() => readPncpLiveContract(control, fetcher));
-  const publication = contractPublicationQuery(filters);
-  const portal = portalQueries('contrato', filters.criteria, filters.contractYear, filters.numberGroups);
+async function readLiveContractRows(filters: ContractSearchFilters, today: string, fetcher: typeof fetch) {
+  const control = filters.numberReference?.value ?? '';
+  if (PNCP_CONTRACT_KEY_PATTERN.test(control)) return readExact(() => readPncpLiveContract(control, fetcher));
+  // O ano do edital de origem pode ser diferente do ano do contrato.
+  const inferredYear = PNCP_NOTICE_CONTROL.test(control) ? null : filters.numberReference?.year ?? null;
+  const year = filters.contractYear ?? inferredYear;
+  const publication = contractPublicationQuery(filters, year);
+  const portal = portalQueries('contrato', filters.criteria, year, filters.numberGroups, filters.numberReference);
   if (!publication) return readQueries(portal, contractRecord, fetcher);
   const preferPublication = Boolean(publication.params.cnpjOrgao);
-  const primary = preferPublication ? [publication] : portal;
+  const followingYear = preferPublication && filters.numberReference?.field === 'process' && filters.contractYear === null &&
+    filters.publishedFrom === null && filters.publishedTo === null && year !== null && year < Number(today.slice(0, 4))
+    ? contractPublicationQuery(filters, year + 1) : null;
+  const primary = preferPublication ? [publication, ...(followingYear ? [followingYear] : [])] : portal;
   const fallback = preferPublication ? portal : [publication];
   try {
     return await readQueries(primary, contractRecord, fetcher, AbortSignal.timeout(preferPublication ? 7_000 : 3_500));
@@ -301,10 +315,10 @@ async function readLiveContractRows(filters: ContractSearchFilters, fetcher: typ
 
 export async function searchPncpLiveContracts(db: TendersDb, requester: SearchRequester, filters: ContractSearchFilters,
   scope: TenderReadScope | undefined, now: Date, fetcher: typeof fetch = fetch) {
-  const { rows, partial } = await readLiveContractRows(filters, fetcher);
+  const today = brasiliaDate(now);
+  const { rows, partial } = await readLiveContractRows(filters, today, fetcher);
   const { criteria } = filters;
   const found = new Map<string, TenderContractRow>();
-  const today = brasiliaDate(now);
   for (const row of rows) {
     if ((!filters.includeClosed && (!row.expiresOn || row.expiresOn < today)) ||
       (filters.excludeCommitments && !filters.contractTypes.length && row.contractTypeId === COMMITMENT_CONTRACT_TYPE)) continue;
@@ -312,7 +326,8 @@ export async function searchPncpLiveContracts(db: TendersDb, requester: SearchRe
       matchesOne(criteria.categories, row.categoryId) && matchesOne(criteria.supplierCnpjs, row.supplierDocument) &&
       matchesOne(filters.contractTypes, row.contractTypeId) &&
       (filters.contractYear === null || row.contractYear === filters.contractYear) &&
-      matchesNumbers(filters.numberGroups, row.pncpControlNumber, row.contractYear, row.contractNumber, row.processNumber) &&
+      matchesNumbers(filters.numberGroups, filters.numberReference, [row.pncpControlNumber, row.purchaseControlNumber],
+        row.contractYear, row.contractNumber, row.processNumber) &&
       withinDate(row.publishedAt, filters.publishedFrom, filters.publishedTo) &&
       withinDate(row.expiresOn, filters.expiryFrom, filters.expiryTo)) found.set(row.pncpControlNumber, row);
   }

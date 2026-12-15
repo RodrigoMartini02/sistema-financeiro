@@ -16,6 +16,13 @@ export interface ParsedSearchText {
   excludedTerms: string[];
 }
 
+export interface SearchNumberReference {
+  value: string;
+  year: number;
+  field: 'control' | 'number' | 'process' | 'numberOrProcess';
+  letteredNumber?: string;
+}
+
 const TOKEN_PATTERN = /(-?)"([^"]*)"|(\S+)/g;
 
 function addUnique(target: string[], term: string): void {

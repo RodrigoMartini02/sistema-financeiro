@@ -4,7 +4,7 @@ import { RequestInputError } from '../utils/requestInput';
 
 const PNCP = 'https://pncp.gov.br';
 const NOTICE_CONTROL = /^(\d{14})-1-(\d{6})\/(\d{4})$/;
-const CONTRACT_CONTROL = /^(\d{14})-2-(\d{6})\/(\d{4})$/;
+const CONTRACT_CONTROL = /^(\d{14})-2-(\d{6,10})\/(\d{4})$/;
 
 export class PncpLiveUnavailable extends RequestInputError {
   constructor() {

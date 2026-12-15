@@ -224,6 +224,11 @@ test('número: todos os grupos no mesmo campo; grupos de campos diferentes não 
   assert.deepEqual(keys((await page(await baseQuery({ ...all, numberGroups: ['22', '2025'] }))).rows), [key(2)]);
   assert.deepEqual(keys((await page(await baseQuery({ ...all, numberGroups: ['22', '2026'] }))).rows), [], 'ano errado');
   assert.deepEqual(keys((await page(await baseQuery({ ...all, numberGroups: ['900', '2026'] }))).rows), [key(1)], 'o processo P-900 + ano');
+  const reference = { value: '900/2026', year: 2026 };
+  assert.deepEqual(keys((await page(await baseQuery({ ...all, numberGroups: ['900', '2026'],
+    numberReference: { ...reference, field: 'process' } }))).rows), [key(1)]);
+  assert.deepEqual(keys((await page(await baseQuery({ ...all, numberGroups: ['900', '2026'],
+    numberReference: { ...reference, field: 'number' } }))).rows), []);
   assert.deepEqual(keys((await page(await baseQuery({ ...all, numberGroups: ['11', '900'] }))).rows), [], 'número e processo são campos diferentes');
 });
 
