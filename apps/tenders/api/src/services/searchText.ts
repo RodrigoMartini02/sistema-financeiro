@@ -18,7 +18,7 @@ export interface ParsedSearchText {
 
 export interface SearchNumberReference {
   value: string;
-  year: number | null;
+  year: number;
   field: 'control' | 'number' | 'process' | 'numberOrProcess';
   letteredNumber?: string;
 }

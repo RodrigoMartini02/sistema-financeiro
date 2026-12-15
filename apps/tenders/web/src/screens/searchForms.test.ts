@@ -38,7 +38,7 @@ test('Editais e Contratos exibem as etiquetas explícitas e abrem sem aplicar pa
     const label = path === '/buscar' ? 'editais' : 'contratos';
     const resultsArea = initial.indexOf(`aria-label="Rolagem de ${label}"`);
     const search = initial.indexOf('type="search"');
-    const filters = initial.indexOf(path === '/buscar' ? 'aria-label="Filtros de editais"' : '>Filtros</button>');
+    const filters = initial.indexOf('>Filtros</button>');
     assert.ok(search >= 0 && resultsArea > search, path);
     assert.ok(filters >= 0 && resultsArea > filters, path);
     assert.ok(initial.indexOf('aria-label="Paginação"') > resultsArea, path);
@@ -49,13 +49,6 @@ test('Editais e Contratos exibem as etiquetas explícitas e abrem sem aplicar pa
     assert.doesNotMatch(explicit, /Remover software|Remover GESTAO ESCOLAR/);
 
     if (path === '/buscar') {
-      const toolbar = initial.slice(filters, resultsArea);
-      for (const title of ['Localidade', 'Período', 'Situação', 'Modalidade', 'Mais filtros']) {
-        assert.ok(toolbar.includes(title), title);
-      }
-      assert.doesNotMatch(initial, /Número da compra, processo ou número de controle|Em Meus editais/);
-      assert.doesNotMatch(explicit, /Busca por palavras-chave/);
-      assert.match(render('/buscar?numero=1&ano=2024'), /aria-label="Remover 1"/);
       const params = new URLSearchParams('q=software&termo=gest%C3%A3o+tribut%C3%A1ria&modo=ou&uf=SC&municipio=4206009&modalidade=6&ano=2024');
       const query = queryWithCatalogSphere(toApiQuery(parseSearchParams(params)), 'M');
       const liveQuery = new URLSearchParams(query);

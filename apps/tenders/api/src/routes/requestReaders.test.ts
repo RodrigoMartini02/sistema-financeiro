@@ -76,24 +76,6 @@ test('a referência numérica mantém outros termos em E, exclusões e a semânt
   assert.deepEqual(explicit.criteria.terms, []);
 });
 
-test('número de edital isolado busca compra ou processo sem exigir ano', () => {
-  const filters = readNoticeSearchRequest({ number: '0001' }, ['educação']).filters;
-  assert.deepEqual(filters.numberReference, { value: '0001', field: 'numberOrProcess', year: null });
-  assert.deepEqual(filters.numberGroups, ['1']);
-  assert.deepEqual(filters.criteria.terms, ['educação']);
-  assert.equal(filters.purchaseYear, null);
-  const process = readNoticeSearchRequest({ number: 'Processo administrativo 181' }).filters;
-  assert.equal(process.numberReference?.field, 'process');
-  assert.equal(readContractSearchRequest({ number: '0001' }).filters.numberReference, undefined);
-});
-
-test('situação do prazo desativa o recorte legado e preserva a situação administrativa', () => {
-  const filters = readNoticeSearchRequest({ openOnly: 'true', proposalStatus: 'closed', situation: '4' }).filters;
-  assert.equal(filters.openOnly, false);
-  assert.equal(filters.proposalStatus, 'closed');
-  assert.deepEqual(filters.situations, [4]);
-});
-
 test('busca com todos os filtros', () => {
   const { filters, savedSearchId } = readNoticeSearchRequest({
     q: 'software -impressora',

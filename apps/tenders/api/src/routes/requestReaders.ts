@@ -82,10 +82,9 @@ function readNumberReference(text: string, selectedYear: number | null, isContra
   const numeric = /^\d{1,16}\/(\d{4})$/.exec(value);
   const lettered = isContract && !label?.[1]?.startsWith('processo') ? /^([a-z]{1,8}\d{1,16})\/(\d{4})$/.exec(value) : null;
   const yearText = control?.[1] ?? numeric?.[1] ?? lettered?.[2];
-  const bareNumber = isContract ? /^\d{1,10}$/ : /^\d{1,16}$/;
-  if (!yearText && !bareNumber.test(value)) return undefined;
+  if (!yearText && !/^\d{1,10}$/.test(value)) return undefined;
   const year = yearText ? Number(yearText) : selectedYear;
-  if ((year === null && isContract) || (year !== null && (year < MIN_PURCHASE_YEAR || year > MAX_PURCHASE_YEAR))) return undefined;
+  if (year === null || year < MIN_PURCHASE_YEAR || year > MAX_PURCHASE_YEAR) return undefined;
   const field = control ? 'control' : label?.[1]?.startsWith('processo') ? 'process' : label || lettered ? 'number' : 'numberOrProcess';
   return { value, year, field, ...(lettered?.[1] ? { letteredNumber: lettered[1] } : {}) };
 }
@@ -109,7 +108,7 @@ function readSearchText(query: RequestValues, keywords: readonly string[], selec
     ? []
     : terms.flatMap((term) => {
       const reference = readNumberReference(term, selectedYear, isContract);
-      return reference && (reference.year !== null || terms.length === 1) ? [{ term, reference }] : [];
+      return reference ? [{ term, reference }] : [];
     });
   const recognized = wholeTextReference ?? (referenceTerms.length === 1 ? referenceTerms[0]?.reference : undefined);
   if (!recognized || (explicitNumber && explicitReference?.value !== recognized.value)) return base;
@@ -157,9 +156,7 @@ export function readNoticeSearchRequest(query: RequestValues, keywords: readonly
     includeWithoutValue: readBoolean(query['includeWithoutValue'], false),
     priceRegistration: null,
   };
-  const proposalStatus = query['proposalStatus'] === 'receiving' || query['proposalStatus'] === 'closed'
-    ? query['proposalStatus'] : undefined;
-  const openOnly = proposalStatus === undefined && readBoolean(query['openOnly'], true);
+  const openOnly = readBoolean(query['openOnly'], true);
   const sort = (typeof query['sort'] === 'string' ? query['sort'] : 'closingAsc') as NoticeSort;
 
   return {
@@ -172,7 +169,6 @@ export function readNoticeSearchRequest(query: RequestValues, keywords: readonly
       spheres: uniqueList(stringList(query['sphere']).map((sphere) => sphere.toUpperCase())),
       situations: uniqueList(stringList(query['situation'])).map(Number),
       openOnly,
-      ...(proposalStatus && { proposalStatus }),
       trackingStatuses: uniqueList(stringList(query['trackingStatus']).map((status) => status.toUpperCase())) as TrackingFilter[],
       hideDiscarded: readBoolean(query['hideDiscarded'], true),
       favoritesOnly: readBoolean(query['favoritesOnly'], false),

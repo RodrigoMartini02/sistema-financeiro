@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, exists, gt, gte, lt, lte, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, gte, lt, lte, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { noticeCoverageCondition, type TenderReadScope } from '../config/coverage';
 import type { TendersDb } from '../collector/database';
@@ -8,7 +8,6 @@ import {
   TENDER_SITUATIONS,
   TRACKING_STATUSES,
   TRACKING_FILTER_NONE,
-  type NoticeProposalStatus,
   type NoticeSort,
   type SearchTermsMode,
   type TrackingFilter,
@@ -75,7 +74,6 @@ export interface NoticeSearchFilters {
   /** Situação da contratação no PNCP (`TENDER_SITUATIONS`); vazio = todas. Filtro da tela: fica fora da busca salva. */
   situations: number[];
   openOnly: boolean;
-  proposalStatus?: NoticeProposalStatus;
   trackingStatuses: TrackingFilter[];
   hideDiscarded: boolean;
   /** Só os favoritos de quem busca (migration 0078). */
@@ -210,14 +208,8 @@ const NUMBER_FIELD_GROUPS = {
 /** Todos os grupos num mesmo campo: número da compra + ano, processo + ano ou controle PNCP. */
 function numberCondition(groups: string[], reference: SearchNumberReference | undefined): SQL {
   if (reference?.field === 'control') return eq(searchedNotice.pncpControlNumber, reference.value);
-  const field = reference?.field ?? 'legacy';
-  const containsGroups = (expression: SQL) => sql`${expression} @> ${sql.param(groups)}::text[]`;
-  const indexedMatch = or(...NUMBER_FIELD_GROUPS[field].map(containsGroups))!;
-  if (!reference || !/^\d+$/.test(reference.value) || groups[0]?.length !== 4) return indexedMatch;
-  // Um número isolado igual ao ano deve existir no campo consultado, mesmo quando o índice também inclui o ano.
-  const number = containsGroups(sql`licitacoes.fn_grupos_digitos(coalesce(${searchedNotice.purchaseNumber}, ''))`);
-  const process = containsGroups(sql`licitacoes.fn_grupos_digitos(coalesce(${searchedNotice.processNumber}, ''))`);
-  return and(indexedMatch, field === 'number' ? number : field === 'process' ? process : or(number, process))!;
+  const matches = NUMBER_FIELD_GROUPS[reference?.field ?? 'legacy'].map((field) => sql`${field} @> ${sql.param(groups)}::text[]`);
+  return sql`(${sql.join(matches, sql` OR `)})`;
 }
 
 /** Conta e pessoa da busca: o acompanhamento é da conta, o favorito é da pessoa. */
@@ -245,16 +237,7 @@ function favoriteOf(db: TendersDb, requester: SearchRequester): SQL {
 function filterConditions(filters: NoticeSearchFilters, favorite: SQL, query: SQL): SQL[] {
   const tracking = accountTracking;
   const conditions: SQL[] = [criteriaCondition(filters.criteria, query)];
-  if (filters.proposalStatus === 'receiving') {
-    const now = sql`CURRENT_TIMESTAMP`;
-    conditions.push(
-      eq(searchedNotice.situationId, 1),
-      gt(searchedNotice.proposalClosesAt, now),
-      or(isNull(searchedNotice.proposalOpensAt), lte(searchedNotice.proposalOpensAt, now))!,
-    );
-  } else if (filters.proposalStatus === 'closed') {
-    conditions.push(lte(searchedNotice.proposalClosesAt, sql`CURRENT_TIMESTAMP`));
-  } else if (filters.openOnly) {
+  if (filters.openOnly) {
     conditions.push(openCondition);
   }
   if (filters.favoritesOnly) {
