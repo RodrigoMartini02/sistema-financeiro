@@ -109,7 +109,8 @@ function OwnerProfileForm({ profile, onClose }: { profile: OwnerProfile; onClose
       {profile.inlinePasswordChangeAvailable && (
         <Field label="Nova senha" htmlFor={passwordId}>
           <PasswordInput id={passwordId} name="newPassword" autoComplete="new-password"
-            disabled={saving} toggleClassName="ui-password-action text-slate-600 dark:text-slate-300" />
+            disabled={saving}
+            toggleClassName="absolute right-1 top-1/2 grid h-6 w-7 -translate-y-1/2 place-items-center rounded-md text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-600" />
         </Field>
       )}
       <p className="break-all text-[11.5px] text-slate-500 dark:text-slate-400">{profile.email}</p>
