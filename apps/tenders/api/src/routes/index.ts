@@ -56,7 +56,7 @@ export function createTendersRoutes(deps: TendersApiDeps, authConfig: TendersAut
   routes.use('/team', teamRoutes(deps));
   routes.use('/profile', profileRoutes(deps, authConfig));
   routes.use('/company', companyRoutes(deps, authConfig.jwtSecret));
-  routes.use('/vault', vaultRoutes(deps));
+  routes.use('/vault', vaultRoutes(deps, authConfig));
   routes.use('/proposal-drafts', proposalDraftRoutes(deps));
   routes.use('/sanctions', sanctionRoutes(deps));
   routes.use(overviewRoutes(deps));

@@ -4,14 +4,19 @@ import { accounts } from '../db/identity';
 import { requireTenderTitular, tenderAccessOf } from '../middleware/tenderAccess';
 import { userRateLimiter } from '../middleware/userRateLimiter';
 import { validate } from '../middleware/validation';
+import { signTendersToken, type TendersAuthConfig } from '../services/authTokens';
+import { DependentPasswordReauthenticationRequired, saveDependent } from '../services/dependents';
 import { readDocumentUpload } from '../services/documentUpload';
+import { syncRecurringAmount } from '../services/recurringAmount';
 import { readDocumentChanges, readNewDocumentInput, readPersonChanges, readPersonInput } from '../services/vaultInput';
-import { createDocument, deleteDocument, documentLink, isProposalDocumentReferenceError, listDocuments, listTechnicalEvidence,
+import { createDocument, createPersonDocumentOnce, deleteDocument, documentLink, isProposalDocumentReferenceError, listDocuments, listTechnicalEvidence,
   recordDeclarationSignature, setTechnicalEvidence, updateDocument, type VaultActor, type VaultDeps } from '../services/vaultDocuments';
 import { createPerson, deletePerson, listPeople, updatePerson } from '../services/vaultPeople';
 import { RequestInputError, readRecord } from '../utils/requestInput';
 import type { TendersApiDeps } from './deps';
+import { authRoute } from './authHandler';
 import { tenderRoute } from './handler';
+import { isRecentProfileLogin, limitProfilePasswordChanges } from './profile';
 import { idParam } from './validators';
 
 // Documentação › Cofre (plano .plans/licitacoes-5-cofre-de-documentos.md): as pessoas ligadas à empresa e os documentos de
@@ -23,7 +28,7 @@ import { idParam } from './validators';
 /** Envios de arquivo por usuário: 30 a cada 10 minutos (em memória, vale por instância do servidor). */
 export const DOCUMENT_UPLOAD_RATE_LIMIT = { max: 30, windowMs: 10 * 60 * 1000 };
 
-export function vaultRoutes(deps: TendersApiDeps): Router {
+export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig): Router {
   const router = Router();
   const uploadLimiter = userRateLimiter({
     ...DOCUMENT_UPLOAD_RATE_LIMIT,
@@ -79,7 +84,11 @@ export function vaultRoutes(deps: TendersApiDeps): Router {
       const body = readRecord(req.body, 'Pedido inválido');
       const input = readNewDocumentInput(body);
       const upload = readDocumentUpload(body['file']);
-      res.status(201).json({ success: true, data: { document: await createDocument(vaultDeps(), actorOf(req), input, upload) } });
+      const actor = actorOf(req);
+      const document = body['uploadId'] === undefined
+        ? await createDocument(vaultDeps(), actor, input, upload)
+        : await createPersonDocumentOnce(vaultDeps(), actor, input, upload, body['uploadId']);
+      res.status(201).json({ success: true, data: { document } });
     }),
   );
 
@@ -131,6 +140,30 @@ export function vaultRoutes(deps: TendersApiDeps): Router {
   // As pessoas: só o titular (403 para o colaborador).
   const people = Router();
   people.use(requireTenderTitular);
+
+  people.post(
+    '/dependent',
+    (req, res, next) => {
+      if (req.body?.password) limitProfilePasswordChanges(req, res, next);
+      else next();
+    },
+    authRoute('update-dependent', 'Não foi possível salvar o dependente agora.', async (req, res) => {
+      const session = req.tendersUser;
+      if (!session) throw new RequestInputError('Sessão inválida. Entre novamente.', 401);
+      const { accountId } = actorOf(req);
+      try {
+        const result = await saveDependent(deps.db, accountId, session, isRecentProfileLogin(session.authenticatedAt), req.body);
+        const warning = result.accessCreated
+          ? await syncRecurringAmount(deps.db, accountId, deps.now()).catch(() => 'O acesso foi criado. A atualização da assinatura está pendente.')
+          : null;
+        const token = result.tokenUser ? signTendersToken(result.tokenUser, authConfig, session.authenticatedAt ?? undefined) : undefined;
+        res.set('Cache-Control', 'no-store').json({ success: true, data: { person: result.person, warning, token } });
+      } catch (error) {
+        if (!(error instanceof DependentPasswordReauthenticationRequired)) throw error;
+        res.status(403).json({ success: false, code: 'PASSWORD_REAUTH_REQUIRED', message: error.message });
+      }
+    }),
+  );
 
   // GET /api/tenders/vault/people → { items, limit }
   people.get(

@@ -28,6 +28,15 @@ import type { CollectorContext } from './runs';
 // fim: nada fica gravado.
 
 const LOCAL_DATABASE_URL = /@localhost:5433\/fingerence_licitacoes_dev$/;
+function isDisposableDatabaseUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'postgres:' || url.protocol === 'postgresql:') && url.hostname === '127.0.0.1'
+      && Boolean(url.port) && url.pathname === '/fingerence_licitacoes_test' && !url.search && !url.hash;
+  } catch {
+    return false;
+  }
+}
 
 export const databaseTestsSkipReason =
   process.env['TENDERS_DB_TESTS'] === '1' ? false : 'teste de banco: rode npm --prefix apps/tenders/api run test:tenders-db';
@@ -38,10 +47,11 @@ function localConnection(): { pool: Pool; db: TendersDb } {
   if (connection) {
     return connection;
   }
-  loadEnvironment();
-  const url = process.env['TENDERS_DATABASE_URL'] ?? '';
-  if (!LOCAL_DATABASE_URL.test(url)) {
-    throw new Error('Os testes de banco só rodam no banco local de Licitações (localhost:5433/fingerence_licitacoes_dev).');
+  const disposableUrl = process.env['TENDERS_TEST_DATABASE_URL'];
+  if (!disposableUrl) loadEnvironment();
+  const url = disposableUrl ?? process.env['TENDERS_DATABASE_URL'] ?? '';
+  if (!(disposableUrl ? isDisposableDatabaseUrl(url) : LOCAL_DATABASE_URL.test(url))) {
+    throw new Error('Use o banco local de Licitações ou um banco descartável em 127.0.0.1/fingerence_licitacoes_test.');
   }
   connection = createCollectorDatabase(url);
   return connection;

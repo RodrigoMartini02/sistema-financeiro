@@ -16,7 +16,7 @@ export function useVaultDocumentActions({
 }: {
   types: readonly DocumentTypeInfo[] | undefined;
   storageAvailable: boolean;
-  onEdit: (document: VaultDocument) => void;
+  onEdit?: (document: VaultDocument) => void;
 }): { actions: DocumentActions; error: string | null } {
   const confirm = useConfirm();
   const remove = useDeleteVaultDocument();

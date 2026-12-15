@@ -45,7 +45,8 @@ export function SettingsModal({ open, items, activeItem, accountId, onSelect, on
   const companyEntry = items.find(({ group }) => group === 'Empresa');
 
   return (
-    <Drawer open={open && current !== undefined} title="Configurações" subtitle={current?.label} onClose={onClose} variant="centered" scrollBody={false}>
+    <Drawer open={open && current !== undefined} title="Configurações" subtitle={current?.label} onClose={onClose}
+      variant="centered" size={companyTab === 'usuarios' ? 'lg' : 'md'} scrollBody={false}>
       <div className={[CONFIG_SCOPE_CLASS, 'flex h-full min-h-0 flex-col gap-4 sm:flex-row sm:gap-6'].join(' ')}>
         <nav
           aria-label="Seções das configurações"

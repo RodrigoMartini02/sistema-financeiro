@@ -39,7 +39,7 @@ export interface DocumentActions {
   /** Abre o arquivo (link de vida curta); o id em andamento desabilita o botão do documento. */
   onOpen: (document: VaultDocument) => void;
   openingId: number | null;
-  onEdit: (document: VaultDocument) => void;
+  onEdit?: (document: VaultDocument) => void;
   onRemove: (document: VaultDocument) => void;
   /** Sem R2 configurado, abrir o arquivo fica indisponível. */
   storageAvailable: boolean;
@@ -87,9 +87,9 @@ export function DocumentRow({
       </div>
       <div className="flex shrink-0 items-center gap-1">
         {opening && <span role="status" className="text-xs text-slate-500">Abrindo…</span>}
-        <button type="button" onClick={() => actions.onEdit(document)} aria-label={`Editar ${document.fileName}`} title="Editar" className={ROW_ICON_BUTTON}>
+        {actions.onEdit && <button type="button" onClick={() => actions.onEdit?.(document)} aria-label={`Editar ${document.fileName}`} title="Editar" className={ROW_ICON_BUTTON}>
           <Pencil size={15} aria-hidden="true" />
-        </button>
+        </button>}
         <button
           type="button"
           onClick={() => actions.onRemove(document)}
@@ -128,7 +128,7 @@ export function DocumentCard({ entry, types, actions }: DocumentCardProps) {
       topAction={
         <KebabMenu
           actions={[
-            { key: 'edit', label: 'Editar', icon: <Pencil size={15} />, onClick: () => actions.onEdit(document) },
+            ...(actions.onEdit ? [{ key: 'edit', label: 'Editar', icon: <Pencil size={15} />, onClick: () => actions.onEdit?.(document) }] : []),
             { key: 'remove', label: 'Excluir', icon: <Trash2 size={15} />, onClick: () => actions.onRemove(document), tone: 'danger' },
           ]}
         />

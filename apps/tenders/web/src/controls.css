@@ -156,30 +156,24 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
 }
 
-.tenders-dependents {
-  container: tender-dependents / inline-size;
-}
-
-.tenders-dependent-tools {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.tenders-dependent-tools :is(.tenders-dependent-search, .tenders-dependent-add) {
-  grid-column: span 2;
-}
-
 .tenders-profile-table tbody td {
   vertical-align: middle;
 }
 
-@container tender-dependents (min-width: 645px) {
-  .tenders-dependent-tools {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 9.25rem) minmax(0, 9rem) max-content;
-  }
+.tenders-profile-dependents table {
+  table-layout: fixed;
+}
 
-  .tenders-dependent-tools :is(.tenders-dependent-search, .tenders-dependent-add) {
-    grid-column: auto;
-  }
+.tenders-profile-dependents th:first-child {
+  width: 42%;
+}
+
+.tenders-profile-dependents th {
+  white-space: normal;
+}
+
+.tenders-profile-dependents td {
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 639px) {
@@ -216,20 +210,21 @@
     grid-column: 1;
   }
 
-  .tenders-profile-dependents tbody td:nth-child(3),
   .tenders-profile-partners tbody td:nth-child(4) {
     grid-column: 2;
     grid-row: 2 / span 2;
     justify-self: end;
   }
 
-  .tenders-profile-dependents tbody td:nth-child(5) {
-    display: none;
-  }
-
   .tenders-profile-table tbody td:last-child {
     grid-column: 2;
     grid-row: 1;
     justify-self: end;
+  }
+
+  .tenders-profile-dependents tbody td:last-child::before {
+    content: 'Validade da procuração';
+    display: block;
+    font-size: 0.75rem;
   }
 }

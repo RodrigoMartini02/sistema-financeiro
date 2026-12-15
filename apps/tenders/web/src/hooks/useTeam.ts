@@ -1,14 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { tendersQueryKeys } from '../services/queryKeys';
-import {
-  createTeamUser,
-  fetchTeam,
-  removeTeamUserPhoto,
-  updateTeamUser,
-  uploadTeamUserPhoto,
-} from '../services/settingsService';
+import { fetchTeam, removeTeamUserPhoto, uploadTeamUserPhoto } from '../services/settingsService';
 import type { TendersApiError } from '../services/tendersApiError';
-import type { NewTeamUser, TeamChange, TeamMember, TeamMemberChange, TeamUserUpdate } from '../types';
+import type { TeamMember, TeamMemberChange } from '../types';
 
 /** Colaboradores da conta (só o titular), com os dados de trabalho e o link da foto. */
 export function useTeam() {
@@ -20,35 +14,10 @@ export function useTeam() {
   });
 }
 
-/**
- * Cadastro, edição e foto dos colaboradores (só o titular). O cadastro mexe no valor da assinatura (mais um
- * usuário com acesso), então também atualiza a cobrança e o acesso; editar e trocar a foto só atualizam a lista.
- */
-export function useTeamUserMutations() {
+export function useTeamMemberPhoto() {
   const queryClient = useQueryClient();
-  const refreshTeam = () => queryClient.invalidateQueries({ queryKey: tendersQueryKeys.team });
-
-  const create = useMutation<TeamChange, TendersApiError, NewTeamUser>({
-    mutationFn: createTeamUser,
-    onSuccess: () => {
-      void refreshTeam();
-      void queryClient.invalidateQueries({ queryKey: tendersQueryKeys.vaultPeople });
-      void queryClient.invalidateQueries({ queryKey: tendersQueryKeys.billingAll });
-      void queryClient.invalidateQueries({ queryKey: tendersQueryKeys.access });
-    },
+  return useMutation<TeamMemberChange, TendersApiError, { userId: number; image: string | null }>({
+    mutationFn: ({ userId, image }) => image === null ? removeTeamUserPhoto(userId) : uploadTeamUserPhoto(userId, image),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: tendersQueryKeys.team }),
   });
-  const update = useMutation<TeamMemberChange, TendersApiError, { userId: number; changes: TeamUserUpdate }>({
-    mutationFn: ({ userId, changes }) => updateTeamUser(userId, changes),
-    onSuccess: () => void refreshTeam(),
-  });
-  const uploadPhoto = useMutation<TeamMemberChange, TendersApiError, { userId: number; image: string }>({
-    mutationFn: ({ userId, image }) => uploadTeamUserPhoto(userId, image),
-    onSuccess: () => void refreshTeam(),
-  });
-  const removePhoto = useMutation<TeamMemberChange, TendersApiError, number>({
-    mutationFn: removeTeamUserPhoto,
-    onSuccess: () => void refreshTeam(),
-  });
-
-  return { create, update, uploadPhoto, removePhoto };
 }

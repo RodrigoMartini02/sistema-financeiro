@@ -10,6 +10,7 @@ import type {
   VaultPersonList,
 } from '../types';
 import { tendersRequest } from './tendersApi';
+import { getToken, renewSessionToken } from './session';
 
 // Cofre de documentos (plano .plans/licitacoes-5-cofre-de-documentos.md). Os documentos da empresa são de todos com acesso
 // ao módulo; as pessoas e os documentos delas, só do titular. O arquivo vai no corpo como data URL e mora no R2; a chave
@@ -64,6 +65,20 @@ export async function createVaultPerson(body: NewVaultPerson): Promise<VaultPers
 export async function updateVaultPerson(id: number, changes: VaultPersonChanges): Promise<VaultPerson> {
   const data = await tendersRequest<{ person: VaultPerson }>(`/vault/people/${id}`, { method: 'PATCH', body: JSON.stringify(changes) });
   return data.person;
+}
+
+export async function saveDependent(body: {
+  person: NewVaultPerson;
+  personId?: number;
+  userId?: number;
+  password: string;
+}): Promise<{ person: VaultPerson; warning: string | null }> {
+  const previousToken = getToken();
+  const { person, warning, token } = await tendersRequest<{ person: VaultPerson; warning: string | null; token?: string }>(
+    '/vault/people/dependent', { method: 'POST', body: JSON.stringify(body) },
+  );
+  if (previousToken && token) renewSessionToken(previousToken, token);
+  return { person, warning };
 }
 
 /** Apaga a pessoa e os documentos dela. */

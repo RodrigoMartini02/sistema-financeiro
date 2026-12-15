@@ -3,14 +3,12 @@ import type {
   CollectionStatus,
   CompanyChange,
   CompanyUpdate,
-  NewTeamUser,
   OwnerProfileChange,
   OwnerProfileUpdate,
   Paginated,
   TeamChange,
   TeamMember,
   TeamMemberChange,
-  TeamUserUpdate,
 } from '../types';
 import { tendersRequest, tendersSummaryRequest } from './tendersApi';
 import { getToken, renewSessionToken } from './session';
@@ -23,15 +21,6 @@ export function fetchTeam(): Promise<TeamMember[]> {
 
 export function setTeamMemberAccess(userId: number, hasAccess: boolean): Promise<TeamChange> {
   return tendersRequest<TeamChange>(`/team/${userId}`, { method: 'PUT', body: JSON.stringify({ hasAccess }) });
-}
-
-/** Usuário novo do módulo, já com acesso. */
-export function createTeamUser(user: NewTeamUser): Promise<TeamChange> {
-  return tendersRequest<TeamChange>('/team', { method: 'POST', body: JSON.stringify(user) });
-}
-
-export function updateTeamUser(userId: number, changes: TeamUserUpdate): Promise<TeamMemberChange> {
-  return tendersRequest<TeamMemberChange>(`/team/${userId}`, { method: 'PATCH', body: JSON.stringify(changes) });
 }
 
 /** `image` é o data URL do recorte (AvatarUploadDialog). */

@@ -1,167 +1,348 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
-import { Field, Input } from '@ui/components/form';
-import { formatCpf, formatPhone } from '@ui/utils/brazilDocuments';
+import { Field, Input, PasswordInput, Select } from '@ui/components/form';
+import { useConfirm } from '@ui/context/ConfirmContext';
+import { BRAZIL_STATES, formatCep, formatCpf, formatPhone } from '@ui/utils/brazilDocuments';
 import { isCompanyPartnerRole } from '../../../api/src/domains';
-import { useCreateVaultPerson, useUpdateVaultPerson } from '../hooks/useVault';
-import type { VaultPerson } from '../types';
+import { useTeamMemberPhoto } from '../hooks/useTeam';
+import { useTeamAccess } from '../hooks/useTeamAccess';
+import { useCreateVaultDocument, useDeleteVaultPerson, useVaultDocuments } from '../hooks/useVault';
+import { useVaultDocumentActions } from '../hooks/useVaultDocumentActions';
+import { fetchBilling } from '../services/billingService';
+import { tendersQueryKeys } from '../services/queryKeys';
+import { logout } from '../services/session';
+import { TendersApiError } from '../services/tendersApiError';
+import { saveDependent } from '../services/vaultService';
+import type { DocumentTypeInfo, VaultPerson, VaultPersonDetails } from '../types';
+import { formatCents, priceNote, usersLabel } from '../utils/billing';
+import { rememberLoggedUserName } from '../utils/loggedUser';
 import {
-  EMPTY_PERSON_FORM,
-  MAX_PERSON_EMAIL_LENGTH,
-  MAX_PERSON_JOB_TITLE_LENGTH,
-  MAX_PERSON_NAME_LENGTH,
-  MAX_PERSON_PHONE_LENGTH,
-  buildNewPerson,
-  buildPersonChanges,
-  personFormFrom,
-  validatePersonForm,
-  type PersonFormErrors,
-  type PersonFormValues,
+  DOCUMENT_FILE_ACCEPT, EMPTY_PERSON_FORM, MAX_PERSON_EMAIL_LENGTH, MAX_PERSON_NAME_LENGTH, MAX_PERSON_PHONE_LENGTH,
+  buildNewPerson, documentsOfPerson, personFormFrom, readFileAsDataUrl, validateDocumentFile, validatePersonForm,
+  type PersonFormErrors, type PersonFormValues,
 } from '../utils/vault';
+import { PhotoControl } from './settings/PhotoControl';
 
-// Cadastrar ou editar uma pessoa ligada à empresa (sócio, representante legal, procurador, responsável técnico). Só o titular
-// a vê. O CPF é único na conta; a API confere de novo tudo o que aqui se confere e responde "já existe" se o CPF repetir.
-
-export type PersonFormTarget =
-  | { mode: 'create'; user?: { id: number; name: string; cpf: string; email: string; phone: string } }
-  | { mode: 'edit'; person: VaultPerson };
+export interface PersonFormTarget {
+  person?: VaultPerson;
+  user?: {
+    id: number; name: string; cpf: string; email: string; phone: string;
+    owner?: boolean; hasAccess?: boolean; photoUrl?: string | null;
+  };
+}
 
 interface PersonFormDialogProps {
-  target: PersonFormTarget | null;
-  /** Os papéis da lista padrão (`GET /domains`). */
+  target: PersonFormTarget;
+  accountId: number;
   roles: ReadonlyArray<{ id: string; name: string }>;
+  documentTypes: readonly DocumentTypeInfo[];
   onClose: () => void;
+  onWarning: (warning: string | null) => void;
 }
 
-export function PersonFormDialog({ target, roles, onClose }: PersonFormDialogProps) {
-  const editing = target?.mode === 'edit';
-  return (
-    <Dialog
-      portal open={target !== null}
-      title={editing ? `Editar ficha de ${target.person.name}` : target?.user ? 'Cadastrar ficha pessoal' : 'Cadastrar dependente'}
-      onClose={onClose}
-      size="card"
-    >
-      {target && <PersonForm key={target.mode === 'edit' ? target.person.id : target.user?.id ?? 'new'} target={target} roles={roles} onClose={onClose} />}
-    </Dialog>
-  );
-}
+const civilFields = [
+  ['rg', 'RG', 30], ['rgIssuer', 'Órgão expedidor', 40], ['rgState', 'UF de emissão', 2],
+  ['nationality', 'Nacionalidade', 80], ['maritalStatus', 'Estado civil', 60], ['occupation', 'Profissão', 120],
+] as const;
 
-function PersonForm({ target, roles, onClose }: { target: PersonFormTarget; roles: PersonFormDialogProps['roles']; onClose: () => void }) {
-  const create = useCreateVaultPerson();
-  const update = useUpdateVaultPerson();
+const addressFields = [
+  ['zipCode', 'CEP', 9], ['street', 'Logradouro', 200], ['number', 'Número', 20],
+  ['complement', 'Complemento', 200], ['district', 'Bairro', 100], ['city', 'Município', 100], ['state', 'UF', 2],
+] as const;
+
+type DetailField = typeof civilFields[number] | typeof addressFields[number];
+type PendingAttachment = { id: string; file: File; type: string; description?: string; error?: string };
+
+const sectionClass = 'grid min-w-0 gap-3 border-t border-slate-200 pt-3 dark:border-slate-700';
+const legendClass = 'pr-2 text-sm font-medium text-slate-800 dark:text-slate-100';
+
+export function PersonFormDialog({ target, accountId, roles, documentTypes, onClose, onWarning }: PersonFormDialogProps) {
+  const client = useQueryClient();
+  const confirm = useConfirm();
+  const documents = useVaultDocuments();
+  const createDocument = useCreateVaultDocument();
+  const removePerson = useDeleteVaultPerson();
+  const access = useTeamAccess();
+  const photo = useTeamMemberPhoto();
+  const fileInputId = useId();
+  const running = useRef(false);
+  const [personId, setPersonId] = useState(target.person?.id);
+  const [userId, setUserId] = useState(target.user?.id ?? target.person?.userId ?? undefined);
+  const hasAccess = access.data?.member.hasAccess ?? target.user?.hasAccess;
+  const billing = useQuery({ queryKey: tendersQueryKeys.billing(accountId), queryFn: () => fetchBilling(accountId),
+    enabled: userId === undefined || hasAccess === false });
+  const subscription = billing.data?.subscription;
   const [values, setValues] = useState<PersonFormValues>(() => {
-    if (target.mode === 'edit') return personFormFrom(target.person, formatCpf);
-    const defaults = { ...EMPTY_PERSON_FORM, roles: ['EQUIPE'] };
-    if (!target.user) return defaults;
-    return { ...defaults, name: target.user.name, cpf: formatCpf(target.user.cpf),
-      email: target.user.email, phone: target.user.phone };
+    const initial = target.person ? personFormFrom(target.person, formatCpf) : { ...EMPTY_PERSON_FORM, roles: ['EQUIPE'] };
+    if (!target.user) return initial;
+    return {
+      ...initial,
+      name: target.user.name || initial.name,
+      cpf: formatCpf(target.user.cpf) || initial.cpf,
+      phone: target.user.phone || initial.phone,
+      email: target.user.email,
+    };
   });
-  const [errors, setErrors] = useState<PersonFormErrors>({});
-  const saving = create.isPending || update.isPending;
-  const submitError = (create.error ?? update.error)?.message ?? null;
-
-  const setField = <K extends keyof PersonFormValues>(field: K, value: PersonFormValues[K]) => {
+  const [details, setDetails] = useState<VaultPersonDetails>(() => Object.fromEntries(
+    [...civilFields, ...addressFields].map(([field]) => [field, target.person?.[field] ?? '']),
+  ));
+  const [errors, setErrors] = useState<PersonFormErrors & { password?: string }>({});
+  const [saveError, setSaveError] = useState<Error | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [attachmentType, setAttachmentType] = useState('DOCUMENTO_IDENTIDADE');
+  const [description, setDescription] = useState('');
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingAttachment[]>([]);
+  const [uploaded, setUploaded] = useState<string[]>([]);
+  const storageAvailable = documents.data?.storageAvailable === true;
+  const { actions, error: documentError } = useVaultDocumentActions({ types: documentTypes, storageAvailable });
+  const loginRequired = (personId === undefined && userId === undefined) || userId !== undefined;
+  const personalTypes = documentTypes.filter((type) =>
+    type.owner === 'PESSOA' && (!type.procuratorOnly || values.roles.includes('PROCURADOR')));
+  const selectedType = personalTypes.find((type) => type.id === attachmentType);
+  const busy = saving || access.isPending || removePerson.isPending || photo.isPending;
+  const setField = <K extends keyof PersonFormValues>(field: K, value: PersonFormValues[K]) =>
     setValues((current) => ({ ...current, [field]: value }));
-  };
 
-  const toggleRole = (roleId: string, checked: boolean) => {
-    setValues((current) => ({
-      ...current,
-      roles: checked ? [...current.roles, roleId] : current.roles.filter((role) => role !== roleId),
-    }));
-  };
+  function addAttachment(file: File) {
+    const issue = validateDocumentFile(file)
+      ?? (!selectedType ? 'Selecione o tipo do documento.'
+        : selectedType.descriptionRequired && !description.trim() ? 'Informe a descrição do documento.' : null);
+    setAttachmentError(issue);
+    if (issue) return;
+    const id = crypto.randomUUID();
+    setPending((current) => [...current, { id, file, type: attachmentType, description: description.trim() || undefined }]);
+    setDescription('');
+  }
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const found = validatePersonForm(values);
+    if (running.current || busy) return;
+    const form = event.currentTarget;
+    const password = String(new FormData(form).get('password') ?? '');
+    const found: typeof errors = validatePersonForm(values);
+    if ((loginRequired || password) && !values.email.trim()) found.email = 'Informe o e-mail de login.';
+    if (userId === undefined && personId === undefined && !password) found.password = 'Informe a senha inicial.';
+    else if (password && password.length < 8) found.password = 'Use pelo menos 8 caracteres.';
     setErrors(found);
-    if (Object.keys(found).length > 0) return;
-    if (target.mode === 'edit') {
-      update.mutate({ id: target.person.id, changes: buildPersonChanges(values) }, { onSuccess: onClose });
-      return;
+    if (Object.keys(found).length) return;
+
+    running.current = true;
+    setSaving(true);
+    setSaveError(null);
+    setAttachmentError(null);
+    try {
+      const result = await saveDependent({ personId, userId, person: { ...buildNewPerson(values), ...details }, password });
+      const saved = result.person;
+      setPersonId(saved.id);
+      setUserId(saved.userId ?? undefined);
+      const passwordField = form.elements.namedItem('password');
+      if (passwordField instanceof HTMLInputElement) passwordField.value = '';
+      if (target.user?.owner) rememberLoggedUserName(saved.name, null);
+      onWarning(result.warning);
+      for (const key of [
+        tendersQueryKeys.vault, tendersQueryKeys.sanctions, tendersQueryKeys.team, tendersQueryKeys.ownerProfile,
+        tendersQueryKeys.billingAll, tendersQueryKeys.access,
+      ]) void client.invalidateQueries({ queryKey: key });
+
+      let attachmentFailed = false;
+      for (const attachment of pending) {
+        try {
+          await createDocument.mutateAsync({
+            type: attachment.type,
+            description: attachment.description,
+            personId: saved.id,
+            uploadId: attachment.id,
+            file: { name: attachment.file.name, data: await readFileAsDataUrl(attachment.file) },
+          });
+          setPending((current) => current.filter(({ id }) => id !== attachment.id));
+          setUploaded((current) => [...current, attachment.file.name]);
+        } catch (error) {
+          attachmentFailed = true;
+          setPending((current) => current.map((item) => item.id !== attachment.id ? item : {
+            ...item, error: error instanceof Error ? error.message : 'Não foi possível enviar o arquivo.',
+          }));
+        }
+      }
+      if (attachmentFailed) setAttachmentError('Os dados foram salvos. Clique em Salvar para reenviar os arquivos pendentes.');
+      else onClose();
+    } catch (error) {
+      setSaveError(error instanceof Error ? error : new Error('Não foi possível salvar o dependente.'));
+    } finally {
+      running.current = false;
+      setSaving(false);
     }
-    const input = buildNewPerson(values);
-    create.mutate(target.user ? { ...input, userId: target.user.id } : input, { onSuccess: onClose });
-  };
+  }
 
-  return (
-    <form className="grid gap-3.5" onSubmit={handleSubmit} noValidate>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="Nome" required error={errors.name}>
-          <Input aria-label="Nome" value={values.name} onChange={(event) => setField('name', event.target.value)} maxLength={MAX_PERSON_NAME_LENGTH} data-dialog-autofocus />
-        </Field>
-        <Field label="CPF" required error={errors.cpf}>
-          <Input
-            aria-label="CPF"
-            inputMode="numeric"
-            placeholder="000.000.000-00"
-            value={values.cpf}
-            onChange={(event) => setField('cpf', formatCpf(event.target.value))}
-            maxLength={14}
-            autoComplete="off"
-          />
-        </Field>
-        <Field label="Cargo" hint="Opcional.">
-          <Input
-            aria-label="Cargo"
-            value={values.jobTitle}
-            onChange={(event) => setField('jobTitle', event.target.value)}
-            maxLength={MAX_PERSON_JOB_TITLE_LENGTH}
-            placeholder="Ex.: Diretora comercial"
-          />
-        </Field>
-        <Field label="Telefone" hint="Opcional.">
-          <Input
-            aria-label="Telefone"
-            inputMode="tel"
-            placeholder="(00) 00000-0000"
-            value={values.phone}
-            onChange={(event) => setField('phone', formatPhone(event.target.value))}
-            maxLength={MAX_PERSON_PHONE_LENGTH}
-          />
-        </Field>
-      </div>
-      <Field label="E-mail" error={errors.email} hint="Opcional.">
-        <Input
-          aria-label="E-mail"
-          type="email"
-          value={values.email}
-          onChange={(event) => setField('email', event.target.value)}
-          maxLength={MAX_PERSON_EMAIL_LENGTH}
-          autoComplete="off"
-        />
-      </Field>
+  async function deleteSheet() {
+    if (personId === undefined) return;
+    const confirmed = await confirm({
+      title: 'Excluir ficha pessoal',
+      message: `A ficha de ${values.name} e os arquivos pessoais associados serão excluídos.`,
+      confirmLabel: 'Excluir ficha',
+      variant: 'danger',
+    });
+    if (confirmed) removePerson.mutate(personId, { onSuccess: onClose });
+  }
 
-      <Field label="Papéis na empresa" required error={errors.roles}>
-        <div role="group" aria-label="Papéis na empresa" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {roles.filter(({ id }) => !isCompanyPartnerRole(id)).map((role) => (
-            <label key={role.id} className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 text-sm dark:border-slate-600">
-              <input type="checkbox" className="size-4 shrink-0 accent-brand-600" checked={values.roles.includes(role.id)}
-                onChange={(event) => toggleRole(role.id, event.target.checked)} />
-              {role.name}
+  function detailInput([field, label, limit]: DetailField) {
+    const value = details[field] ?? '';
+    const setDetail = (text: string) => setDetails((current) => ({ ...current, [field]: text }));
+    return <Field key={field} label={label}>
+      {field === 'state' || field === 'rgState'
+        ? <Select aria-label={label} value={value} onChange={(event) => setDetail(event.target.value)}>
+            <option value="">Selecione</option>
+            {BRAZIL_STATES.map((state) => <option key={state} value={state}>{state}</option>)}
+          </Select>
+        : <Input aria-label={label} maxLength={limit} value={field === 'zipCode' ? formatCep(value) : value}
+            inputMode={field === 'zipCode' ? 'numeric' : undefined}
+            onChange={(event) => setDetail(field === 'zipCode' ? formatCep(event.target.value) : event.target.value)} />}
+    </Field>;
+  }
+
+  const savedDocuments = personId === undefined ? [] : documentsOfPerson(documents.data?.items, personId);
+  return <Dialog portal open title={target.person || target.user ? 'Editar dependente' : 'Adicionar dependente'}
+    onClose={() => { if (!running.current && !busy) onClose(); }} size="xl" scrollBody={false}>
+    <form className="flex min-h-0 flex-col" onSubmit={(event) => void handleSubmit(event)} noValidate>
+      <div className="scrollbar-thin min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-[var(--dialog-px)] py-4">
+        <fieldset className="grid min-w-0 gap-3" disabled={saving}>
+          <legend className={legendClass}>Dados pessoais</legend>
+          {userId !== undefined && target.user?.hasAccess !== undefined && <PhotoControl name={values.name}
+            photoUrl={photo.data ? photo.data.member.photoUrl : target.user.photoUrl ?? null}
+            onUpload={(image) => photo.mutate({ userId, image })}
+            onRemove={() => photo.mutate({ userId, image: null })}
+            busy={busy} error={photo.error?.message ?? null} />}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Field label="Nome completo" required error={errors.name}>
+              <Input aria-label="Nome completo" maxLength={MAX_PERSON_NAME_LENGTH} value={values.name}
+                onChange={(event) => setField('name', event.target.value)} data-dialog-autofocus />
+            </Field>
+            <Field label="CPF" required error={errors.cpf}>
+              <Input aria-label="CPF" inputMode="numeric" maxLength={14} value={values.cpf}
+                readOnly={Boolean(target.user?.cpf)}
+                onChange={(event) => setField('cpf', formatCpf(event.target.value))} />
+            </Field>
+            <Field label="Telefone">
+              <Input aria-label="Telefone" inputMode="tel" maxLength={MAX_PERSON_PHONE_LENGTH} value={values.phone}
+                onChange={(event) => setField('phone', formatPhone(event.target.value))} />
+            </Field>
+            {civilFields.map(detailInput)}
+          </div>
+        </fieldset>
+
+        <fieldset className={sectionClass} disabled={saving}>
+          <legend className={legendClass}>Dados de login</legend>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="E-mail de login" required={loginRequired && !target.user?.owner} error={errors.email}>
+              <Input aria-label="E-mail de login" type="email" maxLength={MAX_PERSON_EMAIL_LENGTH} value={values.email}
+                readOnly={target.user?.owner} onChange={(event) => setField('email', event.target.value)} />
+            </Field>
+            <Field label={userId === undefined ? 'Senha inicial' : 'Nova senha'} error={errors.password}
+              required={userId === undefined && personId === undefined}>
+              <PasswordInput aria-label={userId === undefined ? 'Senha inicial' : 'Nova senha'}
+                name="password" autoComplete="new-password" />
+            </Field>
+          </div>
+          {(userId === undefined || hasAccess === false) && billing.data && subscription?.accessType === 'assinatura' &&
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {priceNote(billing.data.price)} Atualmente são {usersLabel(subscription.usersCount)}, {formatCents(subscription.monthlyAmountCents)}/mês.
+            </p>}
+        </fieldset>
+
+        <fieldset className={sectionClass} disabled={saving}>
+          <legend className={legendClass}>Papéis na empresa</legend>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {roles.filter(({ id }) => !isCompanyPartnerRole(id)).map((role) => (
+              <label key={role.id} className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 text-sm dark:border-slate-600">
+                <input type="checkbox" className="size-4 shrink-0 accent-brand-600" checked={values.roles.includes(role.id)}
+                  onChange={(event) => setField('roles', event.target.checked
+                    ? [...values.roles, role.id] : values.roles.filter((value) => value !== role.id))} />
+                {role.name}
+              </label>
+            ))}
+          </div>
+          {errors.roles && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{errors.roles}</p>}
+        </fieldset>
+
+        <fieldset className={sectionClass} disabled={saving}>
+          <legend className={legendClass}>Endereço residencial</legend>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">{addressFields.map(detailInput)}</div>
+        </fieldset>
+
+        <fieldset className={sectionClass} disabled={saving}>
+          <legend className={legendClass}>Documentos pessoais</legend>
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+            <Field label="Tipo de documento">
+              <Select aria-label="Tipo de documento" value={attachmentType}
+                onChange={(event) => { setAttachmentType(event.target.value); setDescription(''); }}>
+                {personalTypes.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+              </Select>
+            </Field>
+            <label htmlFor={fileInputId} className={storageAvailable && selectedType
+              ? 'cursor-pointer rounded-lg border border-slate-300 px-4 py-2 text-sm has-[:focus-visible]:outline dark:border-slate-600'
+              : 'cursor-not-allowed rounded-lg border border-slate-300 px-4 py-2 text-sm opacity-50'}>
+              Anexar arquivo
+              <input id={fileInputId} className="sr-only" type="file" accept={DOCUMENT_FILE_ACCEPT}
+                disabled={!storageAvailable || !selectedType} onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) addAttachment(file);
+                  event.target.value = '';
+                }} />
             </label>
+          </div>
+          {selectedType?.descriptionRequired && <Field label="Descrição do documento" required>
+            <Input aria-label="Descrição do documento" value={description} maxLength={120}
+              onChange={(event) => setDescription(event.target.value)} />
+          </Field>}
+          {documents.isError && <Button type="button" variant="secondary" size="sm" onClick={() => void documents.refetch()}>
+            Tentar carregar os documentos novamente
+          </Button>}
+          {documents.data && !storageAvailable && <p className="text-sm text-slate-500">Anexos indisponíveis no momento.</p>}
+          {savedDocuments.map((document) => (
+            <div key={document.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-2 dark:border-slate-700">
+              <span className="min-w-0 break-all text-sm">{document.fileName}</span>
+              <div className="flex gap-2">
+                <Button type="button" variant="secondary" size="sm" disabled={!storageAvailable || actions.openingId === document.id}
+                  onClick={() => actions.onOpen(document)}>Abrir</Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => actions.onRemove(document)}>Remover</Button>
+              </div>
+            </div>
           ))}
+          {uploaded.length > 0 && <p role="status" className="break-words text-sm text-slate-600 dark:text-slate-300">
+            Arquivos enviados nesta edição · {uploaded.join(', ')}
+          </p>}
+          {pending.map(({ id, file, type, error }) => <div key={id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-sm">
+            <div className="min-w-0 break-words">
+              <p>{file.name}</p>
+              <p className={error ? 'text-red-600 dark:text-red-400' : 'text-slate-500'}>
+                {error ?? `${documentTypes.find((item) => item.id === type)?.name ?? 'Documento'} · Aguarda envio`}
+              </p>
+            </div>
+            <Button type="button" variant="ghost" size="sm"
+              onClick={() => setPending((current) => current.filter((item) => item.id !== id))}>Remover</Button>
+          </div>)}
+          {documentError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{documentError}</p>}
+        </fieldset>
+      </div>
+      <div className="grid shrink-0 gap-2 border-t border-slate-200 px-[var(--dialog-px)] py-3 dark:border-slate-700">
+        {(saveError || attachmentError || access.error || removePerson.error) && <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+          {saveError?.message ?? attachmentError ?? access.error?.message ?? removePerson.error?.message}
+        </p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          {personId !== undefined && <Button type="button" variant="ghost" className="mr-auto" disabled={busy}
+            onClick={() => void deleteSheet()}>Excluir ficha</Button>}
+          {userId !== undefined && hasAccess !== undefined && <Button type="button" variant="secondary" disabled={busy}
+            onClick={() => access.mutate({ userId, hasAccess: !hasAccess }, { onSuccess: (change) => onWarning(change.warning) })}>
+            {hasAccess ? 'Suspender login' : 'Reativar login'}
+          </Button>}
+          {saveError instanceof TendersApiError && saveError.code === 'PASSWORD_REAUTH_REQUIRED' &&
+            <Button type="button" variant="secondary" onClick={() => logout()}>Entrar novamente</Button>}
+          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancelar</Button>
+          <Button type="submit" disabled={busy}>{saving ? 'Salvando…' : 'Salvar'}</Button>
         </div>
-        {roles.some(({ id }) => isCompanyPartnerRole(id) && values.roles.includes(id)) && (
-          <p className="text-xs text-slate-500 dark:text-slate-400">A qualificação de sócio é editada no quadro societário.</p>
-        )}
-      </Field>
-
-      {submitError && (
-        <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
-          {submitError}
-        </p>
-      )}
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={onClose}>
-          Cancelar
-        </Button>
-        <Button type="submit" disabled={saving}>
-          {saving ? 'Salvando…' : target.mode === 'create' ? 'Cadastrar' : 'Salvar'}
-        </Button>
       </div>
     </form>
-  );
+  </Dialog>;
 }

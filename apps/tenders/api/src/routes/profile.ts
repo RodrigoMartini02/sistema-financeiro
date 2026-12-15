@@ -12,6 +12,15 @@ import { tenderRoute } from './handler';
 
 const RECENT_LOGIN_SECONDS = 15 * 60;
 
+export const limitProfilePasswordChanges = userRateLimiter({
+  max: 5, windowMs: 10 * 60 * 1000, message: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
+});
+
+export function isRecentProfileLogin(authenticatedAt: number | null): authenticatedAt is number {
+  const now = Math.floor(Date.now() / 1000);
+  return authenticatedAt !== null && authenticatedAt <= now && now - authenticatedAt <= RECENT_LOGIN_SECONDS;
+}
+
 // Perfil do próprio titular da conta: nome, sobrenome, telefone e foto. O usuário é sempre o da sessão
 // (`req.tendersUser`), nunca um identificador vindo do cliente. Só o titular: o colaborador não tem perfil próprio
 // nesta entrega (e as rotas dele respondem 403).
@@ -38,14 +47,10 @@ export function profileRoutes(deps: Pick<TendersApiDeps, 'db' | 'userFiles'>, au
     }),
   );
 
-  const limitPasswordChanges = userRateLimiter({
-    max: 5, windowMs: 10 * 60 * 1000, message: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
-  });
-
   router.patch(
     '/',
     (req, res, next) => {
-      if (req.body?.newPassword) limitPasswordChanges(req, res, next);
+      if (req.body?.newPassword) limitProfilePasswordChanges(req, res, next);
       else next();
     },
     authRoute('update-profile', 'Não foi possível salvar o perfil agora.', async (req, res) => {
@@ -58,9 +63,8 @@ export function profileRoutes(deps: Pick<TendersApiDeps, 'db' | 'userFiles'>, au
       }
 
       const { authenticatedAt } = session;
-      const now = Math.floor(Date.now() / 1000);
       // A renovação do token preserva a data do login original.
-      if (authenticatedAt === null || authenticatedAt > now || now - authenticatedAt > RECENT_LOGIN_SECONDS) {
+      if (!isRecentProfileLogin(authenticatedAt)) {
         res.status(403).json({
           success: false, code: 'PASSWORD_REAUTH_REQUIRED', message: 'Entre novamente para alterar a senha.',
         });

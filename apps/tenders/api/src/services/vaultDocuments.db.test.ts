@@ -16,6 +16,7 @@ import { createProposalAdaptation, getProposalDraft, readProposalDraftInput, sav
 import {
   MAX_DOCUMENTS_PER_ACCOUNT,
   createDocument,
+  createPersonDocumentOnce,
   deleteDocument,
   documentLink,
   listDocuments,
@@ -80,6 +81,24 @@ async function storedKeyOf(tx: TendersDb, documentId: number): Promise<string> {
 
 describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
+
+  test('repetir o envio de um anexo pessoal recupera o mesmo arquivo e respeita a conta', () => withRollback(async (tx) => {
+    const actor = actorOf(await createTestAccount(tx, 'anexo-reenvio'));
+    const other = actorOf(await createTestAccount(tx, 'anexo-reenvio-outra'));
+    const person = await createPerson(tx, actor, readPersonInput({ name: 'Dependente', cpf: testCpf(77), roles: ['PROCURADOR'] }));
+    const { storage, objects } = createMemoryStorage();
+    const context = deps(tx, storage);
+    const input = newDocument('PROCURACAO', { personId: person.id });
+    const uploadId = randomUUID();
+    const first = await createPersonDocumentOnce(context, actor, input, PDF, uploadId);
+    const retry = await createPersonDocumentOnce(context, actor, input, PDF, uploadId);
+    assert.equal(first.id, retry.id);
+    assert.equal(objects.size, 1);
+    assert.equal((await listDocuments(context, actor)).items.length, 1);
+    await assert.rejects(createPersonDocumentOnce(context, other, input, PDF, uploadId), { status: 404 });
+    await assert.rejects(createPersonDocumentOnce(context, { ...actor, role: 'COLABORADOR' }, input, PDF, uploadId), { status: 403 });
+    assert.equal(objects.size, 1);
+  }));
 
   test('uma proposta preserva a via selecionada quando a certidão é renovada', () => withRollback(async (tx) => {
     const actor = actorOf(await createTestAccount(tx, 'proposta-documento'));

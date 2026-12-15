@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
 import { after, describe, test } from 'node:test';
 import { and, eq } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import { closeLocalTestDatabase, createTestAccount, databaseTestsSkipReason, withRollback } from '../collector/dbTestSupport';
+import { users } from '../db/identity';
 import { tenderDocuments, tenderNotifications, tenderPeople } from '../db/schema';
 import { createMemoryStorage } from '../objectStorageTestSupport';
 import { RequestInputError } from '../utils/requestInput';
 import { requesterOf, testCpf } from './apiTestSupport';
+import { DependentPasswordReauthenticationRequired, saveDependent } from './dependents';
+import { createTeamMember, readTeamMember, setTeamMemberAccess } from './team';
 import { readPersonInput } from './vaultInput';
 import { MAX_PEOPLE_PER_ACCOUNT, createPerson, deletePerson, listPeople, updatePerson } from './vaultPeople';
 
@@ -49,6 +53,99 @@ async function insertDocument(tx: TendersDb, accountId: number, personId: number
 
 describe('pessoas do cofre (banco local)', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
+
+  test('cadastro do dependente grava ficha e login juntos e mantém a senha em uma edição comum', async () => {
+    await withRollback(async (tx) => {
+      const { accountId, ownerId } = await createTestAccount(tx, 'dependente-cadastro');
+      const session = { id: ownerId, type: 'titular' as const, document: '', passwordVersion: 0, authenticatedAt: 0 };
+      const person = personBody(18, { roles: ['REPRESENTANTE_LEGAL'], email: 'dependente@example.test', rg: '123-X',
+        rgIssuer: 'SSP', rgState: 'sc', nationality: 'Brasileira', maritalStatus: 'Solteira', occupation: 'Analista',
+        street: 'Rua das Flores', number: '12', city: 'Içara', state: 'SC', zipCode: '88820-000' });
+      const created = await saveDependent(tx, accountId, session, false, { person, password: 'senha inicial de teste' });
+      assert.equal(created.accessCreated, true);
+      assert.ok(created.person.userId);
+      assert.equal(created.person.rg, '123-X');
+      assert.equal(created.person.rgState, 'SC');
+      assert.equal(created.person.zipCode, '88820000');
+      assert.equal(created.person.occupation, 'Analista');
+      await setTeamMemberAccess(tx, accountId, ownerId, created.person.userId, false);
+
+      await saveDependent(tx, accountId, session, false, {
+        personId: created.person.id, person: { ...person, name: 'Nome editado' }, password: '',
+      });
+      const member = await readTeamMember(tx, accountId, created.person.userId);
+      assert.equal(member.name, 'Nome editado');
+      assert.equal(member.hasAccess, false);
+      const [user] = await tx.select({ password: users.password, version: users.passwordVersion })
+        .from(users).where(eq(users.id, member.userId));
+      assert.equal(user?.version, 0);
+      assert.ok(user && await bcrypt.compare('senha inicial de teste', user.password));
+
+      const stranger = await createTestAccount(tx, 'dependente-outra-conta');
+      const forbidden = await rejectedWith(saveDependent(tx, stranger.accountId, { ...session, id: stranger.ownerId }, false, {
+        personId: created.person.id, person,
+      }));
+      assert.equal(forbidden.status, 404);
+      assert.equal((await listPeople(tx, stranger.accountId)).items.length, 0);
+    });
+  });
+
+  test('primeiro acesso preserva a ficha e os arquivos e um e-mail duplicado desfaz a gravação', async () => {
+    await withRollback(async (tx) => {
+      const { accountId, ownerId } = await createTestAccount(tx, 'dependente-primeiro-login');
+      const session = { id: ownerId, type: 'titular' as const, document: '', passwordVersion: 0, authenticatedAt: 0 };
+      const person = personBody(28, { roles: ['EQUIPE'], email: 'legado@example.test' });
+      const legacy = await createPerson(tx, { accountId, userId: ownerId }, readPersonInput(person));
+      await insertDocument(tx, accountId, legacy.id, 'anexo-legado');
+      const granted = await saveDependent(tx, accountId, session, false, { personId: legacy.id, person, password: 'senha inicial de teste' });
+      assert.equal(granted.person.id, legacy.id);
+      assert.equal(granted.person.documentCount, 1);
+      assert.ok(granted.person.userId);
+
+      await rejectedWith(saveDependent(tx, accountId, session, false, {
+        person: { ...person, cpf: testCpf(29) }, password: 'senha inicial de teste',
+      }));
+      assert.equal((await listPeople(tx, accountId)).items.length, 1);
+    });
+  });
+
+  test('usa o documento mais recente da ficha e vincula membros antigos sem duplicar o usuário', async () => {
+    await withRollback(async (tx) => {
+      const { accountId, ownerId } = await createTestAccount(tx, 'dependente-procuracao');
+      const session = { id: ownerId, type: 'titular' as const, document: '', passwordVersion: 0, authenticatedAt: 0 };
+      const member = await createTeamMember(tx, accountId, ownerId, {
+        name: 'Membro antigo', lastName: null, email: 'membro-antigo@example.test', phone: null,
+        document: testCpf(31), password: 'senha inicial de teste', jobTitle: null, sector: null, admissionDate: null,
+      });
+      const { person } = await saveDependent(tx, accountId, session, false, {
+        userId: member.userId,
+        person: personBody(31, { name: member.name, email: member.email, roles: ['PROCURADOR'] }),
+      });
+      assert.equal(person.userId, member.userId);
+      const record = { accountId, personId: person.id, type: 'PROCURACAO' as const,
+        fileName: 'test.pdf', fileType: 'application/pdf', fileSize: 10 };
+      await tx.insert(tenderDocuments).values([
+        { ...record, fileKey: 'emissao-antiga', issuedOn: '2025-05-01', validUntil: '2029-01-01' },
+        { ...record, fileKey: 'emissao-nova', issuedOn: '2026-05-01', validUntil: '2027-01-01' },
+        { ...record, fileKey: 'sem-emissao', validUntil: '2028-01-01' },
+      ]);
+      assert.equal((await listPeople(tx, accountId)).items[0]?.powerOfAttorneyValidUntil, '2027-01-01');
+      await tx.insert(tenderDocuments).values({ ...record, fileKey: 'emissao-empatada', issuedOn: '2026-05-01' });
+      assert.equal((await listPeople(tx, accountId)).items[0]?.powerOfAttorneyValidUntil, null);
+
+      const ownerPerson = { ...personBody(32, { roles: ['EQUIPE'] }), email: 'nao-alterar@example.test' };
+      await assert.rejects(saveDependent(tx, accountId, session, false, {
+        userId: ownerId, person: ownerPerson, password: 'nova senha de teste',
+      }), DependentPasswordReauthenticationRequired);
+      assert.equal((await listPeople(tx, accountId)).items.length, 1);
+      const owner = await saveDependent(tx, accountId, session, true, {
+        userId: ownerId, person: ownerPerson, password: 'nova senha de teste',
+      });
+      assert.equal(owner.person.userId, ownerId);
+      assert.notEqual(owner.person.email, ownerPerson.email);
+      assert.equal(owner.tokenUser?.passwordVersion, 1);
+    });
+  });
 
   test('cadastrar: campos normalizados, sem documentos; a lista vem em ordem alfabética', async () => {
     await withRollback(async (tx) => {

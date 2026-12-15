@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { and, asc, count, eq, inArray, isNull, notInArray, sql, type SQL } from 'drizzle-orm';
 import { brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
@@ -11,7 +12,8 @@ import { documentRecencyOrder } from './documentRecency';
 import type { DocumentUpload } from './documentUpload';
 import { documentStatusOn } from './documentStatus';
 import { assertDocumentFields, type DocumentChanges, type DocumentFields, type NewDocumentInput } from './vaultInput';
-import { removeDocumentFiles, requireDocumentStorage, signDocumentFileLink, storeDocumentFile } from './vaultFiles';
+import { documentFileKey, removeDocumentFiles, requireDocumentStorage, signDocumentFileLink, storeDocumentFile } from './vaultFiles';
+import { lockPeopleForAccount } from './vaultPeople';
 
 // Documentos do cofre (item 5, migration 0006): da empresa ou de uma pessoa, com emissão, validade e o arquivo no R2.
 // Quem acessa (decisão do plano): os documentos da empresa são de todos com acesso ao módulo; os de pessoa (RG, CNH,
@@ -244,6 +246,7 @@ async function copyTechnicalEvidence(db: TendersDb, accountId: number, previous:
 export async function createDocument(
   deps: VaultDeps, actor: VaultActor, input: NewDocumentInput, upload: DocumentUpload,
   replaces?: { id: number; updatedAt: string },
+  fileId?: string,
 ): Promise<DocumentView> {
   if (isPrivateDocumentType(input.type.id) && actor.role !== 'TITULAR') {
     throw new RequestInputError(input.type.owner === 'PESSOA'
@@ -261,7 +264,7 @@ export async function createDocument(
   }
 
   const storage = requireDocumentStorage(deps.storage);
-  const fileKey = await storeDocumentFile(storage, actor.accountId, upload);
+  const fileKey = await storeDocumentFile(storage, actor.accountId, upload, fileId);
   const insert = async (db: TendersDb) => {
     const [row] = await db
       .insert(tenderDocuments)
@@ -305,6 +308,30 @@ export async function createDocument(
   }
   // Fora do try: com a linha já gravada, o arquivo não pode ser apagado se só a leitura da resposta falhar.
   return readDocumentView(deps, actor, documentId);
+}
+
+/** Reenviar o mesmo anexo da ficha após uma resposta perdida recupera o documento já gravado. */
+export async function createPersonDocumentOnce(
+  deps: VaultDeps, actor: VaultActor, input: NewDocumentInput, upload: DocumentUpload, uploadId: unknown,
+): Promise<DocumentView> {
+  if (actor.role !== 'TITULAR') throw new RequestInputError(TITULAR_ONLY_MESSAGE, 403);
+  const { personId } = input;
+  if (input.type.owner !== 'PESSOA' || personId === null || typeof uploadId !== 'string'
+    || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(uploadId)) {
+    throw new RequestInputError('Envio de documento pessoal inválido.');
+  }
+  // Os metadados e os bytes fazem parte da chave para que um mesmo ID nunca substitua outro arquivo.
+  const fileId = createHash('sha256')
+    .update(JSON.stringify([uploadId, input, upload.fileName])).update(upload.bytes).digest('hex');
+  const key = documentFileKey(actor.accountId, fileId, upload.extension);
+  return deps.db.transaction(async (tx) => {
+    await lockPeopleForAccount(tx, actor.accountId);
+    const [existing] = await tx.select({ id: tenderDocuments.id }).from(tenderDocuments)
+      .where(and(eq(tenderDocuments.accountId, actor.accountId), eq(tenderDocuments.personId, personId),
+        eq(tenderDocuments.type, input.type.id), eq(tenderDocuments.fileKey, key))).limit(1);
+    const txDeps = { ...deps, db: tx };
+    return existing ? readDocumentView(txDeps, actor, existing.id) : createDocument(txDeps, actor, input, upload, undefined, fileId);
+  });
 }
 
 /**

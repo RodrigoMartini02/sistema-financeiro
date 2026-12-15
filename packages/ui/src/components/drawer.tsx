@@ -11,7 +11,7 @@ interface DrawerProps {
   onBack?: () => void;
   children: ReactNode;
   footer?: ReactNode;
-  size?: 'md' | 'sm';
+  size?: 'lg' | 'md' | 'sm';
   // 'side' (padrão): ancorado à direita, altura cheia, sem cantos arredondados.
   // 'centered': modal centralizado com cantos arredondados, altura limitada.
   variant?: 'side' | 'centered';
@@ -22,6 +22,7 @@ interface DrawerProps {
 }
 
 const widthBySize: Record<NonNullable<DrawerProps['size']>, string> = {
+  lg: 'sm:w-[1080px]',
   md: 'sm:w-[1000px]',
   sm: 'sm:w-[620px]',
 };

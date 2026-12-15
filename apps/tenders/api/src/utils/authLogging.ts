@@ -7,6 +7,7 @@ export type AuthOperation =
   | 'verify-recovery-code'
   | 'reset-password'
   | 'update-profile'
+  | 'update-dependent'
   | 'google'
   | 'recovery-email'
   | 'authenticate'

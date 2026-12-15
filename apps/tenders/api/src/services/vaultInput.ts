@@ -20,7 +20,46 @@ const MAX_DOCUMENT_YEAR = 2100;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NOTHING_TO_CHANGE = 'Informe o que alterar';
 
-export interface PersonInput {
+const personDetailFields = {
+  rg: ['RG', 30],
+  rgIssuer: ['Órgão expedidor do RG', 40],
+  rgState: ['UF de emissão do RG', 2],
+  nationality: ['Nacionalidade', 80],
+  maritalStatus: ['Estado civil', 60],
+  occupation: ['Profissão', 120],
+  zipCode: ['CEP', 9],
+  street: ['Logradouro', 200],
+  number: ['Número', 20],
+  complement: ['Complemento', 200],
+  district: ['Bairro', 100],
+  city: ['Município', 100],
+  state: ['UF de residência', 2],
+} as const;
+
+export type PersonDetails = Record<keyof typeof personDetailFields, string | null>;
+
+function readPersonDetails(record: Record<string, unknown>): Partial<PersonDetails> {
+  const details: Partial<PersonDetails> = {};
+  for (const field of Object.keys(personDetailFields) as Array<keyof PersonDetails>) {
+    if (record[field] === undefined) continue;
+    const [label, limit] = personDetailFields[field];
+    const value = readOptionalText(record[field], label, limit);
+    if (value && field === 'zipCode') {
+      if (!/^\d{5}-?\d{3}$/.test(value)) throw new RequestInputError('Informe um CEP válido.');
+      details.zipCode = value.replace('-', '');
+    } else if (value && (field === 'state' || field === 'rgState')) {
+      if (!/^(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$/i.test(value)) {
+        throw new RequestInputError(label + ' inválida.');
+      }
+      details[field] = value.toUpperCase();
+    } else {
+      details[field] = value;
+    }
+  }
+  return details;
+}
+
+export interface PersonInput extends Partial<PersonDetails> {
   userId?: number;
   name: string;
   /** Só os 11 dígitos, com os dígitos verificadores certos. */
@@ -81,6 +120,7 @@ export function readPersonInput(body: unknown): PersonInput {
   const record = readRecord(body, 'Pedido inválido');
   const userId = readOptionalPositiveId(record['userId'], 'Usuário inválido', 2_147_483_647);
   return {
+    ...readPersonDetails(record),
     ...(userId === undefined ? {} : { userId }),
     name: readPersonName(record['name']),
     cpf: readPersonCpf(record['cpf']),
@@ -93,7 +133,7 @@ export function readPersonInput(body: unknown): PersonInput {
 
 export function readPersonChanges(body: unknown): PersonChanges {
   const record = readRecord(body, 'Pedido inválido');
-  const changes: PersonChanges = {};
+  const changes: PersonChanges = readPersonDetails(record);
   const userId = readOptionalPositiveId(record['userId'], 'Usuário inválido', 2_147_483_647);
   if (userId !== undefined) changes.userId = userId;
   if (record['name'] !== undefined) {

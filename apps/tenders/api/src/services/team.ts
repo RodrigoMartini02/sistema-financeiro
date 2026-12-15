@@ -137,11 +137,14 @@ export async function createTeamMember(
   titularId: number,
   input: NewMemberInput,
 ): Promise<TeamMemberRecord> {
-  const created = await createAccountMember(db, accountId, input, async (transaction, memberId) => {
-    await linkNewTeamMember(transaction, accountId, memberId, input.document, input.personId);
-    await transaction.insert(tenderMemberAccess).values({ accountId, userId: memberId, grantedBy: titularId });
+  return db.transaction(async (tx) => {
+    await lockPeopleForAccount(tx, accountId);
+    const created = await createAccountMember(tx, accountId, input, async (transaction, memberId) => {
+      await linkNewTeamMember(transaction, accountId, memberId, input.document, input.personId);
+      await transaction.insert(tenderMemberAccess).values({ accountId, userId: memberId, grantedBy: titularId });
+    });
+    return readTeamMember(tx, accountId, created.id);
   });
-  return readTeamMember(db, accountId, created.id);
 }
 
 /**

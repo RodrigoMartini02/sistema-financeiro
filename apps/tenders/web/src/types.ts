@@ -1073,6 +1073,7 @@ export interface VaultDocumentList {
 export interface NewVaultDocument {
   type: string;
   personId?: number;
+  uploadId?: string;
   description?: string;
   issuedOn?: string;
   validUntil?: string;
@@ -1089,8 +1090,24 @@ export interface VaultDocumentChanges {
   file?: { name: string; data: string };
 }
 
+export interface VaultPersonDetails {
+  rg?: string | null;
+  rgIssuer?: string | null;
+  rgState?: string | null;
+  nationality?: string | null;
+  maritalStatus?: string | null;
+  occupation?: string | null;
+  zipCode?: string | null;
+  street?: string | null;
+  number?: string | null;
+  complement?: string | null;
+  district?: string | null;
+  city?: string | null;
+  state?: string | null;
+}
+
 /** Pessoa ligada à empresa (API `/vault/people`, só o titular). */
-export interface VaultPerson {
+export interface VaultPerson extends VaultPersonDetails {
   id: number;
   userId?: number | null;
   name: string;
@@ -1103,6 +1120,7 @@ export interface VaultPerson {
   /** Documentos da pessoa no cofre. */
   documentCount: number;
   createdAt: string | null;
+  powerOfAttorneyValidUntil?: string | null;
 }
 
 export interface VaultPersonList {
@@ -1111,7 +1129,7 @@ export interface VaultPersonList {
   limit: number;
 }
 
-export interface NewVaultPerson {
+export interface NewVaultPerson extends VaultPersonDetails {
   userId?: number;
   name: string;
   cpf: string;

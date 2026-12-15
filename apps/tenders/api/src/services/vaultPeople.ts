@@ -1,4 +1,4 @@
-import { and, asc, count, eq, exists, isNotNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, exists, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import { accountMembers, accounts, users } from '../db/identity';
 import { tenderDocuments, tenderPeople, tenderSanctionChecks } from '../db/schema';
@@ -8,7 +8,8 @@ import { isValidCpf } from '../middleware/validation';
 import { isUniqueViolation } from '../utils/dbErrors';
 import { RequestInputError } from '../utils/requestInput';
 import { toBrasiliaIso } from './dates';
-import type { PersonChanges, PersonInput } from './vaultInput';
+import { documentRecencyOrder } from './documentRecency';
+import type { PersonChanges, PersonDetails, PersonInput } from './vaultInput';
 import { removeDocumentFiles } from './vaultFiles';
 
 // Pessoas ligadas à empresa (item 5, migration 0006): sócios, representantes, procuradores e responsáveis técnicos, com o
@@ -24,7 +25,7 @@ const LINK_CONFLICT_MESSAGE = 'Esta pessoa ou este usuário já tem outro víncu
 const CPF_MISMATCH_MESSAGE = 'O CPF do usuário precisa corresponder ao da ficha de documentos.';
 const SAVE_FAILED_MESSAGE = 'Não foi possível salvar a pessoa agora.';
 
-export interface PersonView {
+export interface PersonView extends PersonDetails {
   id: number;
   userId: number | null;
   name: string;
@@ -37,6 +38,7 @@ export interface PersonView {
   /** Quantos documentos a pessoa tem no cofre (a tela avisa antes de apagar). */
   documentCount: number;
   createdAt: string | null;
+  powerOfAttorneyValidUntil: string | null;
 }
 
 export interface PersonList {
@@ -47,7 +49,7 @@ export interface PersonList {
 
 type PersonRow = typeof tenderPeople.$inferSelect;
 
-function toView(row: PersonRow, documentCount: number): PersonView {
+function toView(row: PersonRow, documentCount: number, powerOfAttorneyValidUntil: string | null = null): PersonView {
   return {
     id: row.id,
     userId: row.userId,
@@ -57,8 +59,22 @@ function toView(row: PersonRow, documentCount: number): PersonView {
     jobTitle: row.jobTitle,
     email: row.email,
     phone: row.phone,
+    rg: row.rg,
+    rgIssuer: row.rgIssuer,
+    rgState: row.rgState,
+    nationality: row.nationality,
+    maritalStatus: row.maritalStatus,
+    occupation: row.occupation,
+    zipCode: row.zipCode,
+    street: row.street,
+    number: row.number,
+    complement: row.complement,
+    district: row.district,
+    city: row.city,
+    state: row.state,
     documentCount,
     createdAt: toBrasiliaIso(row.createdAt),
+    powerOfAttorneyValidUntil,
   };
 }
 
@@ -72,6 +88,19 @@ async function findOwnPerson(db: TendersDb, accountId: number, personId: number)
     throw new RequestInputError(NOT_FOUND_MESSAGE, 404);
   }
   return row;
+}
+
+export async function findPersonForDependent(
+  db: TendersDb, accountId: number, personId: number | undefined, userId: number | undefined, cpf: string,
+): Promise<PersonRow | undefined> {
+  if (personId !== undefined) return findOwnPerson(db, accountId, personId);
+  if (userId === undefined) return undefined;
+  const [linked] = await db.select().from(tenderPeople)
+    .where(and(eq(tenderPeople.accountId, accountId), eq(tenderPeople.userId, userId))).limit(1);
+  if (linked) return linked;
+  const [unlinked] = await db.select().from(tenderPeople)
+    .where(and(eq(tenderPeople.accountId, accountId), isNull(tenderPeople.userId), eq(tenderPeople.cpf, cpf))).limit(1);
+  return unlinked;
 }
 
 async function assertCpfFree(db: TendersDb, accountId: number, cpf: string, exceptPersonId: number | null): Promise<void> {
@@ -172,13 +201,28 @@ async function countDocumentsByPerson(db: TendersDb, accountId: number): Promise
   return new Map(rows.flatMap((row) => (row.personId === null ? [] : [[row.personId, row.total] as const])));
 }
 
+async function latestPowerOfAttorneyByPerson(db: TendersDb, accountId: number) {
+  const rows = await db.selectDistinctOn([tenderDocuments.personId], {
+    personId: tenderDocuments.personId,
+    validUntil: tenderDocuments.validUntil,
+  }).from(tenderDocuments)
+    .where(and(eq(tenderDocuments.accountId, accountId), eq(tenderDocuments.type, 'PROCURACAO'),
+      isNotNull(tenderDocuments.personId), isNull(tenderDocuments.supersededAt)))
+    .orderBy(asc(tenderDocuments.personId), ...documentRecencyOrder);
+  return new Map(rows.map(({ personId, validUntil }) => [personId, validUntil]));
+}
+
 /** As pessoas da conta, em ordem alfabética. */
 export async function listPeople(db: TendersDb, accountId: number): Promise<PersonList> {
-  const [rows, documentCounts] = await Promise.all([
+  const [rows, documentCounts, validity] = await Promise.all([
     db.select().from(tenderPeople).where(eq(tenderPeople.accountId, accountId)).orderBy(asc(tenderPeople.name), asc(tenderPeople.id)),
     countDocumentsByPerson(db, accountId),
+    latestPowerOfAttorneyByPerson(db, accountId),
   ]);
-  return { items: rows.map((row) => toView(row, documentCounts.get(row.id) ?? 0)), limit: MAX_PEOPLE_PER_ACCOUNT };
+  return {
+    items: rows.map((row) => toView(row, documentCounts.get(row.id) ?? 0, validity.get(row.id))),
+    limit: MAX_PEOPLE_PER_ACCOUNT,
+  };
 }
 
 /** Cadastra a pessoa na conta (o limite é de 50 e o CPF é único na conta). */

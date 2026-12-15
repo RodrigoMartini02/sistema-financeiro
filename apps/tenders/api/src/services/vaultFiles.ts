@@ -21,8 +21,14 @@ export function requireDocumentStorage(storage: ObjectStorage | null): ObjectSto
 }
 
 /** Grava o arquivo no R2 e devolve a chave. O objeto abre na própria aba e, ao salvar, propõe o nome original. */
-export async function storeDocumentFile(storage: ObjectStorage, accountId: number, upload: DocumentUpload): Promise<string> {
-  const key = `${DOCUMENT_STORAGE_PREFIX}/${accountId}/${randomUUID()}.${upload.extension}`;
+export function documentFileKey(accountId: number, fileId: string, extension: string): string {
+  return `${DOCUMENT_STORAGE_PREFIX}/${accountId}/${fileId}.${extension}`;
+}
+
+export async function storeDocumentFile(
+  storage: ObjectStorage, accountId: number, upload: DocumentUpload, fileId: string = randomUUID(),
+): Promise<string> {
+  const key = documentFileKey(accountId, fileId, upload.extension);
   await storage.putObject(key, upload.bytes, upload.contentType, {
     contentDisposition: contentDispositionFor(upload.fileName),
     cacheControl: 'private, max-age=3600',
