@@ -8,6 +8,7 @@ import {
   type TrackingFilter,
 } from '../types';
 import { onlyDigits } from '@ui/utils/brazilDocuments';
+import { normalizeSearchText } from '@ui/utils/text';
 import { isCnpjFormat } from './cnpj';
 import { addDaysToIsoDate, isValidIsoDate } from './dates';
 import {
@@ -35,6 +36,12 @@ export const CLOSING_SHORTCUT_DAYS = [7, 15, 30] as const;
  */
 export const MIN_DAYS_TO_CLOSE = 3;
 
+export const PROPOSAL_STATUS_LABELS = {
+  receiving: 'Recebendo propostas',
+  closed: 'Prazo encerrado',
+} as const;
+export type NoticeProposalStatus = keyof typeof PROPOSAL_STATUS_LABELS;
+
 /** "Número, processo ou controle PNCP": a API compara só os dígitos (migration 0079). */
 export const MAX_NUMBER_LENGTH = 60;
 export const MIN_PURCHASE_YEAR = 1900;
@@ -61,6 +68,7 @@ export interface SearchState extends SearchText {
   /** Situação da contratação no PNCP (1 a 4); vazio = todas. Os abertos são os Divulgados: só muda o resultado com "Só editais abertos" desligado. */
   situations: number[];
   openOnly: boolean;
+  proposalStatus: NoticeProposalStatus | null;
   /** Inclui os que encerram antes do prazo mínimo (hoje + MIN_DAYS_TO_CLOSE). */
   includeClosingSoon: boolean;
   trackingStatuses: TrackingFilter[];
@@ -94,6 +102,7 @@ export const DEFAULT_SEARCH_STATE: SearchState = {
   spheres: [],
   situations: [],
   openOnly: false,
+  proposalStatus: null,
   includeClosingSoon: false,
   trackingStatuses: [],
   hideDiscarded: true,
@@ -122,6 +131,7 @@ export const SEARCH_URL_PARAMS = {
   closingTo: 'encerramentoAte',
   sphere: 'esfera',
   situation: 'situacao',
+  proposalStatus: 'prazoPropostas',
   openOnly: 'abertos',
   includeClosingSoon: 'prazoCurto',
   tracking: 'acompanhamento',
@@ -166,6 +176,12 @@ export function numberParam(text: string | null): string {
   return isValidNumberSearch(value) ? value : '';
 }
 
+/** Referência inteira na barra de Editais, inclusive processos pontuados e números de um dígito. */
+export function isNoticeNumberSearch(text: string): boolean {
+  return isValidNumberSearch(text) &&
+    /^(?:(?:edital|pregao(?: eletronico)?|processo(?: administrativo)?|pe|sei)\s+)?(?:n[.º°o]?\s*)?\d[\d./\s-]*$/u.test(normalizeSearchText(text));
+}
+
 function purchaseYearParam(text: string | null): number | null {
   if (!text || !/^\d{4}$/.test(text)) return null;
   const year = Number(text);
@@ -204,12 +220,14 @@ function sortFor(sort: NoticeSort, hasTerms: boolean, openOnly: boolean): Notice
 export function parseSearchParams(params: URLSearchParams): SearchState {
   const P = SEARCH_URL_PARAMS;
   const savedSearchId = positiveInt(params.get(P.savedSearch));
-  const includeClosingSoon = params.get(P.includeClosingSoon) === '1';
+  const rawProposalStatus = params.get(P.proposalStatus);
+  const proposalStatus = rawProposalStatus === 'receiving' || rawProposalStatus === 'closed' ? rawProposalStatus : null;
+  const includeClosingSoon = proposalStatus === null && params.get(P.includeClosingSoon) === '1';
   const openParam = params.get(P.openOnly);
   // Links existentes de buscas salvas e dos atalhos podiam omitir o recorte.
-  const openOnly = openParam === '1' || (openParam !== '0' && (
+  const openOnly = proposalStatus === null && (openParam === '1' || (openParam !== '0' && (
     savedSearchId !== null || includeClosingSoon || params.get('minhasBuscas') === '1'
-  ));
+  )));
   const [publishedFrom, publishedTo] = datePair(dateParam(params.get(P.publishedFrom)), dateParam(params.get(P.publishedTo)));
   const [closingFrom, closingTo] = datePair(dateParam(params.get(P.closingFrom)), dateParam(params.get(P.closingTo)));
   const sortValue = params.get(P.sort);
@@ -250,6 +268,7 @@ export function parseSearchParams(params: URLSearchParams): SearchState {
           (value) => /^\d+$/.test(value) && (TENDER_SITUATION_IDS as readonly number[]).includes(Number(value)),
         ).map(Number),
     openOnly,
+    proposalStatus,
     includeClosingSoon,
     trackingStatuses: uniqueValid(
       params.getAll(P.tracking),
@@ -286,6 +305,7 @@ export function toSearchParams(state: SearchState): URLSearchParams {
   if (state.closingTo) params.set(P.closingTo, state.closingTo);
   state.spheres.forEach((value) => params.append(P.sphere, value));
   state.situations.forEach((value) => params.append(P.situation, String(value)));
+  if (state.proposalStatus) params.set(P.proposalStatus, state.proposalStatus);
   if (state.openOnly !== (state.savedSearchId !== null || state.includeClosingSoon)) {
     params.set(P.openOnly, state.openOnly ? '1' : '0');
   }
@@ -327,6 +347,7 @@ export function toApiQuery(state: SearchState): string {
   // Esfera e situação são filtros da tela: valem também com uma busca salva aberta.
   state.spheres.forEach((value) => params.append('sphere', value));
   state.situations.forEach((value) => params.append('situation', String(value)));
+  if (state.proposalStatus) params.set('proposalStatus', state.proposalStatus);
   params.set('openOnly', String(state.openOnly));
   state.trackingStatuses.forEach((value) => params.append('trackingStatus', value));
   params.set('hideDiscarded', String(state.hideDiscarded));
@@ -372,7 +393,7 @@ export function minimumClosingDate(todayIso: string): string {
  * que termina antes do mínimo (aí vale o período escolhido).
  */
 export function appliesMinimumDeadline(state: SearchState, todayIso: string): boolean {
-  if (!state.openOnly || state.includeClosingSoon || state.favoritesOnly || state.number !== '') {
+  if (!state.openOnly || state.proposalStatus || state.includeClosingSoon || state.favoritesOnly || state.number !== '') {
     return false;
   }
   if (state.trackingStatuses.some((status) => status !== TRACKING_FILTER_NONE)) {
@@ -443,10 +464,9 @@ export function filterChips(state: SearchState, lookups: ChipLookups = {}): Filt
     add('savedSearch', `Busca salva: ${name}`, { savedSearchId: null });
   }
   const q = state.q.trim();
-  if (hasSearchText(state)) {
+  if (q && state.terms.length === 0) {
     const mode = state.termsMode === 'OU' ? ` (${TERMS_MODE_LABELS.OU.toLowerCase()})` : '';
-    const text = state.terms.length > 0 ? 'Busca por palavras-chave' : `Busca: "${q}"${mode}`;
-    add('q', text, { q: '', terms: [], termsMode: 'E' });
+    add('q', `Busca: "${q}"${mode}`, { q: '', terms: [], termsMode: 'E' });
   }
   if (state.number) {
     add('number', `Número: ${state.number}`, { number: '' });
@@ -495,6 +515,9 @@ export function filterChips(state: SearchState, lookups: ChipLookups = {}): Filt
   }
   if (state.openOnly) {
     add('openOnly', 'Só editais abertos', { openOnly: false });
+  }
+  if (state.proposalStatus) {
+    add('proposalStatus', PROPOSAL_STATUS_LABELS[state.proposalStatus], { proposalStatus: null });
   }
   if (state.includeClosingSoon) {
     add('includeClosingSoon', `Inclui os que encerram em menos de ${MIN_DAYS_TO_CLOSE} dias`, { includeClosingSoon: false });

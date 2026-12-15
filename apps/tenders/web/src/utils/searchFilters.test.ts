@@ -9,6 +9,7 @@ import {
   closingWithinDays,
   favoritesApiQuery,
   filterChips,
+  isNoticeNumberSearch,
   isValidNumberSearch,
   minimumClosingDate,
   parseSearchParams,
@@ -48,6 +49,7 @@ const FULL_STATE: SearchState = {
   spheres: ['M', 'F'],
   situations: [2, 4],
   openOnly: false,
+  proposalStatus: null,
   includeClosingSoon: true,
   trackingStatuses: ['ANALISAR', 'SEM'],
   hideDiscarded: false,
@@ -60,6 +62,39 @@ const FULL_STATE: SearchState = {
 
 const params = (query: string) => new URLSearchParams(query);
 const OPEN_SEARCH_STATE: SearchState = { ...DEFAULT_SEARCH_STATE, openOnly: true, sort: 'closingAsc' };
+
+test('prazo explícito preserva os recortes de data, cidade e busca salva', () => {
+  const state = parseSearchParams(params(
+    'prazoPropostas=receiving&abertos=1&prazoCurto=1&municipio=4206009&modalidade=6&ano=2024&publicacaoDe=2024-02-01&encerramentoAte=2024-03-01',
+  ));
+  assert.equal(state.openOnly, false);
+  assert.equal(state.includeClosingSoon, false);
+  assert.equal(withMinimumDeadline(state, '2024-03-01'), state);
+  assert.deepEqual(parseSearchParams(toSearchParams(state)), state);
+  const api = new URLSearchParams(toApiQuery(state));
+  assert.equal(api.get('proposalStatus'), 'receiving');
+  assert.equal(api.get('municipalityCode'), '4206009');
+  assert.equal(api.get('modality'), '6');
+  assert.equal(api.get('purchaseYear'), '2024');
+  assert.equal(api.get('publishedFrom'), '2024-02-01');
+  assert.equal(api.get('closingTo'), '2024-03-01');
+  const saved = new URLSearchParams(toApiQuery(parseSearchParams(params('busca=1&prazoPropostas=closed'))));
+  assert.equal(saved.get('savedSearchId'), '1');
+  assert.equal(saved.get('proposalStatus'), 'closed');
+});
+
+test('Editais aceita referências na barra e mantém palavras e exclusões como texto', () => {
+  for (const reference of ['1', '0001', '90030/2024', 'Processo administrativo 0181 / 2025', '154.00015971/2026-66', '82892373000189-1-000015/2024']) {
+    assert.equal(isNoticeNumberSearch(reference), true, reference);
+    const state = withFilters(DEFAULT_SEARCH_STATE, { number: reference });
+    assert.equal(parseSearchParams(toSearchParams(state)).number, reference);
+    assert.equal(new URLSearchParams(toApiQuery(state)).get('number'), reference);
+  }
+  for (const text of ['gestão tributária', 'serviços 2024', '-2024', '2024, 2025', '9'.repeat(61)]) {
+    assert.equal(isNoticeNumberSearch(text), false, text);
+  }
+  assert.deepEqual(filterChips(withFilters(DEFAULT_SEARCH_STATE, { terms: ['educação'] })), []);
+});
 
 test('filtros: ida e volta pela URL com todos os parâmetros', () => {
   const url = toSearchParams(FULL_STATE);

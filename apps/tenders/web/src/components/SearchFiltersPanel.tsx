@@ -1,20 +1,23 @@
-import { FilterPanel } from './FilterPanel';
-import { useEffect, useId, useState, type ReactNode } from 'react';
-import { Select, ToggleRow, inputBase } from '@ui/components/form';
+import { useId, useRef, useState, type ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { Button } from '@ui/components/button';
+import { FloatingPanel } from '@ui/components/FloatingPanel';
+import { Select, ToggleRow } from '@ui/components/form';
 import type { DomainLookups } from '../hooks/useDomainLists';
-import { TRACKING_STATUSES, type DomainLists } from '../types';
-import { formatCnpj } from '../utils/labels';
 import { useValueRangeFilter } from '../hooks/useValueRangeFilter';
-import { MAX_AGENCIES, MAX_MUNICIPALITIES } from '../utils/savedSearchForm';
+import type { DomainLists } from '../types';
 import { CNPJ_PAGE_LINK_LABEL, cnpjLinkPath } from '../utils/cnpj';
+import { dateRangeLabel, formatCnpj } from '../utils/labels';
+import { decimalToReais } from '../utils/money';
+import { MAX_AGENCIES, MAX_MUNICIPALITIES } from '../utils/savedSearchForm';
 import {
   CLOSING_SHORTCUT_DAYS,
-  MAX_NUMBER_LENGTH,
+  PROPOSAL_STATUS_LABELS,
   activeClosingShortcut,
   closingWithinDays,
-  isValidNumberSearch,
   purchaseYearOptions,
   withFilters,
+  type NoticeProposalStatus,
   type SearchState,
 } from '../utils/searchFilters';
 import { CheckList, StatePicker } from './ChoicePickers';
@@ -36,11 +39,7 @@ export function FilterSection({ title, children, error }: { title: string; child
         {title}
       </h3>
       {children}
-      {error && (
-        <p role="alert" className="text-[11px] font-medium text-[#dc2626]">
-          {error}
-        </p>
-      )}
+      {error && <p role="alert" className="text-[11px] font-medium text-[#dc2626]">{error}</p>}
     </section>
   );
 }
@@ -58,214 +57,225 @@ interface SearchFiltersPanelProps {
   todayIso: string;
 }
 
-/**
- * Filtros de Editais (escopo, seção 9.4). Escolhas valem na hora; valores e
- * datas, ao sair do campo. Com busca salva, os critérios vêm dela e ficam
- * travados aqui.
- */
-export function SearchFiltersPanel({ state, onChange, domains, lookups, todayIso }: SearchFiltersPanelProps) {
-  const update = (changes: Partial<SearchState>) => onChange(withFilters(state, changes));
-  const locked = state.savedSearchId !== null;
+const FILTER_LABELS = {
+  location: 'Localidade',
+  period: 'Período',
+  proposal: 'Situação',
+  modality: 'Modalidade',
+  advanced: 'Mais filtros',
+} as const;
 
-  const { minDraft, setMinDraft, maxDraft, setMaxDraft, valueError, hasValueRange, commitValues } = useValueRangeFilter(state, update);
-  const [publishedError, setPublishedError] = useState<string | null>(null);
-  const [closingError, setClosingError] = useState<string | null>(null);
-  const [numberDraft, setNumberDraft] = useState(state.number);
-  const [numberError, setNumberError] = useState<string | null>(null);
+type FilterGroup = keyof typeof FILTER_LABELS;
 
-  // Filtro trocado de fora (chip, Limpar tudo): os rascunhos acompanham.
-  useEffect(() => setPublishedError(null), [state.publishedFrom, state.publishedTo]);
-  useEffect(() => setClosingError(null), [state.closingFrom, state.closingTo]);
-  useEffect(() => {
-    setNumberDraft(state.number);
-    setNumberError(null);
-  }, [state.number]);
+function selectionSummary(labels: string[]) {
+  if (labels.length === 0) return undefined;
+  return labels.length === 1 ? labels[0] : `${labels[0]} +${labels.length - 1}`;
+}
 
-  const commitPublished = (publishedFrom: string | null, publishedTo: string | null) => {
-    if (publishedFrom && publishedTo && publishedFrom > publishedTo) {
-      setPublishedError(DATE_ORDER_MESSAGE);
-      return;
-    }
-    update({ publishedFrom, publishedTo });
+function FilterControl({ label, summary, open, onOpen, onClose, onApply, invalid, children }: {
+  label: string;
+  summary?: string;
+  open: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+  onApply: () => void;
+  invalid: boolean;
+  children: ReactNode;
+}) {
+  const anchor = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const finish = (action: () => void) => {
+    action();
+    anchor.current?.focus();
   };
-
-  // O número vale ao sair do campo ou com Enter; vazio tira o filtro.
-  const commitNumber = () => {
-    const number = numberDraft.trim();
-    if (number !== '' && !isValidNumberSearch(number)) {
-      setNumberError(NUMBER_MESSAGE);
-      return;
-    }
-    setNumberError(null);
-    if (number !== state.number) update({ number });
-  };
-
-  const commitClosing = (closingFrom: string | null, closingTo: string | null) => {
-    if (closingFrom && closingTo && closingFrom > closingTo) {
-      setClosingError(DATE_ORDER_MESSAGE);
-      return;
-    }
-    update({ closingFrom, closingTo });
-  };
-
-  const shortcut = activeClosingShortcut(state, todayIso);
-  const domainLists = domains.data;
 
   return (
-    <FilterPanel advanced={<>
-      <FilterSection title="Número e ano" error={numberError}>
-        <input
-          type="text"
-          aria-label="Número da compra, processo ou número de controle"
-          aria-invalid={Boolean(numberError) || undefined}
-          value={numberDraft}
-          maxLength={MAX_NUMBER_LENGTH}
-          onChange={(event) => setNumberDraft(event.target.value)}
-          onBlur={commitNumber}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') event.currentTarget.blur();
-          }}
-          placeholder="Número, processo ou controle"
-          className={`${inputBase} ${numberError ? '!border-red-400' : ''}`}
-        />
-        <Select
-          aria-label="Ano da compra"
-          value={state.purchaseYear === null ? '' : String(state.purchaseYear)}
-          onChange={(event) => update({ purchaseYear: event.target.value ? Number(event.target.value) : null })}
-        >
-          <option value="">Qualquer ano</option>
-          {purchaseYearOptions(todayIso, state.purchaseYear, !state.openOnly).map((year) => (
-            <option key={year} value={year}>
-              {year}
-            </option>
-          ))}
-        </Select>
-      </FilterSection>
-      <FilterSection title="Publicação" error={publishedError}>
-        <div className="tenders-date-range grid gap-2">
-          <FilterDateField label="Publicação: de" caption="De" value={state.publishedFrom} onCommit={(iso) => commitPublished(iso, state.publishedTo)} />
-          <FilterDateField label="Publicação: até" caption="Até" value={state.publishedTo} onCommit={(iso) => commitPublished(state.publishedFrom, iso)} />
+    <div className="min-w-0 max-w-full">
+      <button ref={anchor} type="button" aria-haspopup="dialog" aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        onClick={open ? onClose : onOpen}
+        className={`ui-button inline-flex h-9 max-w-full items-center gap-2 rounded-xl border bg-white px-3 text-sm text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:bg-slate-800 dark:text-slate-200 ${summary ? 'border-brand-500' : 'border-slate-300 dark:border-slate-600'}`}
+      >
+        <span className="shrink-0">{label}</span>
+        {summary && <span className="max-w-48 truncate text-brand-700 dark:text-brand-200" title={summary}>{summary}</span>}
+        <ChevronDown size={14} className="shrink-0" aria-hidden="true" />
+      </button>
+      <FloatingPanel open={open} anchorRef={anchor} onClose={onClose} label={label} width={384}>
+        <div id={panelId} className="grid gap-3">
+          {children}
+          <div className="flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-600">
+            <Button type="button" variant="ghost" size="sm" onClick={() => finish(onClose)}>Cancelar</Button>
+            <Button type="button" size="sm" disabled={invalid} onClick={() => finish(onApply)}>Aplicar</Button>
+          </div>
         </div>
-      </FilterSection>
-      <FilterSection title="Órgão (CNPJ)">
-        <TagInput
-          label="CNPJ do órgão"
-          inputMode="numeric"
-          values={state.agencyCnpjs}
-          onChange={(agencyCnpjs) => update({ agencyCnpjs })}
-          parse={parseCnpj}
-          format={formatCnpj}
-          linkFor={cnpjLinkPath}
-          linkLabel={CNPJ_PAGE_LINK_LABEL}
-          placeholder="00.000.000/0000-00 e Enter"
-          maxItems={MAX_AGENCIES}
-          maxItemsMessage={`Até ${MAX_AGENCIES} órgãos.`}
-          disabled={locked}
-        />
-      </FilterSection>
-      {domainLists && !state.openOnly && (
-        <FilterSection title="Situação">
-          <CheckList
-            label="Situação"
-            options={domainLists.situations.map((situation) => ({ value: situation.id, label: situation.name }))}
-            selected={state.situations}
-            onChange={(situations) => update({ situations })}
-            disabled={state.openOnly}
+      </FloatingPanel>
+    </div>
+  );
+}
+
+function ProposalOptions({ state, update }: { state: SearchState; update: (changes: Partial<SearchState>) => void }) {
+  const options: Array<{ value: NoticeProposalStatus | null; label: string }> = [
+    { value: null, label: 'Todas' },
+    { value: 'receiving', label: PROPOSAL_STATUS_LABELS.receiving },
+    { value: 'closed', label: PROPOSAL_STATUS_LABELS.closed },
+  ];
+  const radioName = useId();
+
+  return (
+    <fieldset className="grid gap-1">
+      <legend className="sr-only">Prazo para propostas</legend>
+      {options.map(({ value, label }) => (
+        <label key={label} className="flex min-h-9 items-center gap-2 rounded-lg px-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-700">
+          <input type="radio" name={radioName} checked={!state.openOnly && state.proposalStatus === value}
+            className="accent-brand-600"
+            onChange={() => update({ proposalStatus: value, openOnly: false, includeClosingSoon: false })}
           />
+          {label}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
 
+function RangeFilter({ title, from, to, onChange }: {
+  title: string;
+  from: string | null;
+  to: string | null;
+  onChange: (from: string | null, to: string | null) => void;
+}) {
+  return (
+    <FilterSection title={title} error={from && to && from > to ? DATE_ORDER_MESSAGE : null}>
+      <div className="tenders-date-range grid gap-2 sm:grid-cols-2">
+        <FilterDateField label={`${title}: de`} caption="De" value={from} onCommit={(value) => onChange(value, to)} />
+        <FilterDateField label={`${title}: até`} caption="Até" value={to} onCommit={(value) => onChange(from, value)} />
+      </div>
+    </FilterSection>
+  );
+}
+
+export function SearchFiltersPanel({ state, onChange, domains, lookups, todayIso }: SearchFiltersPanelProps) {
+  const [active, setActive] = useState<FilterGroup | null>(null);
+  const [draft, setDraft] = useState(state);
+  const update = (changes: Partial<SearchState>) => setDraft((previous) => withFilters(previous, changes));
+  const { minDraft, setMinDraft, maxDraft, setMaxDraft, valueError, hasValueRange, commitValues } = useValueRangeFilter(draft, update);
+  const close = () => setActive(null);
+  const apply = () => {
+    close();
+    if (draft !== state) onChange(draft);
+  };
+  const locked = state.savedSearchId !== null;
+  const lists = domains.data;
+  const pendingLists = domains.errorMessage
+    ? <LoadError title="Listas indisponíveis" message={domains.errorMessage} onRetry={domains.retry} retrying={domains.retrying} />
+    : <LoadingBlock label="Carregando listas…" />;
+  const shortcut = activeClosingShortcut(draft, todayIso);
+  const invalidPeriod = Boolean(
+    (draft.publishedFrom && draft.publishedTo && draft.publishedFrom > draft.publishedTo) ||
+    (draft.closingFrom && draft.closingTo && draft.closingFrom > draft.closingTo),
+  );
+
+  const published = dateRangeLabel(state.publishedFrom, state.publishedTo);
+  const closing = dateRangeLabel(state.closingFrom, state.closingTo);
+  const period = [
+    ...(state.purchaseYear === null ? [] : [String(state.purchaseYear)]),
+    ...(published ? [`Publicação ${published}`] : []),
+    ...(closing ? [`Encerramento ${closing}`] : []),
+  ];
+  const advancedCount = state.agencyCnpjs.length + state.situations.length + Number(state.minValue !== null || state.maxValue !== null);
+  const summaries: Record<FilterGroup, string | undefined> = {
+    location: locked ? 'Busca salva' : selectionSummary([
+      ...state.municipalityCodes.map((code) => lookups.municipalityName(code) ?? code),
+      ...state.states,
+    ]),
+    period: selectionSummary(period),
+    proposal: state.proposalStatus ? PROPOSAL_STATUS_LABELS[state.proposalStatus] : state.openOnly ? 'Só editais abertos' : undefined,
+    modality: locked ? 'Busca salva' : selectionSummary(state.modalities.map((id) => lookups.modalityName(id) ?? String(id))),
+    advanced: advancedCount ? String(advancedCount) : undefined,
+  };
+
+  const panels: Record<FilterGroup, ReactNode> = {
+    location: lists ? (
+      <>
+        <FilterSection title="UF">
+          <StatePicker label="UF" states={lists.states} selected={draft.states} onChange={(states) => update({ states })} disabled={locked} />
         </FilterSection>
-      )}
-      <ToggleRow label="Em Meus editais" checked={state.trackingStatuses.length > 0 || state.favoritesOnly}
-        onChange={() => update({ trackingStatuses: state.trackingStatuses.length || state.favoritesOnly ? [] : [...TRACKING_STATUSES], favoritesOnly: false })} />
-    </>}>
-
-      {locked && (
-        <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300">
-          Termos, local, modalidade, valor e órgão vêm da busca salva. Para mudar, edite a busca em Buscas salvas ou saia dela
-          pelo chip acima dos resultados.
-        </p>
-      )}
-
-      {domains.errorMessage ? (
-        <LoadError title="Listas indisponíveis" message={domains.errorMessage} onRetry={domains.retry} retrying={domains.retrying} />
-      ) : !domainLists ? (
-        <LoadingBlock label="Carregando listas…" />
-      ) : (
-        <>
-          <FilterSection title="UF / Município">
-            <StatePicker
-              label="UF"
-              states={domainLists.states}
-              selected={state.states}
-              onChange={(states) => update({ states })}
-              disabled={locked}
-            />
-            <MunicipalityPicker
-              label="Município"
-              municipalities={domainLists.municipalities}
-              selected={state.municipalityCodes}
-              onChange={(municipalityCodes) => update({ municipalityCodes })}
-              nameOf={lookups.municipalityName}
-              maxItems={MAX_MUNICIPALITIES}
-              disabled={locked}
-            />
-          </FilterSection>
-
-          <FilterSection title="Modalidade">
-            <CheckList
-              label="Modalidade"
-              options={domainLists.modalities.map((modality) => ({ value: modality.id, label: modality.name }))}
-              selected={state.modalities}
-              onChange={(modalities) => update({ modalities })}
-              disabled={locked}
-            />
-          </FilterSection>
-
-        </>
-      )}
-
-      <FilterSection title="Valor estimado" error={valueError}>
-        <div className="grid grid-cols-2 gap-2">
-          <MoneyField label="Valor mínimo" value={minDraft} onChange={setMinDraft} onBlur={commitValues} invalid={Boolean(valueError)} disabled={locked} />
-          <MoneyField label="Valor máximo" value={maxDraft} onChange={setMaxDraft} onBlur={commitValues} invalid={Boolean(valueError)} disabled={locked} />
-        </div>
-        <ToggleRow
-          label="Incluir editais sem valor"
-          description={hasValueRange ? 'Os que não informam o valor também entram.' : 'Vale quando há valor mínimo ou máximo.'}
-          checked={hasValueRange && state.includeWithoutValue}
-          disabled={locked || !hasValueRange}
-          onChange={() => update({ includeWithoutValue: !state.includeWithoutValue })}
-        />
-      </FilterSection>
-
-      <FilterSection title="Encerramento" error={closingError}>
-        <div className="tenders-date-range grid gap-2">
-          <FilterDateField label="Encerramento: de" caption="De" value={state.closingFrom} onCommit={(iso) => commitClosing(iso, state.closingTo)} />
-          <FilterDateField label="Encerramento: até" caption="Até" value={state.closingTo} onCommit={(iso) => commitClosing(state.closingFrom, iso)} />
-        </div>
+        <FilterSection title="Município">
+          <MunicipalityPicker label="Município" municipalities={lists.municipalities} selected={draft.municipalityCodes}
+            onChange={(municipalityCodes) => update({ municipalityCodes })} nameOf={lookups.municipalityName}
+            maxItems={MAX_MUNICIPALITIES} disabled={locked} />
+        </FilterSection>
+      </>
+    ) : pendingLists,
+    period: (
+      <>
+        <FilterSection title="Ano da compra">
+          <Select aria-label="Ano da compra" value={draft.purchaseYear ?? ''}
+            onChange={(event) => update({ purchaseYear: event.target.value ? Number(event.target.value) : null })}>
+            <option value="">Qualquer ano</option>
+            {purchaseYearOptions(todayIso, draft.purchaseYear, true).map((year) => <option key={year} value={year}>{year}</option>)}
+          </Select>
+        </FilterSection>
+        <RangeFilter title="Publicação" from={draft.publishedFrom} to={draft.publishedTo}
+          onChange={(publishedFrom, publishedTo) => update({ publishedFrom, publishedTo })} />
+        <RangeFilter title="Encerramento" from={draft.closingFrom} to={draft.closingTo}
+          onChange={(closingFrom, closingTo) => update({ closingFrom, closingTo })} />
         <div role="group" aria-label="Encerramento nos próximos dias" className="flex flex-wrap gap-1.5">
-          {CLOSING_SHORTCUT_DAYS.map((days) => {
-            const active = shortcut === days;
-            return (
-              <button
-                key={days}
-                type="button"
-                aria-pressed={active}
-                onClick={() => update(active ? { closingFrom: null, closingTo: null } : closingWithinDays(days, todayIso))}
-                className={[
-                  'h-8 rounded-full border px-3 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-600',
-                  active
-                    ? 'border-brand-600 bg-brand-600 text-white'
-                    : 'border-slate-200 bg-white text-slate-600 hover:border-brand-300 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300',
-                ].join(' ')}
-              >
-                Próximos {days} dias
-              </button>
-            );
-          })}
+          {CLOSING_SHORTCUT_DAYS.map((days) => (
+            <Button key={days} type="button" variant={shortcut === days ? 'primary' : 'secondary'} size="sm"
+              aria-pressed={shortcut === days}
+              onClick={() => update(shortcut === days ? { closingFrom: null, closingTo: null } : closingWithinDays(days, todayIso))}>
+              Próximos {days} dias
+            </Button>
+          ))}
         </div>
+      </>
+    ),
+    proposal: <ProposalOptions state={draft} update={update} />,
+    modality: lists ? (
+      <CheckList label="Modalidade" options={lists.modalities.map(({ id, name }) => ({ value: id, label: name }))}
+        selected={draft.modalities} onChange={(modalities) => update({ modalities })} disabled={locked} />
+    ) : pendingLists,
+    advanced: (
+      <>
+        {locked && <p className="text-xs text-slate-600 dark:text-slate-300">O órgão e o valor seguem os critérios da busca salva.</p>}
+        <FilterSection title="Órgão (CNPJ)">
+          <TagInput label="CNPJ do órgão" inputMode="numeric" values={draft.agencyCnpjs} onChange={(agencyCnpjs) => update({ agencyCnpjs })}
+            parse={parseCnpj} format={formatCnpj} linkFor={cnpjLinkPath} linkLabel={CNPJ_PAGE_LINK_LABEL}
+            placeholder="00.000.000/0000-00 e Enter" maxItems={MAX_AGENCIES} maxItemsMessage={`Até ${MAX_AGENCIES} órgãos.`} disabled={locked} />
+        </FilterSection>
+        <FilterSection title="Valor estimado" error={valueError}>
+          <div className="grid grid-cols-2 gap-2">
+            <MoneyField label="Valor mínimo" value={minDraft} onChange={setMinDraft} onBlur={commitValues} invalid={Boolean(valueError)} disabled={locked} />
+            <MoneyField label="Valor máximo" value={maxDraft} onChange={setMaxDraft} onBlur={commitValues} invalid={Boolean(valueError)} disabled={locked} />
+          </div>
+          {hasValueRange && <ToggleRow label="Incluir editais sem valor" checked={draft.includeWithoutValue}
+            disabled={locked} onChange={() => update({ includeWithoutValue: !draft.includeWithoutValue })} />}
+        </FilterSection>
+        <FilterSection title="Situação administrativa">
+          {lists ? (
+            <CheckList label="Situação administrativa" options={lists.situations.map(({ id, name }) => ({ value: id, label: name }))}
+              selected={draft.situations} onChange={(situations) => update({ situations })} disabled={draft.openOnly} />
+          ) : pendingLists}
+        </FilterSection>
+      </>
+    ),
+  };
 
-      </FilterSection>
-    </FilterPanel>
+  return (
+    <div role="group" aria-label="Filtros de editais" className="flex min-w-0 flex-wrap items-center gap-2 dark:[&_[data-floating-panel]]:border-slate-600 dark:[&_[data-floating-panel]]:bg-slate-800">
+      {(Object.keys(FILTER_LABELS) as FilterGroup[]).map((group) => (
+        <FilterControl key={group} label={FILTER_LABELS[group]} summary={summaries[group]} open={active === group}
+          onOpen={() => {
+            setDraft(state);
+            setMinDraft(decimalToReais(state.minValue));
+            setMaxDraft(decimalToReais(state.maxValue));
+            setActive(group);
+          }}
+          onClose={close} onApply={apply}
+          invalid={group === 'period' ? invalidPeriod : group === 'advanced' && Boolean(valueError)}>
+          {panels[group]}
+        </FilterControl>
+      ))}
+    </div>
   );
 }

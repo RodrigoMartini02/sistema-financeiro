@@ -52,6 +52,9 @@ export const GOVERNMENT_SPHERE_IDS: readonly string[] = GOVERNMENT_SPHERES.map((
 /** Códigos das situações do PNCP (`TENDER_SITUATIONS`), para validar o filtro da busca. */
 export const TENDER_SITUATION_IDS: readonly number[] = TENDER_SITUATIONS.map((situation) => situation.id);
 
+export const NOTICE_PROPOSAL_STATUSES = ['receiving', 'closed'] as const;
+export type NoticeProposalStatus = (typeof NOTICE_PROPOSAL_STATUSES)[number];
+
 export const BRAZILIAN_STATES = [
   'AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA',
   'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO',

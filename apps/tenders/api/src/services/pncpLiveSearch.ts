@@ -166,6 +166,16 @@ function withinDate(date: string | null | undefined, from: string | null, to: st
   return (!from || Boolean(day && day >= from)) && (!to || Boolean(day && day <= to));
 }
 
+function matchesProposalStatus(row: TenderNoticeRow, filters: NoticeSearchFilters, now: number): boolean {
+  if (!filters.proposalStatus && !filters.openOnly) return true;
+  const closes = Date.parse(toBrasiliaIso(row.proposalClosesAt) ?? '');
+  if (!Number.isFinite(closes)) return false;
+  if (filters.proposalStatus === 'closed') return closes <= now;
+  if (closes <= now || row.situationId !== 1) return false;
+  if (!filters.proposalStatus || !row.proposalOpensAt) return true;
+  return Date.parse(toBrasiliaIso(row.proposalOpensAt) ?? '') <= now;
+}
+
 function matchesText(criteria: Criteria, text: string) {
   const normalized = keywordComparisonKey(text);
   const contains = (term: string) => interactiveTermForms(term).some((form) => normalized.includes(keywordComparisonKey(form)));
@@ -174,12 +184,13 @@ function matchesText(criteria: Criteria, text: string) {
 }
 
 function matchesNumbers(groups: string[], reference: SearchNumberReference | undefined, controls: Array<string | null>,
-  year: number | null | undefined, number: string | null | undefined, process: string | null | undefined) {
+  year: number | null | undefined, number: string | null | undefined, process: string | null | undefined, matchBareNotice = false) {
   if (!groups.length) return true;
   if (reference?.field === 'control') return controls.includes(reference.value);
   if (reference?.letteredNumber && ![reference.letteredNumber, reference.value].includes(number?.trim().toLowerCase() ?? '')) return false;
-  const numberWithYear = `${number ?? ''} ${year ?? ''}`;
-  const processWithYear = `${process ?? ''} ${year ?? ''}`;
+  const yearGroup = matchBareNotice && reference && /^\d+$/.test(reference.value) ? '' : year ?? '';
+  const numberWithYear = `${number ?? ''} ${yearGroup}`;
+  const processWithYear = `${process ?? ''} ${yearGroup}`;
   const fields = {
     number: [numberWithYear],
     process: [processWithYear],
@@ -241,13 +252,12 @@ export async function searchPncpLiveNotices(db: TendersDb, requester: SearchRequ
   const { criteria } = filters;
   const found = new Map<string, TenderNoticeRow>();
   for (const row of rows) {
-    const closes = toBrasiliaIso(row.proposalClosesAt);
-    if (filters.openOnly && (row.situationId !== 1 || !closes || Date.parse(closes) <= now.getTime())) continue;
+    if (!matchesProposalStatus(row, filters, now.getTime())) continue;
     if (matchesCommon(criteria, row, row.procurementObject, row.estimatedTotalValue, scope, filters.spheres) &&
       matchesOne(criteria.modalities, row.modalityId) && matchesOne(filters.situations, row.situationId) &&
       (criteria.priceRegistration === null || row.isPriceRegistration === criteria.priceRegistration) &&
       (filters.purchaseYear === null || row.purchaseYear === filters.purchaseYear) &&
-      matchesNumbers(filters.numberGroups, filters.numberReference, [row.pncpControlNumber], row.purchaseYear, row.purchaseNumber, row.processNumber) &&
+      matchesNumbers(filters.numberGroups, filters.numberReference, [row.pncpControlNumber], row.purchaseYear, row.purchaseNumber, row.processNumber, true) &&
       withinDate(row.publishedAt, filters.publishedFrom, filters.publishedTo) &&
       withinDate(row.proposalClosesAt, filters.closingFrom, filters.closingTo)) found.set(row.pncpControlNumber, row);
   }

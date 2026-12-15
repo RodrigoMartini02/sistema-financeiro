@@ -1,9 +1,8 @@
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Clock, Loader2, SearchX, SlidersHorizontal } from 'lucide-react';
+import { Clock, Loader2, SearchX } from 'lucide-react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Button } from '@ui/components/button';
-import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
 import { Drawer } from '@ui/components/drawer';
 import { ListPagination } from '../components/ListPagination';
 import { ListScrollArea } from '../components/ListView';
@@ -47,6 +46,10 @@ import {
 const NoticeDetailView = lazy(() => import('../components/NoticeDetailView').then(({ NoticeDetailView }) => ({ default: NoticeDetailView })));
 
 const PNCP_NOTICE_PARAM = 'editalPncp';
+const TOP_FILTER_CHIPS = new Set([
+  'state', 'municipality', 'purchaseYear', 'published', 'closing', 'proposalStatus',
+  'openOnly', 'modality', 'agency', 'situation', 'value', 'number',
+]);
 
 /** Estado da navegação que abriu o painel do edital pela lista. */
 interface NoticeDrawerNavigation {
@@ -94,7 +97,6 @@ export function SearchScreen() {
     staleTime: 60_000,
   });
   const noticeId = localId ?? resolved.data?.id ?? null;
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const resultsHeader = useRef<HTMLDivElement>(null);
 
   const domains = useDomainLists();
@@ -118,7 +120,6 @@ export function SearchScreen() {
   const sourceButton = canUseLive && (live || source === 'acervo') && <Button type="button" variant="secondary" size="sm"
     onClick={() => applyState(state, live ? 'acervo' : 'pncp')}>{live ? 'Buscar no acervo' : 'Consultar fonte oficial'}</Button>;
 
-  const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const closeNotice = useCallback(() => {
     if ((location.state as NoticeDrawerNavigation | null)?.noticeDrawer) {
       navigate(-1);
@@ -130,10 +131,12 @@ export function SearchScreen() {
     setParams(next, { replace: true });
   }, [location.state, navigate, params, setParams]);
 
-  const chips = filterChips(state, {
+  const activeChips = filterChips(state, {
     ...lookups,
     savedSearchName: (id) => savedSearches.data?.find((search) => search.id === id)?.name,
   });
+  const chips = activeChips.filter(({ key }) => !TOP_FILTER_CHIPS.has(key.split(':')[0]!));
+  const canClear = activeChips.length > 0 || hasSearchText(state);
   const items = data?.items ?? [];
   const sortOptions = NOTICE_SORTS.filter((sort) => sort !== 'relevance' || hasSearchText(state));
 
@@ -168,7 +171,9 @@ export function SearchScreen() {
     content = (
       <LoadError
         title="Não foi possível buscar os editais"
-        message={results.error?.message ?? 'Tente de novo em instantes.'}
+        message={live && results.error?.status === 503
+          ? 'A fonte oficial está indisponível. Busque no acervo ou refine a consulta por UF, município ou CNPJ do órgão.'
+          : results.error?.message ?? 'Tente de novo em instantes.'}
         onRetry={() => void results.refetch()}
         retrying={results.isFetching}
       />
@@ -195,7 +200,7 @@ export function SearchScreen() {
           <>
             <div className="flex flex-wrap items-center justify-center gap-2">
               {page > 1 && <Button type="button" variant="secondary" size="sm" onClick={() => changePaging({ page: 1, perPage })}>Primeira página</Button>}
-              {chips.length > 0 && (
+              {canClear && (
                 <Button type="button" variant="secondary" size="sm" onClick={() => applyState(clearAllFilters(state))}>
                   Limpar filtros
                 </Button>
@@ -234,76 +239,70 @@ export function SearchScreen() {
         <PageHeader title="Editais" subtitle={newInMySearches ? 'Editais novos nas suas buscas salvas.' : 'Encontre oportunidades e acompanhe as etapas em Meus editais.'}
           action={newInMySearches ? <Link to={`/buscar?sphere=${sphere}`} className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver todos os editais</Link> : undefined} />
         <TenderSearchForm
-          key={JSON.stringify([account, state.q, state.terms, state.termsMode, state.savedSearchId, newInMySearches])}
-          label="Buscar editais por palavras-chave ou abrir um CNPJ"
+          key={JSON.stringify([account, state.q, state.terms, state.termsMode, state.number, state.savedSearchId, newInMySearches])}
+          label="Buscar editais por objeto, número, processo ou número de controle"
           order={{
             value: sortOptions.includes(state.sort) ? state.sort : state.openOnly ? 'closingAsc' : 'publishedDesc',
             options: sortOptions.map((value) => ({ value, label: NOTICE_SORT_LABELS[value] })),
             onChange: (sort) => applyState({ ...state, sort }),
           }}
           applied={state}
-          onSearch={(search) => applyState(withFilters(state, { ...search, savedSearchId: null }), source ?? 'pncp')}
+          appliedNumber={state.number}
+          onSearch={(search, number = '') => applyState(withFilters(state, { ...search, number, savedSearchId: null }), source ?? 'pncp')}
         />
 
-        <div className="mt-2 flex justify-end lg:hidden">
-          <Button type="button" variant="secondary" size="sm" onClick={() => setFiltersOpen(true)}
-            icon={<SlidersHorizontal size={15} aria-hidden="true" />}>
-            Filtros{chips.length > 0 ? ` (${chips.length})` : ''}
-          </Button>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {filtersPanel}
+          {canClear && chips.length === 0 && (
+            <Button type="button" variant="ghost" size="sm" onClick={() => applyState(clearAllFilters(state))}>Limpar tudo</Button>
+          )}
         </div>
+        {chips.length > 0 && <div className="scrollbar-thin mt-2 max-h-16 overflow-y-auto">
+          <FilterChips chips={chips} onRemove={applyState} onClearAll={() => applyState(clearAllFilters(state))} />
+        </div>}
       </div>
 
-      <div className="mt-5 flex min-h-0 flex-1 items-start gap-6">
-        <ResponsiveSearchFilters open={filtersOpen} onClose={closeFilters} action="Ver os editais">
-          {filtersPanel}
-        </ResponsiveSearchFilters>
-
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 self-stretch">
-          {chips.length > 0 && <div className="scrollbar-thin max-h-24 shrink-0 overflow-y-auto">
-            <FilterChips chips={chips} onRemove={applyState} onClearAll={() => applyState(clearAllFilters(state))} />
-          </div>}
-
-          <div ref={resultsHeader} tabIndex={-1} className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-            <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
-              {data?.source === 'pncp' ? 'Editais da fonte oficial' : 'Editais'}
-              {results.isFetching && !results.isPending && (
-                <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />
-              )}
-            </p>
-            {sourceButton}
-          </div>
-
-          <ListScrollArea label="Editais" resetKey={`${apiQuery}:${page}:${perPage}`} className="flex flex-col gap-3">
-            {data?.partial && <p className="text-sm text-slate-600 dark:text-slate-300">
-              Consulta parcial à fonte oficial. Um período menor pode ajudar a consultar todos os registros do recorte.
-            </p>}
-            {minimumFilterApplied && (
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-                <Clock size={14} className="shrink-0" aria-hidden="true" />
-                <span>
-                  Prazo mínimo de {MIN_DAYS_TO_CLOSE} dias. A lista inclui editais que encerram a partir de {formatIsoDate(minimumClosingDate(todayIso)).slice(0, 5)}.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => applyState(withFilters(state, { includeClosingSoon: true }))}
-                  className="tenders-control-chip rounded font-semibold underline underline-offset-2 hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600"
-                >
-                  Incluir prazos mais curtos
-                </button>
-              </p>
+      <div className="mt-3 flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+        <div ref={resultsHeader} tabIndex={-1} className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
+            {data?.source === 'pncp' ? 'Editais da fonte oficial' : 'Editais'}
+            {results.isFetching && !results.isPending && (
+              <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />
             )}
+          </p>
+          {sourceButton}
+        </div>
 
-            {showingLastResult && <RetainedListNotice message="Exibindo a última consulta. A atualização falhou."
-              onRetry={() => void results.refetch()} retrying={results.isFetching} />}
-            {content}
-          </ListScrollArea>
-          <div className="shrink-0">
-            <ListPagination page={page} perPage={perPage} hasNext={hasNext} pending={results.isPending || waitingForPage}
-              onChange={(paging) => {
-                resultsHeader.current?.focus({ preventScroll: true });
-                changePaging(paging);
-              }} />
-          </div>
+        <ListScrollArea label="Editais" resetKey={`${apiQuery}:${page}:${perPage}`} className="flex flex-1 flex-col gap-3">
+          {data?.partial && <p className="text-sm text-slate-600 dark:text-slate-300">
+            Consulta parcial à fonte oficial. Um período menor pode ajudar a consultar todos os registros do recorte.
+          </p>}
+          {minimumFilterApplied && (
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+              <Clock size={14} className="shrink-0" aria-hidden="true" />
+              <span>
+                Prazo mínimo de {MIN_DAYS_TO_CLOSE} dias. A lista inclui editais que encerram a partir de {formatIsoDate(minimumClosingDate(todayIso)).slice(0, 5)}.
+              </span>
+              <button
+                type="button"
+                onClick={() => applyState(withFilters(state, { includeClosingSoon: true }))}
+                className="tenders-control-chip rounded font-semibold underline underline-offset-2 hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600"
+              >
+                Incluir prazos mais curtos
+              </button>
+            </p>
+          )}
+
+          {showingLastResult && <RetainedListNotice message="Exibindo a última consulta. A atualização falhou."
+            onRetry={() => void results.refetch()} retrying={results.isFetching} />}
+          {content}
+        </ListScrollArea>
+        <div className="shrink-0">
+          <ListPagination page={page} perPage={perPage} hasNext={hasNext} pending={results.isPending || waitingForPage}
+            onChange={(paging) => {
+              resultsHeader.current?.focus({ preventScroll: true });
+              changePaging(paging);
+            }} />
         </div>
       </div>
 

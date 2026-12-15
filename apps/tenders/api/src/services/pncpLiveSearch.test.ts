@@ -54,7 +54,7 @@ test('edital remoto aplica cidade, ano e etiquetas sem depender do ID local', as
 
 test('número do edital e processo na barra usam a publicação do PNCP com município e ano inferido', async () => {
   for (const term of ['90030/2024', 'Processo 30/2024']) {
-    const filters = readNoticeSearchRequest({ municipalityCode: unit.codigoIbge, openOnly: 'false' }, [term]).filters;
+    const filters = readNoticeSearchRequest({ municipalityCode: unit.codigoIbge, openOnly: 'false', number: term }).filters;
     const result = await searchPncpLiveNotices(emptyDb, requester, filters, 'M', now, async (input) => {
       const url = new URL(String(input));
       assert.equal(url.pathname, '/api/consulta/v1/contratacoes/publicacao');
@@ -71,9 +71,47 @@ test('número do edital e processo na barra usam a publicação do PNCP com muni
   }
 });
 
+test('um dígito isolado procura número ou processo sem casar com o tipo do controle PNCP', async () => {
+  const filters = readNoticeSearchRequest({ number: '0001', openOnly: 'false' }).filters;
+  const another = `${agency.cnpj}-1-000016/2024`;
+  const result = await searchPncpLiveNotices(emptyDb, requester, filters, 'M', now, async () => Response.json({
+    items: [
+      { numero_controle_pncp: control, description: notice.objetoCompra, numero: '90030', processo: '30/2024', esfera_id: 'M' },
+      { numero_controle_pncp: another, description: notice.objetoCompra, numero: '001', esfera_id: 'M' },
+    ],
+    total: 2,
+  }));
+  assert.deepEqual(result.items.map((item) => item.pncpControlNumber), [another]);
+});
+
+test('situação das propostas distingue horários do mesmo dia e abertura futura no PNCP', async () => {
+  const cases = [
+    { closes: '2026-12-15T08:59:59', opens: '2026-12-14T09:00:00', status: 1 },
+    { closes: '2026-12-15T09:00:00', opens: '2026-12-14T09:00:00', status: 1 },
+    { closes: '2026-12-15T09:00:01', opens: '2026-12-15T09:00:00', status: 1 },
+    { closes: '2026-12-15T11:00:00', opens: '2026-12-15T10:00:00', status: 1 },
+    { closes: '2026-12-15T11:00:00', opens: undefined, status: 4 },
+    { closes: undefined, opens: undefined, status: 1 },
+    { closes: '2026-12-15T11:00:00', opens: undefined, status: 1 },
+  ].map(({ closes, opens, status }, index) => ({
+    ...notice,
+    numeroControlePNCP: `${agency.cnpj}-1-00001${index}/2024`,
+    dataEncerramentoProposta: closes,
+    dataAberturaProposta: opens,
+    situacaoCompraId: status,
+  }));
+  for (const [proposalStatus, matches] of [['receiving', [2, 6]], ['closed', [0, 1]], [undefined, [0, 1, 2, 3, 4, 5, 6]]] as const) {
+    const filters = readNoticeSearchRequest({
+      proposalStatus, openOnly: 'false', purchaseYear: '2024', municipalityCode: unit.codigoIbge, modality: '6',
+    }).filters;
+    const result = await searchPncpLiveNotices(emptyDb, requester, filters, 'M', now, async () => listedRows(cases));
+    assert.deepEqual(result.items.map((item) => item.pncpControlNumber).sort(), matches.map((index) => cases[index]!.numeroControlePNCP));
+  }
+});
+
 test('controle de edital com dígito repetido abre pelo identificador completo', async () => {
   const identifier = `${agency.cnpj}-1-000001/2024`;
-  const filters = readNoticeSearchRequest({ q: identifier, openOnly: 'false' }).filters;
+  const filters = readNoticeSearchRequest({ number: identifier, openOnly: 'false' }).filters;
   const result = await searchPncpLiveNotices(emptyDb, requester, filters, 'M', now, async (input) => {
     assert.equal(new URL(String(input)).pathname, `/api/consulta/v1/orgaos/${agency.cnpj}/compras/2024/1`);
     return Response.json({ ...notice, numeroControlePNCP: identifier, sequencialCompra: 1 });
