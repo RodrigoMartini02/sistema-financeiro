@@ -1,15 +1,19 @@
 import { useState, type ReactNode } from 'react';
-import { Contact, Files, Landmark, MapPin, Pencil, type LucideIcon } from 'lucide-react';
+import { Contact, Files, Landmark, MapPin, Pencil, UserRound, type LucideIcon } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
 import { formatCep } from '@ui/utils/brazilDocuments';
 import { useDomainLists } from '../../hooks/useDomainLists';
+import { useOwnerProfile } from '../../hooks/useOwnerProfile';
 import type { CompanyProfile } from '../../types';
 import { formatIsoDate } from '../../utils/dates';
 import { legalNatureLabel } from '../../utils/companyProfile';
+import { fullName } from '../../utils/teamMembers';
 import { DocumentationFilesTab } from '../DocumentationFilesTab';
+import { LoadError } from '../LoadStates';
 import { CompanyDetailsEditor, CompanyFact, CompanyLookupDialog } from './CompanyDetailsDialogs';
 import { CompanyPartners } from './CompanyPartners';
+import { OwnerProfileDialog } from './OwnerProfileDialog';
 
 const factsGrid = 'grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4';
 const panelClass = 'divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white dark:divide-slate-700 dark:border-slate-700 dark:bg-slate-800/50';
@@ -33,7 +37,9 @@ function ProfileBlock({ icon: Icon, label, action, children }: {
 
 export function CompanyProfileSection({ company }: { company: CompanyProfile }) {
   const lists = useDomainLists();
-  const [dialog, setDialog] = useState<'edit' | 'lookup' | 'documents' | null>(null);
+  const ownerQuery = useOwnerProfile(true);
+  const owner = ownerQuery.data?.profile;
+  const [dialog, setDialog] = useState<'edit' | 'lookup' | 'documents' | 'owner' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const size = lists.data?.companySizes.find(({ id }) => id === company.size)?.name ?? company.size;
   const nature = legalNatureLabel(company.legalNature)
@@ -68,6 +74,22 @@ export function CompanyProfileSection({ company }: { company: CompanyProfile }) 
         </dl>
         {notice && <p role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{notice}</p>}
       </ProfileBlock>
+      <ProfileBlock icon={UserRound} label="Acesso do titular" action={owner?.inlinePasswordChangeAvailable && (
+        <Button type="button" size="sm" variant="secondary" onClick={(event) => {
+          event.currentTarget.focus({ preventScroll: true });
+          open('owner');
+        }}>Alterar senha</Button>
+      )}>
+        {owner ? (
+          <dl className="grid gap-3 sm:grid-cols-2">
+            <CompanyFact label="Titular">{fullName(owner)}</CompanyFact>
+            <CompanyFact label="E-mail de login">{owner.email}</CompanyFact>
+          </dl>
+        ) : ownerQuery.isError ? (
+          <LoadError title="Não foi possível carregar o titular" message={ownerQuery.error.message}
+            onRetry={() => void ownerQuery.refetch()} retrying={ownerQuery.isFetching} />
+        ) : <p role="status" className="text-sm text-slate-500 dark:text-slate-400">Carregando dados do titular…</p>}
+      </ProfileBlock>
       <ProfileBlock icon={Contact} label="Contato">
         <dl className={factsGrid}>
           <CompanyFact label="E-mail da empresa">{company.email}</CompanyFact>
@@ -91,6 +113,7 @@ export function CompanyProfileSection({ company }: { company: CompanyProfile }) 
       onSaved={() => saved('Dados da empresa atualizados.')} />}
     {dialog === 'lookup' && <CompanyLookupDialog company={company} lists={lists.data} onClose={close}
       onSaved={() => saved('Dados da Receita Federal atualizados.')} />}
+    {dialog === 'owner' && <OwnerProfileDialog profile={owner ?? null} onClose={close} focusPassword />}
     {dialog === 'documents' && <Dialog portal open title="Documentos da empresa" size="xl" fullHeight scrollBody={false} onClose={close}>
       <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-5"><DocumentationFilesTab isTitular /></div>
     </Dialog>}

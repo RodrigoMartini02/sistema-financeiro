@@ -20,18 +20,24 @@ interface OwnerProfileDialogProps {
   /** Perfil do titular; fechado: null. */
   profile: OwnerProfile | null;
   onClose: () => void;
+  focusPassword?: boolean;
 }
 
 /** Edição do perfil e da senha do titular no mesmo modal. */
-export function OwnerProfileDialog({ profile, onClose }: OwnerProfileDialogProps) {
+export function OwnerProfileDialog({ profile, onClose, focusPassword = false }: OwnerProfileDialogProps) {
   return (
     <Dialog portal open={profile !== null} title="Meus dados" onClose={onClose} size="sm">
-      {profile && <OwnerProfileForm key={profile.userId} profile={profile} onClose={onClose} />}
+      {profile && <OwnerProfileForm key={profile.userId} profile={profile} onClose={onClose}
+        focusPassword={focusPassword && profile.inlinePasswordChangeAvailable === true} />}
     </Dialog>
   );
 }
 
-function OwnerProfileForm({ profile, onClose }: { profile: OwnerProfile; onClose: () => void }) {
+function OwnerProfileForm({ profile, onClose, focusPassword }: {
+  profile: OwnerProfile;
+  onClose: () => void;
+  focusPassword: boolean;
+}) {
   const { update, uploadPhoto, removePhoto } = useOwnerProfileMutations();
   const passwordId = useId();
   const [values, setValues] = useState<OwnerFormValues>(() => ownerFormValuesFrom(profile));
@@ -84,7 +90,7 @@ function OwnerProfileForm({ profile, onClose }: { profile: OwnerProfile; onClose
             value={values.name}
             onChange={(event) => setValues((current) => ({ ...current, name: event.target.value }))}
             maxLength={255}
-            data-dialog-autofocus
+            data-dialog-autofocus={focusPassword ? undefined : true}
           />
         </Field>
         <Field label="Sobrenome">
@@ -110,6 +116,7 @@ function OwnerProfileForm({ profile, onClose }: { profile: OwnerProfile; onClose
         <Field label="Nova senha" htmlFor={passwordId}>
           <PasswordInput id={passwordId} name="newPassword" autoComplete="new-password"
             disabled={saving}
+            data-dialog-autofocus={focusPassword ? true : undefined}
             toggleClassName="absolute right-1 top-1/2 grid h-6 w-7 -translate-y-1/2 place-items-center rounded-md text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-600" />
         </Field>
       )}

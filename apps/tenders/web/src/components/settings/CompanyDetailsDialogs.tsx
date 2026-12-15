@@ -20,6 +20,34 @@ import { UserAvatar } from './UserAvatar';
 
 export const profileError = 'text-sm text-red-700 dark:text-red-300';
 const fieldGrid = 'grid min-w-0 gap-3 sm:grid-cols-2';
+const MAX_COMPANY_LOGO_BYTES = 5 * 1024 * 1024;
+const MAX_COMPANY_LOGO_EDGE = 1024;
+
+async function prepareCompanyLogo(file: File): Promise<File> {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+
+    const longestEdge = Math.max(image.naturalWidth, image.naturalHeight);
+    if (longestEdge <= MAX_COMPANY_LOGO_EDGE) return file;
+
+    const scale = MAX_COMPANY_LOGO_EDGE / longestEdge;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Canvas unavailable');
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+    const resized = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, file.type, 0.9));
+    if (!resized || resized.type !== file.type) throw new Error('Could not encode logo');
+    return new File([resized], file.name, { type: resized.type });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 
 export function CompanyFact({ label, children }: { label: string; children?: ReactNode }) {
   return <div className="min-w-0">
@@ -41,19 +69,24 @@ function CompanyLogoField({ company }: { company: CompanyProfile }) {
     if (!file) return;
     setError(null);
     change.reset();
-    if (!['image/jpeg', 'image/png'].includes(file.type) || !file.size || file.size > 500 * 1024) {
-      setError('Selecione uma imagem JPG ou PNG de até 500 KB.');
+    if (!['image/jpeg', 'image/png'].includes(file.type)) {
+      setError('Selecione uma imagem JPG ou PNG.');
+      return;
+    }
+    if (file.size > MAX_COMPANY_LOGO_BYTES) {
+      setError('A imagem deve ter no máximo 5 MB.');
       return;
     }
     setReading(true);
     try {
-      const image = await readFileAsDataUrl(file);
-      const preview = new Image();
-      preview.src = image;
-      await preview.decode();
-      change.mutate(image);
+      const logoFile = await prepareCompanyLogo(file);
+      if (logoFile.size > MAX_COMPANY_LOGO_BYTES) {
+        setError('A imagem deve ter no máximo 5 MB.');
+        return;
+      }
+      change.mutate(await readFileAsDataUrl(logoFile));
     } catch {
-      setError('Não foi possível abrir essa imagem.');
+      setError('Não foi possível preparar essa imagem. Selecione outro arquivo.');
     } finally {
       setReading(false);
     }
@@ -74,7 +107,7 @@ function CompanyLogoField({ company }: { company: CompanyProfile }) {
       {logo.isError && <Button type="button" size="sm" variant="ghost"
         onClick={() => void logo.refetch()}>Tentar carregar logo</Button>}
     </div>
-    {logo.data?.available && <p className="text-xs text-slate-500 dark:text-slate-400">PNG ou JPG, até 500 KB.</p>}
+    {logo.data?.available && <p className="text-xs text-slate-500 dark:text-slate-400">PNG ou JPG, até 5 MB.</p>}
     {(error || change.error) && <p role="alert" className={profileError}>{error ?? change.error?.message}</p>}
   </div>;
 }
@@ -127,7 +160,8 @@ export function CompanyDetailsEditor({ company, lists, onClose, onSaved }: {
         </Field>
         <Field label="Data de abertura">
           <IsoDateField label="Data de abertura" value={values.openingDate} onChange={(iso) => setField('openingDate', iso)}
-            inputClassName={`${inputBase} ui-field-with-action`} calendarButtonClassName="tenders-date-action text-slate-600 dark:text-slate-300" />
+            inputClassName={`${inputBase} ui-field-with-action pr-10`}
+            calendarButtonClassName="absolute right-1 top-1/2 grid h-7 w-8 -translate-y-1/2 place-items-center rounded-md text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-600" />
         </Field>
       </div>
       <fieldset className={fieldGrid}>
