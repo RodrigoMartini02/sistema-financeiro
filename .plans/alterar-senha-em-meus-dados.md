@@ -1,19 +1,17 @@
 # Alterar senha em Meus dados
 
-Plano aprovado para atualização do frontend e da API de Licitações, com uma migration aditiva na tabela de usuários.
+A versão inicial da troca de senha foi publicada com a migration `0016`. O ajuste aprovado reaproveita essa coluna de controle das sessões.
 
 ## Comportamento
 
-- Abrir a troca de senha dentro de Meus dados, pelos dois pontos de acesso ao modal do titular.
-- Usar senha atual, nova senha e confirmação em um formulário próprio, com mensagens de erro e confirmação de sucesso.
-- Verificar a senha atual na API, aplicar limite de tentativas por usuário e autenticar a alteração com a sessão do próprio titular.
-- Usar o bcrypt que já valida o login. A mesma transação troca a senha, invalida códigos de recuperação antigos e incrementa a versão das sessões.
-- Devolver um token novo ao navegador que confirmou a senha. Os tokens anteriores desse usuário são recusados no próximo pedido. Tokens legados correspondem à versão inicial, para as contas cuja senha ainda não mudou.
+- Usar um campo opcional “Nova senha” no formulário Meus dados e o botão Salvar existente. O formulário está disponível pelos dois pontos de acesso ao modal do titular.
+- Salvar os dados e a senha na mesma transação quando o campo tiver valor. A API exige um login dos últimos 15 minutos para essa alteração e aplica limite de tentativas por usuário.
+- Usar bcrypt, invalidar os códigos antigos de recuperação e incrementar a versão das sessões na troca. O navegador recebe um token novo com o horário original de autenticação.
+- Exibir o campo quando o perfil informar que a API aceita a nova senha junto dos demais dados.
 - A recuperação de senha e a alteração de senha de um dependente também incrementam a versão quando gravam uma nova senha.
-- Exibir a opção quando o perfil informar que a API já aceita a troca de senha, para manter o modal utilizável durante a publicação.
 
 ## Validação
 
-- Conferir confirmação divergente, senha atual incorreta, entradas acima do limite do bcrypt e limitação de tentativas.
+- Conferir a edição sem senha, a troca com login recente, o pedido de novo login para uma sessão antiga e os limites da senha.
 - Validar a troca com dados fictícios em PostgreSQL descartável, incluindo a sessão renovada, a recusa dos tokens anteriores e a entrada com a nova senha.
-- Rodar testes e build da API e da interface. A publicação depende da aprovação para aplicar a migration em produção antes de iniciar a nova API.
+- Rodar testes e build da API e da interface. A publicação depende de autorização para envio ao Render.

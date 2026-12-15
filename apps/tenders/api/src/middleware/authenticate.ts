@@ -17,6 +17,8 @@ export interface TendersUser {
   id: number;
   document: string;
   type: 'membro' | 'titular' | 'admin';
+  passwordVersion: number;
+  authenticatedAt: number | null;
 }
 
 declare global {
@@ -56,7 +58,10 @@ export function createTendersAuthenticate(db: TendersDb, config: Pick<TendersAut
         return;
       }
 
-      req.tendersUser = { id: decoded.id, document: user.document ?? '', type: user.type };
+      req.tendersUser = {
+        id: decoded.id, document: user.document ?? '', type: user.type,
+        passwordVersion: user.passwordVersion, authenticatedAt: decoded.authenticatedAt,
+      };
       next();
     } catch (error) {
       if (error instanceof jwt.TokenExpiredError) {

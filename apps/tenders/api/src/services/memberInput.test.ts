@@ -100,9 +100,13 @@ test('edição: nome, e-mail, setor, cargo e admissão presentes são conferidos
   assertRejects(() => readMemberUpdateInput([]), 'Pedido inválido');
 });
 
-test('perfil do titular: só nome, sobrenome e telefone; o resto é ignorado', () => {
+test('perfil do titular: dados pessoais, senha opcional e limites de entrada', () => {
   assert.deepEqual(readProfileUpdateInput({ name: ' Rita ', lastName: ' Lima ', phone: '' }), { name: 'Rita', lastName: 'Lima', phone: null });
   assert.deepEqual(readProfileUpdateInput({ email: 'x@y.com', document: '1', name: 'Rita' }), { name: 'Rita' });
+  assert.deepEqual(readProfileUpdateInput({ name: 'Rita', newPassword: '' }), { name: 'Rita' });
+  assert.deepEqual(readProfileUpdateInput({ newPassword: 'nova-senha-123' }), { newPassword: 'nova-senha-123' });
+  assertRejects(() => readProfileUpdateInput({ newPassword: '1234567' }), 'A nova senha precisa ter pelo menos 8 caracteres.');
+  assertRejects(() => readProfileUpdateInput({ newPassword: 'é'.repeat(37) }), 'A nova senha é muito longa. Use uma senha mais curta.');
   assertRejects(() => readProfileUpdateInput({ email: 'x@y.com' }), 'Informe o que alterar');
   assertRejects(() => readProfileUpdateInput({ name: '' }), 'Informe o nome');
   assertRejects(() => readProfileUpdateInput(null), 'Pedido inválido');

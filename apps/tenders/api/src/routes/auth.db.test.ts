@@ -157,7 +157,7 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
     });
   });
 
-  test('troca no perfil exige a senha atual e renova apenas a sessão que fez a troca', async () => {
+  test('senha opcional no perfil exige login recente e preserva o horário do login na sessão renovada', async () => {
     await withRollback(async (tx) => {
       let recoveryCode = '';
       await withAuthApi(tx, async (call) => {
@@ -165,35 +165,50 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
         const other = await register(call, 208);
         const email = owner.usuario.email;
         const legacy = jwt.sign({ id: owner.usuario.id, tipo: 'titular' }, CONFIG.jwtSecret, { audience: 'licitacoes' });
+        const now = Math.floor(Date.now() / 1000);
+        const identity = { id: owner.usuario.id, document: owner.usuario.documento, type: 'titular' as const, passwordVersion: 0 };
+        const recent = signTendersToken(identity, CONFIG, now - 120);
+        const old = signTendersToken(identity, CONFIG, now - 20 * 60);
         const newPassword = 'new-profile-password-1';
-        const input = { currentPassword: PASSWORD, newPassword, confirmation: newPassword };
-        const path = '/profile/password';
+        const input = { name: 'Nome com senha nova', newPassword };
+        const path = '/profile';
         const tooLong = 'é'.repeat(37);
 
         assert.equal((await call('GET', '/probe', undefined, legacy)).status, 200);
-        assert.equal((await call('PUT', path, input)).status, 401);
-        assert.equal((await call('PUT', path, { ...input, confirmation: 'mismatch' }, owner.token)).status, 400);
-        assert.equal((await call('PUT', path, { ...input, newPassword: tooLong, confirmation: tooLong }, owner.token)).status, 400);
-        const wrong = await call('PUT', path, { ...input, currentPassword: 'incorrect' }, owner.token);
-        assert.equal(wrong.status, 400);
-        assert.match(wrong.body.message ?? '', /senha atual está incorreta/);
-        assert.equal((await call('PUT', path, { ...input, newPassword: PASSWORD, confirmation: PASSWORD }, owner.token)).status, 400);
+        assert.equal((await call('PATCH', path, input)).status, 401);
+        const savedProfile = await call<{ profile: { name: string }; token?: string }>(
+          'PATCH', path, { name: 'Nome sem trocar senha', newPassword: '' }, old,
+        );
+        assert.equal(savedProfile.status, 200);
+        assert.equal(savedProfile.body.data?.profile.name, 'Nome sem trocar senha');
+        assert.equal(savedProfile.body.data?.token, undefined);
+        const stale = await call('PATCH', path, input, old);
+        assert.equal(stale.status, 403);
+        assert.match(stale.body.message ?? '', /Entre novamente/);
+        const untouched = await call<{ profile: { name: string } }>('GET', path, undefined, old);
+        assert.equal(untouched.body.data?.profile.name, 'Nome sem trocar senha');
+        assert.equal((await call('PATCH', path, { ...input, newPassword: 'short' }, recent)).status, 400);
+        assert.equal((await call('PATCH', path, { ...input, newPassword: tooLong }, recent)).status, 400);
+        assert.equal((await call('PATCH', path, { ...input, newPassword: PASSWORD }, recent)).status, 400);
         assert.equal((await call('POST', '/auth/forgot-password', { email })).status, 200);
         assert.match(recoveryCode, /^\d{6}$/);
 
-        const changed = await call<{ token: string }>('PUT', path, { ...input, userId: other.usuario.id }, owner.token);
+        const changed = await call<{ token: string; profile: { name: string; inlinePasswordChangeAvailable: boolean } }>(
+          'PATCH', path, { ...input, userId: other.usuario.id }, recent,
+        );
         assert.equal(changed.status, 200);
         const renewedToken = changed.body.data?.token;
         assert.ok(renewedToken);
-        assert.deepEqual(Object.keys(changed.body.data!), ['token']);
+        assert.deepEqual(Object.keys(changed.body.data!).sort(), ['profile', 'token']);
+        assert.equal(changed.body.data?.profile.name, input.name);
+        assert.equal(changed.body.data?.profile.inlinePasswordChangeAvailable, true);
         assert.equal(verifyTendersToken(renewedToken, CONFIG).id, owner.usuario.id);
-        const profile = await call<{ profile: { passwordChangeAvailable: boolean } }>('GET', '/profile', undefined, renewedToken);
-        assert.equal(profile.status, 200);
-        assert.equal(profile.body.data?.profile.passwordChangeAvailable, true);
+        assert.equal(verifyTendersToken(renewedToken, CONFIG).authenticatedAt, now - 120);
+        assert.equal((await call('GET', path, undefined, renewedToken)).status, 200);
         assert.equal((await call('GET', '/probe', undefined, legacy)).status, 401);
         assert.equal((await call('GET', '/probe', undefined, owner.token)).status, 401);
         assert.equal((await call('GET', '/probe', undefined, other.token)).status, 200);
-        assert.equal((await call('PUT', path, input, renewedToken)).status, 429);
+        assert.equal((await call('PATCH', path, input, renewedToken)).status, 429);
         assert.equal((await call('POST', '/auth/login', { documento: email, senha: PASSWORD })).status, 401);
         assert.equal((await call('POST', '/auth/login', { documento: email, senha: newPassword })).status, 200);
         assert.equal((await call('POST', '/auth/login', { documento: other.usuario.email, senha: PASSWORD })).status, 200);

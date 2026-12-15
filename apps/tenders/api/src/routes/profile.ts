@@ -1,14 +1,16 @@
 import { Router } from 'express';
+import type { TendersUser } from '../middleware/authenticate';
 import { requireTenderTitular } from '../middleware/tenderAccess';
 import { userRateLimiter } from '../middleware/userRateLimiter';
 import { signTendersToken, type TendersAuthConfig } from '../services/authTokens';
 import { readProfileUpdateInput } from '../services/memberInput';
-import { changeOwnPassword, readPasswordChangeInput } from '../services/passwordChange';
-import { readProfile, toProfileView, updateProfile, type ProfileRecord, type ProfileView } from '../services/profile';
+import { readProfile, toProfileView, updateProfile, updateProfileWithPassword, type ProfileRecord, type ProfileView } from '../services/profile';
 import { changeUserPhoto, photoLink, readPhotoUpload } from '../services/userPhoto';
 import type { TendersApiDeps } from './deps';
 import { authRoute } from './authHandler';
 import { tenderRoute } from './handler';
+
+const RECENT_LOGIN_SECONDS = 15 * 60;
 
 // Perfil do próprio titular da conta: nome, sobrenome, telefone e foto. O usuário é sempre o da sessão
 // (`req.tendersUser`), nunca um identificador vindo do cliente. Só o titular: o colaborador não tem perfil próprio
@@ -22,37 +24,52 @@ export function profileRoutes(deps: Pick<TendersApiDeps, 'db' | 'userFiles'>, au
     toProfileView(record, await photoLink(deps.userFiles, record.photoKey));
 
   // O `requireTenderTitular` roda depois da trava do módulo, que já exige o login: `tendersUser` existe aqui.
-  const sessionUserId = (req: { tendersUser?: { id: number } }): number => {
+  const sessionUser = (req: { tendersUser?: TendersUser }): TendersUser => {
     if (!req.tendersUser) {
       throw new Error('authenticate não rodou antes da rota');
     }
-    return req.tendersUser.id;
+    return req.tendersUser;
   };
 
   router.get(
     '/',
     tenderRoute('Tender profile read failed:', 'Não foi possível carregar o perfil agora.', async (req, res) => {
-      res.json({ success: true, data: { profile: await toView(await readProfile(deps.db, sessionUserId(req))) } });
+      res.json({ success: true, data: { profile: await toView(await readProfile(deps.db, sessionUser(req).id)) } });
     }),
   );
 
-  // PATCH /api/tenders/profile { name?, lastName?, phone? }
+  const limitPasswordChanges = userRateLimiter({
+    max: 5, windowMs: 10 * 60 * 1000, message: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
+  });
+
   router.patch(
     '/',
-    tenderRoute('Tender profile update failed:', 'Não foi possível salvar o perfil agora.', async (req, res) => {
-      const profile = await updateProfile(deps.db, sessionUserId(req), readProfileUpdateInput(req.body));
-      res.json({ success: true, data: { profile: await toView(profile) } });
-    }),
-  );
+    (req, res, next) => {
+      if (req.body?.newPassword) limitPasswordChanges(req, res, next);
+      else next();
+    },
+    authRoute('update-profile', 'Não foi possível salvar o perfil agora.', async (req, res) => {
+      const input = readProfileUpdateInput(req.body);
+      const session = sessionUser(req);
+      if (input.newPassword === undefined) {
+        const profile = await updateProfile(deps.db, session.id, input);
+        res.json({ success: true, data: { profile: await toView(profile) } });
+        return;
+      }
 
-  router.put(
-    '/password',
-    userRateLimiter({
-      max: 5, windowMs: 10 * 60 * 1000, message: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
-    }),
-    authRoute('change-password', 'Não foi possível alterar a senha agora.', async (req, res) => {
-      const user = await changeOwnPassword(deps.db, sessionUserId(req), readPasswordChangeInput(req.body));
-      res.set('Cache-Control', 'no-store').json({ success: true, data: { token: signTendersToken(user, authConfig) } });
+      const { authenticatedAt } = session;
+      const now = Math.floor(Date.now() / 1000);
+      // A renovação do token preserva a data do login original.
+      if (authenticatedAt === null || authenticatedAt > now || now - authenticatedAt > RECENT_LOGIN_SECONDS) {
+        res.status(403).json({
+          success: false, code: 'PASSWORD_REAUTH_REQUIRED', message: 'Entre novamente para alterar a senha.',
+        });
+        return;
+      }
+      const { profile, user } = await updateProfileWithPassword(deps.db, session, input, input.newPassword);
+      res.set('Cache-Control', 'no-store').json({
+        success: true, data: { profile: await toView(profile), token: signTendersToken(user, authConfig, authenticatedAt) },
+      });
     }),
   );
 
@@ -60,7 +77,7 @@ export function profileRoutes(deps: Pick<TendersApiDeps, 'db' | 'userFiles'>, au
   router.put(
     '/photo',
     tenderRoute('Tender profile photo failed:', 'Não foi possível salvar a foto agora.', async (req, res) => {
-      const userId = sessionUserId(req);
+      const userId = sessionUser(req).id;
       await changeUserPhoto(deps.db, deps.userFiles, userId, readPhotoUpload(req.body));
       res.json({ success: true, data: { profile: await toView(await readProfile(deps.db, userId)) } });
     }),
@@ -70,7 +87,7 @@ export function profileRoutes(deps: Pick<TendersApiDeps, 'db' | 'userFiles'>, au
   router.delete(
     '/photo',
     tenderRoute('Tender profile photo removal failed:', 'Não foi possível remover a foto agora.', async (req, res) => {
-      const userId = sessionUserId(req);
+      const userId = sessionUser(req).id;
       await changeUserPhoto(deps.db, deps.userFiles, userId, null);
       res.json({ success: true, data: { profile: await toView(await readProfile(deps.db, userId)) } });
     }),

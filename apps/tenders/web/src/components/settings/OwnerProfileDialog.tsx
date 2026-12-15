@@ -1,9 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
-import { Field, Input } from '@ui/components/form';
+import { Field, Input, PasswordInput } from '@ui/components/form';
 import { formatPhone } from '@ui/utils/brazilDocuments';
 import { useOwnerProfileMutations } from '../../hooks/useOwnerProfile';
+import { logout } from '../../services/session';
+import { TendersApiError } from '../../services/tendersApiError';
 import type { OwnerProfile } from '../../types';
 import {
   buildOwnerProfileUpdate,
@@ -13,7 +15,6 @@ import {
   type OwnerFormValues,
 } from '../../utils/teamMembers';
 import { PhotoControl } from './PhotoControl';
-import { OwnerPasswordForm } from './OwnerPasswordForm';
 
 interface OwnerProfileDialogProps {
   /** Perfil do titular; fechado: null. */
@@ -32,34 +33,38 @@ export function OwnerProfileDialog({ profile, onClose }: OwnerProfileDialogProps
 
 function OwnerProfileForm({ profile, onClose }: { profile: OwnerProfile; onClose: () => void }) {
   const { update, uploadPhoto, removePhoto } = useOwnerProfileMutations();
+  const passwordId = useId();
   const [values, setValues] = useState<OwnerFormValues>(() => ownerFormValuesFrom(profile));
   const [nameError, setNameError] = useState<string | undefined>();
-  const [view, setView] = useState<'profile' | 'password' | 'returnToProfile'>('profile');
-  const [passwordChanged, setPasswordChanged] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<Error | null>(null);
 
   const photoBusy = uploadPhoto.isPending || removePhoto.isPending;
   const photoError = (uploadPhoto.error ?? removePhoto.error)?.message ?? null;
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
     const found = validateOwnerForm(values);
     setNameError(found.name);
     if (found.name) {
       return;
     }
-    update.mutate(buildOwnerProfileUpdate(values), { onSuccess: onClose });
-  };
-
-  if (view === 'password') {
-    return (
-      <OwnerPasswordForm
-        onBack={() => setView('returnToProfile')}
-        onChanged={() => {
-          setPasswordChanged(true);
-          setView('returnToProfile');
-        }}
-      />
-    );
+    const newPassword = new FormData(event.currentTarget).get('newPassword');
+    const changes = buildOwnerProfileUpdate(values);
+    if (typeof newPassword === 'string' && newPassword.length > 0) {
+      changes.newPassword = newPassword;
+    }
+    setSaveError(null);
+    setSaving(true);
+    try {
+      await update(changes);
+      onClose();
+    } catch (error) {
+      setSaveError(error instanceof Error ? error : new Error('Não foi possível salvar o perfil agora.'));
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -101,26 +106,22 @@ function OwnerProfileForm({ profile, onClose }: { profile: OwnerProfile; onClose
           maxLength={20}
         />
       </Field>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="break-all text-[11.5px] text-slate-500 dark:text-slate-400">{profile.email}</p>
-        {profile.passwordChangeAvailable && (
-          <Button type="button" variant="secondary" disabled={update.isPending} autoFocus={view === 'returnToProfile'} onClick={() => {
-            setPasswordChanged(false);
-            setView('password');
-          }}>
-            Alterar senha
-          </Button>
-        )}
-      </div>
-      {passwordChanged && (
-        <p role="status" className="text-xs text-emerald-700 dark:text-emerald-300">Senha alterada.</p>
+      {profile.inlinePasswordChangeAvailable && (
+        <Field label="Nova senha" htmlFor={passwordId}>
+          <PasswordInput id={passwordId} name="newPassword" autoComplete="new-password"
+            disabled={saving} toggleClassName="ui-password-action text-slate-600 dark:text-slate-300" />
+        </Field>
       )}
-      {update.error && (
-        <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">{update.error.message}</p>
+      <p className="break-all text-[11.5px] text-slate-500 dark:text-slate-400">{profile.email}</p>
+      {saveError && (
+        <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">{saveError.message}</p>
+      )}
+      {saveError instanceof TendersApiError && saveError.code === 'PASSWORD_REAUTH_REQUIRED' && (
+        <Button type="button" variant="secondary" onClick={() => logout()}>Entrar novamente</Button>
       )}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
-        <Button type="submit" disabled={update.isPending}>{update.isPending ? 'Salvando…' : 'Salvar'}</Button>
+        <Button type="submit" disabled={saving}>{saving ? 'Salvando…' : 'Salvar'}</Button>
       </div>
     </form>
   );

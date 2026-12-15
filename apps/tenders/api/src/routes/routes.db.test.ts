@@ -188,7 +188,7 @@ async function withApi(
   app.use(express.json());
   app.use((req: Request, _res: Response, next: NextFunction) => {
     if (currentUser) {
-      req.tendersUser = { ...currentUser, document: '' };
+      req.tendersUser = { ...currentUser, document: '', passwordVersion: 0, authenticatedAt: null };
     }
     next();
   });

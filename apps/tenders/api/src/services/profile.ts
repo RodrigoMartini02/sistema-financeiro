@@ -1,11 +1,13 @@
-import { eq } from 'drizzle-orm';
+import bcrypt from 'bcryptjs';
+import { and, eq, sql } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
-import { users } from '../db/identity';
+import { passwordRecoveryCodes, users } from '../db/identity';
+import type { TendersUser } from '../middleware/authenticate';
 import { RequestInputError } from '../utils/requestInput';
+import type { TokenUser } from './authTokens';
 import type { ProfileUpdateInput } from './memberInput';
 
-// Perfil do titular da conta (item 1A): nome, sobrenome, telefone e foto. A senha é tratada pela rota autenticada
-// de alteração de senha, com validação da credencial atual e renovação de sessão.
+const PASSWORD_HASH_ROUNDS = 10;
 
 /** O perfil como a API devolve: a chave da foto vira o link assinado (`photoUrl`) na rota. */
 export interface ProfileView {
@@ -15,15 +17,15 @@ export interface ProfileView {
   email: string;
   phone: string | null;
   photoUrl: string | null;
-  passwordChangeAvailable: true;
+  inlinePasswordChangeAvailable: true;
 }
 
-export interface ProfileRecord extends Omit<ProfileView, 'photoUrl' | 'passwordChangeAvailable'> {
+export interface ProfileRecord extends Omit<ProfileView, 'photoUrl' | 'inlinePasswordChangeAvailable'> {
   photoKey: string | null;
 }
 
 export function toProfileView({ photoKey: _photoKey, ...record }: ProfileRecord, photoUrl: string | null): ProfileView {
-  return { ...record, photoUrl, passwordChangeAvailable: true };
+  return { ...record, photoUrl, inlinePasswordChangeAvailable: true };
 }
 
 export async function readProfile(db: TendersDb, userId: number): Promise<ProfileRecord> {
@@ -45,15 +47,50 @@ export async function readProfile(db: TendersDb, userId: number): Promise<Profil
   return profile;
 }
 
-/** Campo ausente mantém o valor gravado; sobrenome e telefone vazios limpam. */
-export async function updateProfile(db: TendersDb, userId: number, input: ProfileUpdateInput): Promise<ProfileRecord> {
-  const changes = {
+function profileColumns(input: ProfileUpdateInput) {
+  return {
     ...(input.name === undefined ? {} : { name: input.name }),
     ...(input.lastName === undefined ? {} : { lastName: input.lastName }),
     ...(input.phone === undefined ? {} : { phone: input.phone }),
   };
+}
+
+/** Campo ausente mantém o valor gravado; sobrenome e telefone vazios limpam. */
+export async function updateProfile(db: TendersDb, userId: number, input: ProfileUpdateInput): Promise<ProfileRecord> {
+  const changes = profileColumns(input);
   if (Object.keys(changes).length > 0) {
     await db.update(users).set(changes).where(eq(users.id, userId));
   }
   return readProfile(db, userId);
+}
+
+export async function updateProfileWithPassword(
+  db: TendersDb,
+  session: Pick<TendersUser, 'id' | 'passwordVersion'>,
+  input: ProfileUpdateInput,
+  newPassword: string,
+): Promise<{ profile: ProfileRecord; user: TokenUser }> {
+  const activeCredential = and(
+    eq(users.id, session.id),
+    eq(users.status, 'ativo'),
+    eq(users.passwordVersion, session.passwordVersion),
+  );
+  const [current] = await db.select({ password: users.password }).from(users).where(activeCredential).limit(1);
+  if (!current) throw new RequestInputError('Sessão inválida. Entre novamente.', 401);
+  if (await bcrypt.compare(newPassword, current.password)) {
+    throw new RequestInputError('A nova senha deve ser diferente da senha atual.');
+  }
+
+  const password = await bcrypt.hash(newPassword, PASSWORD_HASH_ROUNDS);
+  return db.transaction(async (tx) => {
+    // A recuperação também bloqueia o código antes de atualizar o usuário.
+    await tx.delete(passwordRecoveryCodes).where(eq(passwordRecoveryCodes.userId, session.id));
+    const [user] = await tx.update(users).set({
+      ...profileColumns(input), password, passwordVersion: sql`${users.passwordVersion} + 1`,
+    }).where(activeCredential).returning({
+      id: users.id, document: users.document, type: users.type, passwordVersion: users.passwordVersion,
+    });
+    if (!user) throw new RequestInputError('Sessão inválida. Entre novamente.', 401);
+    return { profile: await readProfile(tx, session.id), user };
+  });
 }

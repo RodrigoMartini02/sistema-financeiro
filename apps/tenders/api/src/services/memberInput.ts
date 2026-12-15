@@ -47,11 +47,12 @@ export interface MemberUpdateInput {
   newPassword?: string;
 }
 
-/** O titular edita só o que é da pessoa; e-mail, CPF e senha dele seguem pelos fluxos de acesso. */
+/** O titular edita os próprios dados e pode informar uma senha nova. */
 export interface ProfileUpdateInput {
   name?: string;
   lastName?: string | null;
   phone?: string | null;
+  newPassword?: string;
 }
 
 function readName(value: unknown): string {
@@ -170,6 +171,13 @@ export function readProfileUpdateInput(body: unknown): ProfileUpdateInput {
   const record = readRecord(body, 'Pedido inválido');
   const input: ProfileUpdateInput = {};
   readPersonFields(record, input);
+  if (record['newPassword'] !== undefined && record['newPassword'] !== '') {
+    const password = readPassword(record['newPassword'], `A nova senha precisa ter pelo menos ${MIN_MEMBER_PASSWORD_LENGTH} caracteres.`);
+    if (Buffer.byteLength(password, 'utf8') > 72) {
+      throw new RequestInputError('A nova senha é muito longa. Use uma senha mais curta.');
+    }
+    input.newPassword = password;
+  }
   if (Object.keys(input).length === 0) {
     throw new RequestInputError(NOTHING_TO_CHANGE);
   }

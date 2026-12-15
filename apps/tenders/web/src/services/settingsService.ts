@@ -47,20 +47,16 @@ export function fetchOwnerProfile(): Promise<OwnerProfileChange> {
   return tendersRequest<OwnerProfileChange>('/profile');
 }
 
-export function updateOwnerProfile(changes: OwnerProfileUpdate): Promise<OwnerProfileChange> {
-  return tendersRequest<OwnerProfileChange>('/profile', { method: 'PATCH', body: JSON.stringify(changes) });
-}
-
-export async function changeOwnerPassword(changes: {
-  currentPassword: string;
-  newPassword: string;
-  confirmation: string;
-}): Promise<void> {
+export async function updateOwnerProfile(changes: OwnerProfileUpdate): Promise<OwnerProfileChange> {
   const previousToken = getToken();
-  const { token } = await tendersRequest<{ token: string }>('/profile/password', {
-    method: 'PUT', body: JSON.stringify(changes),
+  const { profile, token } = await tendersRequest<OwnerProfileChange & { token?: string }>('/profile', {
+    method: 'PATCH', body: JSON.stringify(changes),
   });
-  if (previousToken) renewSessionToken(previousToken, token);
+  if (changes.newPassword && !token) {
+    throw new Error('Não foi possível confirmar a troca de senha. Tente novamente em instantes.');
+  }
+  if (previousToken && token) renewSessionToken(previousToken, token);
+  return { profile };
 }
 
 export function uploadOwnerPhoto(image: string): Promise<OwnerProfileChange> {

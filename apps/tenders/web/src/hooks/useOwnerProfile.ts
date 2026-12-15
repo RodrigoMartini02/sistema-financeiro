@@ -26,13 +26,12 @@ export function useOwnerProfileMutations() {
   const queryClient = useQueryClient();
   const store = (change: OwnerProfileChange) => queryClient.setQueryData(tendersQueryKeys.ownerProfile, change);
 
-  const update = useMutation<OwnerProfileChange, TendersApiError, OwnerProfileUpdate>({
-    mutationFn: updateOwnerProfile,
-    onSuccess: (change) => {
-      store(change);
-      rememberLoggedUserName(change.profile.name, change.profile.lastName);
-    },
-  });
+  async function update(input: OwnerProfileUpdate): Promise<void> {
+    // The profile request may contain a new password. Keep it out of the mutation cache.
+    const change = await updateOwnerProfile(input);
+    store(change);
+    rememberLoggedUserName(change.profile.name, change.profile.lastName);
+  }
   const uploadPhoto = useMutation<OwnerProfileChange, TendersApiError, string>({
     mutationFn: uploadOwnerPhoto,
     onSuccess: store,

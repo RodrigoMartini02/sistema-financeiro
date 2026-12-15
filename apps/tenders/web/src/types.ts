@@ -835,7 +835,7 @@ export interface OwnerProfile {
   email: string;
   phone: string | null;
   photoUrl: string | null;
-  passwordChangeAvailable?: boolean;
+  inlinePasswordChangeAvailable?: boolean;
 }
 
 /** Resposta das rotas do perfil. */
@@ -848,6 +848,7 @@ export interface OwnerProfileUpdate {
   name?: string;
   lastName?: string;
   phone?: string;
+  newPassword?: string;
 }
 
 // ---- Perfil da empresa (item 1C, plano .plans/licitacoes-1c-perfil-da-empresa.md) ----

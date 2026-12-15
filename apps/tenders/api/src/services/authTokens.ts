@@ -26,6 +26,7 @@ export interface TendersTokenPayload {
   documento: string | null;
   tipo: TokenUser['type'];
   passwordVersion: number;
+  authenticatedAt: number | null;
 }
 
 /** Lê o segredo e a validade do ambiente; sem o segredo, ou com um curto demais, o servidor não sobe. */
@@ -40,9 +41,10 @@ export function readTendersAuthConfig(env: NodeJS.ProcessEnv): TendersAuthConfig
   return { jwtSecret, jwtExpiresIn: env['JWT_EXPIRES_IN'] ?? DEFAULT_EXPIRES_IN };
 }
 
-export function signTendersToken(user: TokenUser, config: TendersAuthConfig): string {
-  const payload: TendersTokenPayload = {
+export function signTendersToken(user: TokenUser, config: TendersAuthConfig, authenticatedAt?: number): string {
+  const payload = {
     id: user.id, documento: user.document, tipo: user.type, passwordVersion: user.passwordVersion,
+    ...(authenticatedAt === undefined ? {} : { iat: authenticatedAt }),
   };
   return jwt.sign(payload, config.jwtSecret, {
     expiresIn: config.jwtExpiresIn as jwt.SignOptions['expiresIn'],
@@ -60,5 +62,7 @@ export function verifyTendersToken(token: string, config: Pick<TendersAuthConfig
   if (typeof passwordVersion !== 'number' || !Number.isSafeInteger(passwordVersion) || passwordVersion < 0) {
     throw new jwt.JsonWebTokenError('invalid password version');
   }
-  return { ...decoded, passwordVersion } as unknown as TendersTokenPayload;
+  const authenticatedAt = typeof decoded.iat === 'number' && Number.isSafeInteger(decoded.iat) && decoded.iat > 0
+    ? decoded.iat : null;
+  return { ...decoded, passwordVersion, authenticatedAt } as unknown as TendersTokenPayload;
 }
