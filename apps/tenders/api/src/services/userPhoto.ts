@@ -42,8 +42,6 @@ const IMAGE_TYPES: readonly ImageType[] = [
 ];
 
 const DATA_URL = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]*={0,2})$/;
-/** Maior texto possível para MAX_PHOTO_BYTES em base64 (4 caracteres para cada 3 bytes) mais o prefixo do data URL. */
-const MAX_DATA_URL_LENGTH = Math.ceil(MAX_PHOTO_BYTES / 3) * 4 + 64;
 
 export interface PhotoUpload {
   bytes: Uint8Array;
@@ -51,33 +49,46 @@ export interface PhotoUpload {
   extension: string;
 }
 
+interface PhotoUploadOptions {
+  maxBytes?: number;
+  contentTypes?: readonly string[];
+  invalidMessage?: string;
+  tooLargeMessage?: string;
+}
+
 /**
  * Lê o corpo `{ image: "data:image/jpeg;base64,..." }` (o recorte do app). O tipo vale pelo conteúdo: o declarado
  * precisa bater com a assinatura do arquivo. Imagem inválida ou grande demais: RequestInputError (400).
  */
-export function readPhotoUpload(body: unknown): PhotoUpload {
+export function readPhotoUpload(body: unknown, {
+  maxBytes = MAX_PHOTO_BYTES,
+  contentTypes,
+  invalidMessage = INVALID_PHOTO_MESSAGE,
+  tooLargeMessage = TOO_LARGE_MESSAGE,
+}: PhotoUploadOptions = {}): PhotoUpload {
   const image = readRecord(body, 'Pedido inválido')['image'];
   if (typeof image !== 'string' || image.length === 0) {
     throw new RequestInputError('Envie a imagem da foto');
   }
-  if (image.length > MAX_DATA_URL_LENGTH) {
-    throw new RequestInputError(TOO_LARGE_MESSAGE);
+  const maxDataUrlLength = Math.ceil(maxBytes / 3) * 4 + 64;
+  if (image.length > maxDataUrlLength) {
+    throw new RequestInputError(tooLargeMessage);
   }
   const match = DATA_URL.exec(image);
-  if (!match) {
-    throw new RequestInputError(INVALID_PHOTO_MESSAGE);
+  if (!match || !match[1] || contentTypes?.includes(match[1]) === false) {
+    throw new RequestInputError(invalidMessage);
   }
 
-  const bytes = new Uint8Array(Buffer.from(match[2] ?? '', 'base64'));
+  const bytes: Uint8Array = Buffer.from(match[2] ?? '', 'base64');
   if (bytes.byteLength === 0) {
-    throw new RequestInputError(INVALID_PHOTO_MESSAGE);
+    throw new RequestInputError(invalidMessage);
   }
-  if (bytes.byteLength > MAX_PHOTO_BYTES) {
-    throw new RequestInputError(TOO_LARGE_MESSAGE);
+  if (bytes.byteLength > maxBytes) {
+    throw new RequestInputError(tooLargeMessage);
   }
   const type = IMAGE_TYPES.find((candidate) => candidate.matches(bytes));
   if (!type || type.contentType !== match[1]) {
-    throw new RequestInputError(INVALID_PHOTO_MESSAGE);
+    throw new RequestInputError(invalidMessage);
   }
   return { bytes, contentType: type.contentType, extension: type.extension };
 }

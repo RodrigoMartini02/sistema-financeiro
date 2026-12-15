@@ -16,5 +16,33 @@ test('logotipo: a conta lê, troca e remove apenas o próprio objeto privado', a
   assert.ok(objects.has('empresas/42/logo'));
   await changeCompanyLogo(storage, 42, undefined, true);
   assert.equal((await readCompanyLogo(storage, 42)).url, null);
-  await assert.rejects(changeCompanyLogo(storage, 42, { image: 'data:image/png;base64,/9j/4A==' }), { status: 400 });
+});
+
+test('logotipo: aceita até 5 MB e preserva a imagem anterior se a troca falhar', async () => {
+  const { storage, objects } = createMemoryStorage();
+  const key = 'empresas/42/logo';
+  const limit = 5 * 1024 * 1024;
+  const bytes = Buffer.alloc(limit + 1);
+  bytes.set([0xff, 0xd8, 0xff, 0xe0]);
+  const image = `data:image/jpeg;base64,${bytes.subarray(0, limit).toString('base64')}`;
+  await changeCompanyLogo(storage, 42, { image });
+  const saved = objects.get(key);
+  assert.equal(saved?.byteLength, limit);
+
+  await assert.rejects(changeCompanyLogo(storage, 42, { image: `data:image/jpeg;base64,${bytes.toString('base64')}` }), {
+    status: 400, message: 'A imagem deve ter no máximo 5 MB.',
+  });
+  const mismatched = 'data:image/png;base64,/9j/4A==';
+  const webp = 'data:image/webp;base64,UklGRgAAAABXRUJQ';
+  for (const invalid of [mismatched, webp]) {
+    await assert.rejects(changeCompanyLogo(storage, 42, { image: invalid }), {
+      status: 400, message: 'Selecione um logotipo JPG ou PNG válido.',
+    });
+  }
+
+  await assert.rejects(changeCompanyLogo({
+    ...storage,
+    async signedGetUrl() { throw new Error('Falha ao assinar'); },
+  }, 42, { image: 'data:image/jpeg;base64,/9j/4A==' }), { message: 'Falha ao assinar' });
+  assert.strictEqual(objects.get(key), saved);
 });

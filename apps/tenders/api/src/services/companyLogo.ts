@@ -2,7 +2,7 @@ import type { ObjectStorage } from '../objectStorage';
 import { RequestInputError } from '../utils/requestInput';
 import { photoLink, readPhotoUpload } from './userPhoto';
 
-const MAX_LOGO_BYTES = 500 * 1024;
+const MAX_LOGO_BYTES = 5 * 1024 * 1024;
 const companyLogoKey = (accountId: number) => `empresas/${accountId}/logo`;
 
 export async function readCompanyLogo(storage: ObjectStorage | null, accountId: number) {
@@ -22,10 +22,13 @@ export async function changeCompanyLogo(storage: ObjectStorage | null, accountId
     return { available: true, url: null };
   }
 
-  const { bytes, contentType } = readPhotoUpload(body);
-  if (bytes.byteLength > MAX_LOGO_BYTES || !['image/jpeg', 'image/png'].includes(contentType)) {
-    throw new RequestInputError('Envie um logotipo JPG ou PNG de até 500 KB.');
-  }
+  const { bytes, contentType } = readPhotoUpload(body, {
+    maxBytes: MAX_LOGO_BYTES,
+    contentTypes: ['image/jpeg', 'image/png'],
+    invalidMessage: 'Selecione um logotipo JPG ou PNG válido.',
+    tooLargeMessage: 'A imagem deve ter no máximo 5 MB.',
+  });
+  const url = await storage.signedGetUrl(key, 15 * 60);
   await storage.putObject(key, bytes, contentType, { contentDisposition: 'inline', cacheControl: 'private, no-store' });
-  return { available: true, url: await storage.signedGetUrl(key, 15 * 60) };
+  return { available: true, url };
 }
