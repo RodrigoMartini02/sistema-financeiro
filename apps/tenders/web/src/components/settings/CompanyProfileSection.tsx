@@ -35,9 +35,9 @@ function ProfileBlock({ icon: Icon, label, action, children }: {
   </section>;
 }
 
-export function CompanyProfileSection({ company }: { company: CompanyProfile }) {
+export function CompanyProfileSection({ company, canManageCompany }: { company: CompanyProfile; canManageCompany: boolean }) {
   const lists = useDomainLists();
-  const ownerQuery = useOwnerProfile(true);
+  const ownerQuery = useOwnerProfile(canManageCompany);
   const owner = ownerQuery.data?.profile;
   const [dialog, setDialog] = useState<'edit' | 'lookup' | 'documents' | 'owner' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -58,14 +58,14 @@ export function CompanyProfileSection({ company }: { company: CompanyProfile }) 
 
   return <div className="grid min-w-0 gap-3">
     <div className={panelClass}>
-      <ProfileBlock icon={Landmark} label="Dados cadastrais" action={
+      <ProfileBlock icon={Landmark} label="Dados cadastrais" action={canManageCompany && (
         <div className="flex flex-wrap items-center gap-2">
           {company.document && <Button type="button" variant="ghost" size="sm"
             onClick={() => open('lookup')}>Dados da Receita Federal</Button>}
           <Button type="button" variant="secondary" size="sm" icon={<Pencil size={15} aria-hidden="true" />}
             onClick={() => open('edit')}>Editar dados</Button>
         </div>
-      }>
+      )}>
         <dl className={factsGrid}>
           <CompanyFact label="Razão social">{company.legalName}</CompanyFact>
           <CompanyFact label="Natureza jurídica">{nature}</CompanyFact>
@@ -74,7 +74,7 @@ export function CompanyProfileSection({ company }: { company: CompanyProfile }) 
         </dl>
         {notice && <p role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{notice}</p>}
       </ProfileBlock>
-      <ProfileBlock icon={UserRound} label="Acesso do titular" action={owner?.inlinePasswordChangeAvailable && (
+      {canManageCompany && <ProfileBlock icon={UserRound} label="Acesso do titular" action={owner?.inlinePasswordChangeAvailable && (
         <Button type="button" size="sm" variant="secondary" onClick={(event) => {
           event.currentTarget.focus({ preventScroll: true });
           open('owner');
@@ -89,7 +89,7 @@ export function CompanyProfileSection({ company }: { company: CompanyProfile }) 
           <LoadError title="Não foi possível carregar o titular" message={ownerQuery.error.message}
             onRetry={() => void ownerQuery.refetch()} retrying={ownerQuery.isFetching} />
         ) : <p role="status" className="text-sm text-slate-500 dark:text-slate-400">Carregando dados do titular…</p>}
-      </ProfileBlock>
+      </ProfileBlock>}
       <ProfileBlock icon={Contact} label="Contato">
         <dl className={factsGrid}>
           <CompanyFact label="E-mail da empresa">{company.email}</CompanyFact>
@@ -104,18 +104,18 @@ export function CompanyProfileSection({ company }: { company: CompanyProfile }) 
           <CompanyFact label="CEP">{company.zipCode && formatCep(company.zipCode)}</CompanyFact>
         </dl>
       </ProfileBlock>
-      <CompanyPartners />
+      {canManageCompany && <CompanyPartners />}
       <ProfileBlock icon={Files} label="Documentos da empresa" action={
         <Button type="button" size="sm" variant="secondary" onClick={() => open('documents')}>Ver documentos</Button>
       } />
     </div>
-    {dialog === 'edit' && <CompanyDetailsEditor company={company} lists={lists.data} onClose={close}
+    {canManageCompany && dialog === 'edit' && <CompanyDetailsEditor company={company} lists={lists.data} onClose={close}
       onSaved={() => saved('Dados da empresa atualizados.')} />}
-    {dialog === 'lookup' && <CompanyLookupDialog company={company} lists={lists.data} onClose={close}
+    {canManageCompany && dialog === 'lookup' && <CompanyLookupDialog company={company} lists={lists.data} onClose={close}
       onSaved={() => saved('Dados da Receita Federal atualizados.')} />}
-    {dialog === 'owner' && <OwnerProfileDialog profile={owner ?? null} onClose={close} focusPassword />}
+    {canManageCompany && dialog === 'owner' && <OwnerProfileDialog profile={owner ?? null} onClose={close} focusPassword />}
     {dialog === 'documents' && <Dialog portal open title="Documentos da empresa" size="xl" fullHeight scrollBody={false} onClose={close}>
-      <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-5"><DocumentationFilesTab isTitular /></div>
+      <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-5"><DocumentationFilesTab isTitular={canManageCompany} /></div>
     </Dialog>}
   </div>;
 }

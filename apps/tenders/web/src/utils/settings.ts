@@ -16,7 +16,7 @@ export interface SettingsItem {
 
 /** Cada seção e a permissão de `GET /access` que a libera (a API confere de novo em cada rota). */
 const SETTINGS_ITEMS: ReadonlyArray<SettingsItem & { permission?: keyof TendersPermissions }> = [
-  { id: 'perfil', label: 'Dados da empresa', group: 'Empresa', permission: 'manageCompany' },
+  { id: 'perfil', label: 'Dados da empresa', group: 'Empresa', permission: 'viewCompany' },
   { id: 'usuarios', label: 'Dependentes', group: 'Empresa', permission: 'manageTeam' },
   { id: 'assinatura', label: 'Assinatura', group: 'Conta', permission: 'manageBilling' },
   { id: 'notificacoes', label: 'Notificações', group: 'Conta' },
@@ -35,7 +35,8 @@ export const SETTINGS_ROUTE_PATH = '/configuracoes';
 
 /** Seções que a pessoa pode ver, na ordem do menu. */
 export function visibleSettingsItems(permissions: TendersPermissions): SettingsItem[] {
-  return SETTINGS_ITEMS.filter(({ permission }) => !permission || permissions[permission]).map(({ id, label, group }) => ({ id, label, group }));
+  const available = { ...permissions, viewCompany: permissions.viewCompany ?? permissions.manageCompany };
+  return SETTINGS_ITEMS.filter(({ permission }) => !permission || available[permission]).map(({ id, label, group }) => ({ id, label, group }));
 }
 
 /** As seções agrupadas para o menu lateral; grupo sem seção visível não aparece. */

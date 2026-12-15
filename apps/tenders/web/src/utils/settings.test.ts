@@ -11,32 +11,31 @@ import {
   withSettingsParam,
 } from './settings';
 
-const titular: TendersPermissions = { manageTeam: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: false, manageEnabledAccounts: false };
+const titular: TendersPermissions = { manageTeam: true, viewCompany: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: false, manageEnabledAccounts: false };
 const platformAdmin: TendersPermissions = { manageTeam: false, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: true, manageEnabledAccounts: true };
-const colaborador: TendersPermissions = { manageTeam: false, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: false, manageEnabledAccounts: false };
+const colaborador: TendersPermissions = { manageTeam: false, viewCompany: true, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: false, manageEnabledAccounts: false };
 
 test('seções: o grupo Admin é exclusivo do superadmin, e todos têm preferências de notificações', () => {
   assert.deepEqual(visibleSettingsItems(titular).map((item) => item.id), ['perfil', 'usuarios', 'assinatura', 'notificacoes']);
   assert.deepEqual(visibleSettingsItems(platformAdmin).map((item) => item.id), ['notificacoes', 'contas', 'coleta']);
-  assert.deepEqual(visibleSettingsItems(colaborador).map(({ id }) => id), ['notificacoes']);
+  assert.deepEqual(visibleSettingsItems(colaborador).map(({ id }) => id), ['perfil', 'notificacoes']);
 });
 
-test('o Perfil some quando a API não manda a permissão (API antiga na janela do deploy); o resto segue', () => {
-  const { manageCompany: _omitted, ...oldApi } = titular;
-  assert.deepEqual(
-    visibleSettingsItems(oldApi as unknown as TendersPermissions).map((item) => item.id),
-    ['usuarios', 'assinatura', 'notificacoes'],
-  );
+test('com API anterior, a seção Dados da empresa segue a permissão de gestão', () => {
+  const { viewCompany: _titularView, ...titularAntigo } = titular;
+  const { viewCompany: _colaboradorView, ...colaboradorAntigo } = colaborador;
+  assert.deepEqual(visibleSettingsItems(titularAntigo).map(({ id }) => id), ['perfil', 'usuarios', 'assinatura', 'notificacoes']);
+  assert.deepEqual(visibleSettingsItems(colaboradorAntigo).map(({ id }) => id), ['notificacoes']);
 });
 
 test('Coleta e Contas habilitadas usam permissões independentes', () => {
   assert.deepEqual(
     visibleSettingsItems({ ...colaborador, viewCollectionRuns: true }).map(({ id }) => id),
-    ['notificacoes', 'coleta'],
+    ['perfil', 'notificacoes', 'coleta'],
   );
   assert.deepEqual(
     visibleSettingsItems({ ...colaborador, manageEnabledAccounts: true }).map(({ id }) => id),
-    ['notificacoes', 'contas'],
+    ['perfil', 'notificacoes', 'contas'],
   );
 });
 
@@ -70,7 +69,7 @@ test('seção que abre: a pedida se a pessoa a vê; senão a primeira visível; 
   const adminVisible = visibleSettingsItems(platformAdmin);
   assert.equal(resolveSettingsItem('usuarios', adminVisible), 'notificacoes', 'o admin pediu uma seção fora de sua conta');
   assert.equal(resolveSettingsItem('perfil', adminVisible), 'notificacoes');
-  assert.equal(resolveSettingsItem('usuarios', visibleSettingsItems(colaborador)), 'notificacoes');
+  assert.equal(resolveSettingsItem('usuarios', visibleSettingsItems(colaborador)), 'perfil');
 });
 
 test('URL: põe e tira o parâmetro do modal sem perder os outros filtros da página', () => {
@@ -86,7 +85,7 @@ test('URL: põe e tira o parâmetro do modal sem perder os outros filtros da pá
 test('retorno da cobrança (/configuracoes): início com o modal na Assinatura; sem ela, na primeira seção; sem acesso, só o início', () => {
   assert.deepEqual(settingsRouteTarget(titular), { pathname: '/', search: '?config=assinatura' });
   assert.deepEqual(settingsRouteTarget(platformAdmin), { pathname: '/', search: '?config=notificacoes' });
-  assert.deepEqual(settingsRouteTarget(colaborador), { pathname: '/', search: '?config=notificacoes' });
+  assert.deepEqual(settingsRouteTarget(colaborador), { pathname: '/', search: '?config=perfil' });
 });
 
 test('link antigo de Pessoas abre a seção autorizada em Configurações', () => {

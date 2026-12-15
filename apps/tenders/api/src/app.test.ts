@@ -147,7 +147,7 @@ test('API própria: auth e webhook públicos, demais rotas autenticadas e admin 
   });
 });
 
-test('logo da empresa: membros autorizados leem o da própria conta e só o titular pode alterá-lo', async () => {
+test('dados e logo da empresa: membros autorizados leem os da própria conta e só o titular pode alterá-los', async () => {
   const deps = dependencies();
   const { storage, objects } = createMemoryStorage();
   const account = { id: 5, name: 'Empresa', legalName: 'Empresa de teste Ltda', type: 'empresa', hasAccess: true };
@@ -158,7 +158,13 @@ test('logo da empresa: membros autorizados leem o da própria conta e só o titu
       from: (table: unknown) => {
         if (table === users) return { where: () => ({ limit: async () => [{ status: 'ativo', type: userType, passwordVersion: 0 }] }) };
         if (table === accountMembers) return { where: () => ({ limit: async () => userType === 'membro' ? [{ accountId: account.id }] : [] }) };
-        if (table === accounts) return { innerJoin: () => ({ where: () => ({ orderBy: async () => [account] }) }) };
+        if (table === accounts) return {
+          innerJoin: () => ({ where: () => ({ orderBy: async () => [account] }) }),
+          where: () => ({ limit: async () => [{
+            accountId: account.id, legalName: account.legalName, document: '11222333000181',
+            legalNatureCode: null, legalNature: null, registrationStatus: null, mainCnaeCode: null, lookedUpAt: null,
+          }] }),
+        };
         assert.equal(table, tenderMemberAccess);
         return { where: () => ({ limit: async () => hasMemberGrant ? [{ userId: 1 }] : [] }) };
       },
@@ -177,16 +183,34 @@ test('logo da empresa: membros autorizados leem o da própria conta e só o titu
     const sessionHeaders = () => ({ Authorization: `Bearer ${signTendersToken({ id: 1, document: null, type: userType, passwordVersion: 0 }, AUTH_CONFIG)}` });
 
     assert.equal((await fetch(logo)).status, 401);
+    assert.equal((await fetch(company)).status, 401);
     const access = await fetch(`${url}/api/tenders/access?compact=1`, { headers: sessionHeaders() });
     assert.equal(access.status, 200);
-    const accessData = await access.json() as { data: { account: { legalName: string } } };
+    const accessData = await access.json() as {
+      data: { account: { legalName: string }; permissions: { viewCompany: boolean; manageCompany: boolean } };
+    };
     assert.equal(accessData.data.account.legalName, account.legalName);
+    assert.equal(accessData.data.permissions.viewCompany, true);
+    assert.equal(accessData.data.permissions.manageCompany, false);
     const ownLogo = await fetch(logo, { headers: sessionHeaders() });
     assert.equal(ownLogo.status, 200);
     assert.equal(ownLogo.headers.get('cache-control'), 'private, no-store');
     assert.match((await ownLogo.json() as { data: { url: string } }).data.url, /^memory:\/\/empresas\/5\/logo\?/);
     assert.equal((await fetch(`${logo}?accountId=8`, { headers: sessionHeaders() })).status, 404);
-    assert.equal((await fetch(company, { headers: sessionHeaders() })).status, 403);
+    const ownCompany = await fetch(company, { headers: sessionHeaders() });
+    assert.equal(ownCompany.status, 200);
+    assert.equal(ownCompany.headers.get('cache-control'), 'private, no-store');
+    const { data: { company: profile } } = await ownCompany.json() as {
+      data: { company: { accountId: number; legalName: string; document: string } };
+    };
+    assert.equal(profile.accountId, account.id);
+    assert.equal(profile.legalName, account.legalName);
+    assert.equal(profile.document, '11222333000181');
+    assert.equal((await fetch(`${company}?accountId=8`, { headers: sessionHeaders() })).status, 404);
+    assert.equal((await fetch(company, { method: 'PATCH', headers: sessionHeaders() })).status, 403);
+    for (const path of ['lookup', 'lookup/preview']) {
+      assert.equal((await fetch(`${company}/${path}`, { method: 'POST', headers: sessionHeaders() })).status, 403);
+    }
     for (const method of ['PUT', 'DELETE']) {
       assert.equal((await fetch(logo, { method, headers: sessionHeaders() })).status, 403);
     }
@@ -194,6 +218,7 @@ test('logo da empresa: membros autorizados leem o da própria conta e só o titu
 
     hasMemberGrant = false;
     assert.equal((await fetch(logo, { headers: sessionHeaders() })).status, 403);
+    assert.equal((await fetch(company, { headers: sessionHeaders() })).status, 403);
 
     userType = 'titular';
     assert.equal((await fetch(logo, { headers: sessionHeaders() })).status, 200);

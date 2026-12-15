@@ -80,6 +80,7 @@ interface AccessData {
   role: string;
   permissions: {
     manageTeam: boolean;
+    viewCompany: boolean;
     manageCompany: boolean;
     manageBilling: boolean;
     manageVaultPeople: boolean;
@@ -404,7 +405,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         assert.equal(access.body.success, true);
         assert.equal(access.body.data.role, 'TITULAR');
         assert.deepEqual(access.body.data.permissions, {
-          manageTeam: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: false, manageEnabledAccounts: false,
+          manageTeam: true, viewCompany: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: false, manageEnabledAccounts: false,
         });
         assert.equal(access.body.data.subscription?.situation, 'cortesia');
         const compactAccess = await call<Omit<AccessData, 'subscription'>>('GET', '/api/tenders/access?compact=1', { as });
@@ -498,7 +499,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         const access = await call<AccessData>('GET', '/api/tenders/access', { as });
         assert.equal(access.body.data.role, 'COLABORADOR');
         assert.deepEqual(access.body.data.permissions, {
-          manageTeam: false, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: false, manageEnabledAccounts: false,
+          manageTeam: false, viewCompany: true, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: false, manageEnabledAccounts: false,
         });
         assert.equal((await call('GET', '/api/tenders/notices', { as })).status, 200);
         assert.equal((await call('GET', '/api/tenders/team', { as })).status, 403);
@@ -890,7 +891,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
     });
   });
 
-  test('empresa por HTTP: colaborador e outra conta ficam de fora; consulta sem CNPJ, não achada ou fora do ar não grava; limite, 429', async () => {
+  test('empresa por HTTP: colaborador só lê a própria conta; consulta sem CNPJ, não achada ou fora do ar não grava; limite, 429', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'http-empresa-erros');
       const other = await createTestAccount(tx, 'http-empresa-outra');
@@ -901,9 +902,13 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         const titular = { id: account.ownerId, type: 'titular' as const };
         const otherTitular = { id: other.ownerId, type: 'titular' as const };
 
-        // O colaborador, mesmo com acesso ao módulo, não vê nem altera a empresa nem consulta o CNPJ.
+        // O colaborador consulta os dados da própria empresa. Alterações e consultas à Receita exigem o titular.
         const asMember = { id: member, type: 'membro' as const };
-        for (const [method, body] of [['GET', undefined], ['PATCH', { phone: '1' }], ['POST', undefined]] as const) {
+        const memberRead = await call<CompanyData>('GET', '/api/tenders/company', { as: asMember });
+        assert.equal(memberRead.status, 200);
+        assert.deepEqual(memberRead.body.data.company, (await call<CompanyData>('GET', '/api/tenders/company', { as: titular })).body.data.company);
+        assert.equal((await call('GET', `/api/tenders/company?accountId=${other.accountId}`, { as: asMember })).status, 404);
+        for (const [method, body] of [['PATCH', { phone: '1' }], ['POST', undefined]] as const) {
           const path = method === 'POST' ? '/api/tenders/company/lookup' : '/api/tenders/company';
           assert.equal((await call(method, path, { as: asMember, ...(body ? { body } : {}) })).status, 403, `${method} ${path}`);
         }

@@ -33,16 +33,18 @@ interface SettingsModalProps {
   activeItem: SettingsItemId | null;
   /** Conta em uso: a assinatura e os usuários são dela. */
   accountId: number;
+  canManageCompany: boolean;
   onSelect: (item: SettingsItemId) => void;
   onClose: () => void;
 }
 
-export function SettingsModal({ open, items, activeItem, accountId, onSelect, onClose }: SettingsModalProps) {
+export function SettingsModal({ open, items, activeItem, accountId, canManageCompany, onSelect, onClose }: SettingsModalProps) {
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
   const current = items.find((item) => item.id === activeItem) ?? items[0];
   const groups = groupSettingsItems(items);
   const companyTab = current?.id === 'perfil' || current?.id === 'usuarios' ? current.id : null;
   const companyEntry = items.find(({ group }) => group === 'Empresa');
+  const hasDependents = items.some(({ id }) => id === 'usuarios');
 
   return (
     <Drawer open={open && current !== undefined} title="Configurações" subtitle={current?.label} onClose={onClose}
@@ -84,7 +86,7 @@ export function SettingsModal({ open, items, activeItem, accountId, onSelect, on
                     }}
                   >
                     <Icon size={13} style={{ flex: 'none' }} aria-hidden="true" />
-                    <span className="truncate">{group === 'Empresa' ? 'Empresa e dependentes' : item.label}</span>
+                    <span className="truncate">{group === 'Empresa' && hasDependents ? 'Empresa e dependentes' : item.label}</span>
                   </button>
                 );
               })}
@@ -94,7 +96,8 @@ export function SettingsModal({ open, items, activeItem, accountId, onSelect, on
 
         <div ref={setScrollElement} className={`min-h-0 min-w-0 flex-1 ${companyTab !== null || current?.id === 'contas'
           ? 'flex flex-col overflow-hidden' : 'scrollbar-thin overflow-y-auto'}`}>
-          {companyTab !== null && <CompanyWorkspace key={accountId} active={companyTab} items={items} accountId={accountId} onChange={onSelect} />}
+          {companyTab !== null && <CompanyWorkspace key={accountId} active={companyTab} items={items} accountId={accountId}
+            canManageCompany={canManageCompany} onChange={onSelect} />}
           {current?.id === 'assinatura' && <BillingPanel accountId={accountId} />}
           {current?.id === 'coleta' && <CollectionPanel scrollElement={scrollElement} />}
           {current?.id === 'contas' && <AdminAccountsScreen />}

@@ -11,10 +11,11 @@ import { UserAvatar } from './UserAvatar';
 
 type CompanyTab = 'perfil' | 'usuarios';
 
-export function CompanyWorkspace({ active, items, accountId, onChange }: {
+export function CompanyWorkspace({ active, items, accountId, canManageCompany, onChange }: {
   active: CompanyTab;
   items: readonly SettingsItem[];
   accountId: number;
+  canManageCompany: boolean;
   onChange: (tab: CompanyTab) => void;
 }) {
   const tabs = items.flatMap((item) => item.id === 'perfil' || item.id === 'usuarios' ? [{ id: item.id, label: item.label }] : []);
@@ -41,7 +42,7 @@ export function CompanyWorkspace({ active, items, accountId, onChange }: {
     </div>
     <TabPanel key={active} idPrefix="company-profile" tabId={active} className={active === 'perfil'
       ? 'scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain' : 'flex min-h-0 flex-1 flex-col'}>
-      {active === 'perfil' && canReadCompany && (company ? <CompanyProfileSection company={company} />
+      {active === 'perfil' && canReadCompany && (company ? <CompanyProfileSection company={company} canManageCompany={canManageCompany} />
         : profile.isError ? <LoadError message={profile.error.message} retrying={profile.isFetching}
           onRetry={() => void profile.refetch()} />
           : <LoadingBlock label="Carregando os dados da empresa…" />)}

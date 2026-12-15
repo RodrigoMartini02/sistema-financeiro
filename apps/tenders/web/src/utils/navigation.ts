@@ -52,7 +52,9 @@ export const NOT_FOUND_TITLE = 'Página não encontrada';
 /** Permissões que `GET /api/tenders/access` devolve. */
 export interface TendersPermissions {
   manageTeam: boolean;
-  /** Perfil da empresa (ver, editar e consultar o CNPJ): só o titular. */
+  /** Consulta ao perfil cadastral. APIs anteriores podem omitir esta permissão. */
+  viewCompany?: boolean;
+  /** Editar o perfil cadastral e atualizar dados da Receita: só o titular. */
   manageCompany: boolean;
   /** Assinatura (pagar e cancelar): só o titular. */
   manageBilling: boolean;

@@ -8,8 +8,7 @@ import type { TendersApiError } from '../services/tendersApiError';
 import type { CompanyChange, CompanyUpdate } from '../types';
 
 /**
- * Perfil da empresa (só o titular o lê). Busca de novo quando a seção abre, mas não ao voltar para a janela: o
- * formulário recomeça dos dados novos, e isso não deve acontecer no meio da digitação.
+ * Busca o perfil da empresa ao abrir a seção. Preserva a edição do titular quando a janela recupera o foco.
  */
 export function useCompanyProfile(enabled = true) {
   return useQuery<CompanyChange, TendersApiError>({

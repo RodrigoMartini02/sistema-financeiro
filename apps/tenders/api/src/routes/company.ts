@@ -9,8 +9,7 @@ import {
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 
-// O logo pode ser lido pelos membros autorizados. O restante das configurações exige o titular.
-// A conta de ambas as operações vem do acesso já resolvido pela trava do módulo.
+// Os membros autorizados consultam o perfil e o logo da própria conta. Alterações exigem o titular.
 
 /** Consultas ao CNPJ por usuário: 5 a cada 10 minutos (em memória, vale por instância do servidor). */
 export const COMPANY_LOOKUP_RATE_LIMIT = { max: 5, windowMs: 10 * 60 * 1000 };
@@ -22,19 +21,20 @@ export function companyRoutes(deps: TendersApiDeps, previewSecret: string): Rout
     res.set('Cache-Control', 'private, no-store').json({ success: true, data });
   }));
 
+  // GET /api/tenders/company
+  router.get(
+    '/',
+    tenderRoute('Tender company read failed:', 'Não foi possível carregar o perfil da empresa agora.', async (req, res) => {
+      const company = await readCompanyProfile(deps.db, tenderAccessOf(req).account.id);
+      res.set('Cache-Control', 'private, no-store').json({ success: true, data: { company } });
+    }),
+  );
+
   router.use(requireTenderTitular);
   const lookupLimiter = userRateLimiter({
     ...COMPANY_LOOKUP_RATE_LIMIT,
     message: 'Muitas consultas seguidas. Espere alguns minutos e tente de novo.',
   });
-
-  // GET /api/tenders/company
-  router.get(
-    '/',
-    tenderRoute('Tender company read failed:', 'Não foi possível carregar o perfil da empresa agora.', async (req, res) => {
-      res.json({ success: true, data: { company: await readCompanyProfile(deps.db, tenderAccessOf(req).account.id) } });
-    }),
-  );
 
   // PATCH /api/tenders/company: campo ausente mantém; vazio limpa o que pode ficar vazio.
   router.patch(
