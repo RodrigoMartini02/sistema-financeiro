@@ -7,7 +7,7 @@ import { DOCUMENT_LINK_TTL_SECONDS, contentDispositionFor, type DocumentUpload }
 // arquivo mora no R2 (AGENT.md: arquivo duradouro não vai para coluna do banco); a linha em `documento` guarda só a chave, e
 // a chave nunca sai na API: o app abre o arquivo por um link assinado de vida curta, direto do R2.
 
-/** Pasta dos documentos no R2 do ambiente: documentos/<conta>/<uuid>.<extensão>. */
+/** Pasta dos documentos no R2 do ambiente: documentos/<conta>/<id>.<extensão>. */
 export const DOCUMENT_STORAGE_PREFIX = 'documentos';
 
 const FILES_UNAVAILABLE_MESSAGE = 'O envio e a abertura de documentos não estão disponíveis agora. Tente de novo mais tarde.';
@@ -20,11 +20,11 @@ export function requireDocumentStorage(storage: ObjectStorage | null): ObjectSto
   return storage;
 }
 
-/** Grava o arquivo no R2 e devolve a chave. O objeto abre na própria aba e, ao salvar, propõe o nome original. */
 export function documentFileKey(accountId: number, fileId: string, extension: string): string {
   return `${DOCUMENT_STORAGE_PREFIX}/${accountId}/${fileId}.${extension}`;
 }
 
+/** Grava o arquivo no R2 e propõe o nome original para o download. */
 export async function storeDocumentFile(
   storage: ObjectStorage, accountId: number, upload: DocumentUpload, fileId: string = randomUUID(),
 ): Promise<string> {

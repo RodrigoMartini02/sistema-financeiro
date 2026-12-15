@@ -76,6 +76,17 @@ describe('pessoas do cofre (banco local)', { skip: databaseTestsSkipReason }, ()
       const member = await readTeamMember(tx, accountId, created.person.userId);
       assert.equal(member.name, 'Nome editado');
       assert.equal(member.hasAccess, false);
+      const fullName = 'Nome completo da ficha pessoal';
+      const personalPhone = '48999999999';
+      await updatePerson(tx, accountId, created.person.id, { name: fullName, phone: personalPhone });
+      const unchanged = await saveDependent(tx, accountId, session, false, {
+        personId: created.person.id, person: { ...person, name: fullName, phone: personalPhone, rg: '456-Y' },
+      });
+      assert.equal(unchanged.person.name, fullName);
+      assert.equal(unchanged.person.phone, personalPhone);
+      const login = await readTeamMember(tx, accountId, member.userId);
+      assert.equal(login.name, member.name);
+      assert.equal(login.phone, member.phone);
       const [user] = await tx.select({ password: users.password, version: users.passwordVersion })
         .from(users).where(eq(users.id, member.userId));
       assert.equal(user?.version, 0);

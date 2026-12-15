@@ -797,36 +797,6 @@ export interface TeamMemberChange {
   member: TeamMember;
 }
 
-/** Corpo de POST /api/tenders/team. Campos opcionais ausentes ficam em branco. */
-export interface NewTeamUser {
-  personId?: number;
-  name: string;
-  lastName?: string;
-  email: string;
-  password: string;
-  document?: string;
-  phone?: string;
-  sector?: string;
-  jobTitle?: string;
-  admissionDate?: string;
-}
-
-/**
- * Corpo de PATCH /api/tenders/team/:userId. Campo ausente mantém o valor; texto vazio limpa o que pode ficar vazio
- * (sobrenome, CPF, telefone, setor, cargo e admissão).
- */
-export interface TeamUserUpdate {
-  name?: string;
-  lastName?: string;
-  email?: string;
-  document?: string;
-  phone?: string;
-  sector?: string;
-  jobTitle?: string;
-  admissionDate?: string;
-  newPassword?: string;
-}
-
 /** Perfil do titular (GET /api/tenders/profile): o que ele edita nas Configurações. */
 export interface OwnerProfile {
   userId: number;

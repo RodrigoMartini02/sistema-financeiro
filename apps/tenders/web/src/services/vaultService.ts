@@ -1,6 +1,7 @@
 import type {
   NewVaultDocument,
   NewVaultPerson,
+  OwnerProfile,
   VaultDocument,
   VaultDocumentChanges,
   VaultDocumentLink,
@@ -67,18 +68,25 @@ export async function updateVaultPerson(id: number, changes: VaultPersonChanges)
   return data.person;
 }
 
+interface DependentChange {
+  person: VaultPerson;
+  warning: string | null;
+  ownerName?: Pick<OwnerProfile, 'name' | 'lastName'>;
+  accessCreated: boolean;
+}
+
 export async function saveDependent(body: {
   person: NewVaultPerson;
   personId?: number;
   userId?: number;
   password: string;
-}): Promise<{ person: VaultPerson; warning: string | null }> {
+}): Promise<DependentChange> {
   const previousToken = getToken();
-  const { person, warning, token } = await tendersRequest<{ person: VaultPerson; warning: string | null; token?: string }>(
+  const { token, ...change } = await tendersRequest<DependentChange & { token?: string }>(
     '/vault/people/dependent', { method: 'POST', body: JSON.stringify(body) },
   );
   if (previousToken && token) renewSessionToken(previousToken, token);
-  return { person, warning };
+  return change;
 }
 
 /** Apaga a pessoa e os documentos dela. */

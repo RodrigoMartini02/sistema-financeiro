@@ -8,7 +8,6 @@ import type {
   VaultDocument,
   VaultDocumentChanges,
   VaultPerson,
-  VaultPersonChanges,
 } from '../types';
 import { addDaysToIsoDate, formatIsoDate, isValidIsoDate } from './dates';
 
@@ -23,7 +22,6 @@ import { addDaysToIsoDate, formatIsoDate, isValidIsoDate } from './dates';
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 export const MAX_DOCUMENT_DESCRIPTION_LENGTH = 120;
 export const MAX_PERSON_NAME_LENGTH = 120;
-export const MAX_PERSON_JOB_TITLE_LENGTH = 80;
 export const MAX_PERSON_EMAIL_LENGTH = 255;
 export const MAX_PERSON_PHONE_LENGTH = 20;
 
@@ -325,21 +323,21 @@ export interface PersonFormValues {
   cpf: string;
   /** Códigos dos papéis marcados. */
   roles: string[];
-  jobTitle: string;
   email: string;
   phone: string;
 }
 
-export const EMPTY_PERSON_FORM: PersonFormValues = { name: '', cpf: '', roles: [], jobTitle: '', email: '', phone: '' };
-
-export function personFormFrom(person: VaultPerson, formatDocument: (digits: string) => string): PersonFormValues {
+export function personFormFrom(
+  person: VaultPerson | undefined,
+  formatDocument: (digits: string) => string,
+  user?: { name: string; cpf: string; email: string; phone: string },
+): PersonFormValues {
   return {
-    name: person.name,
-    cpf: formatDocument(person.cpf),
-    roles: [...person.roles],
-    jobTitle: person.jobTitle ?? '',
-    email: person.email ?? '',
-    phone: person.phone ?? '',
+    name: person?.name || user?.name || '',
+    cpf: formatDocument(user?.cpf || person?.cpf || ''),
+    roles: person ? [...person.roles] : ['EQUIPE'],
+    email: user?.email ?? person?.email ?? '',
+    phone: person?.phone || user?.phone || '',
   };
 }
 
@@ -364,21 +362,8 @@ export function buildNewPerson(values: PersonFormValues): NewVaultPerson {
     name: values.name.trim(),
     cpf: onlyDigits(values.cpf),
     roles: values.roles,
-    jobTitle: optionalText(values.jobTitle),
     email: optionalText(values.email),
     phone: optionalText(values.phone),
-  };
-}
-
-/** Corpo da edição: manda todos os campos do formulário, e o vazio limpa o que pode ficar vazio. */
-export function buildPersonChanges(values: PersonFormValues): VaultPersonChanges {
-  return {
-    name: values.name.trim(),
-    cpf: onlyDigits(values.cpf),
-    roles: values.roles,
-    jobTitle: values.jobTitle.trim(),
-    email: values.email.trim(),
-    phone: values.phone.trim(),
   };
 }
 

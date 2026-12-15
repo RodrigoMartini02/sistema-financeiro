@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, describe, test } from 'node:test';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
 import { addCalendarDays } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
-import { closeLocalTestDatabase, createTestAccount, databaseTestsSkipReason, insertTestNotice, withRollback } from '../collector/dbTestSupport';
+import { closeLocalTestDatabase, createTestAccount, databaseTestsSkipReason, insertTestNotice, localTestPool, withRollback } from '../collector/dbTestSupport';
+import { users } from '../db/identity';
+import * as schema from '../db/schema';
 import { tenderDocuments, tenderNotifications, tenderTrackings } from '../db/schema';
 import type { TenderRole } from '../domains';
 import type { ObjectStorage } from '../objectStorage';
@@ -28,7 +31,7 @@ import {
   type VaultDeps,
 } from './vaultDocuments';
 import { readNewDocumentInput, readPersonInput } from './vaultInput';
-import { createPerson } from './vaultPeople';
+import { createPerson, updatePerson } from './vaultPeople';
 
 // Documentos do cofre (item 5, migration 0006): guardar com o arquivo no R2 (simulado), a situação pelo dia, o documento
 // vigente de cada tipo, as regras de acesso (documento de pessoa só do titular), o limite por conta, as falhas do R2 e do
@@ -88,7 +91,7 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
     const person = await createPerson(tx, actor, readPersonInput({ name: 'Dependente', cpf: testCpf(77), roles: ['PROCURADOR'] }));
     const { storage, objects } = createMemoryStorage();
     const context = deps(tx, storage);
-    const input = newDocument('PROCURACAO', { personId: person.id });
+    const input = newDocument('PROCURACAO', { personId: person.id, issuedOn: TODAY, validUntil: inDays(60) });
     const uploadId = randomUUID();
     const first = await createPersonDocumentOnce(context, actor, input, PDF, uploadId);
     const retry = await createPersonDocumentOnce(context, actor, input, PDF, uploadId);
@@ -98,7 +101,62 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
     await assert.rejects(createPersonDocumentOnce(context, other, input, PDF, uploadId), { status: 404 });
     await assert.rejects(createPersonDocumentOnce(context, { ...actor, role: 'COLABORADOR' }, input, PDF, uploadId), { status: 403 });
     assert.equal(objects.size, 1);
+    const replaced = await updateDocument(context, actor, first.id, {}, PNG);
+    assert.equal(replaced.id, first.id);
+    assert.equal(replaced.validUntil, input.validUntil);
+    assert.equal(replaced.issuedOn, input.issuedOn);
+    assert.equal(replaced.type, first.type);
+    assert.equal(replaced.fileName, PNG.fileName);
+    assert.equal(objects.size, 1);
   }));
+
+  test('envio lento não bloqueia a ficha da mesma conta e reenvio simultâneo reaproveita o arquivo', { timeout: 8_000 }, async () => {
+    const db = drizzle(localTestPool(), { schema });
+    const account = await db.transaction((tx) => createTestAccount(tx, 'anexo-envio-lento'));
+    const actor = actorOf(account);
+    try {
+      const person = await createPerson(db, actor, readPersonInput({ name: 'Dependente', cpf: testCpf(78), roles: ['PROCURADOR'] }));
+      const { storage, objects } = createMemoryStorage();
+      let signalStarted: () => void = () => undefined;
+      let releaseUpload: () => void = () => undefined;
+      const started = new Promise<void>((resolve) => { signalStarted = resolve; });
+      const resume = new Promise<void>((resolve) => { releaseUpload = resolve; });
+      let uploads = 0;
+      const slowStorage: ObjectStorage = {
+        ...storage,
+        async putObject(...args) {
+          uploads++;
+          signalStarted();
+          await resume;
+          await storage.putObject(...args);
+        },
+      };
+      const context = deps(db, slowStorage);
+      const input = newDocument('PROCURACAO', { personId: person.id });
+      const uploadId = randomUUID();
+      const first = createPersonDocumentOnce(context, actor, input, PDF, uploadId);
+      const retry = createPersonDocumentOnce(context, actor, input, PDF, uploadId);
+      const settled = Promise.allSettled([first, retry]);
+      try {
+        await Promise.race([started, first, retry]);
+        const updated = await db.transaction(async (tx) => {
+          await tx.execute(sql`set local lock_timeout = '800ms'`);
+          return updatePerson(tx, account.accountId, person.id, { rg: 'RG atualizado' });
+        });
+        assert.equal(updated.rg, 'RG atualizado');
+        assert.equal(objects.size, 0, 'a ficha foi atualizada enquanto o arquivo ainda estava pendente');
+        releaseUpload();
+        const [original, repeated] = await Promise.all([first, retry]);
+        assert.equal(original.id, repeated.id);
+        assert.equal(uploads, 1);
+      } finally {
+        releaseUpload();
+        await settled;
+      }
+    } finally {
+      await db.delete(users).where(eq(users.id, account.ownerId));
+    }
+  });
 
   test('uma proposta preserva a via selecionada quando a certidão é renovada', () => withRollback(async (tx) => {
     const actor = actorOf(await createTestAccount(tx, 'proposta-documento'));

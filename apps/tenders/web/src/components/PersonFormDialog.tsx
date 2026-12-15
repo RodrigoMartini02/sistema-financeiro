@@ -8,18 +8,19 @@ import { BRAZIL_STATES, formatCep, formatCpf, formatPhone } from '@ui/utils/braz
 import { isCompanyPartnerRole } from '../../../api/src/domains';
 import { useTeamMemberPhoto } from '../hooks/useTeam';
 import { useTeamAccess } from '../hooks/useTeamAccess';
-import { useCreateVaultDocument, useDeleteVaultPerson, useVaultDocuments } from '../hooks/useVault';
+import { useDeleteVaultPerson, useVaultDocuments } from '../hooks/useVault';
 import { useVaultDocumentActions } from '../hooks/useVaultDocumentActions';
 import { fetchBilling } from '../services/billingService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { logout } from '../services/session';
 import { TendersApiError } from '../services/tendersApiError';
-import { saveDependent } from '../services/vaultService';
+import { createVaultDocument, saveDependent, updateVaultDocument } from '../services/vaultService';
 import type { DocumentTypeInfo, VaultPerson, VaultPersonDetails } from '../types';
 import { formatCents, priceNote, usersLabel } from '../utils/billing';
 import { rememberLoggedUserName } from '../utils/loggedUser';
+import { MIN_PASSWORD_LENGTH } from '../utils/teamMembers';
 import {
-  DOCUMENT_FILE_ACCEPT, EMPTY_PERSON_FORM, MAX_PERSON_EMAIL_LENGTH, MAX_PERSON_NAME_LENGTH, MAX_PERSON_PHONE_LENGTH,
+  DOCUMENT_FILE_ACCEPT, MAX_PERSON_EMAIL_LENGTH, MAX_PERSON_NAME_LENGTH, MAX_PERSON_PHONE_LENGTH,
   buildNewPerson, documentsOfPerson, personFormFrom, readFileAsDataUrl, validateDocumentFile, validatePersonForm,
   type PersonFormErrors, type PersonFormValues,
 } from '../utils/vault';
@@ -53,7 +54,9 @@ const addressFields = [
 ] as const;
 
 type DetailField = typeof civilFields[number] | typeof addressFields[number];
-type PendingAttachment = { id: string; file: File; type: string; description?: string; error?: string };
+type PendingAttachment = {
+  id: string; file: File; type: string; documentId?: number; description?: string; error?: string;
+};
 
 const sectionClass = 'grid min-w-0 gap-3 border-t border-slate-200 pt-3 dark:border-slate-700';
 const legendClass = 'pr-2 text-sm font-medium text-slate-800 dark:text-slate-100';
@@ -62,7 +65,6 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
   const client = useQueryClient();
   const confirm = useConfirm();
   const documents = useVaultDocuments();
-  const createDocument = useCreateVaultDocument();
   const removePerson = useDeleteVaultPerson();
   const access = useTeamAccess();
   const photo = useTeamMemberPhoto();
@@ -74,17 +76,7 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
   const billing = useQuery({ queryKey: tendersQueryKeys.billing(accountId), queryFn: () => fetchBilling(accountId),
     enabled: userId === undefined || hasAccess === false });
   const subscription = billing.data?.subscription;
-  const [values, setValues] = useState<PersonFormValues>(() => {
-    const initial = target.person ? personFormFrom(target.person, formatCpf) : { ...EMPTY_PERSON_FORM, roles: ['EQUIPE'] };
-    if (!target.user) return initial;
-    return {
-      ...initial,
-      name: target.user.name || initial.name,
-      cpf: formatCpf(target.user.cpf) || initial.cpf,
-      phone: target.user.phone || initial.phone,
-      email: target.user.email,
-    };
-  });
+  const [values, setValues] = useState<PersonFormValues>(() => personFormFrom(target.person, formatCpf, target.user));
   const [details, setDetails] = useState<VaultPersonDetails>(() => Object.fromEntries(
     [...civilFields, ...addressFields].map(([field]) => [field, target.person?.[field] ?? '']),
   ));
@@ -106,15 +98,22 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
   const setField = <K extends keyof PersonFormValues>(field: K, value: PersonFormValues[K]) =>
     setValues((current) => ({ ...current, [field]: value }));
 
-  function addAttachment(file: File) {
-    const issue = validateDocumentFile(file)
-      ?? (!selectedType ? 'Selecione o tipo do documento.'
-        : selectedType.descriptionRequired && !description.trim() ? 'Informe a descrição do documento.' : null);
+  function queueAttachment(file: File, metadata: Pick<PendingAttachment, 'type' | 'documentId' | 'description'>) {
+    const issue = validateDocumentFile(file);
     setAttachmentError(issue);
-    if (issue) return;
+    if (issue) return false;
     const id = crypto.randomUUID();
-    setPending((current) => [...current, { id, file, type: attachmentType, description: description.trim() || undefined }]);
-    setDescription('');
+    setPending((current) => [
+      ...current.filter((item) => metadata.documentId === undefined || item.documentId !== metadata.documentId),
+      { id, file, ...metadata },
+    ]);
+    return true;
+  }
+
+  function addAttachment(file: File) {
+    if (!selectedType) return setAttachmentError('Selecione o tipo do documento.');
+    if (selectedType.descriptionRequired && !description.trim()) return setAttachmentError('Informe a descrição do documento.');
+    if (queueAttachment(file, { type: selectedType.id, description: description.trim() || undefined })) setDescription('');
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -125,7 +124,7 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
     const found: typeof errors = validatePersonForm(values);
     if ((loginRequired || password) && !values.email.trim()) found.email = 'Informe o e-mail de login.';
     if (userId === undefined && personId === undefined && !password) found.password = 'Informe a senha inicial.';
-    else if (password && password.length < 8) found.password = 'Use pelo menos 8 caracteres.';
+    else if (password && password.length < MIN_PASSWORD_LENGTH) found.password = `Use pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`;
     setErrors(found);
     if (Object.keys(found).length) return;
 
@@ -140,22 +139,16 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
       setUserId(saved.userId ?? undefined);
       const passwordField = form.elements.namedItem('password');
       if (passwordField instanceof HTMLInputElement) passwordField.value = '';
-      if (target.user?.owner) rememberLoggedUserName(saved.name, null);
+      if (result.ownerName) rememberLoggedUserName(result.ownerName.name, result.ownerName.lastName);
       onWarning(result.warning);
-      for (const key of [
-        tendersQueryKeys.vault, tendersQueryKeys.sanctions, tendersQueryKeys.team, tendersQueryKeys.ownerProfile,
-        tendersQueryKeys.billingAll, tendersQueryKeys.access,
-      ]) void client.invalidateQueries({ queryKey: key });
 
       let attachmentFailed = false;
       for (const attachment of pending) {
         try {
-          await createDocument.mutateAsync({
-            type: attachment.type,
-            description: attachment.description,
-            personId: saved.id,
-            uploadId: attachment.id,
-            file: { name: attachment.file.name, data: await readFileAsDataUrl(attachment.file) },
+          const file = { name: attachment.file.name, data: await readFileAsDataUrl(attachment.file) };
+          if (attachment.documentId !== undefined) await updateVaultDocument(attachment.documentId, { file });
+          else await createVaultDocument({
+            type: attachment.type, description: attachment.description, personId: saved.id, uploadId: attachment.id, file,
           });
           setPending((current) => current.filter(({ id }) => id !== attachment.id));
           setUploaded((current) => [...current, attachment.file.name]);
@@ -165,6 +158,14 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
             ...item, error: error instanceof Error ? error.message : 'Não foi possível enviar o arquivo.',
           }));
         }
+      }
+      void client.invalidateQueries({ queryKey: tendersQueryKeys.vault });
+      void client.invalidateQueries({ queryKey: tendersQueryKeys.sanctions });
+      if (result.ownerName) void client.invalidateQueries({ queryKey: tendersQueryKeys.ownerProfile });
+      else if (saved.userId != null) void client.invalidateQueries({ queryKey: tendersQueryKeys.team });
+      if (result.accessCreated) {
+        void client.invalidateQueries({ queryKey: tendersQueryKeys.billingAll });
+        void client.invalidateQueries({ queryKey: tendersQueryKeys.access });
       }
       if (attachmentFailed) setAttachmentError('Os dados foram salvos. Clique em Salvar para reenviar os arquivos pendentes.');
       else onClose();
@@ -303,21 +304,35 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
           {savedDocuments.map((document) => (
             <div key={document.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-2 dark:border-slate-700">
               <span className="min-w-0 break-all text-sm">{document.fileName}</span>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button type="button" variant="secondary" size="sm" disabled={!storageAvailable || actions.openingId === document.id}
                   onClick={() => actions.onOpen(document)}>Abrir</Button>
-                <Button type="button" variant="ghost" size="sm" onClick={() => actions.onRemove(document)}>Remover</Button>
+                {storageAvailable && !document.supersededAt && (
+                  <label className="cursor-pointer rounded-lg border border-slate-300 px-3 py-1.5 text-xs has-[:focus-visible]:outline dark:border-slate-600">
+                    Substituir
+                    <input className="sr-only" type="file" accept={DOCUMENT_FILE_ACCEPT}
+                      aria-label={`Substituir ${document.fileName}`} onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) queueAttachment(file, { type: document.type, documentId: document.id });
+                        event.target.value = '';
+                      }} />
+                  </label>
+                )}
+                <Button type="button" variant="ghost" size="sm" disabled={pending.some(({ documentId }) => documentId === document.id)}
+                  onClick={() => actions.onRemove(document)}>Remover</Button>
               </div>
             </div>
           ))}
           {uploaded.length > 0 && <p role="status" className="break-words text-sm text-slate-600 dark:text-slate-300">
             Arquivos enviados nesta edição · {uploaded.join(', ')}
           </p>}
-          {pending.map(({ id, file, type, error }) => <div key={id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-sm">
+          {pending.map(({ id, file, type, documentId, error }) => <div key={id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-sm">
             <div className="min-w-0 break-words">
               <p>{file.name}</p>
               <p className={error ? 'text-red-600 dark:text-red-400' : 'text-slate-500'}>
-                {error ?? `${documentTypes.find((item) => item.id === type)?.name ?? 'Documento'} · Aguarda envio`}
+                {error ?? (documentId === undefined
+                  ? `${documentTypes.find((item) => item.id === type)?.name ?? 'Documento'} · Aguarda envio`
+                  : 'Substituição pendente')}
               </p>
             </div>
             <Button type="button" variant="ghost" size="sm"

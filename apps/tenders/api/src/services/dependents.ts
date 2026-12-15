@@ -15,11 +15,14 @@ export class DependentPasswordReauthenticationRequired extends RequestInputError
   }
 }
 
-function identityChanges(person: { name: string; phone: string | null }, user: { name: string; lastName: string | null }) {
-  const currentName = [user.name, user.lastName].filter(Boolean).join(' ');
+type PersonalIdentity = { name: string; phone: string | null };
+
+function identityChanges(person: PersonalIdentity, user: PersonalIdentity & { lastName: string | null }, sheet?: PersonalIdentity) {
+  const nameAtOpen = (sheet?.name || [user.name, user.lastName].filter(Boolean).join(' ')).trim().replace(/\s+/g, ' ');
+  const phoneAtOpen = (sheet?.phone || user.phone)?.trim() || null;
   return {
-    ...(person.name === currentName ? {} : { name: person.name, lastName: null }),
-    phone: person.phone,
+    ...(person.name === nameAtOpen ? {} : { name: person.name, lastName: null }),
+    ...(person.phone === phoneAtOpen ? {} : { phone: person.phone }),
   };
 }
 
@@ -68,7 +71,7 @@ export async function saveDependent(
         : await createPerson(tx, { accountId, userId: session.id }, { ...changes, jobTitle: null });
 
       if (owner) {
-        const updates = identityChanges(person, owner);
+        const updates = identityChanges(person, owner, current);
         if (!newPassword) {
           const profile = await updateProfile(tx, session.id, updates);
           return { person: sheet, accessCreated: false, profile };
@@ -80,7 +83,7 @@ export async function saveDependent(
 
       if (member) {
         await updateTeamMember(tx, accountId, member.userId, {
-          ...identityChanges(person, member),
+          ...identityChanges(person, member, current),
           email: person.email ?? undefined,
           ...(member.document ? {} : { document: person.cpf }),
           newPassword,

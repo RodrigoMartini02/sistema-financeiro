@@ -6,7 +6,6 @@ import {
   DOCUMENT_STATUS_LABELS,
   DOCUMENT_STATUS_TONES,
   EMPTY_DOCUMENT_FORM,
-  EMPTY_PERSON_FORM,
   FILE_SIZE_MESSAGE,
   FILE_TYPE_MESSAGE,
   MAX_DOCUMENT_BYTES,
@@ -14,7 +13,6 @@ import {
   buildDocumentEntries,
   buildNewDocument,
   buildNewPerson,
-  buildPersonChanges,
   companyDocuments,
   documentExpiryText,
   documentFileMimeType,
@@ -274,27 +272,32 @@ test('corpo de editar: manda as datas e a descrição (vazio limpa) e o arquivo 
 });
 
 test('formulário de pessoa: nome, CPF válido, ao menos um papel e e-mail válido, se houver', () => {
-  const form = { ...EMPTY_PERSON_FORM, name: 'Ana Souza', cpf: '529.982.247-25', roles: ['SOCIO'] };
+  const emptyForm = { ...personFormFrom(undefined, formatCpf), roles: [] };
+  const form = { ...emptyForm, name: 'Ana Souza', cpf: '529.982.247-25', roles: ['SOCIO'] };
   assert.deepEqual(validatePersonForm(form), {});
-  assert.deepEqual(validatePersonForm(EMPTY_PERSON_FORM), { name: 'Informe o nome da pessoa', cpf: 'Informe um CPF válido', roles: 'Escolha ao menos um papel' });
+  assert.deepEqual(validatePersonForm(emptyForm), { name: 'Informe o nome da pessoa', cpf: 'Informe um CPF válido', roles: 'Escolha ao menos um papel' });
   assert.deepEqual(validatePersonForm({ ...form, cpf: '111.111.111-11' }), { cpf: 'Informe um CPF válido' });
   assert.deepEqual(validatePersonForm({ ...form, name: 'a'.repeat(121) }), { name: 'Até 120 caracteres' });
   assert.deepEqual(validatePersonForm({ ...form, email: 'sem-arroba' }), { email: 'Informe um e-mail válido' });
   assert.deepEqual(validatePersonForm({ ...form, email: ' ana@exemplo.com ' }), {});
 });
 
-test('corpo da pessoa: cadastro sem o que ficou em branco; edição com tudo (vazio limpa); formulário a partir da pessoa', () => {
-  const form = { name: ' Ana Souza ', cpf: '529.982.247-25', roles: ['SOCIO', 'PROCURADOR'], jobTitle: ' ', email: ' ana@exemplo.com ', phone: '' };
+test('corpo da pessoa: apara os campos e omite os valores opcionais vazios', () => {
+  const form = { name: ' Ana Souza ', cpf: '529.982.247-25', roles: ['SOCIO', 'PROCURADOR'], email: ' ana@exemplo.com ', phone: '' };
   assert.deepEqual(JSON.parse(JSON.stringify(buildNewPerson(form))), { name: 'Ana Souza', cpf: '52998224725', roles: ['SOCIO', 'PROCURADOR'], email: 'ana@exemplo.com' });
-  assert.deepEqual(buildPersonChanges(form), { name: 'Ana Souza', cpf: '52998224725', roles: ['SOCIO', 'PROCURADOR'], jobTitle: '', email: 'ana@exemplo.com', phone: '' });
-  assert.deepEqual(personFormFrom(person({ jobTitle: null, phone: null }), formatCpf), {
+});
+
+test('formulário usa nome e telefone da ficha e o e-mail do login', () => {
+  const login = { name: 'Ana', phone: '999999999', cpf: '52998224725', email: 'login@exemplo.com' };
+  assert.deepEqual(personFormFrom(person({ phone: '888888888' }), formatCpf, login), {
     name: 'Ana Souza',
     cpf: '529.982.247-25',
     roles: ['SOCIO', 'PROCURADOR'],
-    jobTitle: '',
-    email: 'ana@exemplo.com',
-    phone: '',
+    email: 'login@exemplo.com',
+    phone: '888888888',
   });
+  assert.equal(personFormFrom(person({ phone: null }), formatCpf, login).phone, login.phone);
+  assert.equal(personFormFrom(undefined, formatCpf, login).name, login.name);
 });
 
 test('papéis por extenso: na ordem da lista padrão; código desconhecido aparece como está', () => {

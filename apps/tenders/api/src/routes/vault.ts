@@ -157,7 +157,10 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
           ? await syncRecurringAmount(deps.db, accountId, deps.now()).catch(() => 'O acesso foi criado. A atualização da assinatura está pendente.')
           : null;
         const token = result.tokenUser ? signTendersToken(result.tokenUser, authConfig, session.authenticatedAt ?? undefined) : undefined;
-        res.set('Cache-Control', 'no-store').json({ success: true, data: { person: result.person, warning, token } });
+        const ownerName = result.profile ? { name: result.profile.name, lastName: result.profile.lastName } : undefined;
+        res.set('Cache-Control', 'no-store').json({
+          success: true, data: { person: result.person, warning, token, ownerName, accessCreated: result.accessCreated },
+        });
       } catch (error) {
         if (!(error instanceof DependentPasswordReauthenticationRequired)) throw error;
         res.status(403).json({ success: false, code: 'PASSWORD_REAUTH_REQUIRED', message: error.message });

@@ -239,15 +239,7 @@ async function copyTechnicalEvidence(db: TendersDb, accountId: number, previous:
   }))).onConflictDoNothing();
 }
 
-/**
- * Guarda um documento: confere o tipo, a pessoa (da conta; só o titular guarda documento de pessoa) e o limite, grava o
- * arquivo no R2 e só então a linha; se a linha falhar, o objeto novo é desfeito. Sem R2 configurado, 503.
- */
-export async function createDocument(
-  deps: VaultDeps, actor: VaultActor, input: NewDocumentInput, upload: DocumentUpload,
-  replaces?: { id: number; updatedAt: string },
-  fileId?: string,
-): Promise<DocumentView> {
+async function assertDocumentCreationAllowed(db: TendersDb, actor: VaultActor, input: NewDocumentInput) {
   if (isPrivateDocumentType(input.type.id) && actor.role !== 'TITULAR') {
     throw new RequestInputError(input.type.owner === 'PESSOA'
       ? TITULAR_ONLY_MESSAGE : 'Só o titular da conta pode guardar este documento.', 403);
@@ -256,13 +248,23 @@ export async function createDocument(
     if (input.personId === null) {
       throw new RequestInputError(PERSON_NOT_FOUND_MESSAGE, 404);
     }
-    await assertPersonInAccount(deps.db, actor.accountId, input.personId, input.type.procuratorOnly === true);
+    await assertPersonInAccount(db, actor.accountId, input.personId, input.type.procuratorOnly === true);
   }
-  const [existing] = await deps.db.select({ total: count() }).from(tenderDocuments).where(eq(tenderDocuments.accountId, actor.accountId));
+  const [existing] = await db.select({ total: count() }).from(tenderDocuments).where(eq(tenderDocuments.accountId, actor.accountId));
   if ((existing?.total ?? 0) >= MAX_DOCUMENTS_PER_ACCOUNT) {
     throw new RequestInputError(`Esta conta já tem ${MAX_DOCUMENTS_PER_ACCOUNT} documentos. Apague algum para guardar outro.`);
   }
+}
 
+/**
+ * Guarda o arquivo no R2 antes de gravar a linha. Se a gravação falhar, o objeto novo é removido.
+ */
+export async function createDocument(
+  deps: VaultDeps, actor: VaultActor, input: NewDocumentInput, upload: DocumentUpload,
+  replaces?: { id: number; updatedAt: string },
+  fileId?: string,
+): Promise<DocumentView> {
+  await assertDocumentCreationAllowed(deps.db, actor, input);
   const storage = requireDocumentStorage(deps.storage);
   const fileKey = await storeDocumentFile(storage, actor.accountId, upload, fileId);
   const insert = async (db: TendersDb) => {
@@ -301,6 +303,11 @@ export async function createDocument(
         )).returning({ id: tenderDocuments.id });
       if (!prior) throw new RequestInputError('A declaração foi alterada. Reabra a versão atual e tente novamente.', 409);
       return insert(tx);
+    }) : fileId ? await deps.db.transaction(async (tx) => {
+      // Depois do envio, mantém a trava da conta apenas durante a validação e a gravação.
+      await lockPeopleForAccount(tx, actor.accountId);
+      await assertDocumentCreationAllowed(tx, actor, input);
+      return insert(tx);
     }) : await insert(deps.db);
   } catch (error) {
     await removeDocumentFiles(storage, [fileKey]);
@@ -325,7 +332,8 @@ export async function createPersonDocumentOnce(
     .update(JSON.stringify([uploadId, input, upload.fileName])).update(upload.bytes).digest('hex');
   const key = documentFileKey(actor.accountId, fileId, upload.extension);
   return deps.db.transaction(async (tx) => {
-    await lockPeopleForAccount(tx, actor.accountId);
+    // Só os reenvios do mesmo objeto disputam a trava enquanto o R2 recebe o arquivo.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
     const [existing] = await tx.select({ id: tenderDocuments.id }).from(tenderDocuments)
       .where(and(eq(tenderDocuments.accountId, actor.accountId), eq(tenderDocuments.personId, personId),
         eq(tenderDocuments.type, input.type.id), eq(tenderDocuments.fileKey, key))).limit(1);
