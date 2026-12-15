@@ -9,8 +9,8 @@
 // O texto afirma o que o produto faz. Se um destes comportamentos mudar, revise a
 // seção indicada (T = Termos, P = Política de Privacidade):
 // • Cofre: arquivos em armazenamento privado, abertos só por link temporário de
-//   poucos minutos; pessoas e documentos pessoais só para o titular da conta; CPF
-//   fora dos logs; cada conta só vê os próprios dados (P7).
+//   poucos minutos; fichas e documentos disponíveis aos usuários autorizados da
+//   própria empresa; CPF fora dos logs (P7).
 // • Sanções: o CPF e o CNPJ consultados vão ao Portal da Transparência; o resultado
 //   guardado não repete CPF nem nome do sancionado; trocar o CPF ou apagar a pessoa
 //   apaga as consultas (T6, T7, P2, P5 e P8).
@@ -127,8 +127,8 @@ Para a prestação do serviço, coletamos as seguintes categorias de dados pesso
 • Dados de identificação: nome completo, CPF/CNPJ, endereço de e-mail e, quando informados, telefone e data de nascimento, fornecidos no cadastro.
 • Dados de acesso: endereço IP, data, hora e dispositivo utilizado nos acessos, coletados automaticamente por razões de segurança.
 • Dados financeiros (FINGERENCE Finanças): receitas, despesas, categorias e demais informações inseridas voluntariamente pelo Usuário.
-• Dados de uso do FINGERENCE Licitações: buscas salvas, favoritos, acompanhamento dos editais, observações, concorrentes acompanhados (CNPJ e apelido), o perfil da empresa (razão social, nome fantasia, CNPJ, situação cadastral, atividades, endereço e contatos, que o titular edita ou busca pelo CNPJ) e os usuários cadastrados pelo titular da conta (nome, e-mail e, quando informados, CPF, telefone, cargo, setor, data de admissão e foto).
-• Cofre de documentos (FINGERENCE Licitações): as pessoas ligadas à empresa que o titular cadastra (nome, CPF, papel, como sócio, representante legal, procurador ou responsável técnico, cargo, e-mail e telefone) e os documentos guardados, em arquivos PDF, JPG ou PNG, como certidões, contrato social, atestados, documento de identificação e procurações, com as datas de emissão e de validade.
+• Dados de uso do FINGERENCE Licitações: buscas salvas, favoritos, acompanhamento dos editais, observações, concorrentes acompanhados (CNPJ e apelido), o perfil da empresa (razão social, nome fantasia, CNPJ, situação cadastral, atividades, endereço e contatos, que os usuários autorizados da conta podem editar ou buscar pelo CNPJ) e os usuários cadastrados pelo titular da conta (nome, e-mail e, quando informados, CPF, telefone, cargo, setor, data de admissão e foto).
+• Cofre de documentos (FINGERENCE Licitações): as pessoas ligadas à empresa que os usuários autorizados da conta cadastram (nome, CPF, papel, como sócio, representante legal, procurador ou responsável técnico, cargo, e-mail e telefone) e os documentos guardados, em arquivos PDF, JPG ou PNG, como certidões, contrato social, atestados, documento de identificação e procurações, com as datas de emissão e de validade.
 • Consultas de sanções (FINGERENCE Licitações): o resultado de cada consulta aos cadastros federais (tipo da sanção, órgão, datas, fundamento e processo) e a data da consulta, ligados à empresa ou à pessoa consultada. O CPF ou o CNPJ consultado é enviado ao Portal da Transparência para a consulta, mas o resultado guardado não repete o CPF nem o nome do sancionado.
 • Dados de pagamento: situação e identificadores dos pagamentos feitos pelo Mercado Pago. Os dados do cartão são tratados pelo Mercado Pago e não ficam guardados na Plataforma.
 • Dados de comunicação: mensagens trocadas com nosso suporte.
@@ -159,7 +159,7 @@ Cada finalidade de tratamento está fundamentada em ao menos uma base legal:
 Não vendemos, alugamos, cedemos ou comercializamos seus dados pessoais. O compartilhamento ocorre apenas com:
 • Fornecedores de infraestrutura tecnológica (hospedagem, banco de dados e armazenamento de arquivos, inclusive os do cofre), vinculados por cláusulas contratuais de proteção de dados.
 • Mercado Pago, para processar os pagamentos das assinaturas.
-• BrasilAPI, serviço de consulta de dados públicos de CNPJ, que recebe apenas o CNPJ da empresa quando o titular da conta pede, no FINGERENCE Licitações, para buscar os dados cadastrais da empresa. Nenhum outro dado do Usuário é enviado a ela.
+• BrasilAPI, serviço de consulta de dados públicos de CNPJ, que recebe apenas o CNPJ da empresa quando um usuário autorizado da conta solicita a busca dos dados cadastrais no FINGERENCE Licitações. Nenhum outro dado do Usuário é enviado a ela.
 • Portal da Transparência do Governo Federal (CGU), que recebe o CPF ou o CNPJ consultado quando o Usuário pede, no FINGERENCE Licitações, a consulta de sanções da empresa ou de uma pessoa do cofre. É um serviço público, e a FINGERENCE não tem vínculo com ele.
 • Serviço de envio de e-mail (EmailJS), que recebe o e-mail, o nome e o código de recuperação quando o Usuário pede a recuperação de senha.
 • Google, quando o Usuário escolhe entrar com a conta Google: o Google autentica o Usuário e nos informa o e-mail e o identificador da conta, para reconhecê-lo na Plataforma.
@@ -176,7 +176,7 @@ Adotamos medidas técnicas e organizacionais para proteger seus dados, incluindo
 • Autenticação baseada em tokens JWT com expiração controlada.
 • Controles de acesso baseados em perfil e princípio do privilégio mínimo.
 • Arquivos do cofre em armazenamento privado, abertos apenas por link temporário, que vale por poucos minutos.
-• As pessoas cadastradas no cofre e os documentos pessoais delas só aparecem para o titular da conta.
+• No FINGERENCE Licitações, o titular e os demais usuários autorizados da conta podem consultar e editar as fichas do cofre e incluir, substituir, baixar e remover os documentos associados. Esse acesso é limitado à própria empresa.
 • Cuidados para que o CPF das pessoas do cofre não seja registrado nos logs do servidor.
 • Cada conta acessa apenas os próprios dados.
 • Monitoramento de acessos suspeitos.

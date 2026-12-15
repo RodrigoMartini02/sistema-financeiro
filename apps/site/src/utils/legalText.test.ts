@@ -56,6 +56,8 @@ test('privacidade cobre o cofre e as sanções: papéis, dados, repasses, segura
   assert.match(privacy, /Google, quando o Usuário escolhe entrar com a conta Google/);
   assert.match(privacy, /documentos do cofre não são lidos por ferramentas de inteligência artificial/);
   assert.match(privacy, /armazenamento privado, abertos apenas por link temporário/);
+  assert.match(privacy, /o titular e os demais usuários autorizados da conta podem consultar e editar as fichas do cofre/);
+  assert.match(privacy, /Esse acesso é limitado à própria empresa/);
   assert.match(privacy, /CPF das pessoas do cofre não seja registrado nos logs/);
   assert.match(privacy, /Apagar uma pessoa apaga também os documentos e as consultas de sanções dela/);
   assert.match(privacy, /Se os seus dados foram guardados por um Usuário no cofre/);
