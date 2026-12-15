@@ -4,7 +4,8 @@ import type { Response } from 'express';
 import { contractExpiryFromTerms } from '../collector/contractMapping';
 import { readMunicipalFile } from '../collector/municipalSourceIo';
 import type { PncpContractKey } from '../collector/pncpClient';
-import { contractOriginOf, PURCHASE_CONTROL_NUMBER, type StoredContract } from '../contractStore/layout';
+import { contractOriginOf, PURCHASE_CONTROL_NUMBER } from '../contractStore/layout';
+import type { TenderContractRow } from '../collector/contractMapping';
 import { RequestInputError } from '../utils/requestInput';
 import { mergeMunicipalAmendments, readRequiredContract, toAmendmentView } from './contractDetail';
 import { municipalCatalogIndex, municipalFileKey, municipalRecordMatchesContract, type MunicipalArchiveFile } from '../contractStore/municipalRecords';
@@ -17,7 +18,7 @@ import { type OfficialDocument } from './officialDocuments';
 import { pncpAppReference } from '../collector/pncpAppReferences';
 import { createPncpDetailSource, PNCP_API_BASE_URL } from './pncpDetails';
 
-type DocumentContext = Pick<ContractContext, 'contractStore'> & { userFiles?: ObjectStorage | null };
+type DocumentContext = Pick<ContractContext, 'contractStore' | 'pncpLiveFetch'> & { userFiles?: ObjectStorage | null };
 const FILES_LIST_MAX_BYTES = 2 * 1024 * 1024;
 const SOURCE_UNAVAILABLE = 'Não foi possível consultar os arquivos da fonte oficial agora.';
 const fileSchema = z.object({
@@ -28,7 +29,7 @@ const fileSchema = z.object({
   statusAtivo: z.boolean().nullish(),
 });
 
-export async function readArchivedMunicipalContract(context: DocumentContext, key: string, known?: StoredContract) {
+export async function readArchivedMunicipalContract(context: DocumentContext, key: string, known?: TenderContractRow) {
   const record = (await municipalCatalogIndex(context.userFiles))?.contracts.get(key);
   if (!record) return undefined;
   const contract = known ?? await readRequiredContract(context, key);
@@ -129,7 +130,7 @@ export async function getContractOriginDocuments(
   return readPncpOriginDocuments(reference, fetcher);
 }
 
-async function readSupplementalContractDocuments(contract: StoredContract): Promise<OfficialDocument[]> {
+async function readSupplementalContractDocuments(contract: TenderContractRow): Promise<OfficialDocument[]> {
   if (contractOriginOf(contract.pncpControlNumber) === 'FEDERAL' || contract.governmentSphere?.trim().toUpperCase() === 'F') {
     return readFederalDocuments(contract);
   }

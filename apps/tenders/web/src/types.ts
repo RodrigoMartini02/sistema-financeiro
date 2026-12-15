@@ -95,6 +95,14 @@ export interface NoticeSearchResult extends Paginated<NoticeListItem> {
   parsedQuery: ParsedQuery;
 }
 
+export type SearchNoticeItem = Omit<NoticeListItem, 'id'> & { id: number | null };
+
+export interface InteractiveNoticeSearchResult extends Paginated<SearchNoticeItem> {
+  parsedQuery: ParsedQuery;
+  source?: 'pncp';
+  partial?: boolean;
+}
+
 export interface NoticeInterests {
   terms: string[];
   updatedAt: string | null;
@@ -282,6 +290,9 @@ export interface ContractListItem {
 
 export interface ContractSearchResult extends Paginated<ContractListItem> {
   parsedQuery: ParsedQuery;
+  source?: 'pncp';
+  partial?: boolean;
+  termDates?: 'original';
   expiryCounts?: Array<{ days: number; count: number }>;
 }
 

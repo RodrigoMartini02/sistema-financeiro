@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod/v4';
 import type { ObjectStorage } from '../objectStorage';
-import { isContractKey, type StoredContract } from './layout';
+import { isContractKey } from './layout';
+import type { TenderContractRow } from '../collector/contractMapping';
 
 const PREFIX = 'contratos/complementos-municipais';
 export const MUNICIPAL_RECORDS_KEY = `${PREFIX}/catalogo.json`;
@@ -165,7 +166,7 @@ export function municipalFilesFor(record: MunicipalArchiveRecord | undefined, sc
     ? term.pncpSequence === scope.pncpSequence : term.id === scope.termId)?.files ?? [];
 }
 
-export function municipalRecordMatchesContract(record: MunicipalArchiveRecord, contract: StoredContract): boolean {
+export function municipalRecordMatchesContract(record: MunicipalArchiveRecord, contract: TenderContractRow): boolean {
   return contract.governmentSphere === 'M' && contract.supplierDocument === record.supplierCnpj
     && contract.contractYear === record.year && (!record.agencyCnpj || record.agencyCnpj === contract.agencyCnpj);
 }

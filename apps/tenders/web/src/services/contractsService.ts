@@ -14,8 +14,8 @@ export function fetchContracts(apiQuery: string, signal?: AbortSignal, read?: Li
 }
 
 /** `key`: a chave do contrato (número de controle do PNCP), com a barra codificada no caminho. */
-export function fetchContract(key: string): Promise<ContractDetail> {
-  return tendersRequest<ContractDetail>(`/contracts/${encodeURIComponent(key)}`);
+export function fetchContract(key: string, live = false): Promise<ContractDetail> {
+  return tendersRequest<ContractDetail>(`/contracts/${encodeURIComponent(key)}${live ? '?source=pncp' : ''}`);
 }
 
 export function contractFilesPath(key: string, term?: number | string): string {

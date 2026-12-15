@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { TendersDb } from '../collector/database';
+import { readContractSearchRequest, readNoticeSearchRequest } from '../routes/requestReaders';
+import { RequestInputError } from '../utils/requestInput';
+import { readPncpLiveContract } from './pncpLiveClient';
+import { resolvePncpNotice, searchPncpLiveContracts, searchPncpLiveNotices } from './pncpLiveSearch';
+
+const requester = { accountId: 11, userId: 12 };
+const now = new Date('2026-12-15T12:00:00Z');
+const agency = { cnpj: '82892373000189', razaoSocial: 'Município de Governador Celso Ramos', esferaId: 'M' };
+const unit = { codigoIbge: '4206009', municipioNome: 'Governador Celso Ramos', ufSigla: 'SC' };
+const control = `${agency.cnpj}-1-000015/2024`;
+const notice = {
+  numeroControlePNCP: control, objetoCompra: 'Solução de gestão tributária', anoCompra: 2024, numeroCompra: '90030',
+  sequencialCompra: 15, modalidadeId: 6, orgaoEntidade: agency, unidadeOrgao: unit,
+  dataPublicacaoPncp: '2024-02-15T12:00:00', dataEncerramentoProposta: '2024-03-01T12:00:00',
+};
+const contract = {
+  numeroControlePNCP: `${agency.cnpj}-2-000025/2025`, numeroControlePNCPCompra: control, objetoContrato: 'Gestão tributária',
+  anoContrato: 2025, sequencialContrato: 25, numeroContratoEmpenho: '237', processo: '181/2025',
+  orgaoEntidade: agency, unidadeOrgao: unit, tipoPessoa: 'PJ', niFornecedor: '09599021000140',
+  dataPublicacaoPncp: '2025-02-14T12:00:00', dataVigenciaInicio: '2025-02-14', dataVigenciaFim: '2026-02-14', valorGlobal: 20_000,
+};
+
+function listedRows(data: unknown[], pagesRemaining = 0) {
+  return Response.json({ data, paginasRestantes: pagesRemaining });
+}
+
+const emptyDb = {
+  select: () => ({
+    from: () => ({
+      leftJoin() { return this; },
+      where: async () => [],
+    }),
+  }),
+} as unknown as TendersDb;
+
+test('edital remoto aplica cidade, ano e etiquetas sem depender do ID local', async () => {
+  const filters = readNoticeSearchRequest({
+    municipalityCode: unit.codigoIbge, purchaseYear: '2024', modality: '6', openOnly: 'false',
+  }, ['gestao tributaria']).filters;
+  const fetcher: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.pathname, '/api/consulta/v1/contratacoes/publicacao');
+    assert.equal(url.searchParams.get('codigoMunicipioIbge'), unit.codigoIbge);
+    assert.equal(url.searchParams.get('dataInicial'), '20240101');
+    return listedRows([notice, { ...notice, numeroControlePNCP: `${agency.cnpj}-1-000016/2024`, objetoCompra: 'Obras da rodovia' }]);
+  };
+  const result = await searchPncpLiveNotices(emptyDb, requester, filters, 'M', now, fetcher);
+  assert.deepEqual(result.items.map((item) => [item.id, item.pncpControlNumber]), [[null, control]]);
+  assert.equal(result.total, 1);
+});
+
+test('resolver reutiliza o mesmo edital sem duplicar o registro', async () => {
+  let id: number | undefined;
+  let reads = 0;
+  const db = {
+    select: () => ({ from: () => ({ where: () => ({ limit: async () => id === undefined ? [] : [{ id, sphere: 'M' }] }) }) }),
+    insert: () => ({ values: (row: { pncpControlNumber: string }) => {
+      assert.equal(row.pncpControlNumber, control);
+      return { onConflictDoNothing: () => ({ returning: async () => [{ id: id = 42 }] }) };
+    } }),
+  } as unknown as TendersDb;
+  const fetcher: typeof fetch = async (input) => {
+    reads += 1;
+    assert.equal(new URL(String(input)).pathname, `/api/consulta/v1/orgaos/${agency.cnpj}/compras/2024/15`);
+    return Response.json(notice);
+  };
+  assert.equal(await resolvePncpNotice(db, control, 'M', fetcher), 42);
+  assert.equal(await resolvePncpNotice(db, control, 'M', fetcher), 42);
+  assert.equal(reads, 1);
+});
+
+test('contratos consultam o órgão, filtram fornecedor e número e paginam os resultados', async () => {
+  const filters = readContractSearchRequest({
+    agencyCnpj: agency.cnpj, supplierCnpj: contract.niFornecedor, contractYear: '2025', number: '181/2025',
+    includeClosed: 'true', perPage: '1', page: '2',
+  }).filters;
+  const other = { ...contract, numeroControlePNCP: `${agency.cnpj}-2-000026/2025`, dataPublicacaoPncp: '2025-03-14T12:00:00' };
+  const fetcher: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.pathname, '/api/consulta/v1/contratos');
+    assert.equal(url.searchParams.get('cnpjOrgao'), agency.cnpj);
+    return url.searchParams.get('pagina') === '1'
+      ? listedRows([other, { ...contract, niFornecedor: '01001001000100' }], 1)
+      : listedRows([contract]);
+  };
+  const result = await searchPncpLiveContracts(emptyDb, requester, filters, 'M', now, fetcher);
+  assert.deepEqual(result.items.map((item) => item.pncpControlNumber), [contract.numeroControlePNCP]);
+  assert.equal(result.total, 2);
+  assert.equal(result.hasNext, false);
+  assert.equal((await readPncpLiveContract(contract.numeroControlePNCP, async () => Response.json(contract))).purchaseControlNumber, control);
+});
+
+test('a busca distingue vazio, varredura parcial e erro de origem', async () => {
+  const filters = readNoticeSearchRequest({ purchaseYear: '2024', municipalityCode: unit.codigoIbge, modality: '6' }).filters;
+  const search = (fetcher: typeof fetch) => searchPncpLiveNotices(emptyDb, requester, filters, 'M', now, fetcher);
+  const empty = await search(async () => new Response(null, { status: 204 }));
+  assert.equal(empty.total, 0);
+  assert.equal(empty.partial, false);
+  const incomplete = await search(async () => listedRows([], 12));
+  assert.equal(incomplete.total, undefined);
+  assert.equal(incomplete.partial, true);
+  await assert.rejects(search(async () => new Response(null, { status: 504 })),
+    (error: unknown) => error instanceof RequestInputError && error.status === 503);
+});
+
+test('a busca do portal em modo OU consulta cada etiqueta e aceita o controle como identificador', async () => {
+  const filters = readNoticeSearchRequest({ purchaseYear: '2024', termsMode: 'OU', openOnly: 'false' },
+    ['gestão tributária', 'educação']).filters;
+  const terms = new Set<string>();
+  const result = await searchPncpLiveNotices(emptyDb, requester, filters, 'M', now, async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.pathname, '/api/search/');
+    const term = url.searchParams.get('q') ?? '';
+    terms.add(term);
+    return Response.json({
+      items: [{
+        numero_controle_pncp: term === 'educacao' ? `${agency.cnpj}-1-000016/2024` : control,
+        description: term, orgao_cnpj: agency.cnpj, esfera_id: 'M', codigo_ibge: 4206009, uf: 'SC',
+        data_publicacao_pncp: '2024-02-14T12:00:00',
+      }],
+      total: 1,
+    });
+  });
+  assert.deepEqual(terms, new Set(['gestao tributaria', 'educacao']));
+  assert.equal(result.total, 2);
+});

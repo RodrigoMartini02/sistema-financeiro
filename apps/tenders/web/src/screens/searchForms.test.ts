@@ -51,6 +51,19 @@ test('Editais e Contratos exibem as etiquetas explícitas e abrem sem aplicar pa
     if (path === '/buscar') {
       const params = new URLSearchParams('q=software&termo=gest%C3%A3o+tribut%C3%A1ria&modo=ou&uf=SC&municipio=4206009&modalidade=6&ano=2024');
       const query = queryWithCatalogSphere(toApiQuery(parseSearchParams(params)), 'M');
+      const liveQuery = new URLSearchParams(query);
+      liveQuery.set('source', 'pncp');
+      const liveKey = tendersQueryKeys.noticeList(withPaging(liveQuery.toString(), { page: 1, perPage: 30 }));
+      client.setQueryData([...liveKey, null, null], {
+        source: 'pncp', partial: true, page: 1, perPage: 30, hasNext: false,
+        items: [{ id: null, pncpControlNumber: '82892373000189-1-000015/2024', procurementObject: 'Gestão tributária' }],
+      });
+      const live = render(`${path}?${params}`);
+      assert.match(live, /Consulta parcial à fonte oficial/);
+      assert.match(live, /Buscar no acervo/);
+      assert.match(live, /editalPncp=82892373000189-1-000015%2F2024/);
+
+      params.set('fonte', 'acervo');
       for (const page of [1, 2]) {
         const key = tendersQueryKeys.noticeList(withPaging(query, { page, perPage: 30 }));
         client.setQueryData([...key, null, null], { items: [], page, perPage: 30, total: 0, hasNext: false });

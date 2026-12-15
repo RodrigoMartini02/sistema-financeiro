@@ -21,6 +21,7 @@ import { readTrackingBoard, searchNotices } from '../services/noticeSearch';
 import { getNoticeFiles, getNoticeItems } from '../services/pncpDetails';
 import { officialDocumentDownloadId, officialDocumentOrThrow, parseOfficialDocumentId, sendOfficialDocument } from '../services/officialDocuments';
 import { findOwnSavedSearch, savedSearchCriteria } from '../services/savedSearches';
+import { resolvePncpNotice, searchPncpLiveNotices } from '../services/pncpLiveSearch';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 import { readCatalogSphere, readNoticeSearchRequest } from './requestReaders';
@@ -53,7 +54,11 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
     if (filters.sort === 'relevance' && criteria.terms.length === 0) {
       throw new RequestInputError('Ordenar por relevância exige termos de busca.');
     }
-    const search = searchNotices(deps.db, requester, {
+    const live = req.query['source'] === 'pncp' && savedSearchId === null && !newInMySearches &&
+      !filters.favoritesOnly && filters.trackingStatuses.length === 0;
+    const search = live
+      ? timing.measure('pncp', () => searchPncpLiveNotices(deps.db, requester, { ...filters, criteria }, scope, deps.now(), deps.pncpLiveFetch))
+      : searchNotices(deps.db, requester, {
       ...filters, criteria, newInMySearches, expandPositiveTerms: savedSearchId === null && !newInMySearches,
     },
       scope, timing.measure, listReadOf(req.query['read']));
@@ -68,6 +73,15 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
   });
   router.get('/', [...noticeSearchValidators, validate], list);
   router.post('/search', [...noticeSearchValidators, ...searchKeywordsValidators, validate], list);
+
+  router.post('/pncp/resolve',
+    [body('control').isString().matches(/^\d{14}-1-\d{6}\/\d{4}$/), validate],
+    tenderRoute('PNCP notice resolution failed:', 'Não foi possível abrir o edital do PNCP agora.', async (req, res) => {
+      const scope = readCatalogSphere(req.query) ?? deps.coverage;
+      const id = await resolvePncpNotice(deps.db, req.body.control, scope, deps.pncpLiveFetch);
+      res.json({ success: true, data: { id } });
+    }),
+  );
 
   router.get(
     '/tracking-board',

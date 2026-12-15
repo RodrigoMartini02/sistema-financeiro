@@ -6,6 +6,8 @@ import { parseMunicipalNoticeReference } from '../collector/municipalSources';
 import { isSacopDetailLink, readSacopDocuments } from '../collector/tceMaSacopSource';
 import { PURCHASE_CONTROL_NUMBER, contractOriginOf, isContractKey, type ContractOrigin } from '../contractStore/layout';
 import { contractExists, readContract } from '../contractStore/queries';
+import { ContractStoreTimeoutError, ContractStoreUnavailableError } from '../contractStore/reader';
+import { readPncpLiveContract } from './pncpLiveClient';
 import { tenderContractFavorites, tenderNotices, tenderNoticeSourceRefs } from '../db/schema';
 import type { SupplierPersonType } from '../domains';
 import { contractPncpLink, contractTypeLabel, type ContractContext } from './contractSearch';
@@ -181,19 +183,24 @@ export function mergeMunicipalAmendments(existing: ContractAmendmentView[], reco
   return [...existing.filter((term) => term.sequence === null || !coveredSequences.has(term.sequence)), ...municipal];
 }
 
-export async function readRequiredContract(context: Pick<ContractContext, 'contractStore'>, key: string) {
-  const data = await context.contractStore.query((connection) => readContract(connection, key));
-  if (!data) {
-    throw new RequestInputError(CONTRACT_NOT_FOUND, 404);
+export async function readRequiredContract(context: Pick<ContractContext, 'contractStore' | 'pncpLiveFetch'>, key: string, preferPncp = false) {
+  const fetcher = /^\d{14}-2-\d{6}\/\d{4}$/.test(key) ? context.pncpLiveFetch : undefined;
+  if (preferPncp && fetcher) return readPncpLiveContract(key, fetcher);
+  try {
+    const data = await context.contractStore.query((connection) => readContract(connection, key));
+    if (data) return data;
+  } catch (error) {
+    if (!fetcher || !(error instanceof ContractStoreUnavailableError || error instanceof ContractStoreTimeoutError)) throw error;
   }
-  return data;
+  if (fetcher) return readPncpLiveContract(key, fetcher);
+  throw new RequestInputError(CONTRACT_NOT_FOUND, 404);
 }
 
 export async function getContractDetail(
-  context: ContractContext & { userFiles?: ObjectStorage | null }, requester: SearchRequester, key: string,
+  context: ContractContext & { userFiles?: ObjectStorage | null }, requester: SearchRequester, key: string, preferPncp = false,
 ): Promise<ContractDetail> {
   const [data, catalog] = await Promise.all([
-    readRequiredContract(context, key), municipalCatalogIndex(context.userFiles),
+    readRequiredContract(context, key, preferPncp), municipalCatalogIndex(context.userFiles),
   ]);
   const stored = catalog?.contracts.get(key);
   const municipal = stored && municipalRecordMatchesContract(stored, data) ? stored : undefined;
@@ -270,7 +277,7 @@ export async function addContractFavorite(
   key: string,
 ): Promise<{ pncpControlNumber: string; isFavorite: true }> {
   if (!(await context.contractStore.query((connection) => contractExists(connection, key)))) {
-    throw new RequestInputError(CONTRACT_NOT_FOUND, 404);
+    throw new RequestInputError('O contrato precisa estar no acervo para ser monitorado.', 404);
   }
   await context.db
     .insert(tenderContractFavorites)

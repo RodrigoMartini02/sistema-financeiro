@@ -1,6 +1,7 @@
 import type {
   DeferredTotal,
   FavoriteView,
+  InteractiveNoticeSearchResult,
   NoticeDetail,
   NoticeDetailList,
   NoticeFile,
@@ -27,6 +28,16 @@ export function fetchNotices(apiQuery: string, signal: AbortSignal, read: ListPa
 export function fetchNotices(apiQuery: string, signal?: AbortSignal, read?: ListPart): Promise<DeferredTotal<NoticeSearchResult>> {
   const query = withListRead(apiQuery, read);
   return tendersListRequest<DeferredTotal<NoticeSearchResult>>('/notices', query, signal);
+}
+
+export function fetchInteractiveNotices(apiQuery: string, signal: AbortSignal, read: ListPart) {
+  return tendersListRequest<DeferredTotal<InteractiveNoticeSearchResult>>('/notices', withListRead(apiQuery, read), signal, 15_000);
+}
+
+export function resolvePncpNotice(control: string, sphere: CatalogSphere, signal: AbortSignal) {
+  return tendersRequest<{ id: number }>(`/notices/pncp/resolve?${queryWithCatalogSphere('', sphere)}`, {
+    method: 'POST', signal, body: JSON.stringify({ control }),
+  });
 }
 
 interface TrackingBoardColumn {

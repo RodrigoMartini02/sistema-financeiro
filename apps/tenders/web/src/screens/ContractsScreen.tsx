@@ -77,6 +77,10 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   const dates = contractVigencyDates(state, todayIso);
   const apiQuery = queryWithCatalogSphere(toContractApiQuery({ ...state, ...dates }), sphere);
   const searchQuery = new URLSearchParams(apiQuery);
+  const source = params.get('fonte');
+  const canUseLive = !supplierCnpj && state.savedSearchId === null && !state.favoritesOnly;
+  const live = canUseLive && source !== 'acervo' && (source === 'pncp' || toContractSearchParams(state).size > 0);
+  if (live) searchQuery.set('source', 'pncp');
   if (!state.contractTypes.length && !state.favoritesOnly) searchQuery.set('excludeCommitments', 'true');
   const contractKey = contractKeyFromParam(params.get(CONTRACT_URL_PARAM));
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -94,13 +98,16 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     searchQuery.toString(), tendersQueryKeys.contractList, fetchContracts, dates !== null,
   );
   useFirstContentMark(results.isSuccess && !results.isPlaceholderData && dates !== null);
-  const applyState = useCallback((next: ContractSearchState) => {
+  const applyState = useCallback((next: ContractSearchState, selectedSource = source) => {
     const nextParams = toContractSearchParams(next);
     nextParams.set('sphere', sphere);
+    if (selectedSource && !supplierCnpj) nextParams.set('fonte', selectedSource);
     setListPaging(nextParams, { page: 1, perPage });
     if (supplierCnpj) nextParams.set('aba', 'contratos');
     setParams(nextParams);
-  }, [setParams, sphere, supplierCnpj, perPage]);
+  }, [setParams, source, sphere, supplierCnpj, perPage]);
+  const sourceButton = canUseLive && (live || source === 'acervo') && <Button type="button" variant="secondary" size="sm"
+    onClick={() => applyState(state, live ? 'acervo' : 'pncp')}>{live ? 'Buscar no acervo' : 'Consultar fonte oficial'}</Button>;
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const closeContract = useCallback(() => {
     if ((location.state as ContractDrawerNavigation | null)?.contractDrawer) {
@@ -160,7 +167,9 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     content = (
       <EmptyState
         icon={SearchX}
-        title={page > 1 ? 'Esta página está vazia.' : 'Nenhum resultado no acervo para este recorte.'}
+        title={page > 1 ? 'Esta página está vazia.' : data?.source === 'pncp'
+          ? data.partial ? 'A consulta parcial não encontrou resultados.' : 'Nenhum resultado na fonte oficial para este recorte.'
+          : 'Nenhum resultado no acervo para este recorte.'}
         action={(
           <>
             {page > 1 && <Button type="button" variant="secondary" size="sm" onClick={() => changePaging({ page: 1, perPage })}>Primeira página</Button>}
@@ -169,7 +178,8 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
                 Limpar filtros
               </Button>
             )}
-            <SearchCoverageDetails dataset="contracts" scope={sphere} municipalityCodes={state.municipalityCodes} year={state.contractYear} />
+            {data?.source !== 'pncp' && <SearchCoverageDetails dataset="contracts" scope={sphere}
+              municipalityCodes={state.municipalityCodes} year={state.contractYear} />}
           </>
         )}
       />
@@ -214,7 +224,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
             onChange: (sort) => applyState({ ...state, sort }),
           }}
           applied={legacyKeywords ? { q: '', terms: legacyKeywords, termsMode: state.termsMode } : state}
-          onSearch={(search) => applyState(withContractFilters(state, { ...search, savedSearchId: null }))}
+          onSearch={(search) => applyState(withContractFilters(state, { ...search, savedSearchId: null }), source ?? 'pncp')}
         />
 
         <div className="mt-2 flex justify-end lg:hidden">
@@ -250,11 +260,18 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
           <div ref={resultsHeader} tabIndex={supplierCnpj ? undefined : -1}
             className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
-              Contratos
+              {data?.source === 'pncp' ? 'Contratos da fonte oficial' : 'Contratos'}
               {results.isFetching && !results.isPending && <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />}
             </p>
+            {sourceButton}
           </div>
 
+          {data?.partial && <p className="text-sm text-slate-600 dark:text-slate-300">
+            Consulta parcial à fonte oficial. Um período menor pode ajudar a consultar todos os registros do recorte.
+          </p>}
+          {data?.termDates === 'original' && items.length > 0 && <p className="text-sm text-slate-600 dark:text-slate-300">
+            A lista usa a vigência original. Consulte os aditivos no detalhe do contrato.
+          </p>}
           {showingLastResult && <RetainedListNotice
             message={isContractStoreUpdating(results.error)
               ? 'O acervo está sendo preparado. Exibindo a última consulta.'
@@ -271,7 +288,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
         {contractKey !== null && (
           <ScreenBoundary key={contractKey}>
             <Suspense fallback={<LoadingBlock label="Carregando detalhes do contrato…" layout="detail" />}>
-              <ContractDetailView contractKey={contractKey} />
+              <ContractDetailView contractKey={contractKey} live={data?.source === 'pncp'} />
             </Suspense>
           </ScreenBoundary>
         )}

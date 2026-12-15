@@ -213,10 +213,10 @@ function ContractDetailContent({ contract }: { contract: ContractDetail }) {
 }
 
 /** Contrato pela API, com carregando, não encontrado e erro. */
-export function ContractDetailView({ contractKey }: { contractKey: string }) {
+export function ContractDetailView({ contractKey, live = false }: { contractKey: string; live?: boolean }) {
   const detail = useQuery<ContractDetail, TendersApiError>({
-    queryKey: tendersQueryKeys.contract(contractKey),
-    queryFn: () => fetchContract(contractKey),
+    queryKey: live ? [...tendersQueryKeys.contract(contractKey), 'pncp'] : tendersQueryKeys.contract(contractKey),
+    queryFn: () => fetchContract(contractKey, live),
     // Contratos sendo atualizados: não é falha, e a tela tenta de novo sozinha.
     refetchInterval: (query) => (isContractStoreUpdating(query.state.error) ? CONTRACTS_UPDATING_RETRY_MS : false),
   });

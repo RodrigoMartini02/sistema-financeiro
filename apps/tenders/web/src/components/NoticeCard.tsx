@@ -16,7 +16,7 @@ export function noticePlace(notice: Pick<NoticeListItem, 'agencyName' | 'cityNam
 }
 
 interface NoticeCardProps {
-  notice: NoticeListItem;
+  notice: Omit<NoticeListItem, 'id'>;
   /** Destino do card: painel lateral de Editais ou página do edital. */
   detailLink: To;
   detailLinkState?: unknown;

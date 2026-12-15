@@ -11,6 +11,7 @@ import { officialDocumentDownloadId, officialDocumentOrThrow, parseOfficialDocum
 import { contractSavedSearchCriteria, findOwnContractSavedSearch, listDefaultContractTerms } from '../services/contractSavedSearches';
 import { protectNoticeTerms } from '../services/noticeInterests';
 import { searchContracts } from '../services/contractSearch';
+import { searchPncpLiveContracts } from '../services/pncpLiveSearch';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 import { readCatalogSphere, readContractSearchRequest } from './requestReaders';
@@ -58,7 +59,12 @@ export function contractRoutes(deps: TendersApiDeps): Router {
     if (filters.supplierSearch && criteria.supplierCnpjs.length !== 1) {
       throw new RequestInputError('Informe um único CNPJ de fornecedor para buscar nos seus contratos.');
     }
-    const search = searchContracts({ ...deps, coverage }, requester, {
+    const live = req.query['source'] === 'pncp' && savedSearchId === null && !useSavedTerms &&
+      !filters.favoritesOnly && !filters.supplierSearch && req.query['expiryCountsOnly'] !== 'true';
+    const search = live
+      ? timing.measure('pncp', () => searchPncpLiveContracts(deps.db, requester,
+        { ...filters, criteria, excludeCommitments: req.query['excludeCommitments'] === 'true' }, coverage, deps.now(), deps.pncpLiveFetch))
+      : searchContracts({ ...deps, coverage }, requester, {
       ...filters, criteria, excludeCommitments: req.query['excludeCommitments'] === 'true',
       expiryCountsOnly: req.query['expiryCountsOnly'] === 'true',
       allowInitialPage: savedSearchId === null && !useSavedTerms,
@@ -79,7 +85,8 @@ export function contractRoutes(deps: TendersApiDeps): Router {
   router.get(
     '/:chave',
     tenderRoute('Tender contract detail failed:', 'Não foi possível abrir o contrato agora.', async (req, res) => {
-      res.json({ success: true, data: await getContractDetail(deps, requesterOf(req), parseContractKey(req.params['chave'])) });
+      const key = parseContractKey(req.params['chave']);
+      res.json({ success: true, data: await getContractDetail(deps, requesterOf(req), key, req.query['source'] === 'pncp') });
     }),
   );
 

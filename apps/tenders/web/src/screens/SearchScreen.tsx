@@ -19,11 +19,11 @@ import { SearchFiltersPanel } from '../components/SearchFiltersPanel';
 import { TenderSearchForm } from '../components/TenderSearchForm';
 import { useDomainLists, useDomainLookups } from '../hooks/useDomainLists';
 import { useSearchListPage } from '../hooks/useSearchListPage';
-import { fetchNotices } from '../services/noticesService';
+import { fetchInteractiveNotices, resolvePncpNotice } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { fetchSavedSearches } from '../services/savedSearchesService';
 import { useTenderAccountKey } from '../hooks/useTenderAccess';
-import { NOTICE_SORTS, type NoticeListItem } from '../types';
+import { NOTICE_SORTS, type SearchNoticeItem } from '../types';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import { hasSearchText } from '../utils/searchKeywords';
 import { DEFAULT_CONTRACT_SEARCH_STATE, toContractSearchParams } from '../utils/contractFilters';
@@ -46,8 +46,7 @@ import {
 
 const NoticeDetailView = lazy(() => import('../components/NoticeDetailView').then(({ NoticeDetailView }) => ({ default: NoticeDetailView })));
 
-/** Identifica o edital na lista. */
-const noticeKey = (notice: NoticeListItem) => notice.id;
+const PNCP_NOTICE_PARAM = 'editalPncp';
 
 /** Estado da navegação que abriu o painel do edital pela lista. */
 interface NoticeDrawerNavigation {
@@ -71,17 +70,30 @@ export function SearchScreen() {
   const state = useMemo(() => ({ ...parseSearchParams(new URLSearchParams(paramsText)), spheres: [] }), [paramsText]);
   const todayIso = getLocalTodayIso();
   const newInMySearches = params.get('minhasBuscas') === '1';
+  const source = params.get('fonte');
+  const canUseLive = !newInMySearches && state.savedSearchId === null && !state.favoritesOnly && state.trackingStatuses.length === 0;
+  const live = canUseLive && source !== 'acervo' && (source === 'pncp' || toSearchParams(state).size > 0);
   // A API recebe o estado com o prazo mínimo (hoje + 3 dias), salvo as exceções da regra.
   const { apiQuery, minimumFilterApplied } = useMemo(() => {
     const effective = newInMySearches ? { ...state, openOnly: true, hideDiscarded: false, includeClosingSoon: true } : withMinimumDeadline(state, todayIso);
     const query = new URLSearchParams(queryWithCatalogSphere(toApiQuery(effective), sphere));
     if (newInMySearches) query.set('newInMySearches', 'true');
+    if (live) query.set('source', 'pncp');
     return {
       apiQuery: query.toString(),
       minimumFilterApplied: !newInMySearches && effective !== state,
     };
-  }, [state, todayIso, sphere, newInMySearches]);
-  const noticeId = positiveId(params.get(NOTICE_URL_PARAM));
+  }, [state, todayIso, sphere, newInMySearches, live]);
+  const localId = positiveId(params.get(NOTICE_URL_PARAM));
+  const pncpControl = params.get(PNCP_NOTICE_PARAM);
+  const resolved = useQuery({
+    queryKey: ['tenders', 'notice', 'resolve', account, sphere, pncpControl],
+    queryFn: ({ signal }) => resolvePncpNotice(pncpControl!, sphere, signal),
+    enabled: localId === null && pncpControl !== null,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const noticeId = localId ?? resolved.data?.id ?? null;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const resultsHeader = useRef<HTMLDivElement>(null);
 
@@ -93,15 +105,18 @@ export function SearchScreen() {
     enabled: state.savedSearchId !== null,
   });
   const { result: results, data, showingLastResult, page, perPage, hasNext, waitingForPage, changePaging } =
-    useSearchListPage(apiQuery, tendersQueryKeys.noticeList, fetchNotices);
+    useSearchListPage(apiQuery, tendersQueryKeys.noticeList, fetchInteractiveNotices);
   useFirstContentMark(results.isSuccess && !results.isPlaceholderData);
 
-  const applyState = useCallback((next: SearchState) => {
+  const applyState = useCallback((next: SearchState, selectedSource = source) => {
     const nextParams = toSearchParams(next);
     nextParams.set('sphere', sphere);
+    if (selectedSource) nextParams.set('fonte', selectedSource);
     setListPaging(nextParams, { page: 1, perPage });
     setParams(nextParams);
-  }, [setParams, sphere, perPage]);
+  }, [setParams, source, sphere, perPage]);
+  const sourceButton = canUseLive && (live || source === 'acervo') && <Button type="button" variant="secondary" size="sm"
+    onClick={() => applyState(state, live ? 'acervo' : 'pncp')}>{live ? 'Buscar no acervo' : 'Consultar fonte oficial'}</Button>;
 
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const closeNotice = useCallback(() => {
@@ -111,6 +126,7 @@ export function SearchScreen() {
     }
     const next = new URLSearchParams(params);
     next.delete(NOTICE_URL_PARAM);
+    next.delete(PNCP_NOTICE_PARAM);
     setParams(next, { replace: true });
   }, [location.state, navigate, params, setParams]);
 
@@ -121,9 +137,12 @@ export function SearchScreen() {
   const items = data?.items ?? [];
   const sortOptions = NOTICE_SORTS.filter((sort) => sort !== 'relevance' || hasSearchText(state));
 
-  const detailLinkFor = (id: number) => {
+  const detailLinkFor = (notice: SearchNoticeItem) => {
     const next = new URLSearchParams(params);
-    next.set(NOTICE_URL_PARAM, String(id));
+    next.delete(NOTICE_URL_PARAM);
+    next.delete(PNCP_NOTICE_PARAM);
+    if (notice.id !== null) next.set(NOTICE_URL_PARAM, String(notice.id));
+    else if (notice.pncpControlNumber) next.set(PNCP_NOTICE_PARAM, notice.pncpControlNumber);
     return { search: `?${next.toString()}` };
   };
 
@@ -169,7 +188,9 @@ export function SearchScreen() {
     content = (
       <EmptyState
         icon={SearchX}
-        title={page > 1 ? 'Esta página está vazia.' : 'Nenhum resultado no acervo para este recorte.'}
+        title={page > 1 ? 'Esta página está vazia.' : data.source === 'pncp'
+          ? data.partial ? 'A consulta parcial não encontrou resultados.' : 'Nenhum resultado na fonte oficial para este recorte.'
+          : 'Nenhum resultado no acervo para este recorte.'}
         action={(
           <>
             <div className="flex flex-wrap items-center justify-center gap-2">
@@ -186,7 +207,7 @@ export function SearchScreen() {
                   if (field instanceof HTMLInputElement) { field.focus(); field.select(); }
                 }}>Abrir CNPJ</button>
             </div>
-            {page === 1 && !results.isPlaceholderData && (
+            {data.source !== 'pncp' && page === 1 && !results.isPlaceholderData && (
               <SearchCoverageDetails dataset="notices" scope={sphere} municipalityCodes={municipalityCodes}
                 stateCodes={states} modalityIds={savedSearch?.modalities ?? state.modalities} year={criteriaReady ? state.purchaseYear : null}
                 publishedFrom={criteriaReady ? state.publishedFrom : null} publishedTo={criteriaReady ? state.publishedTo : null} />
@@ -199,8 +220,8 @@ export function SearchScreen() {
     content = (
       <ul className="grid gap-3">
         {items.map((notice) => (
-          <li key={noticeKey(notice)}>
-            <NoticeCard notice={notice} detailLink={detailLinkFor(notice.id)} detailLinkState={NOTICE_DRAWER_STATE} />
+          <li key={notice.pncpControlNumber ?? notice.id}>
+            <NoticeCard notice={notice} detailLink={detailLinkFor(notice)} detailLinkState={NOTICE_DRAWER_STATE} />
           </li>
         ))}
       </ul>
@@ -221,7 +242,7 @@ export function SearchScreen() {
             onChange: (sort) => applyState({ ...state, sort }),
           }}
           applied={state}
-          onSearch={(search) => applyState(withFilters(state, { ...search, savedSearchId: null }))}
+          onSearch={(search) => applyState(withFilters(state, { ...search, savedSearchId: null }), source ?? 'pncp')}
         />
 
         <div className="mt-2 flex justify-end lg:hidden">
@@ -244,14 +265,18 @@ export function SearchScreen() {
 
           <div ref={resultsHeader} tabIndex={-1} className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
-              Editais
+              {data?.source === 'pncp' ? 'Editais da fonte oficial' : 'Editais'}
               {results.isFetching && !results.isPending && (
                 <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />
               )}
             </p>
+            {sourceButton}
           </div>
 
           <ListScrollArea label="Editais" resetKey={`${apiQuery}:${page}:${perPage}`} className="flex flex-col gap-3">
+            {data?.partial && <p className="text-sm text-slate-600 dark:text-slate-300">
+              Consulta parcial à fonte oficial. Um período menor pode ajudar a consultar todos os registros do recorte.
+            </p>}
             {minimumFilterApplied && (
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
                 <Clock size={14} className="shrink-0" aria-hidden="true" />
@@ -282,7 +307,11 @@ export function SearchScreen() {
         </div>
       </div>
 
-      <Drawer open={noticeId !== null} title="Detalhe do edital" onClose={closeNotice}>
+      <Drawer open={noticeId !== null || pncpControl !== null} title="Detalhe do edital" onClose={closeNotice}>
+        {noticeId === null && pncpControl !== null && (resolved.isError
+          ? <LoadError title="Não foi possível abrir o edital" message={resolved.error.message}
+              onRetry={() => void resolved.refetch()} retrying={resolved.isFetching} />
+          : <LoadingBlock label="Consultando edital na fonte oficial…" layout="detail" />)}
         {noticeId !== null && (
           <ScreenBoundary key={noticeId}>
             <Suspense fallback={<LoadingBlock label="Carregando detalhes do edital…" layout="detail" />}>

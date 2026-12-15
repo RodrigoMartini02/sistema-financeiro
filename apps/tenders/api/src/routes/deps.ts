@@ -20,6 +20,7 @@ export interface TendersApiDeps {
   db: TendersDb;
   coverage?: TenderCoverage;
   pncpDetails: PncpDetailSource;
+  pncpLiveFetch?: typeof fetch;
   /** A consulta cadastral do CNPJ do perfil da empresa. */
   companyLookup: CompanyLookupSource;
   /** Os contratos, no R2 (contractStore): consulta e se há cópia pronta. */
@@ -47,6 +48,7 @@ export function tendersApiDepsFromPool(
   return {
     db: drizzle(pool, { schema: tendersTables }),
     pncpDetails: createPncpDetailSource(),
+    pncpLiveFetch: fetch,
     companyLookup: createBrasilApiCompanySource(),
     contractStore,
     userFiles,

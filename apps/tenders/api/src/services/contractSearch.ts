@@ -34,6 +34,7 @@ export interface ContractContext {
   db: TendersDb;
   coverage?: TenderReadScope;
   contractStore: ContractStoreAccess;
+  pncpLiveFetch?: typeof fetch;
   now: () => Date;
 }
 
