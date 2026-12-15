@@ -128,6 +128,8 @@ export async function resetPasswordWithCode(
     if (consumed.length === 0) {
       throw new RequestInputError('Código expirado ou já utilizado. Peça um novo código.');
     }
-    await transaction.update(users).set({ password: hashedPassword }).where(eq(users.id, attempt.userId));
+    await transaction.update(users).set({
+      password: hashedPassword, passwordVersion: sql`${users.passwordVersion} + 1`,
+    }).where(eq(users.id, attempt.userId));
   });
 }

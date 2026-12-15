@@ -6,6 +6,7 @@ export type AuthOperation =
   | 'forgot-password'
   | 'verify-recovery-code'
   | 'reset-password'
+  | 'change-password'
   | 'google'
   | 'recovery-email'
   | 'authenticate'

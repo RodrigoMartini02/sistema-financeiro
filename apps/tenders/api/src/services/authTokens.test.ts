@@ -5,7 +5,7 @@ import { TENDERS_TOKEN_AUDIENCE, readTendersAuthConfig, signTendersToken, verify
 
 const SECRET = 'segredo-de-licitacoes-com-mais-de-32-caracteres';
 const CONFIG: TendersAuthConfig = { jwtSecret: SECRET, jwtExpiresIn: '7d' };
-const USER = { id: 42, document: '11222333000181', type: 'titular' as const };
+const USER = { id: 42, document: '11222333000181', type: 'titular' as const, passwordVersion: 1 };
 
 test('configuração: sem o segredo, ou com um curto, o servidor não sobe', () => {
   assert.throws(() => readTendersAuthConfig({}), /TENDERS_JWT_SECRET is not set/);
@@ -19,9 +19,12 @@ test('configuração: validade padrão de 7 dias, ou a do ambiente', () => {
   assert.equal(readTendersAuthConfig({ TENDERS_JWT_SECRET: SECRET, JWT_EXPIRES_IN: '12h' }).jwtExpiresIn, '12h');
 });
 
-test('token: leva só quem é (id, documento, tipo) e volta igual na conferência', () => {
+test('token: leva a identidade e a versão da senha', () => {
   const decoded = verifyTendersToken(signTendersToken(USER, CONFIG), CONFIG);
   assert.deepEqual({ id: decoded.id, documento: decoded.documento, tipo: decoded.tipo }, { id: 42, documento: '11222333000181', tipo: 'titular' });
+  assert.equal(decoded.passwordVersion, 1);
+  const legacy = jwt.sign({ id: 42, tipo: 'titular' }, SECRET, { audience: TENDERS_TOKEN_AUDIENCE });
+  assert.equal(verifyTendersToken(legacy, CONFIG).passwordVersion, 0);
 });
 
 test('token de outro segredo não vale', () => {

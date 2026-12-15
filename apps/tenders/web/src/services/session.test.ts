@@ -131,7 +131,7 @@ test('nome de quem entrou vem da sessão própria, mesmo com outra pessoa em Fin
 test('401 da API de Licitações encerra só a sessão de Licitações', async () => {
   const { session, local } = installStorages(
     { 'tenders.token': 'tenders-aba', 'finance.token': 'finance-aba' },
-    { 'tenders.token': 'tenders-local', 'tenders.user': '{"id":1}', 'finance.token': 'finance-local', 'finance.user': '{"id":2}' },
+    { 'tenders.token': 'tenders-aba', 'tenders.user': '{"id":1}', 'finance.token': 'finance-local', 'finance.user': '{"id":2}' },
   );
   Object.defineProperty(globalThis, 'window', { value: { location: { hostname: 'localhost', port: '5173' } }, configurable: true });
   Object.defineProperty(globalThis, 'fetch', {

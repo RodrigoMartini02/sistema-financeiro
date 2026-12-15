@@ -16,7 +16,7 @@ const AUTH_CONFIG = { jwtSecret: 'independent-tenders-api-test-secret-over-32-ch
 
 function dependencies(options: { env?: NodeJS.ProcessEnv; healthFails?: boolean } = {}): TendersAppDependencies {
   const db = {
-    select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ status: 'ativo', type: 'titular', document: '123' }] }) }) }),
+    select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ status: 'ativo', type: 'titular', document: '123', passwordVersion: 0 }] }) }) }),
   } as unknown as TendersDb;
   const contractStore: ContractStoreAccess = {
     query: async () => { throw new Error('The HTTP bootstrap must not start collection or query the store'); },
@@ -75,7 +75,7 @@ test('Contratos abre pela página publicada e pesquisa até 30 etiquetas explíc
     const db = {
       select: () => ({
         from: (table: unknown) => {
-          if (table === users) return { where: () => ({ limit: async () => [{ status: 'ativo', type: 'titular' }] }) };
+          if (table === users) return { where: () => ({ limit: async () => [{ status: 'ativo', type: 'titular', passwordVersion: 0 }] }) };
           if (table === accountMembers) return { where: () => ({ limit: async () => [] }) };
           if (table === accounts) return {
             innerJoin: () => ({ where: () => ({ orderBy: async () => [{ id: 5, name: 'Conta', type: 'empresa', hasAccess: true }] }) }),
@@ -90,7 +90,7 @@ test('Contratos abre pela página publicada e pesquisa até 30 etiquetas explíc
     deps.auth.db = db;
     deps.api.contractStore = store.reader;
     await withApi(deps, async (url) => {
-      const token = signTendersToken({ id: 1, document: null, type: 'titular' }, AUTH_CONFIG);
+      const token = signTendersToken({ id: 1, document: null, type: 'titular', passwordVersion: 0 }, AUTH_CONFIG);
       const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
       const path = `${url}/api/tenders/contracts`;
       const filters = 'accountId=5&catalogSphere=M&includeClosed=true&excludeCommitments=true&sort=publishedDesc&read=page&perPage=30';
@@ -139,7 +139,7 @@ test('API própria: auth e webhook públicos, demais rotas autenticadas e admin 
 
     const financeToken = jwt.sign({ id: 1 }, AUTH_CONFIG.jwtSecret);
     assert.equal((await fetch(`${url}/api/tenders/billing/config`, { headers: { Authorization: `Bearer ${financeToken}` } })).status, 401);
-    const token = signTendersToken({ id: 1, document: null, type: 'admin' }, AUTH_CONFIG);
+    const token = signTendersToken({ id: 1, document: null, type: 'admin', passwordVersion: 0 }, AUTH_CONFIG);
     const headers = { Authorization: `Bearer ${token}` };
     assert.equal((await fetch(`${url}/api/tenders/billing/config`, { headers })).status, 200);
     assert.equal((await fetch(`${url}/api/tenders/admin/accounts`, { headers })).status, 403);

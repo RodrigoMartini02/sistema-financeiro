@@ -131,7 +131,7 @@ describe('acesso de Licitações (banco local)', { skip: databaseTestsSkipReason
 
       const byEmail = await signInWithPassword(tx, ` ${email.toUpperCase()} `, PASSWORD);
       assert.equal(byEmail.id, user.id);
-      assert.deepEqual(Object.keys(byEmail).sort(), ['document', 'email', 'id', 'lastName', 'name', 'status', 'type']);
+      assert.deepEqual(Object.keys(byEmail).sort(), ['document', 'email', 'id', 'lastName', 'name', 'passwordVersion', 'status', 'type']);
 
       const cnpj = testCnpj(110);
       const masked = `${cnpj.slice(0, 2)}.${cnpj.slice(2, 5)}.${cnpj.slice(5, 8)}/${cnpj.slice(8, 12)}-${cnpj.slice(12)}`;

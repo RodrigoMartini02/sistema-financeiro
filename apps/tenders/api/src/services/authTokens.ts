@@ -17,13 +17,15 @@ export interface TokenUser {
   id: number;
   document: string | null;
   type: 'membro' | 'titular' | 'admin';
+  passwordVersion: number;
 }
 
-/** Conteúdo do token: só quem é; o status e o tipo vêm do banco a cada pedido. */
+/** Identidade e versão da senha. O status e o tipo válidos são lidos no banco a cada pedido. */
 export interface TendersTokenPayload {
   id: number;
   documento: string | null;
   tipo: TokenUser['type'];
+  passwordVersion: number;
 }
 
 /** Lê o segredo e a validade do ambiente; sem o segredo, ou com um curto demais, o servidor não sobe. */
@@ -39,7 +41,9 @@ export function readTendersAuthConfig(env: NodeJS.ProcessEnv): TendersAuthConfig
 }
 
 export function signTendersToken(user: TokenUser, config: TendersAuthConfig): string {
-  const payload: TendersTokenPayload = { id: user.id, documento: user.document, tipo: user.type };
+  const payload: TendersTokenPayload = {
+    id: user.id, documento: user.document, tipo: user.type, passwordVersion: user.passwordVersion,
+  };
   return jwt.sign(payload, config.jwtSecret, {
     expiresIn: config.jwtExpiresIn as jwt.SignOptions['expiresIn'],
     audience: TENDERS_TOKEN_AUDIENCE,
@@ -52,5 +56,9 @@ export function verifyTendersToken(token: string, config: Pick<TendersAuthConfig
   if (typeof decoded === 'string' || !Number.isSafeInteger(decoded['id']) || decoded['id'] <= 0) {
     throw new jwt.JsonWebTokenError('invalid token payload');
   }
-  return decoded as unknown as TendersTokenPayload;
+  const passwordVersion = decoded['passwordVersion'] === undefined ? 0 : decoded['passwordVersion'];
+  if (typeof passwordVersion !== 'number' || !Number.isSafeInteger(passwordVersion) || passwordVersion < 0) {
+    throw new jwt.JsonWebTokenError('invalid password version');
+  }
+  return { ...decoded, passwordVersion } as unknown as TendersTokenPayload;
 }

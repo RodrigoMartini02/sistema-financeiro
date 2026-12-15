@@ -8,11 +8,13 @@ import { eq } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import { closeLocalTestDatabase, databaseTestsSkipReason, withRollback } from '../collector/dbTestSupport';
 import { users } from '../db/identity';
+import { createRequireTenderAccess } from '../middleware/tenderAccess';
 import { testCnpj, uniqueEmail } from '../services/apiTestSupport';
 import { signTendersToken, verifyTendersToken, type TendersAuthConfig } from '../services/authTokens';
 import type { GoogleProfile } from '../services/googleAuth';
 import type { RecoveryEmailSender } from '../services/recoveryEmail';
 import { createTendersAuth } from './auth';
+import { profileRoutes } from './profile';
 
 const PASSWORD = 'http-test-password-1';
 const CONFIG: TendersAuthConfig = { jwtSecret: 'tenders-http-test-secret-with-more-than-32-characters', jwtExpiresIn: '7d' };
@@ -45,6 +47,7 @@ async function withAuthApi(tx: TendersDb, run: (call: ApiCall) => Promise<void>,
     readGoogleProfile: options.readGoogleProfile ?? (async () => { throw new Error('Unexpected Google request in test'); }),
   }, { lookup: async () => { throw new Error('Unexpected company lookup in auth database test'); } });
   app.use('/api/tenders/auth', auth.authRoutes);
+  app.use('/api/tenders/profile', auth.authenticate, createRequireTenderAccess(tx), profileRoutes({ db: tx, userFiles: null }, CONFIG));
   app.get('/api/tenders/admin/probe', auth.authenticate, auth.requireAdmin, (_req, res) => res.json({ success: true }));
   app.get('/api/tenders/probe', auth.authenticate, (req, res) => {
     res.json({ success: true, user: req.tendersUser, hasFinanceUser: Object.hasOwn(req, 'user') });
@@ -129,7 +132,7 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
         assert.equal(probe.body.user?.id, session.usuario.id);
         assert.equal(probe.body.hasFinanceUser, false);
 
-        const absentUser = signTendersToken({ id: 2_000_000_000, document: null, type: 'admin' }, CONFIG);
+        const absentUser = signTendersToken({ id: 2_000_000_000, document: null, type: 'admin', passwordVersion: 0 }, CONFIG);
         assert.equal((await call('GET', '/probe', undefined, absentUser)).status, 401);
       });
     });
@@ -139,7 +142,7 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
     await withRollback(async (tx) => {
       await withAuthApi(tx, async (call) => {
         const session = await register(call, 204);
-        const oldAdminToken = signTendersToken({ id: session.usuario.id, document: null, type: 'admin' }, CONFIG);
+        const oldAdminToken = signTendersToken({ id: session.usuario.id, document: null, type: 'admin', passwordVersion: 0 }, CONFIG);
         assert.equal((await call('GET', '/admin/probe', undefined, oldAdminToken)).status, 403, 'tipo no token não promove a admin');
         await tx.update(users).set({ type: 'admin' }).where(eq(users.id, session.usuario.id));
         assert.equal((await call('GET', '/admin/probe', undefined, session.token)).status, 200);
@@ -151,6 +154,51 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
           assert.equal((await call('POST', '/auth/login', { documento: session.usuario.email, senha: PASSWORD })).status, 403);
         }
       });
+    });
+  });
+
+  test('troca no perfil exige a senha atual e renova apenas a sessão que fez a troca', async () => {
+    await withRollback(async (tx) => {
+      let recoveryCode = '';
+      await withAuthApi(tx, async (call) => {
+        const owner = await register(call, 207);
+        const other = await register(call, 208);
+        const email = owner.usuario.email;
+        const legacy = jwt.sign({ id: owner.usuario.id, tipo: 'titular' }, CONFIG.jwtSecret, { audience: 'licitacoes' });
+        const newPassword = 'new-profile-password-1';
+        const input = { currentPassword: PASSWORD, newPassword, confirmation: newPassword };
+        const path = '/profile/password';
+        const tooLong = 'é'.repeat(37);
+
+        assert.equal((await call('GET', '/probe', undefined, legacy)).status, 200);
+        assert.equal((await call('PUT', path, input)).status, 401);
+        assert.equal((await call('PUT', path, { ...input, confirmation: 'mismatch' }, owner.token)).status, 400);
+        assert.equal((await call('PUT', path, { ...input, newPassword: tooLong, confirmation: tooLong }, owner.token)).status, 400);
+        const wrong = await call('PUT', path, { ...input, currentPassword: 'incorrect' }, owner.token);
+        assert.equal(wrong.status, 400);
+        assert.match(wrong.body.message ?? '', /senha atual está incorreta/);
+        assert.equal((await call('PUT', path, { ...input, newPassword: PASSWORD, confirmation: PASSWORD }, owner.token)).status, 400);
+        assert.equal((await call('POST', '/auth/forgot-password', { email })).status, 200);
+        assert.match(recoveryCode, /^\d{6}$/);
+
+        const changed = await call<{ token: string }>('PUT', path, { ...input, userId: other.usuario.id }, owner.token);
+        assert.equal(changed.status, 200);
+        const renewedToken = changed.body.data?.token;
+        assert.ok(renewedToken);
+        assert.deepEqual(Object.keys(changed.body.data!), ['token']);
+        assert.equal(verifyTendersToken(renewedToken, CONFIG).id, owner.usuario.id);
+        const profile = await call<{ profile: { passwordChangeAvailable: boolean } }>('GET', '/profile', undefined, renewedToken);
+        assert.equal(profile.status, 200);
+        assert.equal(profile.body.data?.profile.passwordChangeAvailable, true);
+        assert.equal((await call('GET', '/probe', undefined, legacy)).status, 401);
+        assert.equal((await call('GET', '/probe', undefined, owner.token)).status, 401);
+        assert.equal((await call('GET', '/probe', undefined, other.token)).status, 200);
+        assert.equal((await call('PUT', path, input, renewedToken)).status, 429);
+        assert.equal((await call('POST', '/auth/login', { documento: email, senha: PASSWORD })).status, 401);
+        assert.equal((await call('POST', '/auth/login', { documento: email, senha: newPassword })).status, 200);
+        assert.equal((await call('POST', '/auth/login', { documento: other.usuario.email, senha: PASSWORD })).status, 200);
+        assert.equal((await call('POST', '/auth/verify-recovery-code', { email, codigo: recoveryCode })).status, 400);
+      }, { sendRecoveryEmail: async ({ code }) => { recoveryCode = code; } });
     });
   });
 
@@ -168,6 +216,7 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
         assert.equal((await call('POST', '/auth/reset-password', { email, codigo: sent!.code, nova_senha: 'short' })).status, 400);
         const reset = { email, codigo: sent!.code, nova_senha: 'new-http-password-2' };
         assert.equal((await call('POST', '/auth/reset-password', reset)).status, 200);
+        assert.equal((await call('GET', '/probe', undefined, session.token)).status, 401);
         assert.equal((await call('POST', '/auth/reset-password', reset)).status, 400);
         assert.equal((await call('POST', '/auth/login', { documento: email, senha: PASSWORD })).status, 401);
         assert.equal((await call('POST', '/auth/login', { documento: email, senha: reset.nova_senha })).status, 200);

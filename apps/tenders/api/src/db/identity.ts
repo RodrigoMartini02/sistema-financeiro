@@ -18,6 +18,7 @@ export const users = pgTable('usuarios', {
   email: varchar('email', { length: 255 }).notNull().unique(),
   document: varchar('documento', { length: 20 }),
   password: varchar('senha', { length: 255 }).notNull(),
+  passwordVersion: integer('versao_senha').notNull().default(0),
   type: varchar('tipo', { length: 20 })
     .notNull()
     .default('titular')

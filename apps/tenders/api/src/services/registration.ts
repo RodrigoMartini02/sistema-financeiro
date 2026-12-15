@@ -9,6 +9,7 @@ import { isUniqueViolation } from '../utils/dbErrors';
 import { RequestInputError } from '../utils/requestInput';
 import { companyAccountColumns, type CompanyAccountInput } from './companyAccountInput';
 import { findOwnLoginWithDocument } from './documentConflicts';
+import type { SignedInUser } from './login';
 import { startTenderTrial } from './subscription';
 import { setAccountCourtesy } from './team';
 
@@ -23,10 +24,8 @@ export interface CompanyOwnerInput {
   company: CompanyAccountInput;
 }
 
-type OwnerUser = Pick<typeof users.$inferSelect, 'id' | 'name' | 'lastName' | 'email' | 'document' | 'type' | 'status'>;
-
 export interface CreatedCompanyOwner {
-  user: OwnerUser;
+  user: SignedInUser;
   accountId: number;
 }
 
@@ -71,6 +70,7 @@ async function createCompanyOwner(db: TendersDb, input: NewCompanyOwner, now: Da
           document: users.document,
           type: users.type,
           status: users.status,
+          passwordVersion: users.passwordVersion,
         });
       if (!user) {
         throw new Error('Insert of the company owner returned no row');

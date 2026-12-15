@@ -13,6 +13,7 @@ import type {
   TeamUserUpdate,
 } from '../types';
 import { tendersRequest, tendersSummaryRequest } from './tendersApi';
+import { getToken, renewSessionToken } from './session';
 
 // Configurações do módulo: usuários, perfil do titular e da empresa (só o titular) e coleta (titular ou admin).
 
@@ -48,6 +49,18 @@ export function fetchOwnerProfile(): Promise<OwnerProfileChange> {
 
 export function updateOwnerProfile(changes: OwnerProfileUpdate): Promise<OwnerProfileChange> {
   return tendersRequest<OwnerProfileChange>('/profile', { method: 'PATCH', body: JSON.stringify(changes) });
+}
+
+export async function changeOwnerPassword(changes: {
+  currentPassword: string;
+  newPassword: string;
+  confirmation: string;
+}): Promise<void> {
+  const previousToken = getToken();
+  const { token } = await tendersRequest<{ token: string }>('/profile/password', {
+    method: 'PUT', body: JSON.stringify(changes),
+  });
+  if (previousToken) renewSessionToken(previousToken, token);
 }
 
 export function uploadOwnerPhoto(image: string): Promise<OwnerProfileChange> {

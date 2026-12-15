@@ -4,8 +4,8 @@ import { users } from '../db/identity';
 import { RequestInputError } from '../utils/requestInput';
 import type { ProfileUpdateInput } from './memberInput';
 
-// Perfil do titular da conta (item 1A): nome, sobrenome, telefone e foto. E-mail, CPF e senha dele seguem pelos
-// fluxos de acesso (login e recuperação de senha). O colaborador não tem tela de perfil nesta entrega.
+// Perfil do titular da conta (item 1A): nome, sobrenome, telefone e foto. A senha é tratada pela rota autenticada
+// de alteração de senha, com validação da credencial atual e renovação de sessão.
 
 /** O perfil como a API devolve: a chave da foto vira o link assinado (`photoUrl`) na rota. */
 export interface ProfileView {
@@ -15,14 +15,15 @@ export interface ProfileView {
   email: string;
   phone: string | null;
   photoUrl: string | null;
+  passwordChangeAvailable: true;
 }
 
-export interface ProfileRecord extends Omit<ProfileView, 'photoUrl'> {
+export interface ProfileRecord extends Omit<ProfileView, 'photoUrl' | 'passwordChangeAvailable'> {
   photoKey: string | null;
 }
 
 export function toProfileView({ photoKey: _photoKey, ...record }: ProfileRecord, photoUrl: string | null): ProfileView {
-  return { ...record, photoUrl };
+  return { ...record, photoUrl, passwordChangeAvailable: true };
 }
 
 export async function readProfile(db: TendersDb, userId: number): Promise<ProfileRecord> {

@@ -43,7 +43,7 @@ export async function apiJson<T>(apiPath: string, init: RequestInit = {}): Promi
   const response = await apiResponse(apiPath, init, token);
   const payload = await readJson(response, init);
   if (response.status === 401) {
-    if (token && token === getToken()) logout();
+    if (token && token === getToken()) logout(token);
     throw tendersErrorFrom(401, payload);
   }
   const envelope = payload && typeof payload === 'object' ? payload as ApiEnvelope<T> : null;
@@ -65,7 +65,7 @@ export async function fetchTenderDownload(path: string): Promise<{ blob: Blob; f
   const response = await apiResponse(`/tenders${path}`, init, token);
   if (!response.ok) {
     const payload = await readJson(response, init);
-    if (response.status === 401 && token && token === getToken()) logout();
+    if (response.status === 401 && token && token === getToken()) logout(token);
     throw tendersErrorFrom(response.status, payload);
   }
   const disposition = response.headers.get('content-disposition') ?? '';

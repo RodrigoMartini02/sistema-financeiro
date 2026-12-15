@@ -11,8 +11,14 @@ export function setSession(...args: Parameters<typeof session.setSession>): void
   sessionEvents.dispatchEvent(new Event('change'));
 }
 
-export function logout(): void {
-  session.clear();
+export function renewSessionToken(previousToken: string, token: string): void {
+  if (session.replaceToken(previousToken, token)) {
+    sessionEvents.dispatchEvent(new Event('change'));
+  }
+}
+
+export function logout(expiredToken?: string): void {
+  session.clear(expiredToken);
   sessionEvents.dispatchEvent(new Event('change'));
 }
 

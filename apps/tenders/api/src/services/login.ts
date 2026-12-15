@@ -15,7 +15,7 @@ const CNPJ_LENGTH = 14;
 const LOGIN_CANDIDATES_LIMIT = 10;
 
 type UserRow = typeof users.$inferSelect;
-export type SignedInUser = Pick<UserRow, 'id' | 'name' | 'lastName' | 'email' | 'document' | 'type' | 'status'>;
+export type SignedInUser = Pick<UserRow, 'id' | 'name' | 'lastName' | 'email' | 'document' | 'type' | 'status' | 'passwordVersion'>;
 
 function signedInUser(user: UserRow): SignedInUser {
   return {
@@ -26,6 +26,7 @@ function signedInUser(user: UserRow): SignedInUser {
     document: user.document,
     type: user.type,
     status: user.status,
+    passwordVersion: user.passwordVersion,
   };
 }
 

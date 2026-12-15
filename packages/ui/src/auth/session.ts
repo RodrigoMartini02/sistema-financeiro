@@ -142,6 +142,18 @@ export function createSession(product: SessionProduct, stores?: SessionStores) {
     tabStore.setItem(keys.token, token);
   }
 
+  /** Renews the same login while preserving the account and preferences already set in this tab. */
+  function replaceToken(expectedToken: string, token: string): boolean {
+    const localStore = local();
+    const tabStore = tab();
+    if (!token || !localStore || !tabStore || getToken() !== expectedToken || read(keys.token) !== expectedToken) {
+      return false;
+    }
+    localStore.setItem(keys.token, token);
+    tabStore.setItem(keys.token, token);
+    return true;
+  }
+
   function getActiveAccountId(): number | null {
     const raw = read(keys.accountId);
     if (!raw) return null;
@@ -166,9 +178,10 @@ export function createSession(product: SessionProduct, stores?: SessionStores) {
     storage.setItem(keys.accountType, account.type);
   }
 
-  function clear(): void {
+  function clear(expiredToken?: string): void {
+    const clearLocal = expiredToken === undefined || read(keys.token) === expiredToken;
     for (const key of Object.values(keys)) {
-      local()?.removeItem(key);
+      if (clearLocal) local()?.removeItem(key);
       tab()?.removeItem(key);
     }
   }
@@ -183,6 +196,7 @@ export function createSession(product: SessionProduct, stores?: SessionStores) {
     getToken,
     getUser,
     setSession,
+    replaceToken,
     clear,
     getTabPreference,
     setTabPreference,

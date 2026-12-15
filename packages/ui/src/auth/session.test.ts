@@ -97,6 +97,25 @@ test('switching user discards the previous active account only for that product'
   assert.equal(tenders.getActiveAccountId(), 20);
 });
 
+test('renewing a token keeps preferences and a stale tab cannot clear the renewed session', () => {
+  const { tenders, local } = sessions();
+  const otherTab = createSession('tenders', { local, tab: memoryStorage() });
+  const user = { id: 2 };
+  tenders.setSession('first', user);
+  otherTab.setSession('first', user);
+  tenders.setActiveAccount({ id: 20, name: 'Empresa', type: 'empresa' });
+  tenders.setTabPreference('catalogSphere', 'E');
+
+  assert.equal(tenders.replaceToken('first', 'renewed'), true);
+  assert.equal(tenders.getToken(), 'renewed');
+  assert.equal(tenders.getTabPreference('catalogSphere'), 'E');
+  assert.equal(otherTab.replaceToken('first', 'superseded'), false);
+  otherTab.clear('first');
+  assert.equal(tenders.getUser()?.id, 2);
+  assert.equal(tenders.getActiveAccountId(), 20);
+  assert.equal(tenders.getToken(), 'renewed');
+});
+
 test('typed readers reject malformed browser values and unrecognized account types', () => {
   const { finance, local } = sessions();
   for (const raw of ['{', 'null', '[]', '{"id":"1"}', '{"id":0}', '{"id":1.5}']) {

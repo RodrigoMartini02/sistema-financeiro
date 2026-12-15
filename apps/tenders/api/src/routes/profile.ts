@@ -1,16 +1,20 @@
 import { Router } from 'express';
 import { requireTenderTitular } from '../middleware/tenderAccess';
+import { userRateLimiter } from '../middleware/userRateLimiter';
+import { signTendersToken, type TendersAuthConfig } from '../services/authTokens';
 import { readProfileUpdateInput } from '../services/memberInput';
+import { changeOwnPassword, readPasswordChangeInput } from '../services/passwordChange';
 import { readProfile, toProfileView, updateProfile, type ProfileRecord, type ProfileView } from '../services/profile';
 import { changeUserPhoto, photoLink, readPhotoUpload } from '../services/userPhoto';
 import type { TendersApiDeps } from './deps';
+import { authRoute } from './authHandler';
 import { tenderRoute } from './handler';
 
 // Perfil do próprio titular da conta: nome, sobrenome, telefone e foto. O usuário é sempre o da sessão
 // (`req.tendersUser`), nunca um identificador vindo do cliente. Só o titular: o colaborador não tem perfil próprio
 // nesta entrega (e as rotas dele respondem 403).
 
-export function profileRoutes(deps: TendersApiDeps): Router {
+export function profileRoutes(deps: Pick<TendersApiDeps, 'db' | 'userFiles'>, authConfig: TendersAuthConfig): Router {
   const router = Router();
   router.use(requireTenderTitular);
 
@@ -38,6 +42,17 @@ export function profileRoutes(deps: TendersApiDeps): Router {
     tenderRoute('Tender profile update failed:', 'Não foi possível salvar o perfil agora.', async (req, res) => {
       const profile = await updateProfile(deps.db, sessionUserId(req), readProfileUpdateInput(req.body));
       res.json({ success: true, data: { profile: await toView(profile) } });
+    }),
+  );
+
+  router.put(
+    '/password',
+    userRateLimiter({
+      max: 5, windowMs: 10 * 60 * 1000, message: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
+    }),
+    authRoute('change-password', 'Não foi possível alterar a senha agora.', async (req, res) => {
+      const user = await changeOwnPassword(deps.db, sessionUserId(req), readPasswordChangeInput(req.body));
+      res.set('Cache-Control', 'no-store').json({ success: true, data: { token: signTendersToken(user, authConfig) } });
     }),
   );
 

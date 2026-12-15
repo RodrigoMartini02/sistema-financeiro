@@ -835,6 +835,7 @@ export interface OwnerProfile {
   email: string;
   phone: string | null;
   photoUrl: string | null;
+  passwordChangeAvailable?: boolean;
 }
 
 /** Resposta das rotas do perfil. */

@@ -13,6 +13,7 @@ import {
   type OwnerFormValues,
 } from '../../utils/teamMembers';
 import { PhotoControl } from './PhotoControl';
+import { OwnerPasswordForm } from './OwnerPasswordForm';
 
 interface OwnerProfileDialogProps {
   /** Perfil do titular; fechado: null. */
@@ -20,10 +21,7 @@ interface OwnerProfileDialogProps {
   onClose: () => void;
 }
 
-/**
- * "Meus dados" do titular: nome, sobrenome, telefone e foto. O e-mail e a senha do acesso seguem pelo login e pela
- * recuperação de senha, e não mudam aqui.
- */
+/** Edição do perfil e da senha do titular no mesmo modal. */
 export function OwnerProfileDialog({ profile, onClose }: OwnerProfileDialogProps) {
   return (
     <Dialog portal open={profile !== null} title="Meus dados" onClose={onClose} size="sm">
@@ -36,6 +34,8 @@ function OwnerProfileForm({ profile, onClose }: { profile: OwnerProfile; onClose
   const { update, uploadPhoto, removePhoto } = useOwnerProfileMutations();
   const [values, setValues] = useState<OwnerFormValues>(() => ownerFormValuesFrom(profile));
   const [nameError, setNameError] = useState<string | undefined>();
+  const [view, setView] = useState<'profile' | 'password' | 'returnToProfile'>('profile');
+  const [passwordChanged, setPasswordChanged] = useState(false);
 
   const photoBusy = uploadPhoto.isPending || removePhoto.isPending;
   const photoError = (uploadPhoto.error ?? removePhoto.error)?.message ?? null;
@@ -49,6 +49,18 @@ function OwnerProfileForm({ profile, onClose }: { profile: OwnerProfile; onClose
     }
     update.mutate(buildOwnerProfileUpdate(values), { onSuccess: onClose });
   };
+
+  if (view === 'password') {
+    return (
+      <OwnerPasswordForm
+        onBack={() => setView('returnToProfile')}
+        onChanged={() => {
+          setPasswordChanged(true);
+          setView('returnToProfile');
+        }}
+      />
+    );
+  }
 
   return (
     <form className="grid gap-3.5" onSubmit={handleSubmit} noValidate>
@@ -89,9 +101,20 @@ function OwnerProfileForm({ profile, onClose }: { profile: OwnerProfile; onClose
           maxLength={20}
         />
       </Field>
-      <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
-        O e-mail ({profile.email}) e a senha do seu acesso não mudam por aqui.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="break-all text-[11.5px] text-slate-500 dark:text-slate-400">{profile.email}</p>
+        {profile.passwordChangeAvailable && (
+          <Button type="button" variant="secondary" disabled={update.isPending} autoFocus={view === 'returnToProfile'} onClick={() => {
+            setPasswordChanged(false);
+            setView('password');
+          }}>
+            Alterar senha
+          </Button>
+        )}
+      </div>
+      {passwordChanged && (
+        <p role="status" className="text-xs text-emerald-700 dark:text-emerald-300">Senha alterada.</p>
+      )}
       {update.error && (
         <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">{update.error.message}</p>
       )}

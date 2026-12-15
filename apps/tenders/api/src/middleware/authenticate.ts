@@ -40,11 +40,13 @@ export function createTendersAuthenticate(db: TendersDb, config: Pick<TendersAut
       const decoded = verifyTendersToken(token, config);
 
       const [user] = await measureTenderRequest(req)('session', async () => db
-        .select({ status: users.status, type: users.type, document: users.document })
+        .select({
+          status: users.status, type: users.type, document: users.document, passwordVersion: users.passwordVersion,
+        })
         .from(users)
         .where(eq(users.id, decoded.id))
         .limit(1));
-      if (!user) {
+      if (!user || user.passwordVersion !== decoded.passwordVersion) {
         res.status(401).json({ success: false, message: 'Sessão inválida. Entre de novo.' });
         return;
       }

@@ -177,7 +177,7 @@ export async function updateTeamMember(
     ...(input.email === undefined ? {} : { email: input.email }),
     ...(input.document === undefined ? {} : { document: input.document }),
     ...(input.phone === undefined ? {} : { phone: input.phone }),
-    ...(hashedPassword === undefined ? {} : { password: hashedPassword }),
+    ...(hashedPassword === undefined ? {} : { password: hashedPassword, passwordVersion: sql`${users.passwordVersion} + 1` }),
   };
   const workChanges = {
     ...(input.sector === undefined ? {} : { sector: input.sector }),
