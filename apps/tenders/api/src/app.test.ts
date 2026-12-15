@@ -8,7 +8,8 @@ import type { TendersDb } from './collector/database';
 import type { ContractStoreAccess } from './contractStore/reader';
 import { openTestContractStore, sampleContract } from './contractStore/storeTestSupport';
 import { accountMembers, accounts, users } from './db/identity';
-import { tenderContractFavorites } from './db/schema';
+import { tenderContractFavorites, tenderMemberAccess } from './db/schema';
+import { createMemoryStorage } from './objectStorageTestSupport';
 import { signTendersToken } from './services/authTokens';
 import { CompanyLookupUnavailableError, CompanyNotFoundError, type CompanyLookup } from './services/companyLookup';
 
@@ -143,6 +144,58 @@ test('API própria: auth e webhook públicos, demais rotas autenticadas e admin 
     const headers = { Authorization: `Bearer ${token}` };
     assert.equal((await fetch(`${url}/api/tenders/billing/config`, { headers })).status, 200);
     assert.equal((await fetch(`${url}/api/tenders/admin/accounts`, { headers })).status, 403);
+  });
+});
+
+test('logo da empresa: membros autorizados leem o da própria conta e só o titular pode alterá-lo', async () => {
+  const deps = dependencies();
+  const { storage, objects } = createMemoryStorage();
+  const account = { id: 5, name: 'Empresa', type: 'empresa', hasAccess: true };
+  let userType: 'membro' | 'titular' = 'membro';
+  let hasMemberGrant = true;
+  const db = {
+    select: () => ({
+      from: (table: unknown) => {
+        if (table === users) return { where: () => ({ limit: async () => [{ status: 'ativo', type: userType, passwordVersion: 0 }] }) };
+        if (table === accountMembers) return { where: () => ({ limit: async () => userType === 'membro' ? [{ accountId: account.id }] : [] }) };
+        if (table === accounts) return { innerJoin: () => ({ where: () => ({ orderBy: async () => [account] }) }) };
+        assert.equal(table, tenderMemberAccess);
+        return { where: () => ({ limit: async () => hasMemberGrant ? [{ userId: 1 }] : [] }) };
+      },
+    }),
+  } as unknown as TendersDb;
+  deps.api.db = db;
+  deps.auth.db = db;
+  deps.api.userFiles = storage;
+  const logoBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+  await storage.putObject('empresas/5/logo', logoBytes, 'image/jpeg');
+  await storage.putObject('empresas/8/logo', logoBytes, 'image/jpeg');
+
+  await withApi(deps, async (url) => {
+    const company = `${url}/api/tenders/company`;
+    const logo = `${company}/logo`;
+    const sessionHeaders = () => ({ Authorization: `Bearer ${signTendersToken({ id: 1, document: null, type: userType, passwordVersion: 0 }, AUTH_CONFIG)}` });
+
+    assert.equal((await fetch(logo)).status, 401);
+    const ownLogo = await fetch(logo, { headers: sessionHeaders() });
+    assert.equal(ownLogo.status, 200);
+    assert.equal(ownLogo.headers.get('cache-control'), 'private, no-store');
+    assert.match((await ownLogo.json() as { data: { url: string } }).data.url, /^memory:\/\/empresas\/5\/logo\?/);
+    assert.equal((await fetch(`${logo}?accountId=8`, { headers: sessionHeaders() })).status, 404);
+    assert.equal((await fetch(company, { headers: sessionHeaders() })).status, 403);
+    for (const method of ['PUT', 'DELETE']) {
+      assert.equal((await fetch(logo, { method, headers: sessionHeaders() })).status, 403);
+    }
+    assert.strictEqual(objects.get('empresas/5/logo'), logoBytes);
+
+    hasMemberGrant = false;
+    assert.equal((await fetch(logo, { headers: sessionHeaders() })).status, 403);
+
+    userType = 'titular';
+    assert.equal((await fetch(logo, { headers: sessionHeaders() })).status, 200);
+    assert.equal((await fetch(logo, { method: 'DELETE', headers: sessionHeaders() })).status, 200);
+    assert.equal(objects.has('empresas/5/logo'), false);
+    assert.ok(objects.has('empresas/8/logo'));
   });
 });
 

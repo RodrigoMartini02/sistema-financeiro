@@ -9,14 +9,19 @@ import {
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 
-// Perfil da empresa (só o titular): ver, editar e consultar o CNPJ. A empresa é sempre a conta resolvida pela trava
-// do módulo, nunca um identificador vindo do cliente; a consulta usa só o CNPJ gravado nessa conta.
+// O logo pode ser lido pelos membros autorizados. O restante das configurações exige o titular.
+// A conta de ambas as operações vem do acesso já resolvido pela trava do módulo.
 
 /** Consultas ao CNPJ por usuário: 5 a cada 10 minutos (em memória, vale por instância do servidor). */
 export const COMPANY_LOOKUP_RATE_LIMIT = { max: 5, windowMs: 10 * 60 * 1000 };
 
 export function companyRoutes(deps: TendersApiDeps, previewSecret: string): Router {
   const router = Router();
+  router.get('/logo', tenderRoute('Company logo read failed:', 'Não foi possível carregar o logotipo.', async (req, res) => {
+    const data = await readCompanyLogo(deps.userFiles, tenderAccessOf(req).account.id);
+    res.set('Cache-Control', 'private, no-store').json({ success: true, data });
+  }));
+
   router.use(requireTenderTitular);
   const lookupLimiter = userRateLimiter({
     ...COMPANY_LOOKUP_RATE_LIMIT,
@@ -39,11 +44,6 @@ export function companyRoutes(deps: TendersApiDeps, previewSecret: string): Rout
       res.json({ success: true, data: { company } });
     }),
   );
-
-  router.get('/logo', tenderRoute('Company logo read failed:', 'Não foi possível carregar o logotipo.', async (req, res) => {
-    const data = await readCompanyLogo(deps.userFiles, tenderAccessOf(req).account.id);
-    res.set('Cache-Control', 'private, no-store').json({ success: true, data });
-  }));
 
   router.put('/logo', tenderRoute('Company logo upload failed:', 'Não foi possível atualizar o logotipo.', async (req, res) => {
     const data = await changeCompanyLogo(deps.userFiles, tenderAccessOf(req).account.id, req.body);
