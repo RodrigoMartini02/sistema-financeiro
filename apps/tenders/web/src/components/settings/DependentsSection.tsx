@@ -5,12 +5,9 @@ import { InfoBanner } from '@ui/components/InfoBanner';
 import { onlyDigits } from '@ui/utils/brazilDocuments';
 import { isCompanyPartnerRole } from '../../../../api/src/domains';
 import { useDomainLists } from '../../hooks/useDomainLists';
-import { useOwnerProfile } from '../../hooks/useOwnerProfile';
 import { useTeam } from '../../hooks/useTeam';
 import { useVaultPeople } from '../../hooks/useVault';
-import { getUser } from '../../services/session';
 import { formatIsoDate } from '../../utils/dates';
-import { readLoggedUserName } from '../../utils/loggedUser';
 import { fullName } from '../../utils/teamMembers';
 import { personRolesText } from '../../utils/vault';
 import { CompactTable } from '../ListView';
@@ -25,9 +22,8 @@ interface DependentRow extends PersonFormTarget {
   photoUrl: string | null;
 }
 
-export function DependentsSection({ accountId }: { accountId: number }) {
+export function DependentsSection({ accountId, canManageTeam }: { accountId: number; canManageTeam: boolean }) {
   const team = useTeam();
-  const owner = useOwnerProfile(true);
   const lists = useDomainLists();
   const people = useVaultPeople(true);
   const [target, setTarget] = useState<PersonFormTarget | null>(null);
@@ -57,19 +53,14 @@ export function DependentsSection({ accountId }: { accountId: number }) {
     };
   }
 
-  const profile = owner.data?.profile;
-  const sessionUser = getUser();
-  const ownerId = profile?.userId ?? sessionUser?.id;
-  const ownerDocument = onlyDigits(sessionUser?.documento ?? '');
-  const rows: DependentRow[] = [];
-  if (ownerId !== undefined) rows.push(rowForUser({
-    id: ownerId, name: profile ? fullName(profile) : readLoggedUserName(), cpf: ownerDocument.length === 11 ? ownerDocument : '',
-    email: profile?.email ?? sessionUser?.email ?? '', phone: profile?.phone ?? '', owner: true,
-  }, profile?.photoUrl ?? null));
-  rows.push(...team.data.map((member) => rowForUser({
-    id: member.userId, name: fullName(member), cpf: onlyDigits(member.document ?? ''), email: member.email,
-    phone: member.phone ?? '', hasAccess: member.hasAccess,
-  }, member.photoUrl)));
+  const rows = team.data.map((member) => {
+    const document = onlyDigits(member.document ?? '');
+    return rowForUser({
+      id: member.userId, name: fullName(member), cpf: document.length === 11 ? document : '',
+      email: member.email, phone: member.phone ?? '', owner: member.isOwner,
+      hasAccess: member.isOwner ? undefined : member.hasAccess,
+    }, member.photoUrl);
+  });
   rows.push(...profiles
     .filter((person) => !attached.has(person.id) && person.roles.some((role) => !isCompanyPartnerRole(role)))
     .map((person) => ({
@@ -110,7 +101,8 @@ export function DependentsSection({ accountId }: { accountId: number }) {
     </div> : <p role="status" className="rounded-xl border border-slate-200 p-4 text-center text-sm text-slate-500 dark:border-slate-700">
       Nenhum dependente cadastrado.
     </p>}
-    {target && <PersonFormDialog target={target} accountId={accountId} roles={lists.data.personRoles} documentTypes={lists.data.documentTypes}
+    {target && <PersonFormDialog target={target} accountId={accountId} canManageTeam={canManageTeam}
+      roles={lists.data.personRoles} documentTypes={lists.data.documentTypes}
       onClose={() => setTarget(null)} onWarning={(message) => { if (message) setWarning(message); }} />}
   </section>;
 }

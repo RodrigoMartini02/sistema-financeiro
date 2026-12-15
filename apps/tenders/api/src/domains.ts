@@ -313,7 +313,6 @@ export const DOCUMENT_TYPES = [
 
 export type DocumentTypeId = (typeof DOCUMENT_TYPES)[number]['id'];
 export type DocumentCatalogEntry = (typeof DOCUMENT_TYPES)[number];
-export const OWNER_ONLY_DOCUMENT_TYPES = DOCUMENT_TYPES.filter((type) => type.holderOnly).map(({ id }) => id);
 
 export function isDeclarationType(type: string): boolean {
   return type === 'DECLARACAO' || type.startsWith('DECLARACAO_');

@@ -17,7 +17,7 @@ import { getToken, renewSessionToken } from './session';
 // Configurações do módulo: usuários, perfil do titular e da empresa (só o titular) e coleta (titular ou admin).
 
 export function fetchTeam(): Promise<TeamMember[]> {
-  return tendersRequest<TeamMember[]>('/team');
+  return tendersRequest<TeamMember[]>('/team/directory');
 }
 
 export function setTeamMemberAccess(userId: number, hasAccess: boolean): Promise<TeamChange> {

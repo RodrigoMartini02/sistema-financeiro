@@ -4,7 +4,7 @@ import { fetchTeam, removeTeamUserPhoto, uploadTeamUserPhoto } from '../services
 import type { TendersApiError } from '../services/tendersApiError';
 import type { TeamMember, TeamMemberChange } from '../types';
 
-/** Colaboradores da conta (só o titular), com os dados de trabalho e o link da foto. */
+/** Usuários da empresa, com os dados para abrir a ficha e o link da foto. */
 export function useTeam() {
   return useQuery<TeamMember[], TendersApiError>({
     queryKey: tendersQueryKeys.team,

@@ -89,7 +89,7 @@ function TechnicalEvidence({ certificate, contracts, linkedIds, opener, storageA
   );
 }
 
-export function DocumentationFilesTab({ declarations = false, isTitular }: { declarations?: boolean; isTitular: boolean }) {
+export function DocumentationFilesTab({ declarations = false }: { declarations?: boolean }) {
   const documents = useVaultDocuments();
   const lists = useDomainLists();
   const opener = useOpenVaultDocument();
@@ -104,8 +104,7 @@ export function DocumentationFilesTab({ declarations = false, isTitular }: { dec
   const attachmentInput = useRef<HTMLInputElement>(null);
   const attachmentType = useRef<string | null>(null);
   const allTypes = lists.data?.documentTypes;
-  const types = allTypes?.filter((type) => type.owner === 'EMPRESA' && (isTitular || !type.holderOnly)
-    && isDeclarationType(type.id) === declarations);
+  const types = allTypes?.filter((type) => type.owner === 'EMPRESA' && isDeclarationType(type.id) === declarations);
   const storageAvailable = documents.data?.storageAvailable === true;
   const files = companyDocuments(documents.data?.items).filter((document) => isDeclarationType(document.type) === declarations);
   const previousEvidence = files.filter(({ type, supersededAt }) =>

@@ -13,17 +13,17 @@ import {
 
 const titular: TendersPermissions = { manageTeam: true, viewCompany: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: false, manageEnabledAccounts: false };
 const platformAdmin: TendersPermissions = { manageTeam: false, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: true, manageEnabledAccounts: true };
-const colaborador: TendersPermissions = { manageTeam: false, viewCompany: true, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: false, manageEnabledAccounts: false };
+const colaborador: TendersPermissions = { manageTeam: false, viewCompany: true, manageCompany: true, manageBilling: false, manageVaultPeople: true, viewCollectionRuns: false, manageEnabledAccounts: false };
 
 test('seções: o grupo Admin é exclusivo do superadmin, e todos têm preferências de notificações', () => {
   assert.deepEqual(visibleSettingsItems(titular).map((item) => item.id), ['perfil', 'usuarios', 'assinatura', 'notificacoes']);
   assert.deepEqual(visibleSettingsItems(platformAdmin).map((item) => item.id), ['notificacoes', 'contas', 'coleta']);
-  assert.deepEqual(visibleSettingsItems(colaborador).map(({ id }) => id), ['perfil', 'notificacoes']);
+  assert.deepEqual(visibleSettingsItems(colaborador).map(({ id }) => id), ['perfil', 'usuarios', 'notificacoes']);
 });
 
 test('com API anterior, a seção Dados da empresa segue a permissão de gestão', () => {
   const { viewCompany: _titularView, ...titularAntigo } = titular;
-  const { viewCompany: _colaboradorView, ...colaboradorAntigo } = colaborador;
+  const colaboradorAntigo = { ...platformAdmin, viewCollectionRuns: false, manageEnabledAccounts: false };
   assert.deepEqual(visibleSettingsItems(titularAntigo).map(({ id }) => id), ['perfil', 'usuarios', 'assinatura', 'notificacoes']);
   assert.deepEqual(visibleSettingsItems(colaboradorAntigo).map(({ id }) => id), ['notificacoes']);
 });
@@ -31,11 +31,11 @@ test('com API anterior, a seção Dados da empresa segue a permissão de gestão
 test('Coleta e Contas habilitadas usam permissões independentes', () => {
   assert.deepEqual(
     visibleSettingsItems({ ...colaborador, viewCollectionRuns: true }).map(({ id }) => id),
-    ['perfil', 'notificacoes', 'coleta'],
+    ['perfil', 'usuarios', 'notificacoes', 'coleta'],
   );
   assert.deepEqual(
     visibleSettingsItems({ ...colaborador, manageEnabledAccounts: true }).map(({ id }) => id),
-    ['perfil', 'notificacoes', 'contas'],
+    ['perfil', 'usuarios', 'notificacoes', 'contas'],
   );
 });
 
@@ -69,7 +69,7 @@ test('seção que abre: a pedida se a pessoa a vê; senão a primeira visível; 
   const adminVisible = visibleSettingsItems(platformAdmin);
   assert.equal(resolveSettingsItem('usuarios', adminVisible), 'notificacoes', 'o admin pediu uma seção fora de sua conta');
   assert.equal(resolveSettingsItem('perfil', adminVisible), 'notificacoes');
-  assert.equal(resolveSettingsItem('usuarios', visibleSettingsItems(colaborador)), 'perfil');
+  assert.equal(resolveSettingsItem('usuarios', visibleSettingsItems(colaborador)), 'usuarios');
 });
 
 test('URL: põe e tira o parâmetro do modal sem perder os outros filtros da página', () => {
@@ -90,6 +90,6 @@ test('retorno da cobrança (/configuracoes): início com o modal na Assinatura; 
 
 test('link antigo de Pessoas abre a seção autorizada em Configurações', () => {
   assert.equal(peopleSettingsTarget(titular), '/?config=usuarios');
-  assert.equal(peopleSettingsTarget(colaborador), '/documentacao?aba=habilitacao');
+  assert.equal(peopleSettingsTarget(colaborador), '/?config=usuarios');
   assert.equal(peopleSettingsTarget(platformAdmin), '/documentacao?aba=habilitacao');
 });

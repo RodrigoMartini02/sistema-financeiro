@@ -147,7 +147,7 @@ test('API própria: auth e webhook públicos, demais rotas autenticadas e admin 
   });
 });
 
-test('dados e logo da empresa: membros autorizados leem os da própria conta e só o titular pode alterá-los', async () => {
+test('dados e logo da empresa: membros autorizados gerenciam os da própria conta', async () => {
   const deps = dependencies();
   const { storage, objects } = createMemoryStorage();
   const account = { id: 5, name: 'Empresa', legalName: 'Empresa de teste Ltda', type: 'empresa', hasAccess: true };
@@ -191,7 +191,7 @@ test('dados e logo da empresa: membros autorizados leem os da própria conta e s
     };
     assert.equal(accessData.data.account.legalName, account.legalName);
     assert.equal(accessData.data.permissions.viewCompany, true);
-    assert.equal(accessData.data.permissions.manageCompany, false);
+    assert.equal(accessData.data.permissions.manageCompany, true);
     const ownLogo = await fetch(logo, { headers: sessionHeaders() });
     assert.equal(ownLogo.status, 200);
     assert.equal(ownLogo.headers.get('cache-control'), 'private, no-store');
@@ -207,18 +207,16 @@ test('dados e logo da empresa: membros autorizados leem os da própria conta e s
     assert.equal(profile.legalName, account.legalName);
     assert.equal(profile.document, '11222333000181');
     assert.equal((await fetch(`${company}?accountId=8`, { headers: sessionHeaders() })).status, 404);
-    assert.equal((await fetch(company, { method: 'PATCH', headers: sessionHeaders() })).status, 403);
-    for (const path of ['lookup', 'lookup/preview']) {
-      assert.equal((await fetch(`${company}/${path}`, { method: 'POST', headers: sessionHeaders() })).status, 403);
-    }
-    for (const method of ['PUT', 'DELETE']) {
-      assert.equal((await fetch(logo, { method, headers: sessionHeaders() })).status, 403);
-    }
-    assert.strictEqual(objects.get('empresas/5/logo'), logoBytes);
+    assert.equal((await fetch(`${logo}?accountId=8`, { method: 'DELETE', headers: sessionHeaders() })).status, 404);
+    assert.equal((await fetch(logo, { method: 'DELETE', headers: sessionHeaders() })).status, 200);
+    assert.equal(objects.has('empresas/5/logo'), false);
+    assert.ok(objects.has('empresas/8/logo'));
+    await storage.putObject('empresas/5/logo', logoBytes, 'image/jpeg');
 
     hasMemberGrant = false;
     assert.equal((await fetch(logo, { headers: sessionHeaders() })).status, 403);
     assert.equal((await fetch(company, { headers: sessionHeaders() })).status, 403);
+    assert.equal((await fetch(logo, { method: 'DELETE', headers: sessionHeaders() })).status, 403);
 
     userType = 'titular';
     assert.equal((await fetch(logo, { headers: sessionHeaders() })).status, 200);

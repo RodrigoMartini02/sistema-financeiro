@@ -17,7 +17,7 @@ export interface SettingsItem {
 /** Cada seção e a permissão de `GET /access` que a libera (a API confere de novo em cada rota). */
 const SETTINGS_ITEMS: ReadonlyArray<SettingsItem & { permission?: keyof TendersPermissions }> = [
   { id: 'perfil', label: 'Dados da empresa', group: 'Empresa', permission: 'viewCompany' },
-  { id: 'usuarios', label: 'Dependentes', group: 'Empresa', permission: 'manageTeam' },
+  { id: 'usuarios', label: 'Dependentes', group: 'Empresa', permission: 'manageVaultPeople' },
   { id: 'assinatura', label: 'Assinatura', group: 'Conta', permission: 'manageBilling' },
   { id: 'notificacoes', label: 'Notificações', group: 'Conta' },
   { id: 'contas', label: 'Contas habilitadas', group: 'Admin', permission: 'manageEnabledAccounts' },
@@ -83,5 +83,5 @@ export function settingsRouteTarget(permissions: TendersPermissions): { pathname
 }
 
 export function peopleSettingsTarget(permissions: TendersPermissions): string {
-  return permissions.manageTeam ? `/${withSettingsParam('', 'usuarios')}` : '/documentacao?aba=habilitacao';
+  return permissions.manageVaultPeople ? `/${withSettingsParam('', 'usuarios')}` : '/documentacao?aba=habilitacao';
 }

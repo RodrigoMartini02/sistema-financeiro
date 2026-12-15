@@ -34,7 +34,7 @@ import { readNewDocumentInput, readPersonInput } from './vaultInput';
 import { createPerson, updatePerson } from './vaultPeople';
 
 // Documentos do cofre (item 5, migration 0006): guardar com o arquivo no R2 (simulado), a situação pelo dia, o documento
-// vigente de cada tipo, as regras de acesso (documento de pessoa só do titular), o limite por conta, as falhas do R2 e do
+// vigente de cada tipo, o isolamento dos arquivos por conta, o limite por conta, as falhas do R2 e do
 // banco sem deixar objeto solto, trocar o arquivo, apagar e o link de abertura. O banco é o local, numa transação desfeita.
 
 const TODAY = '2026-11-11';
@@ -99,7 +99,7 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
     assert.equal(objects.size, 1);
     assert.equal((await listDocuments(context, actor)).items.length, 1);
     await assert.rejects(createPersonDocumentOnce(context, other, input, PDF, uploadId), { status: 404 });
-    await assert.rejects(createPersonDocumentOnce(context, { ...actor, role: 'COLABORADOR' }, input, PDF, uploadId), { status: 403 });
+    assert.equal((await createPersonDocumentOnce(context, { ...actor, role: 'COLABORADOR' }, input, PDF, uploadId)).id, first.id);
     assert.equal(objects.size, 1);
     const replaced = await updateDocument(context, actor, first.id, {}, PNG);
     assert.equal(replaced.id, first.id);
@@ -256,7 +256,7 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
       { certificateId: second.id, contractId: anotherContract.id },
       { certificateId: replacement.id, contractId: contract.id },
     ]);
-    const adaptation = await createProposalAdaptation(tx, actor.accountId, originalId, 1, 'TITULAR');
+    const adaptation = await createProposalAdaptation(tx, actor.accountId, originalId, 1);
     assert.deepEqual(adaptation.selectedDocuments.map(({ id }) => id), [first.id]);
     await setTechnicalEvidence(tx, actor, replacement.id, contract.id, false);
     assert.deepEqual(await listTechnicalEvidence(tx, actor.accountId), [
@@ -265,15 +265,14 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
     assert.ok((await documentLink(context, actor, contract.id)).url);
   }));
 
-  test('identificação societária só pode ser enviada, aberta ou selecionada pelo titular', () => withRollback(async (tx) => {
+  test('identificação societária compartilhada pode ser enviada, aberta e selecionada na proposta da conta', () => withRollback(async (tx) => {
     const account = await createTestAccount(tx, 'identificacao-societaria');
     const actor = actorOf(account);
     const collaborator = actorOf(account, 'COLABORADOR');
     const context = deps(tx, createMemoryStorage().storage);
-    const identity = await createDocument(context, actor, newDocument('CPF_SOCIO'), PDF);
-    await assert.rejects(createDocument(context, collaborator, newDocument('CPF_SOCIO'), PDF), { status: 403 });
-    await assert.rejects(documentLink(context, collaborator, identity.id), { status: 404 });
-    assert.deepEqual((await listDocuments(context, collaborator)).items, []);
+    const identity = await createDocument(context, collaborator, newDocument('CPF_SOCIO'), PDF);
+    assert.equal((await documentLink(context, collaborator, identity.id)).fileName, identity.fileName);
+    assert.deepEqual((await listDocuments(context, collaborator)).items.map(({ id }) => id), [identity.id]);
     const noticeId = await insertTestNotice(tx);
     await tx.insert(tenderTrackings).values({ accountId: actor.accountId, noticeId, status: 'PARTICIPAR' });
     const id = randomUUID();
@@ -281,11 +280,10 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
       title: 'Proposta', revision: 0, items: [], noticeId,
       requirements: [{ type: 'CPF_SOCIO', maxAgeDays: null }], selectedDocuments: [{ id: identity.id, version: identity.version }],
     });
-    await assert.rejects(saveProposalDraft(tx, actor.accountId, id, input, 'COLABORADOR'), { status: 404 });
-    await saveProposalDraft(tx, actor.accountId, id, input, 'TITULAR');
-    const proposal = await getProposalDraft(tx, actor.accountId, id, 'COLABORADOR');
-    assert.deepEqual(proposal.selectedDocuments, []);
-    assert.deepEqual(proposal.requirements, []);
+    await saveProposalDraft(tx, actor.accountId, id, input);
+    const proposal = await getProposalDraft(tx, actor.accountId, id);
+    assert.deepEqual(proposal.selectedDocuments.map(({ id }) => id), [identity.id]);
+    assert.deepEqual(proposal.requirements, input.requirements);
   }));
 
   test('guardar documento da empresa: o arquivo vai ao R2 com a chave da conta, a linha guarda a chave e a resposta não a mostra', async () => {
@@ -371,7 +369,7 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
     });
   });
 
-  test('documento de pessoa: o titular guarda e vê; o colaborador não vê, não abre, não altera, não apaga e não guarda', async () => {
+  test('documento de pessoa: membros autorizados podem gerenciar os arquivos da mesma conta', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'doc-pessoa');
       const collaboratorId = await addAccountMember(tx, account, 'doc-pessoa-colab', { access: true });
@@ -385,23 +383,15 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
       assert.equal(personal.personId, person.id);
 
       assert.deepEqual((await listDocuments(deps(tx, storage), titular)).items.map((item) => item.id).sort(), [personal.id, company.id].sort());
-      assert.deepEqual((await listDocuments(deps(tx, storage), collaborator)).items.map((item) => item.id), [company.id], 'o colaborador só vê o da empresa');
-
-      for (const attempt of [
-        documentLink(deps(tx, storage), collaborator, personal.id),
-        updateDocument(deps(tx, storage), collaborator, personal.id, { description: 'invasão' }, null),
-        deleteDocument(deps(tx, storage), collaborator, personal.id),
-      ]) {
-        const error = await rejectedWith(attempt);
-        assert.equal(error.status, 404);
-        assert.equal(error.message, 'Documento não encontrado');
-      }
-      const storing = await rejectedWith(createDocument(deps(tx, storage), collaborator, newDocument('PROCURACAO', { personId: person.id, description: 'x' }), PDF));
-      assert.equal(storing.status, 403);
-      assert.equal(objects.size, 2, 'o envio do colaborador nem chegou ao R2');
-
-      const [row] = await tx.select().from(tenderDocuments).where(eq(tenderDocuments.id, personal.id));
-      assert.equal(row?.description, 'Pregão 4/2026', 'nada mudou');
+      assert.deepEqual((await listDocuments(deps(tx, storage), collaborator)).items.map(({ id }) => id).sort(), [company.id, personal.id].sort());
+      assert.equal((await documentLink(deps(tx, storage), collaborator, personal.id)).fileName, personal.fileName);
+      const edited = await updateDocument(deps(tx, storage), collaborator, personal.id, { description: 'Pregão 5/2026' }, null);
+      assert.equal(edited.description, 'Pregão 5/2026');
+      const added = await createDocument(deps(tx, storage), collaborator, newDocument('PROCURACAO', { personId: person.id, description: 'Outra procuração' }), PDF);
+      assert.equal(added.personId, person.id);
+      assert.equal(objects.size, 3);
+      await deleteDocument(deps(tx, storage), collaborator, personal.id);
+      assert.equal(objects.size, 2);
       assert.equal((await documentLink(deps(tx, storage), collaborator, company.id)).fileName, 'certidao.pdf', 'o da empresa o colaborador abre');
     });
   });

@@ -16,7 +16,7 @@ export function proposalDraftRoutes(deps: TendersApiDeps): Router {
   }));
   router.get('/:id', validateId, tenderRoute('Tender proposal read failed:', 'Não foi possível abrir a proposta.', async (req, res) => {
     const access = tenderAccessOf(req);
-    const data = await getProposalDraft(deps.db, access.account.id, String(req.params['id']), access.role);
+    const data = await getProposalDraft(deps.db, access.account.id, String(req.params['id']));
     res.json({ success: true, data });
   }));
   router.post('/:id/adaptation', validateId, tenderRoute('Tender proposal adaptation failed:', 'Não foi possível criar a readequada.', async (req, res) => {
@@ -25,13 +25,13 @@ export function proposalDraftRoutes(deps: TendersApiDeps): Router {
     if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1) {
       throw new RequestInputError('Salve a proposta original antes de criar uma readequada.');
     }
-    const data = await createProposalAdaptation(deps.db, access.account.id, String(req.params['id']), revision, access.role);
+    const data = await createProposalAdaptation(deps.db, access.account.id, String(req.params['id']), revision);
     res.json({ success: true, data });
   }));
   router.put('/:id', validateId, tenderRoute('Tender proposal save failed:', 'Não foi possível salvar a proposta.', async (req, res) => {
     const access = tenderAccessOf(req);
     const input = readProposalDraftInput(req.body);
-    const data = await saveProposalDraft(deps.db, access.account.id, String(req.params['id']), input, access.role);
+    const data = await saveProposalDraft(deps.db, access.account.id, String(req.params['id']), input);
     res.json({ success: true, data });
   }));
   return router;

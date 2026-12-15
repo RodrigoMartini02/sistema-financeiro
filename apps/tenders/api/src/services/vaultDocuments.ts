@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { and, asc, count, eq, inArray, isNull, notInArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
 import { accounts } from '../db/identity';
 import { tenderDocuments, tenderPeople, tenderProposalDocuments, tenderTechnicalEvidence } from '../db/schema';
-import { findDocumentType, isDeclarationType, isPrivateDocumentType, OWNER_ONLY_DOCUMENT_TYPES, type DocumentStatus, type DocumentTypeId, type TenderRole } from '../domains';
+import { findDocumentType, isDeclarationType, type DocumentStatus, type DocumentTypeId, type TenderRole } from '../domains';
 import type { ObjectStorage } from '../objectStorage';
 import { RequestInputError } from '../utils/requestInput';
 import { toBrasiliaIso } from './dates';
@@ -16,8 +16,6 @@ import { documentFileKey, removeDocumentFiles, requireDocumentStorage, signDocum
 import { lockPeopleForAccount } from './vaultPeople';
 
 // Documentos do cofre (item 5, migration 0006): da empresa ou de uma pessoa, com emissão, validade e o arquivo no R2.
-// Quem acessa (decisão do plano): os documentos da empresa são de todos com acesso ao módulo; os de pessoa (RG, CNH,
-// procuração...) são dado pessoal de terceiros e só o titular os vê (para o colaborador, é como se não existissem: 404).
 // Toda leitura e escrita filtra a conta da sessão. A situação (válido, vencendo, vencido) sai da validade e do dia de hoje.
 
 /** Documentos por conta. */
@@ -25,7 +23,6 @@ export const MAX_DOCUMENTS_PER_ACCOUNT = 300;
 
 const NOT_FOUND_MESSAGE = 'Documento não encontrado';
 const PERSON_NOT_FOUND_MESSAGE = 'Pessoa não encontrada';
-const TITULAR_ONLY_MESSAGE = 'Só o titular da conta pode guardar documentos de pessoas.';
 
 /** Quem pede: a conta e a pessoa vêm da sessão (trava do módulo), nunca do pedido. */
 export interface VaultActor {
@@ -102,16 +99,6 @@ type DocumentViewRow = Pick<
   'id' | 'type' | 'personId' | 'description' | 'issuedOn' | 'validUntil' | 'reviewOn' | 'fileName' | 'fileType' | 'fileSize' | 'createdAt' | 'updatedAt' | 'signatureConfirmedAt' | 'supersededAt'
 >;
 
-/** Documentos de empresa compartilhados, sem os tipos de identificação reservados ao titular. */
-export function sharedDocumentCondition() {
-  return and(isNull(tenderDocuments.personId), notInArray(tenderDocuments.type, OWNER_ONLY_DOCUMENT_TYPES));
-}
-
-function visibleTo(actor: VaultActor): SQL | undefined {
-  const ofAccount = eq(tenderDocuments.accountId, actor.accountId);
-  return actor.role === 'TITULAR' ? ofAccount : and(ofAccount, sharedDocumentCondition());
-}
-
 function toView(row: DocumentViewRow, current: boolean, today: string): DocumentView {
   const standing = documentStatusOn(row.validUntil ?? row.reviewOn, today);
   return {
@@ -142,7 +129,7 @@ export async function listDocuments(deps: VaultDeps, actor: VaultActor): Promise
   const rows = await deps.db
     .select(viewColumns)
     .from(tenderDocuments)
-    .where(visibleTo(actor))
+    .where(eq(tenderDocuments.accountId, actor.accountId))
     .orderBy(asc(tenderDocuments.type), asc(tenderDocuments.personId), ...documentRecencyOrder);
 
   const seenGroups = new Set<string>();
@@ -161,7 +148,7 @@ async function findVisibleDocument(db: TendersDb, actor: VaultActor, documentId:
   const [row] = await db
     .select({ ...viewColumns, fileKey: tenderDocuments.fileKey })
     .from(tenderDocuments)
-    .where(and(visibleTo(actor), eq(tenderDocuments.id, documentId)))
+    .where(and(eq(tenderDocuments.accountId, actor.accountId), eq(tenderDocuments.id, documentId)))
     .limit(1);
   if (!row) {
     throw new RequestInputError(NOT_FOUND_MESSAGE, 404);
@@ -206,7 +193,7 @@ export function setTechnicalEvidence(db: TendersDb, actor: VaultActor, certifica
   return db.transaction(async (tx) => {
     await lockTechnicalEvidence(tx, actor.accountId);
     const files = await tx.select({ id: tenderDocuments.id, type: tenderDocuments.type, replaced: tenderDocuments.supersededAt })
-      .from(tenderDocuments).where(and(visibleTo(actor), inArray(tenderDocuments.id, [certificateId, contractId])))
+      .from(tenderDocuments).where(and(eq(tenderDocuments.accountId, actor.accountId), inArray(tenderDocuments.id, [certificateId, contractId])))
       .orderBy(asc(tenderDocuments.id)).for('update');
     const certificate = files.find(({ id }) => id === certificateId);
     const contract = files.find(({ id }) => id === contractId);
@@ -240,10 +227,6 @@ async function copyTechnicalEvidence(db: TendersDb, accountId: number, previous:
 }
 
 async function assertDocumentCreationAllowed(db: TendersDb, actor: VaultActor, input: NewDocumentInput) {
-  if (isPrivateDocumentType(input.type.id) && actor.role !== 'TITULAR') {
-    throw new RequestInputError(input.type.owner === 'PESSOA'
-      ? TITULAR_ONLY_MESSAGE : 'Só o titular da conta pode guardar este documento.', 403);
-  }
   if (input.type.owner === 'PESSOA') {
     if (input.personId === null) {
       throw new RequestInputError(PERSON_NOT_FOUND_MESSAGE, 404);
@@ -321,7 +304,6 @@ export async function createDocument(
 export async function createPersonDocumentOnce(
   deps: VaultDeps, actor: VaultActor, input: NewDocumentInput, upload: DocumentUpload, uploadId: unknown,
 ): Promise<DocumentView> {
-  if (actor.role !== 'TITULAR') throw new RequestInputError(TITULAR_ONLY_MESSAGE, 403);
   const { personId } = input;
   if (input.type.owner !== 'PESSOA' || personId === null || typeof uploadId !== 'string'
     || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(uploadId)) {
@@ -383,7 +365,7 @@ export async function updateDocument(
   try {
     savedId = await deps.db.transaction(async (tx) => {
       if (technicalEvidence && replacement) await lockTechnicalEvidence(tx, actor.accountId);
-      const target = and(visibleTo(actor), eq(tenderDocuments.id, documentId),
+      const target = and(eq(tenderDocuments.accountId, actor.accountId), eq(tenderDocuments.id, documentId),
         eq(tenderDocuments.updatedAt, current.updatedAt), isNull(tenderDocuments.supersededAt));
       const [locked] = await tx.select({ id: tenderDocuments.id }).from(tenderDocuments).where(target).for('update');
       if (!locked) throw new RequestInputError('O documento foi alterado. Reabra o arquivo e tente novamente.', 409);
@@ -444,7 +426,7 @@ export async function recordDeclarationSignature(
 export async function deleteDocument(deps: VaultDeps, actor: VaultActor, documentId: number): Promise<void> {
   try {
     const [removed] = await deps.db.transaction((tx) => tx.delete(tenderDocuments)
-      .where(and(visibleTo(actor), eq(tenderDocuments.id, documentId))).returning({ fileKey: tenderDocuments.fileKey }));
+      .where(and(eq(tenderDocuments.accountId, actor.accountId), eq(tenderDocuments.id, documentId))).returning({ fileKey: tenderDocuments.fileKey }));
     if (!removed) throw new RequestInputError(NOT_FOUND_MESSAGE, 404);
     await removeDocumentFiles(deps.storage, [removed.fileKey]);
   } catch (error) {

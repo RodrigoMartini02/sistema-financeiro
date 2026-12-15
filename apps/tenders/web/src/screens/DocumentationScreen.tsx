@@ -48,11 +48,11 @@ export function DocumentationScreen() {
       <div hidden={tab !== 'proposta'}>
         <TabPanel idPrefix={idPrefix} tabId="proposta">
           <ProposalDraftsTab key={accountId + ':' + requestedNoticeId} accountId={accountId} active={tab === 'proposta'}
-            requestedNoticeId={requestedNoticeId} isTitular={access.data.role === 'TITULAR'} onContinue={() => changeTab('habilitacao')} />
+            requestedNoticeId={requestedNoticeId} onContinue={() => changeTab('habilitacao')} />
         </TabPanel>
       </div>
       {filesTab && <TabPanel idPrefix={idPrefix} tabId={tab} className="flex min-h-0 flex-1 flex-col">
-        <DocumentationFilesTab key={accountId + '-' + tab} isTitular={access.data.role === 'TITULAR'} declarations={tab === 'declaracoes'} />
+        <DocumentationFilesTab key={accountId + '-' + tab} declarations={tab === 'declaracoes'} />
       </TabPanel>}
       {tab === 'sancoes' && <TabPanel idPrefix={idPrefix} tabId={tab}>
         <Suspense fallback={<LoadingBlock label="Carregando as consultas de sanções…" />}>

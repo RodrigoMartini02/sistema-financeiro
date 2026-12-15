@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ChevronDown, LogOut, Settings, UserRound } from 'lucide-react';
 import { Z_DROPDOWN } from '@ui/components/zIndex';
 import { Dialog } from '@ui/components/dialog';
-import { OwnerProfileDialog } from '../components/settings/OwnerProfileDialog';
 import { UserAvatar } from '../components/settings/UserAvatar';
 import { LoadError, LoadingBlock } from '../components/LoadStates';
 import { useCompanyLogo } from '../hooks/useCompanyProfile';
@@ -10,6 +9,8 @@ import { useOwnerProfile } from '../hooks/useOwnerProfile';
 import type { TenderAccess } from '../hooks/useTenderAccess';
 import { getUser, logout } from '../services/session';
 import { TENDERS_PUBLIC_ADDRESS } from '../utils/loginAddress';
+
+const OwnerProfileDialog = lazy(() => import('../components/settings/OwnerProfileDialog').then(({ OwnerProfileDialog }) => ({ default: OwnerProfileDialog })));
 
 // Menu do usuário: nome, conta e sair. Licitações não leva ao FINGERENCE: são
 // soluções separadas (plano .plans/site-novo.md).
@@ -107,7 +108,11 @@ export function TendersUserMenu({ userName, access, openSettings }: TendersUserM
           </button>
         </div>
       )}
-      <OwnerProfileDialog profile={profileOpen && profile.data ? profile.data.profile : null} onClose={() => setProfileOpen(false)} />
+      {profileOpen && profile.data && <Suspense fallback={
+        <Dialog portal title="Meus dados" open onClose={() => setProfileOpen(false)} size="sm"><LoadingBlock /></Dialog>
+      }>
+        <OwnerProfileDialog profile={profile.data.profile} onClose={() => setProfileOpen(false)} />
+      </Suspense>}
       <Dialog portal title="Meus dados" open={profileOpen && !profile.data} onClose={() => setProfileOpen(false)} size="sm">
         {profile.isError ? <LoadError message={profile.error.message} onRetry={() => void profile.refetch()} /> : <LoadingBlock />}
       </Dialog>

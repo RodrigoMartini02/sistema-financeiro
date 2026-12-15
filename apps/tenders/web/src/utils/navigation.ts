@@ -54,11 +54,11 @@ export interface TendersPermissions {
   manageTeam: boolean;
   /** Consulta ao perfil cadastral. APIs anteriores podem omitir esta permissão. */
   viewCompany?: boolean;
-  /** Editar o perfil cadastral e atualizar dados da Receita: só o titular. */
+  /** Editar o perfil cadastral e atualizar dados da Receita. */
   manageCompany: boolean;
   /** Assinatura (pagar e cancelar): só o titular. */
   manageBilling: boolean;
-  /** Pessoas do cofre e os documentos delas (dado pessoal de terceiros): só o titular. */
+  /** Gerenciar fichas e documentos das pessoas da própria empresa. */
   manageVaultPeople: boolean;
   viewCollectionRuns: boolean;
   /** Cortesia das contas no módulo: só o admin da plataforma. */

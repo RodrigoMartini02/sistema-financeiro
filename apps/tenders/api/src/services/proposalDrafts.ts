@@ -5,12 +5,11 @@ import { z } from 'zod';
 import type { TendersDb } from '../collector/database';
 import { tenderDocuments as documents, tenderNotices as notices, tenderProposalDocuments as selections,
   tenderProposalDrafts as drafts, tenderProposalItems as items, tenderTrackings as trackings } from '../db/schema';
-import { findDocumentType, isPrivateDocumentType, type TenderRole } from '../domains';
+import { findDocumentType } from '../domains';
 import { RequestInputError } from '../utils/requestInput';
 import { toBrasiliaIso } from './dates';
 import { MAX_PROPOSAL_ITEMS, priceProposalLine, type ProposalLine } from './proposalPricing';
 import { readDocumentDate } from './vaultInput';
-import { sharedDocumentCondition } from './vaultDocuments';
 
 const draftFields = { id: drafts.id, title: drafts.title, revision: drafts.revision, updatedAt: drafts.updatedAt, noticeId: drafts.noticeId };
 const adaptedDraft = alias(drafts, 'adaptation');
@@ -85,7 +84,7 @@ const proposalDocumentFields = {
   signatureConfirmedAt: documents.signatureConfirmedAt,
 };
 
-async function readDraft(db: TendersDb, accountId: number, id: string, role: TenderRole) {
+async function readDraft(db: TendersDb, accountId: number, id: string) {
   const draft = alias(drafts, 'draft');
   const [head] = await db.select({
     id: draft.id, title: draft.title, revision: draft.revision, updatedAt: draft.updatedAt, noticeId: draft.noticeId,
@@ -99,21 +98,20 @@ async function readDraft(db: TendersDb, accountId: number, id: string, role: Ten
     db.select(itemFields).from(items).where(and(eq(items.accountId, accountId), eq(items.draftId, id))).orderBy(asc(items.position)),
     db.select(proposalDocumentFields).from(selections)
       .innerJoin(documents, and(eq(documents.id, selections.documentId), eq(documents.accountId, selections.accountId)))
-      .where(and(eq(selections.accountId, accountId), eq(selections.draftId, id), role === 'TITULAR' ? undefined : sharedDocumentCondition()))
+      .where(and(eq(selections.accountId, accountId), eq(selections.draftId, id)))
       .orderBy(asc(documents.id)),
   ]);
   return {
     ...head, noticeDeadline: toBrasiliaIso(head.noticeDeadline), currentDeadline: toBrasiliaIso(head.currentDeadline),
-    requirements: role === 'TITULAR' ? head.requirements : head.requirements.filter(({ type }) => !isPrivateDocumentType(type)),
     items: lines, selectedDocuments: selectedDocuments.map(({ updatedAt, ...row }) => ({ ...row, version: updatedAt })),
   };
 }
 
-export function getProposalDraft(db: TendersDb, accountId: number, id: string, role: TenderRole = 'TITULAR') {
-  return db.transaction((tx) => readDraft(tx, accountId, id, role));
+export function getProposalDraft(db: TendersDb, accountId: number, id: string) {
+  return db.transaction((tx) => readDraft(tx, accountId, id));
 }
 
-export function createProposalAdaptation(db: TendersDb, accountId: number, id: string, revision: number, role: TenderRole) {
+export function createProposalAdaptation(db: TendersDb, accountId: number, id: string, revision: number) {
   return db.transaction(async (tx) => {
     const [source] = await tx.select({ originalId: drafts.originalId, revision: drafts.revision })
       .from(drafts).where(and(eq(drafts.accountId, accountId), eq(drafts.id, id))).for('update');
@@ -121,12 +119,12 @@ export function createProposalAdaptation(db: TendersDb, accountId: number, id: s
     if (source.originalId) throw new RequestInputError('Abra a proposta original para criar uma readequação.', 409);
     const [existing] = await tx.select({ id: drafts.id }).from(drafts)
       .where(and(eq(drafts.accountId, accountId), eq(drafts.originalId, id)));
-    if (existing) return readDraft(tx, accountId, existing.id, role);
+    if (existing) return readDraft(tx, accountId, existing.id);
     if (source.revision !== revision) {
       throw new RequestInputError('A proposta foi atualizada. Reabra a proposta original para criar a readequada.', 409);
     }
 
-    const original = await readDraft(tx, accountId, id, role);
+    const original = await readDraft(tx, accountId, id);
     const adaptationId = randomUUID();
     await tx.insert(drafts).values({
       accountId, id: adaptationId, originalId: id, title: original.title, noticeId: original.noticeId,
@@ -138,18 +136,17 @@ export function createProposalAdaptation(db: TendersDb, accountId: number, id: s
     if (original.selectedDocuments.length) {
       await tx.insert(selections).values(original.selectedDocuments.map(({ id: documentId }) => ({ accountId, draftId: adaptationId, documentId })));
     }
-    return readDraft(tx, accountId, adaptationId, role);
+    return readDraft(tx, accountId, adaptationId);
   });
 }
 
 async function replaceSelections(
-  db: TendersDb, accountId: number, draftId: string, role: TenderRole,
+  db: TendersDb, accountId: number, draftId: string,
   picks: NonNullable<ReturnType<typeof readProposalDraftInput>['selectedDocuments']>,
 ) {
   const existing = await db.select({ id: selections.documentId }).from(selections)
     .innerJoin(documents, and(eq(documents.id, selections.documentId), eq(documents.accountId, selections.accountId)))
-    .where(and(eq(selections.accountId, accountId), eq(selections.draftId, draftId),
-      role === 'TITULAR' ? undefined : sharedDocumentCondition()));
+    .where(and(eq(selections.accountId, accountId), eq(selections.draftId, draftId)));
   const saved = new Set(existing.map(({ id }) => id));
   const wanted = new Set(picks.map(({ id }) => id));
   const additions = picks.filter(({ id }) => !saved.has(id));
@@ -157,8 +154,7 @@ async function replaceSelections(
     const rows = await db.select({
       id: documents.id, updatedAt: documents.updatedAt, supersededAt: documents.supersededAt,
     }).from(documents)
-      .where(and(eq(documents.accountId, accountId), inArray(documents.id, additions.map(({ id }) => id)),
-        role === 'TITULAR' ? undefined : sharedDocumentCondition()))
+      .where(and(eq(documents.accountId, accountId), inArray(documents.id, additions.map(({ id }) => id))))
       .orderBy(asc(documents.id)).for('update');
     const byId = new Map(rows.map((row) => [row.id, row]));
     if (rows.length !== additions.length) throw new RequestInputError('Documento não encontrado.', 404);
@@ -175,12 +171,12 @@ async function replaceSelections(
 }
 
 export async function saveProposalDraft(
-  db: TendersDb, accountId: number, id: string, input: ReturnType<typeof readProposalDraftInput>, role: TenderRole = 'TITULAR',
+  db: TendersDb, accountId: number, id: string, input: ReturnType<typeof readProposalDraftInput>,
 ) {
   return db.transaction(async (tx) => {
     const filter = and(eq(drafts.accountId, accountId), eq(drafts.id, id));
     const [existing] = input.revision === 0 ? [] : await tx.select({
-      revision: drafts.revision, noticeId: drafts.noticeId, noticeDeadline: drafts.noticeDeadline, requirements: drafts.requirements,
+      revision: drafts.revision, noticeId: drafts.noticeId, noticeDeadline: drafts.noticeDeadline,
     }).from(drafts).where(filter).for('update');
     if (input.revision !== 0 && !existing) throw new RequestInputError('Proposta não encontrada.', 404);
     if (existing && existing.revision !== input.revision) {
@@ -208,11 +204,7 @@ export async function saveProposalDraft(
       }
       noticeDeadline = input.noticeDeadline;
     }
-    const requirements = input.requirements && role !== 'TITULAR' ? [
-      ...input.requirements.filter(({ type }) => !isPrivateDocumentType(type)),
-      ...(existing?.requirements ?? []).filter(({ type }) => isPrivateDocumentType(type)),
-    ] : input.requirements;
-    const changes = { title: input.title, referenceDate: input.referenceDate, noticeDeadline, requirements };
+    const changes = { title: input.title, referenceDate: input.referenceDate, noticeDeadline, requirements: input.requirements };
     const [draft] = input.revision === 0
       ? await tx.insert(drafts).values({ accountId, id, noticeId, ...changes }).onConflictDoNothing().returning(draftFields)
       : await tx.update(drafts).set({ ...changes, revision: sql`${drafts.revision} + 1`, updatedAt: sql`now()` })
@@ -224,8 +216,8 @@ export async function saveProposalDraft(
     if (input.items.length) {
       await tx.insert(items).values(input.items.map((line, position) => ({ ...line, accountId, draftId: id, position })));
     }
-    if (input.selectedDocuments !== undefined) await replaceSelections(tx, accountId, id, role, input.selectedDocuments);
-    const data = await readDraft(tx, accountId, id, role);
+    if (input.selectedDocuments !== undefined) await replaceSelections(tx, accountId, id, input.selectedDocuments);
+    const data = await readDraft(tx, accountId, id);
     return { ...data, items: input.items };
   });
 }

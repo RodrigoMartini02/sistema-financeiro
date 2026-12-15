@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@ui/components/button';
+import { IsoDateField } from '@ui/components/DateField';
 import { Dialog } from '@ui/components/dialog';
 import { Field, Input, PasswordInput, Select } from '@ui/components/form';
 import { useConfirm } from '@ui/context/ConfirmContext';
@@ -12,11 +13,12 @@ import { useDeleteVaultPerson, useVaultDocuments } from '../hooks/useVault';
 import { useVaultDocumentActions } from '../hooks/useVaultDocumentActions';
 import { fetchBilling } from '../services/billingService';
 import { tendersQueryKeys } from '../services/queryKeys';
-import { logout } from '../services/session';
+import { getUser, logout } from '../services/session';
 import { TendersApiError } from '../services/tendersApiError';
 import { createVaultDocument, saveDependent, updateVaultDocument } from '../services/vaultService';
 import type { DocumentTypeInfo, VaultPerson, VaultPersonDetails } from '../types';
 import { formatCents, priceNote, usersLabel } from '../utils/billing';
+import { formatIsoDate } from '../utils/dates';
 import { rememberLoggedUserName } from '../utils/loggedUser';
 import { MIN_PASSWORD_LENGTH } from '../utils/teamMembers';
 import {
@@ -37,6 +39,7 @@ export interface PersonFormTarget {
 interface PersonFormDialogProps {
   target: PersonFormTarget;
   accountId: number;
+  canManageTeam: boolean;
   roles: ReadonlyArray<{ id: string; name: string }>;
   documentTypes: readonly DocumentTypeInfo[];
   onClose: () => void;
@@ -55,13 +58,13 @@ const addressFields = [
 
 type DetailField = typeof civilFields[number] | typeof addressFields[number];
 type PendingAttachment = {
-  id: string; file: File; type: string; documentId?: number; description?: string; error?: string;
+  id: string; file: File; type: string; documentId?: number; description?: string; validUntil?: string; error?: string;
 };
 
 const sectionClass = 'grid min-w-0 gap-3 border-t border-slate-200 pt-3 dark:border-slate-700';
 const legendClass = 'pr-2 text-sm font-medium text-slate-800 dark:text-slate-100';
 
-export function PersonFormDialog({ target, accountId, roles, documentTypes, onClose, onWarning }: PersonFormDialogProps) {
+export function PersonFormDialog({ target, accountId, canManageTeam, roles, documentTypes, onClose, onWarning }: PersonFormDialogProps) {
   const client = useQueryClient();
   const confirm = useConfirm();
   const documents = useVaultDocuments();
@@ -73,8 +76,11 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
   const [personId, setPersonId] = useState(target.person?.id);
   const [userId, setUserId] = useState(target.user?.id ?? target.person?.userId ?? undefined);
   const hasAccess = access.data?.member.hasAccess ?? target.user?.hasAccess;
+  const isSelf = userId !== undefined && userId === getUser()?.id;
+  const canSetPassword = canManageTeam || isSelf;
+  const loginEmailReadOnly = userId !== undefined && (!canManageTeam || isSelf || target.user?.owner === true);
   const billing = useQuery({ queryKey: tendersQueryKeys.billing(accountId), queryFn: () => fetchBilling(accountId),
-    enabled: userId === undefined || hasAccess === false });
+    enabled: canManageTeam && (userId === undefined || hasAccess === false) });
   const subscription = billing.data?.subscription;
   const [values, setValues] = useState<PersonFormValues>(() => personFormFrom(target.person, formatCpf, target.user));
   const [details, setDetails] = useState<VaultPersonDetails>(() => Object.fromEntries(
@@ -90,7 +96,8 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
   const [uploaded, setUploaded] = useState<string[]>([]);
   const storageAvailable = documents.data?.storageAvailable === true;
   const { actions, error: documentError } = useVaultDocumentActions({ types: documentTypes, storageAvailable });
-  const loginRequired = (personId === undefined && userId === undefined) || userId !== undefined;
+  const initialPasswordRequired = canManageTeam && userId === undefined && personId === undefined;
+  const loginRequired = initialPasswordRequired || (canManageTeam && userId !== undefined);
   const personalTypes = documentTypes.filter((type) =>
     type.owner === 'PESSOA' && (!type.procuratorOnly || values.roles.includes('PROCURADOR')));
   const selectedType = personalTypes.find((type) => type.id === attachmentType);
@@ -123,7 +130,7 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
     const password = String(new FormData(form).get('password') ?? '');
     const found: typeof errors = validatePersonForm(values);
     if ((loginRequired || password) && !values.email.trim()) found.email = 'Informe o e-mail de login.';
-    if (userId === undefined && personId === undefined && !password) found.password = 'Informe a senha inicial.';
+    if (initialPasswordRequired && !password) found.password = 'Informe a senha inicial.';
     else if (password && password.length < MIN_PASSWORD_LENGTH) found.password = `Use pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`;
     setErrors(found);
     if (Object.keys(found).length) return;
@@ -148,7 +155,8 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
           const file = { name: attachment.file.name, data: await readFileAsDataUrl(attachment.file) };
           if (attachment.documentId !== undefined) await updateVaultDocument(attachment.documentId, { file });
           else await createVaultDocument({
-            type: attachment.type, description: attachment.description, personId: saved.id, uploadId: attachment.id, file,
+            type: attachment.type, description: attachment.description, validUntil: attachment.validUntil || undefined,
+            personId: saved.id, uploadId: attachment.id, file,
           });
           setPending((current) => current.filter(({ id }) => id !== attachment.id));
           setUploaded((current) => [...current, attachment.file.name]);
@@ -162,7 +170,7 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
       void client.invalidateQueries({ queryKey: tendersQueryKeys.vault });
       void client.invalidateQueries({ queryKey: tendersQueryKeys.sanctions });
       if (result.ownerName) void client.invalidateQueries({ queryKey: tendersQueryKeys.ownerProfile });
-      else if (saved.userId != null) void client.invalidateQueries({ queryKey: tendersQueryKeys.team });
+      if (saved.userId != null) void client.invalidateQueries({ queryKey: tendersQueryKeys.team });
       if (result.accessCreated) {
         void client.invalidateQueries({ queryKey: tendersQueryKeys.billingAll });
         void client.invalidateQueries({ queryKey: tendersQueryKeys.access });
@@ -210,7 +218,7 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
       <div className="scrollbar-thin min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-[var(--dialog-px)] py-4">
         <fieldset className="grid min-w-0 gap-3" disabled={saving}>
           <legend className={legendClass}>Dados pessoais</legend>
-          {userId !== undefined && target.user?.hasAccess !== undefined && <PhotoControl name={values.name}
+          {canManageTeam && userId !== undefined && target.user?.hasAccess !== undefined && <PhotoControl name={values.name}
             photoUrl={photo.data ? photo.data.member.photoUrl : target.user.photoUrl ?? null}
             onUpload={(image) => photo.mutate({ userId, image })}
             onRemove={() => photo.mutate({ userId, image: null })}
@@ -234,17 +242,19 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
         </fieldset>
 
         <fieldset className={sectionClass} disabled={saving}>
-          <legend className={legendClass}>Dados de login</legend>
+          <legend className={legendClass}>{!canManageTeam && userId === undefined ? 'Contato' : 'Dados de login'}</legend>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="E-mail de login" required={loginRequired && !target.user?.owner} error={errors.email}>
-              <Input aria-label="E-mail de login" type="email" maxLength={MAX_PERSON_EMAIL_LENGTH} value={values.email}
-                readOnly={target.user?.owner} onChange={(event) => setField('email', event.target.value)} />
+            <Field label={!canManageTeam && userId === undefined ? 'E-mail' : 'E-mail de login'}
+              required={loginRequired && !loginEmailReadOnly} error={errors.email}>
+              <Input aria-label={!canManageTeam && userId === undefined ? 'E-mail' : 'E-mail de login'}
+                type="email" maxLength={MAX_PERSON_EMAIL_LENGTH} value={values.email}
+                readOnly={loginEmailReadOnly} onChange={(event) => setField('email', event.target.value)} />
             </Field>
-            <Field label={userId === undefined ? 'Senha inicial' : 'Nova senha'} error={errors.password}
-              required={userId === undefined && personId === undefined}>
+            {canSetPassword && <Field label={userId === undefined ? 'Senha inicial' : 'Nova senha'} error={errors.password}
+              required={initialPasswordRequired}>
               <PasswordInput aria-label={userId === undefined ? 'Senha inicial' : 'Nova senha'}
                 name="password" autoComplete="new-password" />
-            </Field>
+            </Field>}
           </div>
           {(userId === undefined || hasAccess === false) && billing.data && subscription?.accessType === 'assinatura' &&
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -303,7 +313,12 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
           {documents.data && !storageAvailable && <p className="text-sm text-slate-500">Anexos indisponíveis no momento.</p>}
           {savedDocuments.map((document) => (
             <div key={document.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-2 dark:border-slate-700">
-              <span className="min-w-0 break-all text-sm">{document.fileName}</span>
+              <div className="min-w-0 break-all text-sm">
+                <p>{document.fileName}</p>
+                {document.validUntil && <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Validade {formatIsoDate(document.validUntil)}
+                </p>}
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Button type="button" variant="secondary" size="sm" disabled={!storageAvailable || actions.openingId === document.id}
                   onClick={() => actions.onOpen(document)}>Abrir</Button>
@@ -326,7 +341,7 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
           {uploaded.length > 0 && <p role="status" className="break-words text-sm text-slate-600 dark:text-slate-300">
             Arquivos enviados nesta edição · {uploaded.join(', ')}
           </p>}
-          {pending.map(({ id, file, type, documentId, error }) => <div key={id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-sm">
+          {pending.map(({ id, file, type, documentId, validUntil, error }) => <div key={id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-sm">
             <div className="min-w-0 break-words">
               <p>{file.name}</p>
               <p className={error ? 'text-red-600 dark:text-red-400' : 'text-slate-500'}>
@@ -335,6 +350,10 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
                   : 'Substituição pendente')}
               </p>
             </div>
+            {documentId === undefined && <Field label="Validade">
+              <IsoDateField label={'Validade de ' + file.name} value={validUntil ?? ''}
+                onChange={(validUntil) => setPending((current) => current.map((item) => item.id === id ? { ...item, validUntil } : item))} />
+            </Field>}
             <Button type="button" variant="ghost" size="sm"
               onClick={() => setPending((current) => current.filter((item) => item.id !== id))}>Remover</Button>
           </div>)}
@@ -348,7 +367,7 @@ export function PersonFormDialog({ target, accountId, roles, documentTypes, onCl
         <div className="flex flex-wrap justify-end gap-2">
           {personId !== undefined && <Button type="button" variant="ghost" className="mr-auto" disabled={busy}
             onClick={() => void deleteSheet()}>Excluir ficha</Button>}
-          {userId !== undefined && hasAccess !== undefined && <Button type="button" variant="secondary" disabled={busy}
+          {canManageTeam && userId !== undefined && hasAccess !== undefined && <Button type="button" variant="secondary" disabled={busy}
             onClick={() => access.mutate({ userId, hasAccess: !hasAccess }, { onSuccess: (change) => onWarning(change.warning) })}>
             {hasAccess ? 'Suspender login' : 'Reativar login'}
           </Button>}

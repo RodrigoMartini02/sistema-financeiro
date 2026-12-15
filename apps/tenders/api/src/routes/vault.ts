@@ -1,7 +1,7 @@
 import { Router, type Request, type RequestHandler } from 'express';
 import { eq } from 'drizzle-orm';
 import { accounts } from '../db/identity';
-import { requireTenderTitular, tenderAccessOf } from '../middleware/tenderAccess';
+import { tenderAccessOf } from '../middleware/tenderAccess';
 import { userRateLimiter } from '../middleware/userRateLimiter';
 import { validate } from '../middleware/validation';
 import { signTendersToken, type TendersAuthConfig } from '../services/authTokens';
@@ -19,11 +19,7 @@ import { tenderRoute } from './handler';
 import { isRecentProfileLogin, limitProfilePasswordChanges } from './profile';
 import { idParam } from './validators';
 
-// Documentação › Cofre (plano .plans/licitacoes-5-cofre-de-documentos.md): as pessoas ligadas à empresa e os documentos de
-// habilitação. A conta e o papel vêm sempre da trava do módulo, nunca do pedido. Os documentos da empresa são de todos com
-// acesso ao módulo; as pessoas e os documentos delas são dado pessoal de terceiros e só o titular os vê e altera (o
-// colaborador não os vê na lista e recebe 404 se pedir um). O arquivo chega no corpo como data URL e mora no R2: sem R2
-// configurado, o envio e a abertura respondem 503 e o resto segue.
+// As fichas e os arquivos ficam disponíveis aos membros autorizados da conta resolvida pela trava do módulo.
 
 /** Envios de arquivo por usuário: 30 a cada 10 minutos (em memória, vale por instância do servidor). */
 export const DOCUMENT_UPLOAD_RATE_LIMIT = { max: 30, windowMs: 10 * 60 * 1000 };
@@ -49,7 +45,7 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
     return { accountId: access.account.id, userId: access.userId, role: access.role };
   };
 
-  // GET /api/tenders/vault/documents → { items, limit, storageAvailable }; o colaborador só recebe os da empresa.
+  // GET /api/tenders/vault/documents → { items, limit, storageAvailable }.
   router.get(
     '/documents',
     tenderRoute('Tender vault documents list failed:', 'Não foi possível carregar os documentos agora.', async (req, res) => {
@@ -61,7 +57,9 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
       ]);
       const visible = new Set(documents.items.map(({ id }) => id));
       const technicalEvidence = evidence.filter(({ certificateId, contractId }) => visible.has(certificateId) && visible.has(contractId));
-      res.json({ success: true, data: { ...documents, technicalEvidence, companyCnpj: account?.document ?? null } });
+      res.set('Cache-Control', 'private, no-store').json({
+        success: true, data: { ...documents, technicalEvidence, companyCnpj: account?.document ?? null },
+      });
     }),
   );
 
@@ -122,7 +120,8 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
     '/documents/:id/link',
     [idParam('id'), validate],
     tenderRoute('Tender vault document link failed:', 'Não foi possível abrir o documento agora.', async (req, res) => {
-      res.json({ success: true, data: await documentLink(vaultDeps(), actorOf(req), Number(req.params['id'])) });
+      const data = await documentLink(vaultDeps(), actorOf(req), Number(req.params['id']));
+      res.set('Cache-Control', 'private, no-store').json({ success: true, data });
     }),
   );
 
@@ -137,9 +136,7 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
     }),
   );
 
-  // As pessoas: só o titular (403 para o colaborador).
   const people = Router();
-  people.use(requireTenderTitular);
 
   people.post(
     '/dependent',
@@ -172,7 +169,8 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
   people.get(
     '/',
     tenderRoute('Tender vault people list failed:', 'Não foi possível carregar as pessoas agora.', async (req, res) => {
-      res.json({ success: true, data: await listPeople(deps.db, actorOf(req).accountId) });
+      const data = await listPeople(deps.db, actorOf(req).accountId);
+      res.set('Cache-Control', 'private, no-store').json({ success: true, data });
     }),
   );
 

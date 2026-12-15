@@ -147,6 +147,7 @@ export function TendersShell({ access }: { access?: TenderAccess }) {
               activeItem={settings.activeItem}
               accountId={access.account.id}
               canManageCompany={access.permissions.manageCompany}
+              canManageTeam={access.permissions.manageTeam}
               onSelect={settings.select}
               onClose={settings.close}
             />

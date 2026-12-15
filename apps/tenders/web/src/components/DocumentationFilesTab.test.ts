@@ -18,7 +18,7 @@ const declaracao: VaultDocument = {
   ...atestado, id: 2, type: 'DECLARACAO_CONJUNTA', fileName: 'declaracao.pdf', validUntil: '2026-12-28',
 };
 
-function render(declarations: boolean, items = [atestado, declaracao], isTitular = true) {
+function render(declarations: boolean, items = [atestado, declaracao]) {
   const client = new QueryClient();
   const previousReact = Object.getOwnPropertyDescriptor(globalThis, 'React');
   Object.defineProperty(globalThis, 'React', { configurable: true, value: React });
@@ -27,7 +27,7 @@ function render(declarations: boolean, items = [atestado, declaracao], isTitular
   client.setQueryData(tendersQueryKeys.vaultDocuments, { items, storageAvailable: true });
   try {
     return renderToStaticMarkup(createElement(QueryClientProvider, { client },
-      createElement(ConfirmProvider, { children: createElement(DocumentationFilesTab, { declarations, isTitular }) })));
+      createElement(ConfirmProvider, { children: createElement(DocumentationFilesTab, { declarations }) })));
   } finally {
     if (previousReact) Object.defineProperty(globalThis, 'React', previousReact);
     else Reflect.deleteProperty(globalThis, 'React');
@@ -57,11 +57,12 @@ test('declarações mostram situação e prazo na grade, sem filtros por situaç
 });
 
 test('conta sem arquivos já pode anexar os tipos do catálogo pela grade de cada aba', () => {
-  const documents = render(false, [], false);
+  const documents = render(false, []);
   assert.match(documents, /aria-label="Anexar Cartão do CNPJ"/);
   assert.match(documents, /aria-label="Anexar Atestado de capacidade técnica"/);
   assert.match(documents, /Sem arquivo/);
-  assert.doesNotMatch(documents, /CPF do Sócio|Declaração Conjunta|CPF do Procurador/);
+  assert.match(documents, /CPF do Sócio/i);
+  assert.doesNotMatch(documents, /Declaração Conjunta|CPF do Procurador/);
 
   const declarations = render(true, []);
   assert.match(declarations, /aria-label="Anexar Declaração Conjunta"/);

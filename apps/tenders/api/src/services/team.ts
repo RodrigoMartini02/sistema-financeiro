@@ -32,6 +32,7 @@ export interface TeamMemberView {
   hasAccess: boolean;
   grantedAt: string | null;
   photoUrl: string | null;
+  isOwner?: true;
 }
 
 /** O colaborador como o serviço lê do banco: com a chave da foto no R2, que não sai da API. */
@@ -77,6 +78,21 @@ function toMemberRecord({ grantedAt, ...row }: Awaited<ReturnType<typeof teamQue
 export async function listTeam(db: TendersDb, accountId: number): Promise<TeamMemberRecord[]> {
   const rows = await teamQuery(db, accountId);
   return rows.map(toMemberRecord);
+}
+
+export async function listCompanyUsers(db: TendersDb, accountId: number): Promise<TeamMemberRecord[]> {
+  const [owners, members] = await Promise.all([
+    db.select({
+      userId: users.id, name: users.name, lastName: users.lastName, email: users.email,
+      document: users.document, phone: users.phone, photoKey: users.photoKey,
+    }).from(accounts).innerJoin(users, eq(users.id, accounts.userId)).where(eq(accounts.id, accountId)).limit(1),
+    listTeam(db, accountId),
+  ]);
+  const owner = owners[0];
+  if (!owner) throw new RequestInputError('Conta não encontrada', 404);
+  return [{
+    ...owner, isOwner: true, hasAccess: true, grantedAt: null, sector: null, jobTitle: null, admissionDate: null,
+  }, ...members.filter(({ userId }) => userId !== owner.userId)];
 }
 
 export async function readTeamMember(db: TendersDb, accountId: number, memberUserId: number): Promise<TeamMemberRecord> {

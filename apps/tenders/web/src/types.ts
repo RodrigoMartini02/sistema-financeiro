@@ -769,6 +769,7 @@ export interface CollectionStatus {
 
 export interface TeamMember {
   userId: number;
+  isOwner?: true;
   name: string;
   lastName: string | null;
   email: string;

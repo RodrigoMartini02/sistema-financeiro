@@ -7,6 +7,7 @@ import { syncRecurringAmount } from '../services/recurringAmount';
 import {
   assertTeamMember,
   createTeamMember,
+  listCompanyUsers,
   listTeam,
   readTeamMember,
   setTeamMemberAccess,
@@ -26,11 +27,16 @@ import { idParam } from './validators';
 
 export function teamRoutes(deps: TendersApiDeps): Router {
   const router = Router();
-  router.use(requireTenderTitular);
-
   /** A foto vira um link assinado de vida curta; a chave do R2 não sai da API. */
   const toView = async (record: TeamMemberRecord): Promise<TeamMemberView> =>
     toTeamMemberView(record, await photoLink(deps.userFiles, record.photoKey));
+
+  router.get('/directory', tenderRoute('Tender company users list failed:', 'Não foi possível carregar os usuários da empresa.', async (req, res) => {
+    const records = await listCompanyUsers(deps.db, tenderAccessOf(req).account.id);
+    res.set('Cache-Control', 'private, no-store').json({ success: true, data: await Promise.all(records.map(toView)) });
+  }));
+
+  router.use(requireTenderTitular);
 
   router.get(
     '/',

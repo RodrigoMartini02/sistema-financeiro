@@ -34,15 +34,15 @@ describe('rascunhos de propostas (banco local)', { skip: databaseTestsSkipReason
       unitPrice: '10.00', discount: null, total: null, basis: 'price' as const };
     const first = readProposalDraftInput({ title: 'Original', revision: 0, items: [line] });
     await saveProposalDraft(db, accountId, id, first);
-    await assert.rejects(createProposalAdaptation(db, other.accountId, id, 1, 'TITULAR'), { status: 404 });
-    await assert.rejects(createProposalAdaptation(db, accountId, id, 2, 'TITULAR'), { status: 409 });
-    const adaptation = await createProposalAdaptation(db, accountId, id, 1, 'TITULAR');
+    await assert.rejects(createProposalAdaptation(db, other.accountId, id, 1), { status: 404 });
+    await assert.rejects(createProposalAdaptation(db, accountId, id, 2), { status: 409 });
+    const adaptation = await createProposalAdaptation(db, accountId, id, 1);
     assert.equal(adaptation.originalId, id);
     assert.equal(adaptation.items[0]?.description, 'Item original');
-    assert.equal((await createProposalAdaptation(db, accountId, id, 1, 'TITULAR')).id, adaptation.id);
+    assert.equal((await createProposalAdaptation(db, accountId, id, 1)).id, adaptation.id);
     assert.deepEqual((await listProposalDrafts(db, accountId)).map(({ id, adaptationId }) => ({ id, adaptationId })),
       [{ id, adaptationId: adaptation.id }]);
-    await assert.rejects(createProposalAdaptation(db, accountId, adaptation.id, 1, 'TITULAR'), { status: 409 });
+    await assert.rejects(createProposalAdaptation(db, accountId, adaptation.id, 1), { status: 409 });
     await saveProposalDraft(db, accountId, adaptation.id, readProposalDraftInput({
       title: 'Readequada', revision: 1, items: [{ ...line, description: 'Item readequado', unitPrice: '9.00' }],
     }));

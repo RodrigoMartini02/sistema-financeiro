@@ -48,8 +48,7 @@ function SanctionsContent({ overview }: { overview: SanctionOverview }) {
   // Mensagem da última tentativa de consulta por empresa ou pessoa.
   const [notes, setNotes] = useState<Record<string, string | null>>({});
 
-  const { company } = overview;
-  const people = permissions.manageVaultPeople ? overview.people : null;
+  const { company, people } = overview;
   const busy = check.isPending || checkAll.running;
   const pendingTarget = check.isPending ? check.variables : undefined;
   const pending = subjectsToCheck(overview, new Date());
@@ -130,7 +129,7 @@ function SanctionsContent({ overview }: { overview: SanctionOverview }) {
       />
 
       {people === null ? (
-        <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">Só o titular da conta consulta as pessoas do cofre.</p>
+        <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">A consulta de sanções de pessoas é feita pelo titular da conta.</p>
       ) : (
         <div className="mt-6">
           <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Consultas por pessoa</h2>

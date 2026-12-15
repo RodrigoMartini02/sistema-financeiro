@@ -34,11 +34,12 @@ interface SettingsModalProps {
   /** Conta em uso: a assinatura e os usuários são dela. */
   accountId: number;
   canManageCompany: boolean;
+  canManageTeam: boolean;
   onSelect: (item: SettingsItemId) => void;
   onClose: () => void;
 }
 
-export function SettingsModal({ open, items, activeItem, accountId, canManageCompany, onSelect, onClose }: SettingsModalProps) {
+export function SettingsModal({ open, items, activeItem, accountId, canManageCompany, canManageTeam, onSelect, onClose }: SettingsModalProps) {
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
   const current = items.find((item) => item.id === activeItem) ?? items[0];
   const groups = groupSettingsItems(items);
@@ -97,7 +98,7 @@ export function SettingsModal({ open, items, activeItem, accountId, canManageCom
         <div ref={setScrollElement} className={`min-h-0 min-w-0 flex-1 ${companyTab !== null || current?.id === 'contas'
           ? 'flex flex-col overflow-hidden' : 'scrollbar-thin overflow-y-auto'}`}>
           {companyTab !== null && <CompanyWorkspace key={accountId} active={companyTab} items={items} accountId={accountId}
-            canManageCompany={canManageCompany} onChange={onSelect} />}
+            canManageCompany={canManageCompany} canManageTeam={canManageTeam} onChange={onSelect} />}
           {current?.id === 'assinatura' && <BillingPanel accountId={accountId} />}
           {current?.id === 'coleta' && <CollectionPanel scrollElement={scrollElement} />}
           {current?.id === 'contas' && <AdminAccountsScreen />}

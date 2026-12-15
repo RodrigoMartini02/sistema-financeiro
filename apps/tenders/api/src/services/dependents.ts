@@ -1,4 +1,6 @@
+import { eq } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
+import { accounts } from '../db/identity';
 import { isCompanyPartnerRole } from '../domains';
 import type { TendersUser } from '../middleware/authenticate';
 import { isUniqueViolation } from '../utils/dbErrors';
@@ -47,18 +49,26 @@ export async function saveDependent(
         throw new RequestInputError('A ficha já está vinculada a outro usuário.', 409);
       }
       const userId = current?.userId ?? targetUserId;
-      const owner = userId === session.id ? await readProfile(tx, session.id) : null;
-      const member = userId !== undefined && !owner ? await readTeamMember(tx, accountId, userId) : null;
-      if (!current && userId === undefined && !newPassword) {
+      const [account] = await tx.select({ ownerId: accounts.userId }).from(accounts).where(eq(accounts.id, accountId)).limit(1);
+      if (!account) throw new RequestInputError('Conta não encontrada', 404);
+      const canManageTeam = account.ownerId === session.id;
+      const isSelf = userId === session.id;
+      const isOwner = userId === account.ownerId;
+      if (newPassword && !canManageTeam && !isSelf) {
+        throw new RequestInputError('Só o titular pode definir a senha de outro usuário.', 403);
+      }
+      const profile = userId !== undefined && (isSelf || isOwner) ? await readProfile(tx, userId) : null;
+      const member = userId !== undefined && !profile ? await readTeamMember(tx, accountId, userId) : null;
+      if (canManageTeam && !current && userId === undefined && !newPassword) {
         throw new RequestInputError('Informe a senha inicial do dependente.');
       }
-      if (!owner && (member || newPassword) && !person.email) {
+      if (!profile && ((member && canManageTeam) || newPassword) && !person.email) {
         throw new RequestInputError('Informe o e-mail de login do dependente.');
       }
 
       const changes = {
         ...person,
-        email: owner?.email ?? person.email,
+        email: profile?.email ?? (member && !canManageTeam ? member.email : person.email),
         roles: [
           ...person.roles.filter((role) => !isCompanyPartnerRole(role)),
           ...((current?.roles ?? []).filter(isCompanyPartnerRole)),
@@ -70,23 +80,25 @@ export async function saveDependent(
         ? await updatePerson(tx, accountId, current.id, changes)
         : await createPerson(tx, { accountId, userId: session.id }, { ...changes, jobTitle: null });
 
-      if (owner) {
-        const updates = identityChanges(person, owner, current);
+      if (profile) {
+        const updates = identityChanges(person, profile, current);
         if (!newPassword) {
-          const profile = await updateProfile(tx, session.id, updates);
-          return { person: sheet, accessCreated: false, profile };
+          const changed = await updateProfile(tx, profile.userId, updates);
+          return { person: sheet, accessCreated: false, profile: isSelf ? changed : undefined };
         }
         if (!recentlyAuthenticated) throw new DependentPasswordReauthenticationRequired();
-        const { profile, user } = await updateProfileWithPassword(tx, session, updates, newPassword);
-        return { person: sheet, accessCreated: false, profile, tokenUser: user };
+        const { profile: changed, user } = await updateProfileWithPassword(tx, session, updates, newPassword);
+        return { person: sheet, accessCreated: false, profile: changed, tokenUser: user };
       }
 
       if (member) {
         await updateTeamMember(tx, accountId, member.userId, {
           ...identityChanges(person, member, current),
-          email: person.email ?? undefined,
-          ...(member.document ? {} : { document: person.cpf }),
-          newPassword,
+          ...(canManageTeam ? {
+            email: person.email ?? undefined,
+            ...(member.document ? {} : { document: person.cpf }),
+            newPassword,
+          } : {}),
         });
         return { person: sheet, accessCreated: false };
       }

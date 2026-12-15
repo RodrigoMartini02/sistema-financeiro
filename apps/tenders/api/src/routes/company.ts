@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireTenderTitular, tenderAccessOf } from '../middleware/tenderAccess';
+import { tenderAccessOf } from '../middleware/tenderAccess';
 import { userRateLimiter } from '../middleware/userRateLimiter';
 import { readCompanyUpdateInput } from '../services/companyInput';
 import { changeCompanyLogo, readCompanyLogo } from '../services/companyLogo';
@@ -9,7 +9,7 @@ import {
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 
-// Os membros autorizados consultam o perfil e o logo da própria conta. Alterações exigem o titular.
+// Os membros autorizados gerenciam o perfil e a logo da própria conta.
 
 /** Consultas ao CNPJ por usuário: 5 a cada 10 minutos (em memória, vale por instância do servidor). */
 export const COMPANY_LOOKUP_RATE_LIMIT = { max: 5, windowMs: 10 * 60 * 1000 };
@@ -30,7 +30,6 @@ export function companyRoutes(deps: TendersApiDeps, previewSecret: string): Rout
     }),
   );
 
-  router.use(requireTenderTitular);
   const lookupLimiter = userRateLimiter({
     ...COMPANY_LOOKUP_RATE_LIMIT,
     message: 'Muitas consultas seguidas. Espere alguns minutos e tente de novo.',

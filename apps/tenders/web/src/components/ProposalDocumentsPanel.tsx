@@ -12,7 +12,6 @@ import { documentTypeName } from '../utils/vault';
 import { LoadingBlock, LoadError } from './LoadStates';
 
 interface Props {
-  isTitular: boolean;
   disabled: boolean;
   referenceDate: string;
   noticeDeadline: string | null;
@@ -26,7 +25,7 @@ interface Props {
 }
 
 export function ProposalDocumentsPanel({
-  isTitular, disabled, referenceDate, noticeDeadline, currentDeadline, requirements, selected,
+  disabled, referenceDate, noticeDeadline, currentDeadline, requirements, selected,
   onReferenceDate, onConfirmDeadline, onRequirements, onSelection,
 }: Props) {
   const documents = useVaultDocuments();
@@ -35,8 +34,6 @@ export function ProposalDocumentsPanel({
   const idPrefix = useId();
   const [newType, setNewType] = useState('');
   const types = lists.data?.documentTypes;
-  const allowedTypes = (types ?? []).filter(({ owner, holderOnly }) => isTitular || (owner === 'EMPRESA' && !holderOnly));
-  const visibleRequirements = isTitular ? requirements : requirements.filter((item) => allowedTypes.some(({ id }) => id === item.type));
   const available = (documents.data?.items ?? []).filter((item) => item.current && !item.supersededAt && item.version);
   const recordsById = new Map(documents.data?.items.map((item) => [item.id, item]));
   const selectedIds = new Set(selected.map(({ id }) => id));
@@ -58,7 +55,7 @@ export function ProposalDocumentsPanel({
       </div>
       {currentDeadline && <p className="text-xs text-slate-600 dark:text-slate-400">Encerramento das propostas {formatIsoDateTime(currentDeadline)}</p>}
       <div className="grid gap-2">
-        {visibleRequirements.map((requirement, index) => {
+        {requirements.map((requirement, index) => {
           const issue = proposalRequirementIssue(requirement, selected, referenceDate);
           const label = documentTypeName(types, requirement.type);
           return <div key={requirement.type} className="flex flex-wrap items-end gap-2 border-b border-slate-100 pb-2 text-sm dark:border-slate-700">
@@ -85,7 +82,7 @@ export function ProposalDocumentsPanel({
           <Field label="Tipo exigido" htmlFor={idPrefix + '-type'}>
             <Select id={idPrefix + '-type'} value={newType} onChange={(event) => setNewType(event.target.value)}>
               <option value="">Selecione um tipo</option>
-              {allowedTypes.filter(({ id, legacy }) => !legacy && !requirements.some((item) => item.type === id)).map(({ id, name }) =>
+              {(types ?? []).filter(({ id, legacy }) => !legacy && !requirements.some((item) => item.type === id)).map(({ id, name }) =>
                 <option key={id} value={id}>{name}</option>)}
             </Select>
           </Field>

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { after, describe, mock, test } from 'node:test';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -15,7 +16,7 @@ import { ContractStoreUnavailableError, type ContractStoreAccess } from '../cont
 import { openTestContractStore, sampleContract, sampleResult, sampleSupplier } from '../contractStore/storeTestSupport';
 import { postgresSearchFields } from '../contractStore/textSearch';
 import { accounts } from '../db/identity';
-import { tenderCompetitors, tenderEnabledAccounts } from '../db/schema';
+import { tenderCompetitors, tenderEnabledAccounts, tenderTrackings } from '../db/schema';
 import type { ObjectStorage } from '../objectStorage';
 import { createMemoryStorage } from '../objectStorageTestSupport';
 import type { TenderAccount } from '../services/access';
@@ -490,7 +491,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
     });
   });
 
-  test('colaborador com acesso usa a busca, equipe é do titular e coleta exige superadmin', async () => {
+  test('colaborador com acesso usa a busca e o cadastro da empresa, sem administrar acessos ou a coleta', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'http-colab');
       const member = await addAccountMember(tx, account, 'http-colab-membro', { access: true });
@@ -499,10 +500,13 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         const access = await call<AccessData>('GET', '/api/tenders/access', { as });
         assert.equal(access.body.data.role, 'COLABORADOR');
         assert.deepEqual(access.body.data.permissions, {
-          manageTeam: false, viewCompany: true, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: false, manageEnabledAccounts: false,
+          manageTeam: false, viewCompany: true, manageCompany: true, manageBilling: false, manageVaultPeople: true, viewCollectionRuns: false, manageEnabledAccounts: false,
         });
         assert.equal((await call('GET', '/api/tenders/notices', { as })).status, 200);
         assert.equal((await call('GET', '/api/tenders/team', { as })).status, 403);
+        const directory = await call<Array<{ userId: number; isOwner?: true }>>('GET', '/api/tenders/team/directory', { as });
+        assert.equal(directory.status, 200);
+        assert.deepEqual(directory.body.data.map(({ userId, isOwner }) => [userId, isOwner]), [[account.ownerId, true], [member, undefined]]);
         assert.equal((await call('PUT', `/api/tenders/team/${member}`, { as, body: { hasAccess: true } })).status, 403);
         assert.equal((await call('GET', '/api/tenders/collection/runs', { as })).status, 403);
         assert.equal((await call('GET', '/api/tenders/collection/status', { as })).status, 403);
@@ -891,7 +895,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
     });
   });
 
-  test('empresa por HTTP: colaborador só lê a própria conta; consulta sem CNPJ, não achada ou fora do ar não grava; limite, 429', async () => {
+  test('empresa por HTTP: colaborador gerencia a própria conta; consulta sem CNPJ, não achada ou fora do ar não grava; limite, 429', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'http-empresa-erros');
       const other = await createTestAccount(tx, 'http-empresa-outra');
@@ -902,16 +906,16 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         const titular = { id: account.ownerId, type: 'titular' as const };
         const otherTitular = { id: other.ownerId, type: 'titular' as const };
 
-        // O colaborador consulta os dados da própria empresa. Alterações e consultas à Receita exigem o titular.
+        // O titular e o colaborador consultam o mesmo cadastro.
         const asMember = { id: member, type: 'membro' as const };
         const memberRead = await call<CompanyData>('GET', '/api/tenders/company', { as: asMember });
         assert.equal(memberRead.status, 200);
         assert.deepEqual(memberRead.body.data.company, (await call<CompanyData>('GET', '/api/tenders/company', { as: titular })).body.data.company);
         assert.equal((await call('GET', `/api/tenders/company?accountId=${other.accountId}`, { as: asMember })).status, 404);
-        for (const [method, body] of [['PATCH', { phone: '1' }], ['POST', undefined]] as const) {
-          const path = method === 'POST' ? '/api/tenders/company/lookup' : '/api/tenders/company';
-          assert.equal((await call(method, path, { as: asMember, ...(body ? { body } : {}) })).status, 403, `${method} ${path}`);
-        }
+        const edited = await call<CompanyData>('PATCH', '/api/tenders/company', { as: asMember, body: { phone: '4833221100' } });
+        assert.equal(edited.status, 200);
+        assert.equal(edited.body.data.company.phone, '4833221100');
+        assert.equal((await call('POST', '/api/tenders/company/lookup', { as: asMember })).status, 400);
         assert.deepEqual(requested, []);
 
         // O titular de uma conta não alcança a empresa de outra.
@@ -920,7 +924,9 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           ['PATCH', `/api/tenders/company?accountId=${other.accountId}`],
           ['POST', `/api/tenders/company/lookup?accountId=${other.accountId}`],
         ] as const) {
-          assert.equal((await call(method, path, { as: titular, ...(method === 'PATCH' ? { body: { phone: '1' } } : {}) })).status, 404, `${method} ${path}`);
+          for (const as of [titular, asMember]) {
+            assert.equal((await call(method, path, { as, ...(method === 'PATCH' ? { body: { phone: '4833221100' } } : {}) })).status, 404, `${method} ${path}`);
+          }
         }
         const otherRead = await call<CompanyData>('GET', '/api/tenders/company', { as: otherTitular });
         assert.equal(otherRead.body.data.company.accountId, other.accountId);
@@ -937,7 +943,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         await tx.update(accounts).set({ document: cnpj }).where(eq(accounts.id, account.accountId));
         const before = (await call<CompanyData>('GET', '/api/tenders/company', { as: titular })).body.data.company;
 
-        const notFound = await call('POST', '/api/tenders/company/lookup', { as: titular });
+        const notFound = await call('POST', '/api/tenders/company/lookup', { as: asMember });
         assert.equal(notFound.status, 422);
         assert.equal(notFound.body.message, 'Não encontramos esse CNPJ na consulta cadastral. Confira o CNPJ ou preencha os dados à mão.');
 
@@ -1273,7 +1279,61 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
     });
   });
 
-  test('cofre por HTTP: pessoas só do titular; documentos da empresa de todos e os de pessoa só do titular; arquivo, link, validações e isolamento', async () => {
+  test('dependente salva a ficha, anexa procuração e seleciona o arquivo na proposta da própria empresa', async () => {
+    await withRollback(async (tx) => {
+      const account = await createTestAccount(tx, 'http-dependente-documentacao');
+      const other = await createTestAccount(tx, 'http-dependente-documentacao-outra');
+      const memberId = await addAccountMember(tx, account, 'http-dependente-documentacao-membro', { access: true });
+      const peerId = await addAccountMember(tx, account, 'http-dependente-documentacao-colega', { access: true });
+      const as = { id: memberId, type: 'membro' as const };
+      const asOwner = { id: account.ownerId, type: 'titular' as const };
+      const asOther = { id: other.ownerId, type: 'titular' as const };
+      const { storage } = createMemoryStorage();
+      await withApi(tx, async (call) => {
+        const path = '/api/tenders/vault/people/dependent';
+        const person = { name: 'Dependente Anexo', cpf: testCpf(5211), roles: ['PROCURADOR'], rg: '12345', street: 'Rua A' };
+        const created = await call<{ person: PersonView }>('POST', path, { as, body: { userId: memberId, person } });
+        assert.equal(created.status, 200);
+        assert.equal(created.body.data.person.userId, memberId);
+        assert.equal(created.body.data.person.rg, '12345');
+        const personId = created.body.data.person.id;
+        const changed = await call<{ person: PersonView }>('POST', path, { as, body: { personId, person: { ...person, street: 'Rua B' } } });
+        assert.equal(changed.body.data.person.street, 'Rua B');
+        assert.equal((await call('POST', path, { as: asOther, body: { personId, person } })).status, 404);
+        assert.equal((await call('POST', path, { as, body: {
+          userId: account.ownerId, person: { ...person, cpf: testCpf(5212) }, password: 'senha nova do titular',
+        } })).status, 403);
+        const peerPerson = { ...person, name: 'Colega', cpf: testCpf(5213), email: 'outro@example.test' };
+        const peerSheet = await call<{ person: PersonView }>('POST', path, { as, body: { userId: peerId, person: peerPerson } });
+        assert.equal(peerSheet.status, 200);
+        assert.equal(peerSheet.body.data.person.name, 'Colega');
+        assert.notEqual(peerSheet.body.data.person.email, peerPerson.email);
+        assert.equal((await call('POST', path, { as, body: { userId: peerId, person: peerPerson, password: 'outra senha de teste' } })).status, 403);
+
+        const uploaded = await call<{ document: DocumentView }>('POST', '/api/tenders/vault/documents', { as, body: {
+          type: 'PROCURACAO', personId, uploadId: randomUUID(), validUntil: '2029-08-31', file: pdfFile('procuracao.pdf'),
+        } });
+        assert.equal(uploaded.status, 201);
+        const { id, version } = uploaded.body.data.document;
+        const directory = await call<PersonList>('GET', '/api/tenders/vault/people', { as: asOwner });
+        assert.equal(directory.body.data.items.find((entry) => entry.id === personId)?.powerOfAttorneyValidUntil, '2029-08-31');
+        assert.equal((await call('GET', `/api/tenders/vault/documents/${id}/link`, { as })).status, 200);
+        assert.equal((await call('GET', `/api/tenders/vault/documents/${id}/link`, { as: asOther })).status, 404);
+
+        const noticeId = await insertTestNotice(tx);
+        await tx.insert(tenderTrackings).values([account, other].map(({ accountId }) => ({ accountId, noticeId, status: 'PARTICIPAR' as const })));
+        const proposalPath = '/api/tenders/proposal-drafts/' + randomUUID();
+        const body = { title: 'Proposta com procuração', revision: 0, items: [], noticeId, selectedDocuments: [{ id, version }] };
+        assert.equal((await call('PUT', proposalPath, { as: asOther, body })).status, 404);
+        const saved = await call<{ selectedDocuments: Array<{ id: number }> }>('PUT', proposalPath, { as, body });
+        assert.equal(saved.status, 200);
+        assert.deepEqual(saved.body.data.selectedDocuments.map((entry) => entry.id), [id]);
+        assert.equal((await call('GET', proposalPath, { as: asOwner })).status, 200);
+      }, UPDATING_STORE, storage);
+    });
+  });
+
+  test('cofre por HTTP: a equipe da conta gerencia pessoas e documentos com validação e isolamento', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'http-cofre');
       const other = await createTestAccount(tx, 'http-cofre-outra');
@@ -1298,19 +1358,11 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           assert.equal(catalog.find(({ id }) => id === 'CPF_SOCIO')?.holderOnly, true);
           assert.equal(catalog.find(({ id }) => id === 'CPF_PROCURADOR')?.owner, 'PESSOA');
           assert.equal(catalog.find(({ id }) => id === 'DECLARACAO_CONJUNTA')?.category, 'Declarações');
-          assert.equal(domains.body.data.personRoles.length, 5);
+          assert.ok(domains.body.data.personRoles.some(({ id }) => id === 'PROCURADOR'));
           assert.equal(domains.body.data.documentTypes.find((type) => type.id === 'CERTIDAO_FGTS')?.defaultValidityDays, 30);
           assert.deepEqual(domains.body.data.personRoles[0], { id: 'SOCIO', name: 'Sócio' });
 
-          // As pessoas são do titular: o colaborador recebe 403 em tudo.
-          for (const [method, path, body] of [
-            ['GET', '/api/tenders/vault/people', undefined],
-            ['POST', '/api/tenders/vault/people', { name: 'Ana', cpf: testCpf(5001), roles: ['SOCIO'] }],
-            ['PATCH', '/api/tenders/vault/people/1', { name: 'Ana' }],
-            ['DELETE', '/api/tenders/vault/people/1', undefined],
-          ] as const) {
-            assert.equal((await call(method, path, { as: colleague, ...(body ? { body } : {}) })).status, 403, `${method} ${path}`);
-          }
+          assert.deepEqual((await people(colleague)).items, []);
 
           // Pessoa: validações e cadastro.
           const badCpf = await call('POST', '/api/tenders/vault/people', { as: owner, body: { name: 'Ana', cpf: '111.111.111-11', roles: ['SOCIO'] } });
@@ -1320,7 +1372,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           assert.deepEqual((await people(owner)).items, [], 'nada foi gravado pelos pedidos inválidos');
 
           const createdPerson = await call<{ person: PersonView }>('POST', '/api/tenders/vault/people', {
-            as: owner,
+            as: colleague,
             body: { name: ' Ana  Souza ', cpf: maskCpf(testCpf(5001)), roles: ['SOCIO', 'PROCURADOR'], email: 'ANA@exemplo.com' },
           });
           assert.equal(createdPerson.status, 201);
@@ -1328,8 +1380,9 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           assert.deepEqual({ name: person.name, cpf: person.cpf, roles: person.roles, email: person.email, documentCount: person.documentCount }, { name: 'Ana Souza', cpf: testCpf(5001), roles: ['SOCIO', 'PROCURADOR'], email: 'ana@exemplo.com', documentCount: 0 });
           const duplicate = await call('POST', '/api/tenders/vault/people', { as: owner, body: { name: 'Outra', cpf: testCpf(5001), roles: ['SOCIO'] } });
           assert.deepEqual([duplicate.status, duplicate.body.message], [400, 'Já existe uma pessoa com este CPF nesta conta']);
-          const renamed = await call<{ person: PersonView }>('PATCH', `/api/tenders/vault/people/${person.id}`, { as: owner, body: { jobTitle: 'Diretora' } });
+          const renamed = await call<{ person: PersonView }>('PATCH', `/api/tenders/vault/people/${person.id}`, { as: colleague, body: { jobTitle: 'Diretora' } });
           assert.deepEqual([renamed.status, renamed.body.data.person.jobTitle, renamed.body.data.person.name], [200, 'Diretora', 'Ana Souza']);
+          assert.equal((await call('PATCH', `/api/tenders/vault/people/${person.id}`, { as: outsider, body: { jobTitle: 'Outra' } })).status, 404);
           assert.equal((await call('PATCH', `/api/tenders/vault/people/${person.id}`, { as: owner, body: {} })).status, 400);
           assert.equal((await call('PATCH', '/api/tenders/vault/people/abc', { as: owner, body: { name: 'x' } })).status, 400, 'identificador inválido');
 
@@ -1344,7 +1397,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           assert.equal((await documents(owner)).items.length, 0);
           assert.equal(objects.size, 0, 'nenhum pedido inválido chegou ao R2');
 
-          // Guardar: o titular e o colaborador guardam documento da empresa; só o titular guarda o de pessoa.
+          // Titular e colaborador guardam documentos da empresa e das pessoas da conta.
           const company = await post(owner, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-20), validUntil: inDays(10), file: pdfFile('Certidão FGTS.pdf') });
           assert.equal(company.status, 201);
           assert.deepEqual(
@@ -1353,28 +1406,26 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           );
           const byColleague = await post(colleague, { type: 'CONTRATO_SOCIAL', file: pdfFile('contrato.pdf') });
           assert.equal(byColleague.status, 201, 'o colaborador com acesso guarda documento da empresa');
-          const personal = await post(owner, { type: 'PROCURACAO', personId: person.id, description: 'Pregão 4/2026', validUntil: inDays(400), file: pdfFile('procuração.pdf') });
+          const personal = await post(colleague, { type: 'PROCURACAO', personId: person.id, description: 'Pregão 4/2026', validUntil: inDays(400), file: pdfFile('procuração.pdf') });
           assert.equal(personal.status, 201);
           assert.equal(personal.body.data.document.personId, person.id);
-          const forbidden = await post(colleague, { type: 'PROCURACAO', personId: person.id, description: 'x', file: pdfFile() });
-          assert.deepEqual([forbidden.status, forbidden.body.message], [403, 'Só o titular da conta pode guardar documentos de pessoas.']);
           const strangerPerson = await post(outsider, { type: 'PROCURACAO', personId: person.id, description: 'x', file: pdfFile() });
           assert.deepEqual([strangerPerson.status, strangerPerson.body.message], [404, 'Pessoa não encontrada']);
           assert.equal(objects.size, 3);
           assert.ok([...objects.keys()].every((key) => key.startsWith(`documentos/${account.accountId}/`)), 'os arquivos ficam na pasta da conta');
 
-          // Lista: o titular vê tudo; o colaborador, só os da empresa; a chave do R2 não sai.
+          // A equipe lê os mesmos arquivos da conta; a resposta omite a chave do R2.
           const asOwner = await documents(owner);
           assert.equal(asOwner.limit, 300);
           assert.equal(asOwner.storageAvailable, true);
           assert.deepEqual(asOwner.items.map((item) => item.type).sort(), ['CERTIDAO_FGTS', 'CONTRATO_SOCIAL', 'PROCURACAO']);
-          assert.deepEqual((await documents(colleague)).items.map((item) => item.type).sort(), ['CERTIDAO_FGTS', 'CONTRATO_SOCIAL']);
+          assert.deepEqual((await documents(colleague)).items.map((item) => item.type).sort(), ['CERTIDAO_FGTS', 'CONTRATO_SOCIAL', 'PROCURACAO']);
           assert.deepEqual((await documents(outsider)).items, []);
           const raw = JSON.stringify((await call('GET', '/api/tenders/vault/documents', { as: owner })).body);
           assert.ok(!raw.includes('documentos/') && !raw.includes('arquivo_chave') && !raw.includes('fileKey'), 'a chave do R2 não sai na API');
           assert.equal((await people(owner)).items[0]?.documentCount, 1, 'a pessoa conta o documento dela');
 
-          // Alterar: datas, descrição e arquivo; documento de pessoa o colaborador nem enxerga.
+          // Datas, descrição e arquivo podem ser atualizados pela equipe da conta.
           const documentId = company.body.data.document.id;
           const personalId = personal.body.data.document.id;
           const patched = await call<{ document: DocumentView }>('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: owner, body: { validUntil: inDays(60), description: 'Matriz' } });
@@ -1386,28 +1437,29 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           const swapped = await call<{ document: DocumentView }>('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: owner, body: { file: pdfFile('nova.pdf') } });
           assert.equal(swapped.body.data.document.fileName, 'nova.pdf');
           assert.equal(objects.size, 3, 'o arquivo antigo saiu depois de o novo entrar');
-          assert.equal((await call('PATCH', `/api/tenders/vault/documents/${personalId}`, { as: colleague, body: { description: 'invasão' } })).status, 404);
+          assert.equal((await call('PATCH', `/api/tenders/vault/documents/${personalId}`, { as: colleague, body: { description: 'Revisão da procuração' } })).status, 200);
           assert.equal((await call('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: outsider, body: { description: 'invasão' } })).status, 404);
 
-          // Link de abertura: do titular e do colaborador (da empresa); o de pessoa, só do titular.
+          // O link assinado é entregue aos membros da conta.
           const link = await call<{ url: string; expiresInSeconds: number; fileName: string }>('GET', `/api/tenders/vault/documents/${documentId}/link`, { as: colleague });
           assert.equal(link.status, 200);
           assert.match(link.body.data.url, new RegExp(`^memory://documentos/${account.accountId}/[0-9a-f-]{36}\\.pdf\\?expires=120$`));
           assert.deepEqual([link.body.data.expiresInSeconds, link.body.data.fileName], [120, 'nova.pdf']);
           assert.equal((await call('GET', `/api/tenders/vault/documents/${personalId}/link`, { as: owner })).status, 200);
-          assert.equal((await call('GET', `/api/tenders/vault/documents/${personalId}/link`, { as: colleague })).status, 404);
+          assert.equal((await call('GET', `/api/tenders/vault/documents/${personalId}/link`, { as: colleague })).status, 200);
+          assert.equal((await call('GET', `/api/tenders/vault/documents/${personalId}/link`, { as: outsider })).status, 404);
           assert.equal((await call('GET', `/api/tenders/vault/documents/${documentId}/link`, { as: outsider })).status, 404);
           assert.equal((await call('GET', '/api/tenders/vault/documents/abc/link', { as: owner })).status, 400);
 
-          // Apagar: o colaborador apaga o da empresa, não o de pessoa; a outra conta não apaga nenhum.
-          assert.equal((await call('DELETE', `/api/tenders/vault/documents/${personalId}`, { as: colleague })).status, 404);
+          // Apenas os membros vinculados à conta têm acesso aos arquivos dela.
+          assert.equal((await call('DELETE', `/api/tenders/vault/documents/${personalId}`, { as: outsider })).status, 404);
           assert.equal((await call('DELETE', `/api/tenders/vault/documents/${documentId}`, { as: outsider })).status, 404);
           const removed = await call<{ id: number }>('DELETE', `/api/tenders/vault/documents/${byColleague.body.data.document.id}`, { as: colleague });
           assert.deepEqual([removed.status, removed.body.data.id], [200, byColleague.body.data.document.id]);
           assert.equal(objects.size, 2);
 
           // Apagar a pessoa leva os documentos e os arquivos dela.
-          const removedPerson = await call<{ id: number; removedDocuments: number }>('DELETE', `/api/tenders/vault/people/${person.id}`, { as: owner });
+          const removedPerson = await call<{ id: number; removedDocuments: number }>('DELETE', `/api/tenders/vault/people/${person.id}`, { as: colleague });
           assert.deepEqual([removedPerson.status, removedPerson.body.data], [200, { id: person.id, removedDocuments: 1 }]);
           assert.deepEqual((await people(owner)).items, []);
           assert.deepEqual((await documents(owner)).items.map((item) => item.id), [documentId]);

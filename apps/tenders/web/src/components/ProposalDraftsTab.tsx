@@ -78,11 +78,10 @@ function formatCents(cents: bigint): string {
   return 'R$ ' + AMOUNT_FORMAT.format(cents / 100n) + ',' + (cents % 100n).toString().padStart(2, '0');
 }
 
-export function ProposalDraftsTab({ accountId, active, requestedNoticeId, isTitular, onContinue }: {
+export function ProposalDraftsTab({ accountId, active, requestedNoticeId, onContinue }: {
   accountId: number;
   active: boolean;
   requestedNoticeId: number | null;
-  isTitular: boolean;
   onContinue: () => void;
 }) {
   const idPrefix = useId();
@@ -382,7 +381,7 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, isTitu
         </div>
         <output className="text-sm tabular-nums" aria-label="Total da proposta">Total da proposta {formatCents(total)}</output>
       </div>
-      {showDocuments && <ProposalDocumentsPanel disabled={busy} isTitular={isTitular} referenceDate={referenceDate}
+      {showDocuments && <ProposalDocumentsPanel disabled={busy} referenceDate={referenceDate}
         noticeDeadline={noticeDeadline} currentDeadline={currentDeadline} requirements={requirements} selected={selected}
         onReferenceDate={(value) => { setReferenceDate(value); setSavedDeadline(currentDeadline); markChanged(); }}
         onConfirmDeadline={() => { setReferenceDate(currentDeadline?.slice(0, 10) ?? referenceDate); setSavedDeadline(currentDeadline); markChanged(); }}

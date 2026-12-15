@@ -35,9 +35,13 @@ function ProfileBlock({ icon: Icon, label, action, children }: {
   </section>;
 }
 
-export function CompanyProfileSection({ company, canManageCompany }: { company: CompanyProfile; canManageCompany: boolean }) {
+export function CompanyProfileSection({ company, canManageCompany, canManageTeam }: {
+  company: CompanyProfile;
+  canManageCompany: boolean;
+  canManageTeam: boolean;
+}) {
   const lists = useDomainLists();
-  const ownerQuery = useOwnerProfile(canManageCompany);
+  const ownerQuery = useOwnerProfile(canManageTeam);
   const owner = ownerQuery.data?.profile;
   const [dialog, setDialog] = useState<'edit' | 'lookup' | 'documents' | 'owner' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -74,7 +78,7 @@ export function CompanyProfileSection({ company, canManageCompany }: { company: 
         </dl>
         {notice && <p role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{notice}</p>}
       </ProfileBlock>
-      {canManageCompany && <ProfileBlock icon={UserRound} label="Acesso do titular" action={owner?.inlinePasswordChangeAvailable && (
+      {canManageTeam && <ProfileBlock icon={UserRound} label="Acesso do titular" action={owner?.inlinePasswordChangeAvailable && (
         <Button type="button" size="sm" variant="secondary" onClick={(event) => {
           event.currentTarget.focus({ preventScroll: true });
           open('owner');
@@ -113,9 +117,9 @@ export function CompanyProfileSection({ company, canManageCompany }: { company: 
       onSaved={() => saved('Dados da empresa atualizados.')} />}
     {canManageCompany && dialog === 'lookup' && <CompanyLookupDialog company={company} lists={lists.data} onClose={close}
       onSaved={() => saved('Dados da Receita Federal atualizados.')} />}
-    {canManageCompany && dialog === 'owner' && <OwnerProfileDialog profile={owner ?? null} onClose={close} focusPassword />}
+    {canManageTeam && dialog === 'owner' && <OwnerProfileDialog profile={owner ?? null} onClose={close} focusPassword />}
     {dialog === 'documents' && <Dialog portal open title="Documentos da empresa" size="xl" fullHeight scrollBody={false} onClose={close}>
-      <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-5"><DocumentationFilesTab isTitular={canManageCompany} /></div>
+      <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-5"><DocumentationFilesTab /></div>
     </Dialog>}
   </div>;
 }
