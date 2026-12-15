@@ -210,8 +210,8 @@ test('arquivo: PDF, JPG e PNG até 10 MB; o tipo vem do navegador ou, sem ele, d
   assert.equal(validateDocumentFile({ name: 'a.pdf', size: 0, type: 'application/pdf' }), 'O arquivo está vazio');
 });
 
-test('prazo interno sugerido começa 90 dias após a emissão válida', () => {
-  assert.equal(suggestedReviewOn('2026-11-01'), '2027-01-30');
+test('prazo interno sugerido começa 60 dias após a emissão válida', () => {
+  assert.equal(suggestedReviewOn('2026-11-01'), '2026-12-31');
   assert.equal(suggestedReviewOn(''), '');
   assert.equal(suggestedReviewOn('2026-02-30'), '');
 });
@@ -262,9 +262,9 @@ test('corpo de guardar: o que ficou em branco não vai; a pessoa só nos tipos d
 
 test('corpo de editar: manda as datas e a descrição (vazio limpa) e o arquivo só se trocou', () => {
   const values = { ...EMPTY_DOCUMENT_FORM, type: 'CERTIDAO_FGTS', description: ' Matriz ', issuedOn: '2026-11-01', validUntil: '' };
-  assert.deepEqual(buildDocumentChanges(values, null), { description: 'Matriz', issuedOn: '2026-11-01', validUntil: '' });
+  assert.deepEqual(buildDocumentChanges(values, null), { description: 'Matriz', issuedOn: '2026-11-01', validUntil: '', reviewOn: null });
   const file = { name: 'b.png', data: 'data:image/png;base64,AAAA' };
-  assert.deepEqual(buildDocumentChanges(values, file), { description: 'Matriz', issuedOn: '2026-11-01', validUntil: '', file });
+  assert.deepEqual(buildDocumentChanges(values, file), { description: 'Matriz', issuedOn: '2026-11-01', validUntil: '', reviewOn: null, file });
   assert.deepEqual(
     documentFormFrom(document({ type: 'PROCURACAO', personId: 7, description: 'Pregão', issuedOn: null, validUntil: '2027-01-01' })),
     { type: 'PROCURACAO', personId: '7', description: 'Pregão', issuedOn: '', validUntil: '2027-01-01' },

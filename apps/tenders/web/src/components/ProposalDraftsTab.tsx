@@ -16,6 +16,7 @@ import { formatIsoDateTime } from '../utils/dates';
 import { LoadError, LoadingBlock } from './LoadStates';
 import { ProposalDocumentsPanel } from './ProposalDocumentsPanel';
 import { ProposalNoticeItems } from './ProposalNoticeItems';
+import { SupplierRegistrationDialog } from './SupplierRegistrationDialog';
 
 type NumericField = 'quantity' | 'unitPrice' | 'discount' | 'total';
 type TextField = 'number' | 'description' | 'unit';
@@ -99,6 +100,7 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, onCont
   const [savedDeadline, setSavedDeadline] = useState<string | null | undefined>(undefined);
   const [loadedDeadline, setLoadedDeadline] = useState<string | null>(null);
   const [hasSavedDocuments, setHasSavedDocuments] = useState(false);
+  const [supplierRegistrationOpen, setSupplierRegistrationOpen] = useState(false);
   const [requirements, setRequirements] = useState<ProposalRequirement[]>([]);
   const [selected, setSelected] = useState<ProposalDocument[]>([]);
   const [lines, setLines] = useState(() => [emptyLine('1')]);
@@ -259,6 +261,7 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, onCont
 
   const rowFieldClass = 'h-10 w-full rounded-md border border-transparent bg-transparent px-2 text-sm outline-none hover:border-slate-200 focus:border-brand-600 dark:hover:border-slate-600';
   return (
+    <>
     <form onSubmit={saveDraft} className="grid min-w-0 gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-48 flex-1">
@@ -279,6 +282,10 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, onCont
             Nova proposta
           </Button>
         </div>
+      </div>
+      <div>
+        <Button type="button" variant="secondary" size="sm" disabled={busy}
+          onClick={() => setSupplierRegistrationOpen(true)}>Ficha Cadastral do Fornecedor</Button>
       </div>
       {draftList.isError && <LoadError message={draftList.error.message} onRetry={() => void draftList.refetch()} retrying={draftList.isFetching} />}
       {revision > 0 && <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Versões da proposta">
@@ -396,5 +403,7 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, onCont
         {noticeId === null && <Button type="submit" value="continue" disabled={busy}>{save.isPending ? 'Salvando…' : 'Salvar e continuar'}</Button>}
       </div>
     </form>
+    {supplierRegistrationOpen && <SupplierRegistrationDialog onClose={() => setSupplierRegistrationOpen(false)} />}
+    </>
   );
 }

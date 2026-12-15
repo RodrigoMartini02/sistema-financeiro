@@ -18,7 +18,7 @@ const declaracao: VaultDocument = {
   ...atestado, id: 2, type: 'DECLARACAO_CONJUNTA', fileName: 'declaracao.pdf', validUntil: '2026-12-28',
 };
 
-function render(declarations: boolean, items = [atestado, declaracao]) {
+function render(declarations: boolean, items = [atestado, declaracao], section?: React.ComponentProps<typeof DocumentationFilesTab>['section']) {
   const client = new QueryClient();
   const previousReact = Object.getOwnPropertyDescriptor(globalThis, 'React');
   Object.defineProperty(globalThis, 'React', { configurable: true, value: React });
@@ -27,7 +27,7 @@ function render(declarations: boolean, items = [atestado, declaracao]) {
   client.setQueryData(tendersQueryKeys.vaultDocuments, { items, storageAvailable: true });
   try {
     return renderToStaticMarkup(createElement(QueryClientProvider, { client },
-      createElement(ConfirmProvider, { children: createElement(DocumentationFilesTab, { declarations }) })));
+      createElement(ConfirmProvider, { children: createElement(DocumentationFilesTab, { declarations, section }) })));
   } finally {
     if (previousReact) Object.defineProperty(globalThis, 'React', previousReact);
     else Reflect.deleteProperty(globalThis, 'React');
@@ -38,13 +38,14 @@ function render(declarations: boolean, items = [atestado, declaracao]) {
 test('habilitação mantém categoria e prazo e retira os filtros por situação e o avanço para declarações', () => {
   const html = render(false);
   assert.match(html, /Todas as categorias/);
-  assert.match(html, /Documentos societários/);
+  assert.match(html, /Cadastros, licenças e certidões/);
   assert.match(html, /Adicionar documento/);
-  assert.match(html, /Atestado de capacidade técnica/);
-  assert.match(html, /aria-label="Anexar Balanço Patrimonial"/);
-  assert.match(html, /Sem validade/);
-  assert.doesNotMatch(html, /Filtrar por situação|Continuar para declarações|Declaração Conjunta/);
-  assert.doesNotMatch(html, /aria-label="Anexar Atestado de capacidade técnica"/);
+  assert.match(html, /aria-label="Anexar Certidão Negativa Correcional da CGU"/);
+  assert.doesNotMatch(html, /Filtrar por situação|Continuar para declarações|Declaração Conjunta|Atestado de Capacidade Técnica|Balanço Patrimonial/);
+  const contracts = render(false, [atestado], 'contracts');
+  assert.match(contracts, /Atestado de Capacidade Técnica/);
+  assert.match(contracts, /Sem validade/);
+  assert.doesNotMatch(contracts, /aria-label="Anexar Atestado de Capacidade Técnica"/);
 });
 
 test('declarações mostram situação e prazo na grade, sem filtros por situação', () => {
@@ -53,21 +54,25 @@ test('declarações mostram situação e prazo na grade, sem filtros por situaç
   assert.match(html, /28\/12\/2026/);
   assert.match(html, />Pendente<\/span>/);
   assert.match(html, /Registro de assinatura/);
-  assert.doesNotMatch(html, /Filtrar por situação|Atestado de capacidade técnica/);
+  assert.doesNotMatch(html, /Filtrar por situação|Atestado de Capacidade Técnica/);
 });
 
 test('conta sem arquivos já pode anexar os tipos do catálogo pela grade de cada aba', () => {
   const documents = render(false, []);
-  assert.match(documents, /aria-label="Anexar Cartão do CNPJ"/);
-  assert.match(documents, /aria-label="Anexar Atestado de capacidade técnica"/);
+  assert.match(documents, /aria-label="Anexar Cartão CNPJ"/);
   assert.match(documents, /Sem arquivo/);
-  assert.match(documents, /CPF do Sócio/i);
-  assert.doesNotMatch(documents, /Declaração Conjunta|CPF do Procurador/);
+  assert.doesNotMatch(documents, /Declaração Conjunta|CPF do Procurador|CPF do Sócio/);
+  const corporate = render(false, [], 'corporate');
+  assert.match(corporate, /aria-label="Contrato Social e Alterações"/);
+  assert.match(corporate, /CPF do Sócio/);
+  assert.doesNotMatch(corporate, /Anexar Alteração Contratual|Anexar Contrato Social Consolidado/);
+  assert.match(render(false, [], 'supplier'), /aria-label="Anexar Ficha Cadastral do Fornecedor"/);
 
   const declarations = render(true, []);
   assert.match(declarations, /aria-label="Anexar Declaração Conjunta"/);
   assert.match(declarations, /aria-label="Anexar Declaração de Não Emprego de Menores"/);
-  assert.equal([...declarations.matchAll(/>Sem arquivo<\/span>/g)].length, 7);
+  assert.match(declarations, /Declaração de Inclusão dos Custos Trabalhistas na Proposta/);
+  assert.equal([...declarations.matchAll(/>Sem arquivo<\/span>/g)].length, 9);
 });
 
 test('a área de rolagem da grade fica abaixo da busca e mantém o cabeçalho das colunas', () => {

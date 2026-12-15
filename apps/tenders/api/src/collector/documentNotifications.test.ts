@@ -9,11 +9,11 @@ import { documentNoticeContent } from './documentNotifications';
 test('documento da empresa: o nome do tipo e a data; descrição (se houver) na mensagem; destino na aba do cofre', () => {
   assert.deepEqual(
     documentNoticeContent({ type: 'CERTIDAO_FGTS', personId: null, description: null, validUntil: '2026-12-01', personName: null }),
-    { title: 'Certificado de regularidade do FGTS vence em 01/12/2026', message: null, link: '/documentacao?aba=habilitacao' },
+    { title: 'Certificado de Regularidade do FGTS vence em 01/12/2026', message: null, link: '/documentacao?aba=habilitacao' },
   );
   assert.deepEqual(
     documentNoticeContent({ type: 'ATESTADO_CAPACIDADE', personId: null, description: 'Prefeitura de Imperatriz', validUntil: '2027-03-09', personName: null }),
-    { title: 'Atestado de capacidade técnica vence em 09/03/2027', message: 'Prefeitura de Imperatriz', link: '/documentacao?aba=habilitacao' },
+    { title: 'Atestado de Capacidade Técnica vence em 09/03/2027', message: 'Prefeitura de Imperatriz', link: '/contratos' },
   );
 });
 
@@ -28,7 +28,7 @@ test('aviso de revisão identifica o prazo como interno', () => {
   const notice = documentNoticeContent({
     type: 'CERTIDAO_FGTS', personId: null, description: null, validUntil: '2026-12-01', personName: null, review: true,
   });
-  assert.equal(notice.title, 'Revisar Certificado de regularidade do FGTS até 01/12/2026');
+  assert.equal(notice.title, 'Revisar Certificado de Regularidade do FGTS até 01/12/2026');
   assert.equal(notice.link, '/documentacao?aba=habilitacao');
 });
 

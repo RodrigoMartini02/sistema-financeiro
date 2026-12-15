@@ -1,12 +1,15 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { Contact, Files, Landmark, MapPin, Pencil, UserRound, type LucideIcon } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
+import { Field, Input, Select } from '@ui/components/form';
 import { formatCep } from '@ui/utils/brazilDocuments';
+import { findDocumentType, isAccountingDocument } from '../../../../api/src/domains';
 import { useDomainLists } from '../../hooks/useDomainLists';
 import { useOwnerProfile } from '../../hooks/useOwnerProfile';
+import { useAddVaultAccountingYear, useVaultDocuments } from '../../hooks/useVault';
 import type { CompanyProfile } from '../../types';
-import { formatIsoDate } from '../../utils/dates';
+import { formatIsoDate, getBrasiliaTodayIso } from '../../utils/dates';
 import { legalNatureLabel } from '../../utils/companyProfile';
 import { fullName } from '../../utils/teamMembers';
 import { DocumentationFilesTab } from '../DocumentationFilesTab';
@@ -14,6 +17,63 @@ import { LoadError } from '../LoadStates';
 import { CompanyDetailsEditor, CompanyFact, CompanyLookupDialog } from './CompanyDetailsDialogs';
 import { CompanyPartners } from './CompanyPartners';
 import { OwnerProfileDialog } from './OwnerProfileDialog';
+
+function CompanyAccountingDocuments() {
+  const documents = useVaultDocuments();
+  const addYear = useAddVaultAccountingYear();
+  const [selectedYear, setSelectedYear] = useState<string>();
+  const [newYear, setNewYear] = useState('');
+  const [adding, setAdding] = useState(false);
+  const currentYear = getBrasiliaTodayIso().slice(0, 4);
+  const years = documents.data?.accountingYears ?? [];
+  const hasUnassigned = documents.data?.items.some((document) => {
+    const type = findDocumentType(document.type);
+    return document.accountingYear == null && type && isAccountingDocument(type);
+  });
+  const active = selectedYear ?? (years[0]?.toString() ?? '');
+
+  function saveYear(event: FormEvent) {
+    event.preventDefault();
+    if (!/^\d{4}$/.test(newYear)) return;
+    addYear.mutate(Number(newYear), {
+      onSuccess: ({ year }) => {
+        setSelectedYear(String(year));
+        setAdding(false);
+      },
+    });
+  }
+
+  return <div className="grid min-w-0 gap-4">
+    <section className="grid gap-3" aria-label="Ano">
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="Ano">
+          <Select aria-label="Ano" value={active} disabled={documents.isPending}
+            onChange={(event) => setSelectedYear(event.target.value)}>
+            {(!years.length || hasUnassigned) && <option value="">{hasUnassigned ? 'Exercício a informar' : 'Selecione um ano'}</option>}
+            {years.map((year) => <option key={year} value={year}>
+              {year}{String(year) === currentYear ? ' · Ano vigente' : ''}
+            </option>)}
+          </Select>
+        </Field>
+        {!adding && <Button type="button" variant="secondary" onClick={() => {
+          setNewYear(currentYear);
+          addYear.reset();
+          setAdding(true);
+        }}>Adicionar ano</Button>}
+      </div>
+      {adding && <form className="flex flex-wrap items-end gap-2" onSubmit={saveYear}>
+        <Field label="Novo ano" error={addYear.error?.message}>
+          <Input aria-label="Novo ano" type="number" min={1900} max={2100} value={newYear} required
+            onChange={(event) => setNewYear(event.target.value)} />
+        </Field>
+        <Button type="submit" disabled={addYear.isPending}>Salvar ano</Button>
+        <Button type="button" variant="ghost" disabled={addYear.isPending} onClick={() => setAdding(false)}>Cancelar</Button>
+      </form>}
+      {(active || hasUnassigned) && <DocumentationFilesTab key={active} section="accounting" year={active ? Number(active) : undefined} />}
+    </section>
+    <DocumentationFilesTab section="bankruptcy" />
+  </div>;
+}
 
 const factsGrid = 'grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4';
 const panelClass = 'divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white dark:divide-slate-700 dark:border-slate-700 dark:bg-slate-800/50';
@@ -43,7 +103,7 @@ export function CompanyProfileSection({ company, canManageCompany, canManageTeam
   const lists = useDomainLists();
   const ownerQuery = useOwnerProfile(canManageTeam);
   const owner = ownerQuery.data?.profile;
-  const [dialog, setDialog] = useState<'edit' | 'lookup' | 'documents' | 'owner' | null>(null);
+  const [dialog, setDialog] = useState<'edit' | 'lookup' | 'corporate' | 'accounting' | 'owner' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const size = lists.data?.companySizes.find(({ id }) => id === company.size)?.name ?? company.size;
   const nature = legalNatureLabel(company.legalNature)
@@ -109,8 +169,11 @@ export function CompanyProfileSection({ company, canManageCompany, canManageTeam
         </dl>
       </ProfileBlock>
       {canManageCompany && <CompanyPartners />}
-      <ProfileBlock icon={Files} label="Documentos da empresa" action={
-        <Button type="button" size="sm" variant="secondary" onClick={() => open('documents')}>Ver documentos</Button>
+      <ProfileBlock icon={Files} label="Dados societários" action={
+        <Button type="button" size="sm" variant="secondary" onClick={() => open('corporate')}>Ver documentos</Button>
+      } />
+      <ProfileBlock icon={Files} label="Habilitação econômico-financeira" action={
+        <Button type="button" size="sm" variant="secondary" onClick={() => open('accounting')}>Ver exercícios e certidão</Button>
       } />
     </div>
     {canManageCompany && dialog === 'edit' && <CompanyDetailsEditor company={company} lists={lists.data} onClose={close}
@@ -118,8 +181,11 @@ export function CompanyProfileSection({ company, canManageCompany, canManageTeam
     {canManageCompany && dialog === 'lookup' && <CompanyLookupDialog company={company} lists={lists.data} onClose={close}
       onSaved={() => saved('Dados da Receita Federal atualizados.')} />}
     {canManageTeam && dialog === 'owner' && <OwnerProfileDialog profile={owner ?? null} onClose={close} focusPassword />}
-    {dialog === 'documents' && <Dialog portal open title="Documentos da empresa" size="xl" fullHeight scrollBody={false} onClose={close}>
-      <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-5"><DocumentationFilesTab /></div>
+    {dialog === 'corporate' && <Dialog portal open title="Dados societários" size="xl" fullHeight scrollBody={false} onClose={close}>
+      <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-5"><DocumentationFilesTab section="corporate" /></div>
+    </Dialog>}
+    {dialog === 'accounting' && <Dialog portal open title="Habilitação econômico-financeira" size="xl" fullHeight onClose={close}>
+      <CompanyAccountingDocuments />
     </Dialog>}
   </div>;
 }

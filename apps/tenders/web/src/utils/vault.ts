@@ -1,5 +1,5 @@
 import { isValidCpf, onlyDigits } from '@ui/utils/brazilDocuments';
-import { DEFAULT_DOCUMENT_REVIEW_DAYS } from '../../../api/src/domains';
+import { DEFAULT_DOCUMENT_REVIEW_DAYS, isAccountingDocument, supportsDocumentReview } from '../../../api/src/domains';
 import type {
   DocumentStatus,
   DocumentTypeInfo,
@@ -216,6 +216,7 @@ export interface DocumentFormValues {
   issuedOn: string;
   validUntil: string;
   reviewOn?: string;
+  accountingYear?: number | null;
 }
 
 export const EMPTY_DOCUMENT_FORM: DocumentFormValues = { type: '', personId: '', description: '', issuedOn: '', validUntil: '' };
@@ -228,6 +229,7 @@ export function documentFormFrom(document: VaultDocument): DocumentFormValues {
     issuedOn: document.issuedOn ?? '',
     validUntil: document.validUntil ?? '',
     ...(document.reviewOn ? { reviewOn: document.reviewOn } : {}),
+    ...(document.accountingYear != null ? { accountingYear: document.accountingYear } : {}),
   };
 }
 
@@ -256,6 +258,9 @@ export function validateDocumentForm(
   }
   if (mode === 'create' && type.owner === 'PESSOA' && values.personId === '') {
     errors.personId = 'Escolha a pessoa do documento';
+  }
+  if (mode === 'create' && isAccountingDocument(type) && values.accountingYear == null) {
+    errors.accountingYear = 'Escolha o exercício contábil.';
   }
   const description = values.description.trim();
   if (type.descriptionRequired && description === '') {
@@ -300,6 +305,7 @@ export function buildNewDocument(
     issuedOn: optionalText(values.issuedOn),
     validUntil: optionalText(values.validUntil),
     ...(values.reviewOn ? { reviewOn: values.reviewOn } : {}),
+    ...(values.accountingYear != null ? { accountingYear: values.accountingYear } : {}),
     file,
   };
 }
@@ -310,7 +316,8 @@ export function buildDocumentChanges(values: DocumentFormValues, file: { name: s
     description: values.description.trim(),
     issuedOn: values.issuedOn,
     validUntil: values.validUntil,
-    ...(values.reviewOn ? { reviewOn: values.reviewOn } : {}),
+    ...(supportsDocumentReview(values.type) ? { reviewOn: values.reviewOn || null } : {}),
+    ...(values.accountingYear !== undefined ? { accountingYear: values.accountingYear } : {}),
     ...(file ? { file } : {}),
   };
 }

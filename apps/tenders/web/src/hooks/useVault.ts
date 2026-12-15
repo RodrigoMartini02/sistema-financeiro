@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { tendersQueryKeys } from '../services/queryKeys';
 import type { TendersApiError } from '../services/tendersApiError';
 import {
+  addVaultAccountingYear,
   createVaultDocument,
   createVaultPerson,
   deleteVaultDocument,
@@ -9,6 +10,7 @@ import {
   fetchVaultDocumentLink,
   fetchVaultDocuments,
   fetchVaultPeople,
+  setPublicTechnicalEvidence,
   setTechnicalEvidence,
   updateDeclarationSignature,
   updateVaultDocument,
@@ -29,7 +31,7 @@ import type {
 // Cofre de documentos. A lista de documentos e a de pessoas ficam sob o mesmo prefixo: guardar, alterar ou apagar um
 // documento ou uma pessoa lê as duas de novo (a pessoa mostra quantos documentos tem, e apagá-la leva os documentos).
 
-/** Os documentos que a pessoa pode ver: os da empresa e, só para o titular, os de pessoa. */
+/** Documentos da conta autenticada. */
 export function useVaultDocuments() {
   return useQuery<VaultDocumentList, TendersApiError>({ queryKey: tendersQueryKeys.vaultDocuments, queryFn: fetchVaultDocuments });
 }
@@ -83,6 +85,16 @@ export function useDeleteVaultDocument() {
 export function useSetTechnicalEvidence() {
   const invalidate = useInvalidateVault();
   return useMutation({ mutationFn: setTechnicalEvidence, onSuccess: invalidate });
+}
+
+export function useSetPublicTechnicalEvidence() {
+  const invalidate = useInvalidateVault();
+  return useMutation({ mutationFn: setPublicTechnicalEvidence, onSuccess: invalidate });
+}
+
+export function useAddVaultAccountingYear() {
+  const invalidate = useInvalidateVault();
+  return useMutation({ mutationFn: addVaultAccountingYear, onSuccess: invalidate });
 }
 
 /**

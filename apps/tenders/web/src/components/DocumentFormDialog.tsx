@@ -7,7 +7,7 @@ import { Field, Input, Select, inputBase } from '@ui/components/form';
 import { InfoBanner } from '@ui/components/InfoBanner';
 import { useCreateVaultDocument, useUpdateVaultDocument } from '../hooks/useVault';
 import type { DocumentOwner, DocumentTypeInfo, VaultDocument, VaultPerson } from '../types';
-import { isDeclarationType, supportsDocumentReview } from '../../../api/src/domains';
+import { DEFAULT_DOCUMENT_REVIEW_DAYS, isAccountingDocument, isDeclarationType, supportsDocumentReview } from '../../../api/src/domains';
 import { supportsCertificateReading, type CertificateDates } from '../utils/certificateDates';
 import {
   DOCUMENT_FILE_ACCEPT,
@@ -28,26 +28,30 @@ import {
 } from '../utils/vault';
 
 export type DocumentFormTarget =
-  | { mode: 'create'; owner: DocumentOwner; personId?: number; type?: string; declaration?: boolean; file?: File }
+  | { mode: 'create'; owner: DocumentOwner; personId?: number; type?: string; declaration?: boolean; file?: File; accountingYear?: number }
   | { mode: 'edit'; document: VaultDocument };
 
 interface DocumentFormDialogProps {
   target: DocumentFormTarget | null;
   types: readonly DocumentTypeInfo[] | undefined;
-  /** As pessoas da conta (só o titular as tem), para escolher o dono dos documentos de pessoa. */
+  /** Pessoas da conta disponíveis para associar ao documento. */
   people: readonly VaultPerson[];
   /** Sem R2 configurado, enviar arquivo fica indisponível. */
   storageAvailable: boolean;
   companyCnpj?: string | null;
+  accountingYears?: readonly number[];
   onClose: () => void;
 }
 
-export function DocumentFormDialog({ target, types, people, storageAvailable, companyCnpj, onClose }: DocumentFormDialogProps) {
+const dateInputClass = `${inputBase} ui-field-with-action pr-10`;
+const calendarButtonClass = 'absolute right-1 top-1/2 grid h-7 w-8 -translate-y-1/2 place-items-center rounded-md text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-600';
+
+export function DocumentFormDialog({ target, types, people, storageAvailable, companyCnpj, accountingYears, onClose }: DocumentFormDialogProps) {
   const editing = target?.mode === 'edit';
   const declaration = target?.mode === 'edit'
     ? isDeclarationType(target.document.type)
     : target?.declaration;
-  const attachmentType = target?.mode === 'create' && target.file && findDocumentTypeInfo(types, target.type ?? '');
+  const attachmentType = target?.mode === 'create' && target.type && findDocumentTypeInfo(types, target.type);
   const title = attachmentType ? 'Anexar ' + attachmentType.name : declaration
     ? (editing ? 'Editar declaração' : 'Adicionar declaração')
     : !target ? '' : editing ? 'Editar documento' : target.owner === 'PESSOA' ? 'Guardar documento da pessoa' : 'Guardar documento da empresa';
@@ -69,6 +73,7 @@ export function DocumentFormDialog({ target, types, people, storageAvailable, co
           people={people}
           storageAvailable={storageAvailable}
           companyCnpj={companyCnpj}
+          accountingYears={accountingYears}
           onClose={onClose}
         />
       )}
@@ -78,14 +83,17 @@ export function DocumentFormDialog({ target, types, people, storageAvailable, co
 
 function initialValues(target: DocumentFormTarget): DocumentFormValues {
   if (target.mode === 'edit') return documentFormFrom(target.document);
-  return { ...EMPTY_DOCUMENT_FORM, type: target.type ?? '', personId: target.personId === undefined ? '' : String(target.personId) };
+  return {
+    ...EMPTY_DOCUMENT_FORM, type: target.type ?? '', personId: target.personId === undefined ? '' : String(target.personId),
+    accountingYear: target.accountingYear,
+  };
 }
 
 interface DocumentFormProps extends Omit<DocumentFormDialogProps, 'target'> {
   target: DocumentFormTarget;
 }
 
-function DocumentForm({ target, types, people, storageAvailable, companyCnpj, onClose }: DocumentFormProps) {
+function DocumentForm({ target, types, people, storageAvailable, companyCnpj, accountingYears, onClose }: DocumentFormProps) {
   const create = useCreateVaultDocument();
   const update = useUpdateVaultDocument();
   const mode = target.mode;
@@ -103,7 +111,7 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
   const saving = reading || create.isPending || update.isPending;
   const submitError = (create.error ?? update.error)?.message ?? null;
   const fixedPerson = target.mode === 'create' && target.personId !== undefined;
-  const fixedType = target.mode === 'create' && Boolean(target.type && target.file);
+  const fixedType = target.mode === 'create' && Boolean(target.type);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -195,7 +203,8 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
   };
 
   const isProcurator = people.some(({ id, roles }) => String(id) === values.personId && roles.includes('PROCURADOR'));
-  const typeOptions = typesOfOwner(types, owner).filter((entry) => !entry.legacy && (!entry.procuratorOnly || isProcurator));
+  const typeOptions = typesOfOwner(types, owner).filter((entry) => !entry.legacy && (!entry.procuratorOnly || isProcurator))
+    .sort((left, right) => left.name.localeCompare(right.name, 'pt-BR'));
   const optionsByCategory = new Map<string, DocumentTypeInfo[]>();
   for (const entry of typeOptions) {
     const category = entry.category ?? (owner === 'PESSOA' ? 'Documentos pessoais' : 'Outros documentos');
@@ -252,6 +261,13 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
 
       {type && (
         <>
+          {isAccountingDocument(type) && <Field label="Exercício contábil" required={mode === 'create'} error={errors.accountingYear}>
+            <Select aria-label="Exercício contábil" value={values.accountingYear ?? ''} onChange={(event) =>
+              setField('accountingYear', event.target.value === '' ? null : Number(event.target.value))}>
+              <option value="">Selecione o ano</option>
+              {accountingYears?.map((year) => <option key={year} value={year}>{year}</option>)}
+            </Select>
+          </Field>}
           <Field
             label="Descrição"
             required={type.descriptionRequired}
@@ -267,11 +283,11 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
             />
           </Field>
 
-          {type.id !== 'DECLARACAO' && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {type.id !== 'DECLARACAO' && <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
             <Field label="Emitido em" error={errors.issuedOn}>
               <IsoDateField label="Emitido em" value={values.issuedOn} onChange={(iso) => setField('issuedOn', iso)}
-                inputClassName={`${inputBase} ui-field-with-action`}
-                calendarButtonClassName="tenders-date-action text-slate-600 dark:text-slate-300" />
+                inputClassName={dateInputClass}
+                calendarButtonClassName={calendarButtonClass} />
             </Field>
             <Field
               label="Válido até"
@@ -284,8 +300,8 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
                 value={values.validUntil}
                 onChange={(iso) => setField('validUntil', iso)}
                 disabled={values.reviewOn !== undefined}
-                inputClassName={`${inputBase} ui-field-with-action`}
-                calendarButtonClassName="tenders-date-action text-slate-600 dark:text-slate-300"
+                inputClassName={dateInputClass}
+                calendarButtonClassName={calendarButtonClass}
               />
             </Field>
           </div>}
@@ -305,8 +321,9 @@ function DocumentForm({ target, types, people, storageAvailable, companyCnpj, on
             </label>
           )}
           {values.reviewOn !== undefined && (
-            <Field label="Revisar em" required error={errors.reviewOn} hint="Prazo interno de revisão. A sugestão inicial é de 90 dias após a emissão.">
-              <IsoDateField label="Revisar em" value={values.reviewOn} onChange={(iso) => setField('reviewOn', iso)} />
+            <Field label="Revisar em" required error={errors.reviewOn} hint={`Revisão interna em ${DEFAULT_DOCUMENT_REVIEW_DAYS} dias após a emissão.`}>
+              <IsoDateField label="Revisar em" value={values.reviewOn} onChange={(iso) => setField('reviewOn', iso)}
+                inputClassName={dateInputClass} calendarButtonClassName={calendarButtonClass} />
             </Field>
           )}
           {scanning && <div role="status" className="flex items-center gap-2 text-sm">

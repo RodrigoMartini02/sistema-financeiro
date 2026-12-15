@@ -3,9 +3,11 @@ import { useQuery } from '@tanstack/react-query';
 import { Loader2, SearchX, SlidersHorizontal } from 'lucide-react';
 import { useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Button } from '@ui/components/button';
+import { Dialog } from '@ui/components/dialog';
 import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
 import { EmptyState } from '@ui/components/EmptyState';
 import { ContractCardList } from '../components/ContractCardList';
+import { DocumentationFilesTab } from '../components/DocumentationFilesTab';
 import { ScreenBoundary } from '../components/ScreenBoundary';
 import { ContractFiltersPanel } from '../components/ContractFiltersPanel';
 import { FilterChips, QuickFilterChips } from '../components/FilterChips';
@@ -78,6 +80,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   if (!state.contractTypes.length && !state.favoritesOnly) searchQuery.set('excludeCommitments', 'true');
   const contractKey = contractKeyFromParam(params.get(CONTRACT_URL_PARAM));
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [evidenceOpen, setEvidenceOpen] = useState(false);
   const resultsHeader = useRef<HTMLDivElement>(null);
 
   const domains = useDomainLists();
@@ -200,7 +203,8 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="shrink-0">
-        {!supplierCnpj && <PageHeader title="Contratos" subtitle="Consulte vigências e monitore os contratos de interesse." />}
+        {!supplierCnpj && <PageHeader title="Contratos" subtitle="Consulte vigências e monitore os contratos de interesse."
+          action={<Button type="button" variant="secondary" onClick={() => setEvidenceOpen(true)}>Contratos próprios e atestados</Button>} />}
         <TenderSearchForm
           key={JSON.stringify([account, supplierCnpj, state.q, state.terms, state.termsMode, state.savedSearchId])}
           label="Buscar contratos por palavras-chave ou abrir um CNPJ"
@@ -272,6 +276,10 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
           </ScreenBoundary>
         )}
       </DetailDrawer>
+      {evidenceOpen && <Dialog portal open title="Contratos próprios e atestados" size="xl" fullHeight scrollBody={false}
+        onClose={() => setEvidenceOpen(false)}>
+        <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-5"><DocumentationFilesTab section="contracts" /></div>
+      </Dialog>}
     </section>
   );
 }

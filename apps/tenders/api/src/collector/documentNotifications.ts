@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { tenderDocuments, tenderEnabledAccounts, tenderNotifications, tenderPeople, tenderUsersWithAccess } from '../db/schema';
-import { DOCUMENT_TYPES, findDocumentType, isDeclarationType, isPrivateDocumentType, type DocumentTypeId, type TenderNotificationType, type TenderRole } from '../domains';
+import { DOCUMENT_CATEGORIES, DOCUMENT_TYPES, findDocumentType, isDeclarationType, isPrivateDocumentType, type DocumentTypeId, type TenderNotificationType, type TenderRole } from '../domains';
 import { documentRecencyOrder } from '../services/documentRecency';
 import { DOCUMENT_WARNING_DAYS, calendarDaysBetween, expiryNoticeType } from '../services/documentStatus';
 import type { TendersDb } from './database';
@@ -20,6 +20,7 @@ import { addCalendarDays } from './dates';
 
 const INSERT_BATCH_SIZE = 500;
 const COMPANY_DOCUMENTS_LINK = '/documentacao?aba=habilitacao';
+const COMPANY_PROFILE_LINK = '/?config=perfil';
 const PEOPLE_DOCUMENTS_LINK = '/pessoas';
 
 /** Os tipos em que vários documentos convivem: todos são vigentes, sem histórico. */
@@ -64,7 +65,12 @@ export function documentNoticeContent(
   const usesDescriptionAsName = entry?.descriptionRequired === true && document.description !== null;
   const name = usesDescriptionAsName ? (document.description as string) : (entry?.name ?? 'Documento');
   const owner = document.personName === null ? '' : ` de ${document.personName}`;
-  const companyLink = isDeclarationType(document.type) ? '/documentacao?aba=declaracoes' : COMPANY_DOCUMENTS_LINK;
+  let companyLink = COMPANY_DOCUMENTS_LINK;
+  if (isDeclarationType(document.type)) companyLink = '/documentacao?aba=declaracoes';
+  else if (entry?.category === DOCUMENT_CATEGORIES.corporate || entry?.category === DOCUMENT_CATEGORIES.financial) {
+    companyLink = COMPANY_PROFILE_LINK;
+  } else if (entry?.category === DOCUMENT_CATEGORIES.technical) companyLink = '/contratos';
+  else if (entry?.category === DOCUMENT_CATEGORIES.proposal) companyLink = '/documentacao';
   return {
     title: document.review ? `Revisar ${name}${owner} até ${formatDay(document.validUntil)}` : `${name}${owner} vence em ${formatDay(document.validUntil)}`,
     message: usesDescriptionAsName ? null : document.description,

@@ -91,7 +91,7 @@ export function TendersApp() {
             <Route path="acompanhamento" element={<TrackingScreen />} />
             <Route path="documentacao" element={<DocumentationScreen />} />
             <Route path="pessoas" element={<Navigate to={peopleSettingsTarget(activeAccess.permissions)} replace />} />
-            <Route path="sancoes" element={<Navigate to="/documentacao?aba=sancoes" replace />} />
+            <Route path="sancoes" element={<Navigate to="/documentacao?aba=habilitacao" replace />} />
             {/* O Mercado Pago volta por aqui depois da cobrança e abre Configurações. */}
             <Route path="configuracoes" element={<Navigate to={settingsRouteTarget(activeAccess.permissions)} replace />} />
             <Route path="admin/contas" element={<Navigate to="/?config=contas" replace />} />

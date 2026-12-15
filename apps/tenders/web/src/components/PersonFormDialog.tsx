@@ -16,7 +16,7 @@ import { tendersQueryKeys } from '../services/queryKeys';
 import { getUser, logout } from '../services/session';
 import { TendersApiError } from '../services/tendersApiError';
 import { createVaultDocument, saveDependent, updateVaultDocument } from '../services/vaultService';
-import type { DocumentTypeInfo, VaultPerson, VaultPersonDetails } from '../types';
+import type { DocumentTypeInfo, VaultDocument, VaultPerson, VaultPersonDetails } from '../types';
 import { formatCents, priceNote, usersLabel } from '../utils/billing';
 import { formatIsoDate } from '../utils/dates';
 import { rememberLoggedUserName } from '../utils/loggedUser';
@@ -27,6 +27,7 @@ import {
   type PersonFormErrors, type PersonFormValues,
 } from '../utils/vault';
 import { PhotoControl } from './settings/PhotoControl';
+import { DocumentFormDialog } from './DocumentFormDialog';
 
 export interface PersonFormTarget {
   person?: VaultPerson;
@@ -58,7 +59,7 @@ const addressFields = [
 
 type DetailField = typeof civilFields[number] | typeof addressFields[number];
 type PendingAttachment = {
-  id: string; file: File; type: string; documentId?: number; description?: string; validUntil?: string; error?: string;
+  id: string; file: File; type: string; documentId?: number; validUntil?: string; error?: string;
 };
 
 const sectionClass = 'grid min-w-0 gap-3 border-t border-slate-200 pt-3 dark:border-slate-700';
@@ -90,7 +91,7 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, docu
   const [saveError, setSaveError] = useState<Error | null>(null);
   const [saving, setSaving] = useState(false);
   const [attachmentType, setAttachmentType] = useState('DOCUMENTO_IDENTIDADE');
-  const [description, setDescription] = useState('');
+  const [selectedPowerOfAttorney, setSelectedPowerOfAttorney] = useState<VaultDocument | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingAttachment[]>([]);
   const [uploaded, setUploaded] = useState<string[]>([]);
@@ -98,14 +99,13 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, docu
   const { actions, error: documentError } = useVaultDocumentActions({ types: documentTypes, storageAvailable });
   const initialPasswordRequired = canManageTeam && userId === undefined && personId === undefined;
   const loginRequired = initialPasswordRequired || (canManageTeam && userId !== undefined);
-  const personalTypes = documentTypes.filter((type) =>
-    type.owner === 'PESSOA' && (!type.procuratorOnly || values.roles.includes('PROCURADOR')));
+  const personalTypes = documentTypes.filter((type) => type.id === 'DOCUMENTO_IDENTIDADE' || type.id === 'PROCURACAO');
   const selectedType = personalTypes.find((type) => type.id === attachmentType);
   const busy = saving || access.isPending || removePerson.isPending || photo.isPending;
   const setField = <K extends keyof PersonFormValues>(field: K, value: PersonFormValues[K]) =>
     setValues((current) => ({ ...current, [field]: value }));
 
-  function queueAttachment(file: File, metadata: Pick<PendingAttachment, 'type' | 'documentId' | 'description'>) {
+  function queueAttachment(file: File, metadata: Pick<PendingAttachment, 'type' | 'documentId'>) {
     const issue = validateDocumentFile(file);
     setAttachmentError(issue);
     if (issue) return false;
@@ -119,8 +119,7 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, docu
 
   function addAttachment(file: File) {
     if (!selectedType) return setAttachmentError('Selecione o tipo do documento.');
-    if (selectedType.descriptionRequired && !description.trim()) return setAttachmentError('Informe a descrição do documento.');
-    if (queueAttachment(file, { type: selectedType.id, description: description.trim() || undefined })) setDescription('');
+    queueAttachment(file, { type: selectedType.id });
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -155,7 +154,7 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, docu
           const file = { name: attachment.file.name, data: await readFileAsDataUrl(attachment.file) };
           if (attachment.documentId !== undefined) await updateVaultDocument(attachment.documentId, { file });
           else await createVaultDocument({
-            type: attachment.type, description: attachment.description, validUntil: attachment.validUntil || undefined,
+            type: attachment.type, validUntil: attachment.validUntil || undefined,
             personId: saved.id, uploadId: attachment.id, file,
           });
           setPending((current) => current.filter(({ id }) => id !== attachment.id));
@@ -212,7 +211,10 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, docu
   }
 
   const savedDocuments = personId === undefined ? [] : documentsOfPerson(documents.data?.items, personId);
-  return <Dialog portal open title={target.person || target.user ? 'Editar dependente' : 'Adicionar dependente'}
+  const personalFiles = savedDocuments.filter(({ type }) => type !== 'PROCURACAO');
+  const powersOfAttorney = savedDocuments.filter(({ type }) => type === 'PROCURACAO');
+  return <>
+  <Dialog portal open title={target.person || target.user ? 'Editar dependente' : 'Adicionar dependente'}
     onClose={() => { if (!running.current && !busy) onClose(); }} size="xl" scrollBody={false}>
     <form className="flex min-h-0 flex-col" onSubmit={(event) => void handleSubmit(event)} noValidate>
       <div className="scrollbar-thin min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-[var(--dialog-px)] py-4">
@@ -287,7 +289,7 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, docu
           <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
             <Field label="Tipo de documento">
               <Select aria-label="Tipo de documento" value={attachmentType}
-                onChange={(event) => { setAttachmentType(event.target.value); setDescription(''); }}>
+                onChange={(event) => setAttachmentType(event.target.value)}>
                 {personalTypes.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
               </Select>
             </Field>
@@ -303,15 +305,14 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, docu
                 }} />
             </label>
           </div>
-          {selectedType?.descriptionRequired && <Field label="Descrição do documento" required>
-            <Input aria-label="Descrição do documento" value={description} maxLength={120}
-              onChange={(event) => setDescription(event.target.value)} />
-          </Field>}
           {documents.isError && <Button type="button" variant="secondary" size="sm" onClick={() => void documents.refetch()}>
             Tentar carregar os documentos novamente
           </Button>}
           {documents.data && !storageAvailable && <p className="text-sm text-slate-500">Anexos indisponíveis no momento.</p>}
-          {savedDocuments.map((document) => (
+          {[{ label: 'Documento Pessoal', files: personalFiles }, { label: 'Procuração', files: powersOfAttorney }].map(({ label, files }) =>
+            files.length > 0 && <section key={label} className="grid gap-2" aria-label={label}>
+            <p className="text-sm">{label}</p>
+          {files.map((document) => (
             <div key={document.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-2 dark:border-slate-700">
               <div className="min-w-0 break-all text-sm">
                 <p>{document.fileName}</p>
@@ -335,9 +336,11 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, docu
                 )}
                 <Button type="button" variant="ghost" size="sm" disabled={pending.some(({ documentId }) => documentId === document.id)}
                   onClick={() => actions.onRemove(document)}>Remover</Button>
+                {document.type === 'PROCURACAO' && !document.supersededAt && <Button type="button" variant="ghost" size="sm"
+                  onClick={() => setSelectedPowerOfAttorney(document)}>Editar validade</Button>}
               </div>
             </div>
-          ))}
+          ))}</section>)}
           {uploaded.length > 0 && <p role="status" className="break-words text-sm text-slate-600 dark:text-slate-300">
             Arquivos enviados nesta edição · {uploaded.join(', ')}
           </p>}
@@ -378,5 +381,8 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, docu
         </div>
       </div>
     </form>
-  </Dialog>;
+  </Dialog>
+  <DocumentFormDialog target={selectedPowerOfAttorney ? { mode: 'edit', document: selectedPowerOfAttorney } : null}
+    types={documentTypes} people={[]} storageAvailable={storageAvailable} onClose={() => setSelectedPowerOfAttorney(null)} />
+  </>;
 }

@@ -1624,6 +1624,45 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
     });
   });
 
+  test('cofre por HTTP: exercício e vínculo com contrato público respeitam a conta', () => withRollback(async (tx) => {
+    const account = await createTestAccount(tx, 'http-exercicio');
+    const other = await createTestAccount(tx, 'http-exercicio-outra');
+    const colleagueId = await addAccountMember(tx, account, 'http-exercicio-colega', { access: true });
+    const contract = sampleContract(91);
+    const store = await openTestContractStore([contract]);
+    const { storage } = createMemoryStorage();
+    const as = { id: colleagueId, type: 'membro' as const };
+    const outsider = { id: other.ownerId, type: 'titular' as const };
+    const path = '/api/tenders/vault/documents';
+    try {
+      await withApi(tx, async (call) => {
+        const yearPath = '/api/tenders/vault/accounting-years';
+        assert.equal((await call('POST', yearPath, { as, body: { year: '2025' } })).status, 400);
+        assert.equal((await call('POST', yearPath, { as, body: { year: 2025 } })).status, 201);
+        const dre = { type: 'DRE', accountingYear: 2025, file: pdfFile() };
+        assert.equal((await call('POST', path, { as: outsider, body: dre })).status, 404);
+        const saved = await call<{ document: DocumentView }>('POST', path, { as, body: dre });
+        assert.deepEqual([saved.status, saved.body.data.document.accountingYear], [201, 2025]);
+        const certificate = await call<{ document: DocumentView }>('POST', path, { as, body: { type: 'ATESTADO_CAPACIDADE', file: pdfFile() } });
+        const certificateId = certificate.body.data.document.id;
+        const linkPath = `${path}/${certificateId}/public-contract`;
+        const body = { linked: true, contractKey: contract.pncpControlNumber };
+        assert.equal((await call('PUT', linkPath, { as, body: { ...body, contractKey: sampleContract(92).pncpControlNumber } })).status, 404);
+        assert.equal((await call('PUT', linkPath, { as: outsider, body })).status, 404);
+        assert.equal((await call('PUT', linkPath, { as, body })).status, 200);
+        type CatalogList = { accountingYears: number[]; publicTechnicalEvidence: Array<{ certificateId: number; contractKey: string }> };
+        const own = (await call<CatalogList>('GET', path, { as })).body.data;
+        const foreign = (await call<CatalogList>('GET', path, { as: outsider })).body.data;
+        assert.deepEqual(own.accountingYears, [2025]);
+        assert.deepEqual(own.publicTechnicalEvidence, [{ certificateId, contractKey: contract.pncpControlNumber }]);
+        assert.deepEqual(foreign.accountingYears, []);
+        assert.deepEqual(foreign.publicTechnicalEvidence, []);
+      }, store.reader, storage);
+    } finally {
+      await store.close();
+    }
+  }));
+
   test('contratos por HTTP: busca, detalhe, favorito, buscas salvas e validações', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'http-contratos');

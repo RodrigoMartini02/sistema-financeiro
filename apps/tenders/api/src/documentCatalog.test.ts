@@ -74,7 +74,7 @@ test('tipos de documento: o site do órgão emissor, quando há, é um endereço
 });
 
 test('tipo pelo código: o que existe volta, o que não existe é undefined', () => {
-  assert.equal(findDocumentType('CERTIDAO_FGTS')?.name, 'Certificado de regularidade do FGTS');
+  assert.equal(findDocumentType('CERTIDAO_FGTS')?.name, 'Certificado de Regularidade do FGTS');
   assert.equal(findDocumentType('NAO_EXISTE'), undefined);
   assert.equal(findDocumentType(''), undefined);
 });

@@ -49,6 +49,18 @@ export function setTechnicalEvidence({ certificateId, contractId, linked }: { ce
   });
 }
 
+export function setPublicTechnicalEvidence({ certificateId, contractKey, linked }: {
+  certificateId: number; contractKey: string; linked: boolean;
+}) {
+  return tendersRequest<{ linked: boolean }>(`/vault/documents/${certificateId}/public-contract`, {
+    method: 'PUT', body: JSON.stringify({ contractKey, linked }),
+  });
+}
+
+export function addVaultAccountingYear(year: number) {
+  return tendersRequest<{ year: number }>('/vault/accounting-years', { method: 'POST', body: JSON.stringify({ year }) });
+}
+
 /** O link de abertura do arquivo (vale por 2 minutos): pede-se a cada clique em "Abrir". */
 export function fetchVaultDocumentLink(id: number): Promise<VaultDocumentLink> {
   return tendersRequest<VaultDocumentLink>(`/vault/documents/${id}/link`);

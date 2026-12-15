@@ -1,19 +1,15 @@
-import { lazy, Suspense, useId } from 'react';
+import { useId } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { DocumentationFilesTab } from '../components/DocumentationFilesTab';
-import { LoadingBlock } from '../components/LoadStates';
 import { ProposalDraftsTab } from '../components/ProposalDraftsTab';
 import { TabPanel, Tabs } from '../components/Tabs';
 import { useTenderAccess } from '../hooks/useTenderAccess';
 import { peopleSettingsTarget } from '../utils/settings';
 
-const SanctionsTab = lazy(() => import('../components/SanctionsTab').then(({ SanctionsTab }) => ({ default: SanctionsTab })));
-
 const DOCUMENTATION_TABS = [
   { id: 'proposta', label: 'Proposta de preço' },
   { id: 'habilitacao', label: 'Documentos de habilitação' },
   { id: 'declaracoes', label: 'Declarações' },
-  { id: 'sancoes', label: 'Sanções' },
 ] as const;
 
 type DocumentationTab = (typeof DOCUMENTATION_TABS)[number]['id'];
@@ -26,6 +22,11 @@ export function DocumentationScreen() {
   if (!access.data) return null;
   if (requested === 'pessoas') {
     return <Navigate to={peopleSettingsTarget(access.data.permissions)} replace />;
+  }
+  if (requested === 'sancoes') {
+    const next = new URLSearchParams(params);
+    next.set('aba', 'habilitacao');
+    return <Navigate to={{ search: next.toString() }} replace />;
   }
 
   const accountId = access.data.account.id;
@@ -53,11 +54,6 @@ export function DocumentationScreen() {
       </div>
       {filesTab && <TabPanel idPrefix={idPrefix} tabId={tab} className="flex min-h-0 flex-1 flex-col">
         <DocumentationFilesTab key={accountId + '-' + tab} declarations={tab === 'declaracoes'} />
-      </TabPanel>}
-      {tab === 'sancoes' && <TabPanel idPrefix={idPrefix} tabId={tab}>
-        <Suspense fallback={<LoadingBlock label="Carregando as consultas de sanções…" />}>
-          <SanctionsTab key={accountId} />
-        </Suspense>
       </TabPanel>}
     </section>
   );

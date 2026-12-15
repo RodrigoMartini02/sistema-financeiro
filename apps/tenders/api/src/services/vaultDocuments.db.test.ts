@@ -18,13 +18,17 @@ import { DOCUMENT_LINK_TTL_SECONDS, type DocumentUpload } from './documentUpload
 import { createProposalAdaptation, getProposalDraft, readProposalDraftInput, saveProposalDraft } from './proposalDrafts';
 import {
   MAX_DOCUMENTS_PER_ACCOUNT,
+  addAccountingYear,
   createDocument,
   createPersonDocumentOnce,
   deleteDocument,
   documentLink,
   listDocuments,
+  listAccountingYears,
+  listPublicTechnicalEvidence,
   listTechnicalEvidence,
   recordDeclarationSignature,
+  setPublicTechnicalEvidence,
   setTechnicalEvidence,
   updateDocument,
   type VaultActor,
@@ -242,6 +246,11 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
     await assert.rejects(setTechnicalEvidence(tx, actor, first.id, second.id, true), { status: 400 });
     await setTechnicalEvidence(tx, actor, first.id, contract.id, true);
     await setTechnicalEvidence(tx, actor, second.id, anotherContract.id, true);
+    const contractKey = '12345678000190-2-000001/2025';
+    await assert.rejects(setPublicTechnicalEvidence(tx, other, first.id, contractKey, true), { status: 404 });
+    await setPublicTechnicalEvidence(tx, actor, first.id, contractKey, true);
+    await setPublicTechnicalEvidence(tx, actor, first.id, contractKey, true);
+    assert.deepEqual(await listPublicTechnicalEvidence(tx, other.accountId), []);
     const noticeId = await insertTestNotice(tx);
     await tx.insert(tenderTrackings).values({ accountId: actor.accountId, noticeId, status: 'PARTICIPAR' });
     const originalId = randomUUID();
@@ -256,6 +265,11 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
       { certificateId: second.id, contractId: anotherContract.id },
       { certificateId: replacement.id, contractId: contract.id },
     ]);
+    assert.deepEqual(await listPublicTechnicalEvidence(tx, actor.accountId), [
+      { certificateId: first.id, contractKey }, { certificateId: replacement.id, contractKey },
+    ]);
+    await setPublicTechnicalEvidence(tx, actor, replacement.id, contractKey, false);
+    assert.deepEqual(await listPublicTechnicalEvidence(tx, actor.accountId), [{ certificateId: first.id, contractKey }]);
     const adaptation = await createProposalAdaptation(tx, actor.accountId, originalId, 1);
     assert.deepEqual(adaptation.selectedDocuments.map(({ id }) => id), [first.id]);
     await setTechnicalEvidence(tx, actor, replacement.id, contract.id, false);
@@ -263,6 +277,29 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
       { certificateId: first.id, contractId: contract.id }, { certificateId: second.id, contractId: anotherContract.id },
     ]);
     assert.ok((await documentLink(context, actor, contract.id)).url);
+  }));
+
+  test('exercícios vazios persistem, admitem anexos legados e não cruzam contas', () => withRollback(async (tx) => {
+    const actor = actorOf(await createTestAccount(tx, 'exercicio-contabil'));
+    const other = actorOf(await createTestAccount(tx, 'exercicio-outra'));
+    const { storage, objects } = createMemoryStorage();
+    const context = deps(tx, storage);
+    await addAccountingYear(tx, actor.accountId, 2024);
+    await addAccountingYear(tx, actor.accountId, 2025);
+    await addAccountingYear(tx, actor.accountId, 2025);
+    assert.deepEqual(await listAccountingYears(tx, actor.accountId), [2025, 2024]);
+    assert.deepEqual(await listAccountingYears(tx, other.accountId), []);
+    await assert.rejects(createDocument(context, other, newDocument('DRE', { accountingYear: 2025 }), PDF), { status: 404 });
+    assert.equal(objects.size, 0);
+    const older = await createDocument(context, actor, newDocument('BALANCO_PATRIMONIAL'), PDF);
+    assert.equal(older.accountingYear, null);
+    const updated = await updateDocument(context, actor, older.id, { accountingYear: 2024 }, null);
+    assert.equal(updated.id, older.id);
+    assert.equal(updated.accountingYear, 2024);
+    assert.equal(objects.size, 1);
+    const dre = await createDocument(context, actor, newDocument('DRE', { accountingYear: 2025 }), PDF);
+    assert.equal(dre.accountingYear, 2025);
+    assert.throws(() => newDocument('CERTIDAO_FALENCIA', { accountingYear: 2025 }), /exercício/);
   }));
 
   test('identificação societária compartilhada pode ser enviada, aberta e selecionada na proposta da conta', () => withRollback(async (tx) => {

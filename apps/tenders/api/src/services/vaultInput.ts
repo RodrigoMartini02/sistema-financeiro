@@ -1,5 +1,5 @@
 import {
-  findDocumentType, isCompanyPartnerRole, PERSON_ROLE_IDS, supportsDocumentReview,
+  findDocumentType, isAccountingDocument, isCompanyPartnerRole, PERSON_ROLE_IDS, supportsDocumentReview,
   type CompanyPartnerRole, type DocumentCatalogEntry, type DocumentTypeDefinition, type PersonRole,
 } from '../domains';
 import { isValidCpf } from '../middleware/validation';
@@ -175,6 +175,7 @@ export interface DocumentFields {
   /** AAAA-MM-DD; o próprio dia ainda vale. */
   validUntil: string | null;
   reviewOn?: string | null;
+  accountingYear?: number | null;
 }
 
 export interface NewDocumentInput extends DocumentFields {
@@ -227,11 +228,21 @@ export function readDocumentDate(value: unknown, label: string): string | null {
   return value;
 }
 
+export function readAccountingYear(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < MIN_DOCUMENT_YEAR || value > MAX_DOCUMENT_YEAR) {
+    throw new RequestInputError('Informe um exercício entre 1900 e 2100.');
+  }
+  return value;
+}
+
 /**
  * As regras do tipo sobre os campos (na criação e, com os campos já mesclados, na edição): a validade é obrigatória nos
  * tipos que vencem, a descrição nos tipos genéricos, e a emissão não pode ser depois da validade.
  */
 export function assertDocumentFields(type: DocumentTypeDefinition, fields: DocumentFields): void {
+  if (fields.accountingYear != null && !isAccountingDocument(type)) {
+    throw new RequestInputError('O exercício só pode ser informado em documentos contábeis.');
+  }
   if (type.id === 'DECLARACAO' && (fields.issuedOn !== null || fields.validUntil !== null)) {
     throw new RequestInputError('A declaração usa apenas o registro de assinatura.');
   }
@@ -261,6 +272,7 @@ export function readNewDocumentInput(body: unknown): NewDocumentInput {
     issuedOn: readDocumentDate(record['issuedOn'], 'Data de emissão'),
     validUntil: readDocumentDate(record['validUntil'], 'Data de validade'),
     ...(record['reviewOn'] !== undefined ? { reviewOn: readDocumentDate(record['reviewOn'], 'Data de revisão') } : {}),
+    ...(record['accountingYear'] != null ? { accountingYear: readAccountingYear(record['accountingYear']) } : {}),
   };
   assertDocumentFields(type, input);
   return input;
@@ -284,6 +296,9 @@ export function readDocumentChanges(body: unknown): { changes: DocumentChanges; 
   }
   if (record['reviewOn'] !== undefined) {
     changes.reviewOn = readDocumentDate(record['reviewOn'], 'Data de revisão');
+  }
+  if (record['accountingYear'] !== undefined) {
+    changes.accountingYear = record['accountingYear'] === null ? null : readAccountingYear(record['accountingYear']);
   }
   const hasFile = record['file'] !== undefined;
   if (Object.keys(changes).length === 0 && !hasFile) {

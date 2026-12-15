@@ -1,4 +1,6 @@
 import { useRef, useState, type ChangeEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { Download, Paperclip, Plus } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
@@ -7,9 +9,11 @@ import { InfoBanner } from '@ui/components/InfoBanner';
 import { useConfirm } from '@ui/context/ConfirmContext';
 import { normalizeSearchText } from '@ui/utils/text';
 import { useDomainLists } from '../hooks/useDomainLists';
-import { useDeleteVaultDocument, useOpenVaultDocument, useRecordDeclarationSignature, useSetTechnicalEvidence, useVaultDocuments } from '../hooks/useVault';
+import { useDeleteVaultDocument, useOpenVaultDocument, useRecordDeclarationSignature, useSetPublicTechnicalEvidence, useSetTechnicalEvidence, useVaultDocuments } from '../hooks/useVault';
+import { fetchContracts } from '../services/contractsService';
+import { tendersQueryKeys } from '../services/queryKeys';
 import type { VaultDocument } from '../types';
-import { isDeclarationType } from '../../../api/src/domains';
+import { CONSTITUTION_DOCUMENT_TYPES, DOCUMENT_CATEGORIES, isAccountingDocument, isDeclarationType } from '../../../api/src/domains';
 import { formatIsoDate, formatIsoDateTime } from '../utils/dates';
 import {
   DOCUMENT_FILE_ACCEPT, DOCUMENT_STATUS_LABELS, DOCUMENT_STATUS_TONES, buildDocumentEntries,
@@ -26,7 +30,21 @@ interface DocumentationRow {
   title: string;
   category: string;
   document?: VaultDocument;
+  constitution?: boolean;
 }
+
+type DocumentSection = 'registry' | 'corporate' | 'accounting' | 'bankruptcy' | 'contracts' | 'supplier';
+
+const sectionLabels: Record<DocumentSection, string> = {
+  registry: 'Documentos de habilitação',
+  corporate: DOCUMENT_CATEGORIES.corporate,
+  accounting: DOCUMENT_CATEGORIES.financial,
+  bankruptcy: 'Certidão de falência',
+  contracts: DOCUMENT_CATEGORIES.technical,
+  supplier: 'Ficha Cadastral do Fornecedor',
+};
+
+const constitutionTitle = 'Contrato Social e Alterações';
 
 function standing(document: VaultDocument, declarations: boolean): { label: string; tone: PillTone } {
   if (document.supersededAt) return { label: 'Via anterior', tone: 'muted' };
@@ -43,14 +61,16 @@ function standing(document: VaultDocument, declarations: boolean): { label: stri
     : { label: 'Sem validade', tone: 'muted' };
 }
 
-function TechnicalEvidence({ certificate, contracts, linkedIds, opener, storageAvailable }: {
+function TechnicalEvidence({ certificate, contracts, linkedIds, publicKeys, opener, storageAvailable }: {
   certificate: VaultDocument;
   contracts: VaultDocument[];
   linkedIds: number[];
+  publicKeys: string[];
   opener: ReturnType<typeof useOpenVaultDocument>;
   storageAvailable: boolean;
 }) {
   const change = useSetTechnicalEvidence();
+  const changePublic = useSetPublicTechnicalEvidence();
   const [contractId, setContractId] = useState('');
   const linked = contracts.filter((contract) => linkedIds.includes(contract.id));
   const available = contracts.filter((contract) => !contract.supersededAt && !linkedIds.includes(contract.id));
@@ -58,7 +78,7 @@ function TechnicalEvidence({ certificate, contracts, linkedIds, opener, storageA
   return (
     <section className="grid gap-2 border-t border-slate-200 pt-3 dark:border-slate-700" aria-label="Contratos comprobatórios">
       <p>Contratos comprobatórios</p>
-      {linked.length === 0 && <p className="text-slate-500">Nenhum contrato vinculado.</p>}
+      {linked.length === 0 && publicKeys.length === 0 && <p className="text-slate-500">Nenhum contrato vinculado.</p>}
       {linked.length > 0 && <ul className="grid gap-2">
         {linked.map((contract) => (
           <li key={contract.id} className="flex flex-wrap items-center justify-between gap-2">
@@ -72,6 +92,14 @@ function TechnicalEvidence({ certificate, contracts, linkedIds, opener, storageA
           </li>
         ))}
       </ul>}
+      {publicKeys.length > 0 && <ul className="grid gap-2">
+        {publicKeys.map((contractKey) => <li key={contractKey} className="flex flex-wrap items-center justify-between gap-2">
+          <Link to={'/contratos/' + encodeURIComponent(contractKey)} target="_blank" rel="noopener noreferrer"
+            className="break-all text-brand-700 underline dark:text-brand-300">{contractKey}</Link>
+          {!certificate.supersededAt && <Button type="button" size="sm" variant="ghost" disabled={changePublic.isPending}
+            onClick={() => changePublic.mutate({ certificateId: certificate.id, contractKey, linked: false })}>Desvincular</Button>}
+        </li>)}
+      </ul>}
       {!certificate.supersededAt && (available.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2">
           <Select aria-label="Contrato para vincular" value={contractId} className="min-w-0 flex-1"
@@ -83,13 +111,65 @@ function TechnicalEvidence({ certificate, contracts, linkedIds, opener, storageA
             onClick={() => change.mutate({ certificateId: certificate.id, contractId: Number(contractId), linked: true },
               { onSuccess: () => setContractId('') })}>Vincular</Button>
         </div>
-      ) : linked.length === 0 && <p className="text-slate-500">Adicione um documento do tipo Contrato vinculado ao Atestado de Capacidade Técnica.</p>)}
-      {change.error && <p role="alert" className="text-red-700 dark:text-red-300">{change.error.message}</p>}
+    ) : null)}
+      {!certificate.supersededAt && <PublicContractPicker key={certificate.id} certificateId={certificate.id} linkedKeys={publicKeys} />}
+      {(change.error || changePublic.error) && <p role="alert" className="text-red-700 dark:text-red-300">
+        {(change.error ?? changePublic.error)?.message}
+      </p>}
     </section>
   );
 }
 
-export function DocumentationFilesTab({ declarations = false }: { declarations?: boolean }) {
+function PublicContractPicker({ certificateId, linkedKeys }: { certificateId: number; linkedKeys: string[] }) {
+  const [input, setInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const query = new URLSearchParams({ q: search, includeClosed: 'true', excludeCommitments: 'true', perPage: '10', page: String(page) }).toString();
+  const results = useQuery({
+    queryKey: tendersQueryKeys.contractSearch(query),
+    queryFn: ({ signal }) => fetchContracts(query, signal),
+    enabled: search !== '',
+  });
+  const link = useSetPublicTechnicalEvidence();
+  const submit = () => {
+    setSearch(input.trim());
+    setPage(1);
+  };
+  return <section className="grid gap-2" aria-label="Localizar contrato público">
+    <div className="flex flex-wrap gap-2">
+      <Input type="search" aria-label="Buscar contrato público" placeholder="Buscar contrato público" value={input}
+        maxLength={120} className="min-w-40 flex-1" onChange={(event) => setInput(event.target.value)}
+        onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); submit(); } }} />
+      <Button type="button" size="sm" variant="secondary" disabled={!input.trim()} onClick={submit}>Buscar</Button>
+    </div>
+    {search && results.isPending && <p role="status">Buscando contratos públicos…</p>}
+    {results.error && <LoadError message={results.error.message} onRetry={() => void results.refetch()} retrying={results.isFetching} />}
+    {results.data?.items.length === 0 && <p role="status">Nenhum contrato público encontrado.</p>}
+    {results.data && results.data.items.length > 0 && <ul className="grid gap-2">
+      {results.data.items.map((contract) => <li key={contract.pncpControlNumber}
+        className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 dark:border-slate-700">
+        <div className="min-w-0 flex-1">
+          <p className="line-clamp-2">{contract.contractObject}</p>
+          <p className="break-words text-xs text-slate-500">{contract.pncpControlNumber}</p>
+        </div>
+        <Button type="button" size="sm" variant="secondary"
+          disabled={link.isPending || linkedKeys.includes(contract.pncpControlNumber)}
+          onClick={() => link.mutate({ certificateId, contractKey: contract.pncpControlNumber, linked: true })}>
+          {linkedKeys.includes(contract.pncpControlNumber) ? 'Vinculado' : 'Vincular'}
+        </Button>
+      </li>)}
+    </ul>}
+    {results.data && results.data.totalPages > 1 && <div className="flex gap-2">
+      <Button type="button" size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Anterior</Button>
+      <Button type="button" size="sm" variant="secondary" disabled={page >= results.data.totalPages} onClick={() => setPage(page + 1)}>Próxima</Button>
+    </div>}
+    {link.error && <p role="alert" className="text-red-700 dark:text-red-300">{link.error.message}</p>}
+  </section>;
+}
+
+export function DocumentationFilesTab({ declarations = false, section = 'registry', year }: {
+  declarations?: boolean; section?: DocumentSection; year?: number;
+}) {
   const documents = useVaultDocuments();
   const lists = useDomainLists();
   const opener = useOpenVaultDocument();
@@ -100,20 +180,37 @@ export function DocumentationFilesTab({ declarations = false }: { declarations?:
   const [category, setCategory] = useState('');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [form, setForm] = useState<DocumentFormTarget | null>(null);
+  const [constitutionOpen, setConstitutionOpen] = useState(false);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const attachmentInput = useRef<HTMLInputElement>(null);
   const attachmentType = useRef<string | null>(null);
   const allTypes = lists.data?.documentTypes;
-  const types = allTypes?.filter((type) => type.owner === 'EMPRESA' && isDeclarationType(type.id) === declarations);
+  const types = allTypes?.filter((type) => {
+    if (type.owner !== 'EMPRESA') return false;
+    if (declarations) return isDeclarationType(type.id);
+    switch (section) {
+      case 'registry': return type.category === DOCUMENT_CATEGORIES.company || type.id === 'OUTRO_EMPRESA';
+      case 'corporate': return type.category === DOCUMENT_CATEGORIES.corporate;
+      case 'accounting': return isAccountingDocument(type);
+      case 'bankruptcy': return type.id === 'CERTIDAO_FALENCIA';
+      case 'contracts': return type.category === DOCUMENT_CATEGORIES.technical;
+      case 'supplier': return type.id === 'FICHA_CADASTRAL_FORNECEDOR';
+    }
+  });
   const storageAvailable = documents.data?.storageAvailable === true;
-  const files = companyDocuments(documents.data?.items).filter((document) => isDeclarationType(document.type) === declarations);
+  const canAttach = storageAvailable && (section !== 'accounting' || year !== undefined);
+  const typeIds = new Set(types?.map(({ id }) => id));
+  const files = companyDocuments(documents.data?.items).filter((document) => typeIds.has(document.type)
+    && (section !== 'accounting' || (document.accountingYear ?? undefined) === year));
+  const constitutionFiles = files.filter((document) => CONSTITUTION_DOCUMENT_TYPES.includes(document.type));
+  const regularFiles = files.filter((document) => !CONSTITUTION_DOCUMENT_TYPES.includes(document.type));
   const previousEvidence = files.filter(({ type, supersededAt }) =>
     supersededAt && (type === 'ATESTADO_CAPACIDADE' || type === 'CONTRATO_ATESTADO'));
   const previousIds = new Set(previousEvidence.map(({ id }) => id));
   const entries = declarations
-    ? [...files].sort((a, b) => Number(Boolean(a.supersededAt)) - Number(Boolean(b.supersededAt)) || b.id - a.id)
+    ? [...regularFiles].sort((a, b) => Number(Boolean(a.supersededAt)) - Number(Boolean(b.supersededAt)) || b.id - a.id)
       .map((document) => ({ document, history: [] }))
-    : [...buildDocumentEntries(files.filter(({ id }) => !previousIds.has(id)), types),
+    : [...buildDocumentEntries(regularFiles.filter(({ id }) => !previousIds.has(id)), types),
       ...previousEvidence.map((document) => ({ document, history: [] }))];
   const selectedEntry = entries.find(({ document }) => document.id === selectedId);
   const selected = selectedEntry?.document;
@@ -126,31 +223,38 @@ export function DocumentationFilesTab({ declarations = false }: { declarations?:
   const query = normalizeSearchText(search);
   const withAttachment = new Set(entries.filter(({ document }) => document.current && !document.supersededAt)
     .map(({ document }) => document.type));
-  const typeOrder = new Map((types ?? []).map(({ id }, index) => [id, index]));
-  const orderOf = (type: string) => typeOrder.get(type) ?? Number.MAX_SAFE_INTEGER;
   const rows: DocumentationRow[] = entries.map(({ document }) => ({
     type: document.type, title: titleOf(document), document,
     category: findDocumentTypeInfo(types, document.type)?.category ?? 'Outros documentos',
   }));
   for (const type of types ?? []) {
-    if (type.legacy || type.descriptionRequired || withAttachment.has(type.id)) continue;
+    if (type.legacy || type.descriptionRequired || withAttachment.has(type.id) || CONSTITUTION_DOCUMENT_TYPES.includes(type.id)
+      || (section === 'accounting' && year === undefined)) continue;
     rows.push({ type: type.id, title: type.name, category: type.category ?? 'Outros documentos' });
   }
-  rows.sort((a, b) => orderOf(a.type) - orderOf(b.type));
+  if (section === 'corporate' && types?.length) rows.push({
+    type: 'CONTRATO_SOCIAL', title: constitutionTitle, category: DOCUMENT_CATEGORIES.corporate, constitution: true,
+  });
+  rows.sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
   const categories = [...new Set(rows.map((row) => row.category))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const visible = rows.filter((row) =>
     (!category || row.category === category) &&
-    normalizeSearchText([row.title, row.category, row.document?.fileName, row.document?.description].filter(Boolean).join(' ')).includes(query),
+    normalizeSearchText([row.title, row.category, row.document?.fileName, row.document?.description,
+      ...(row.constitution ? constitutionFiles.flatMap(({ fileName, description }) => [fileName, description]) : []),
+    ].filter(Boolean).join(' ')).includes(query),
   );
-  const visibleFiles = visible.filter((row) => row.document).length;
-  const label = declarations ? 'Declarações' : 'Documentos de habilitação';
+  const visibleFiles = visible.filter((row) => row.document).length
+    + (visible.some((row) => row.constitution) ? constitutionFiles.length : 0);
+  const totalFiles = entries.length + constitutionFiles.length;
+  const label = declarations ? 'Declarações' : sectionLabels[section];
   const openForm = (target: DocumentFormTarget) => {
     setSelectedId(null);
+    setConstitutionOpen(false);
     setForm(target);
   };
 
   function chooseAttachment(type: string) {
-    if (!storageAvailable || !attachmentInput.current) return;
+    if (!canAttach || !attachmentInput.current) return;
     setAttachmentError(null);
     attachmentType.current = type;
     attachmentInput.current.value = '';
@@ -167,7 +271,7 @@ export function DocumentationFilesTab({ declarations = false }: { declarations?:
       setAttachmentError(error);
       return;
     }
-    openForm({ mode: 'create', owner: 'EMPRESA', type, declaration: declarations, file });
+    openForm({ mode: 'create', owner: 'EMPRESA', type, declaration: declarations, file, accountingYear: year });
   }
 
   async function removeFile(document: VaultDocument) {
@@ -190,10 +294,10 @@ export function DocumentationFilesTab({ declarations = false }: { declarations?:
           <option value="">Todas as categorias</option>
           {categories.map((value) => <option key={value} value={value}>{value}</option>)}
         </Select>}
-        <Button type="button" icon={<Plus size={16} aria-hidden="true" />} disabled={!storageAvailable || !types?.some((type) => !type.legacy)}
-          onClick={() => openForm({ mode: 'create', owner: 'EMPRESA', declaration: declarations })}>
+        {section !== 'supplier' && <Button type="button" icon={<Plus size={16} aria-hidden="true" />} disabled={!canAttach || !types?.some((type) => !type.legacy)}
+          onClick={() => openForm({ mode: 'create', owner: 'EMPRESA', declaration: declarations, accountingYear: year })}>
           {declarations ? 'Adicionar declaração' : 'Adicionar documento'}
-        </Button>
+        </Button>}
       </div>
       {lists.isError && <LoadError title="Não foi possível carregar os tipos de documento" message={lists.error.message}
         onRetry={() => void lists.refetch()} retrying={lists.isFetching} />}
@@ -209,9 +313,14 @@ export function DocumentationFilesTab({ declarations = false }: { declarations?:
       ) : (
         <CompactTable scrollRows label={label} items={visible} getKey={(row) => row.document?.id ?? row.type}
           rowAction={{
-            enabled: (row) => Boolean(row.document) || storageAvailable,
-            label: (row) => row.document ? row.title : 'Anexar ' + row.title,
+            enabled: (row) => Boolean(row.constitution || row.document) || canAttach,
+            label: (row) => row.document || row.constitution ? row.title : 'Anexar ' + row.title,
             run: (row) => {
+              if (row.constitution) {
+                remove.reset();
+                setConstitutionOpen(true);
+                return;
+              }
               if (!row.document) {
                 chooseAttachment(row.type);
                 return;
@@ -224,7 +333,10 @@ export function DocumentationFilesTab({ declarations = false }: { declarations?:
           columns={[
             { key: 'title', label: declarations ? 'Declaração' : 'Documento', render: (row) => row.title },
             ...(!declarations ? [{ key: 'category', label: 'Categoria', render: (row: DocumentationRow) => row.category }] : []),
-            { key: 'status', label: 'Situação', render: ({ document }) => {
+            { key: 'status', label: 'Situação', render: ({ document, constitution }) => {
+              if (constitution && constitutionFiles.length) {
+                return <Pill tone="muted">{constitutionFiles.length} {constitutionFiles.length === 1 ? 'arquivo' : 'arquivos'}</Pill>;
+              }
               if (!document) return <Pill tone="muted">Sem arquivo</Pill>;
               const state = standing(document, declarations);
               return <Pill tone={state.tone}>{state.label}</Pill>;
@@ -234,17 +346,22 @@ export function DocumentationFilesTab({ declarations = false }: { declarations?:
             ...(declarations ? [{ key: 'signedAt', label: 'Registro de assinatura',
               render: ({ document }: DocumentationRow) => formatIsoDateTime(document?.signatureConfirmedAt) }] : []),
             { key: 'updatedAt', label: 'Atualizado em', render: ({ document }) => formatIsoDateTime(document?.updatedAt) },
-            { key: 'file', label: 'Arquivo', render: ({ document, type, title }) => document ? (
+            { key: 'file', label: 'Arquivo', render: ({ document, type, title, constitution }) => constitution ? (
+              <Button type="button" variant="secondary" size="sm" onClick={() => {
+                remove.reset();
+                setConstitutionOpen(true);
+              }}>Ver arquivos</Button>
+            ) : document ? (
               <Button type="button" variant="secondary" size="sm" disabled={!storageAvailable || opener.isOpening}
                 onClick={() => opener.open(document.id)} icon={<Download size={14} aria-hidden="true" />}>Abrir</Button>
             ) : (
-              <Button type="button" variant="secondary" size="sm" aria-label={'Anexar ' + title} disabled={!storageAvailable}
+              <Button type="button" variant="secondary" size="sm" aria-label={'Anexar ' + title} disabled={!canAttach}
                 onClick={() => chooseAttachment(type)} icon={<Paperclip size={14} aria-hidden="true" />}>Anexar</Button>
             ) },
           ]} />
       )}
-      {entries.length > 0 && <p aria-live="polite" className="shrink-0 text-xs text-slate-500 dark:text-slate-400">
-        {visibleFiles} de {entries.length} {declarations ? 'declarações anexadas' : 'documentos anexados'}
+      {totalFiles > 0 && <p aria-live="polite" className="shrink-0 text-xs text-slate-500 dark:text-slate-400">
+        {visibleFiles} de {totalFiles} {declarations ? 'declarações anexadas' : 'documentos anexados'}
       </p>}
       {selected && <Dialog open title={titleOf(selected)} onClose={() => setSelectedId(null)} size="card">
         <div className="grid gap-4 text-sm">
@@ -259,6 +376,8 @@ export function DocumentationFilesTab({ declarations = false }: { declarations?:
           {selected.type === 'ATESTADO_CAPACIDADE' && <TechnicalEvidence key={selected.id}
             certificate={selected} opener={opener} storageAvailable={storageAvailable}
             contracts={files.filter((file) => file.type === 'CONTRATO_ATESTADO' && (selected.supersededAt || !file.supersededAt))}
+            publicKeys={(documents.data?.publicTechnicalEvidence ?? [])
+              .filter(({ certificateId }) => certificateId === selected.id).map(({ contractKey }) => contractKey)}
             linkedIds={(documents.data?.technicalEvidence ?? [])
               .filter(({ certificateId }) => certificateId === selected.id).map(({ contractId }) => contractId)} />}
           {selectedEntry.history.length > 0 && <div>
@@ -286,8 +405,42 @@ export function DocumentationFilesTab({ declarations = false }: { declarations?:
           </div>
         </div>
       </Dialog>}
+      {constitutionOpen && <Dialog portal open title={constitutionTitle} onClose={() => setConstitutionOpen(false)} size="card">
+        <div className="grid gap-3 text-sm">
+          {constitutionFiles.length === 0 && <p className="text-slate-500">Nenhum arquivo anexado.</p>}
+          {constitutionFiles.map((document) => <div key={document.id}
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2 dark:border-slate-700">
+            <div className="min-w-0 flex-1 break-words">
+              <p>{documentTitle(document, types)}</p>
+              <p className="text-xs text-slate-500">{document.fileName}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="secondary" disabled={!storageAvailable || opener.isOpening}
+                onClick={() => opener.open(document.id)}>Abrir</Button>
+              {document.current && !document.supersededAt && <Button type="button" size="sm" variant="ghost"
+                onClick={() => openForm({ mode: 'edit', document })}>Editar</Button>}
+              <Button type="button" size="sm" variant="ghost" disabled={remove.isPending}
+                onClick={() => void removeFile(document)}>Excluir</Button>
+            </div>
+          </div>)}
+          {(opener.error || remove.error) && <p role="alert" className="text-red-700 dark:text-red-300">
+            {(opener.error ?? remove.error)?.message}
+          </p>}
+          <div className="flex flex-wrap gap-2">
+            {(types ?? []).filter((type) => CONSTITUTION_DOCUMENT_TYPES.includes(type.id) && !type.legacy)
+              .sort((left, right) => left.name.localeCompare(right.name, 'pt-BR')).map((type) => (
+                <Button key={type.id} type="button" variant="secondary" size="sm" disabled={!canAttach}
+                  onClick={() => chooseAttachment(type.id)}>Anexar {type.name}</Button>
+              ))}
+          </div>
+        </div>
+      </Dialog>}
       <DocumentFormDialog target={form} types={types} people={[]} storageAvailable={storageAvailable}
-        companyCnpj={documents.data?.companyCnpj} onClose={() => setForm(null)} />
+        companyCnpj={documents.data?.companyCnpj} accountingYears={documents.data?.accountingYears} onClose={() => {
+          const type = form?.mode === 'edit' ? form.document.type : form?.type;
+          if (type && CONSTITUTION_DOCUMENT_TYPES.includes(type)) setConstitutionOpen(true);
+          setForm(null);
+        }} />
     </section>
   );
 }

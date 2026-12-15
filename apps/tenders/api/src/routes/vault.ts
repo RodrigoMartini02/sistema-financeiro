@@ -5,12 +5,14 @@ import { tenderAccessOf } from '../middleware/tenderAccess';
 import { userRateLimiter } from '../middleware/userRateLimiter';
 import { validate } from '../middleware/validation';
 import { signTendersToken, type TendersAuthConfig } from '../services/authTokens';
+import { parseContractKey, readRequiredContract } from '../services/contractDetail';
 import { DependentPasswordReauthenticationRequired, saveDependent } from '../services/dependents';
 import { readDocumentUpload } from '../services/documentUpload';
 import { syncRecurringAmount } from '../services/recurringAmount';
-import { readDocumentChanges, readNewDocumentInput, readPersonChanges, readPersonInput } from '../services/vaultInput';
-import { createDocument, createPersonDocumentOnce, deleteDocument, documentLink, isProposalDocumentReferenceError, listDocuments, listTechnicalEvidence,
-  recordDeclarationSignature, setTechnicalEvidence, updateDocument, type VaultActor, type VaultDeps } from '../services/vaultDocuments';
+import { readAccountingYear, readDocumentChanges, readNewDocumentInput, readPersonChanges, readPersonInput } from '../services/vaultInput';
+import { addAccountingYear, createDocument, createPersonDocumentOnce, deleteDocument, documentLink, isProposalDocumentReferenceError,
+  listAccountingYears, listDocuments, listPublicTechnicalEvidence, listTechnicalEvidence, recordDeclarationSignature,
+  setPublicTechnicalEvidence, setTechnicalEvidence, updateDocument, type VaultActor, type VaultDeps } from '../services/vaultDocuments';
 import { createPerson, deletePerson, listPeople, updatePerson } from '../services/vaultPeople';
 import { RequestInputError, readRecord } from '../utils/requestInput';
 import type { TendersApiDeps } from './deps';
@@ -50,16 +52,42 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
     '/documents',
     tenderRoute('Tender vault documents list failed:', 'Não foi possível carregar os documentos agora.', async (req, res) => {
       const actor = actorOf(req);
-      const [documents, [account], evidence] = await Promise.all([
+      const [documents, [account], evidence, publicEvidence, accountingYears] = await Promise.all([
         listDocuments(vaultDeps(), actor),
         deps.db.select({ document: accounts.document }).from(accounts).where(eq(accounts.id, actor.accountId)).limit(1),
         listTechnicalEvidence(deps.db, actor.accountId),
+        listPublicTechnicalEvidence(deps.db, actor.accountId),
+        listAccountingYears(deps.db, actor.accountId),
       ]);
       const visible = new Set(documents.items.map(({ id }) => id));
       const technicalEvidence = evidence.filter(({ certificateId, contractId }) => visible.has(certificateId) && visible.has(contractId));
+      const publicTechnicalEvidence = publicEvidence.filter(({ certificateId }) => visible.has(certificateId));
       res.set('Cache-Control', 'private, no-store').json({
-        success: true, data: { ...documents, technicalEvidence, companyCnpj: account?.document ?? null },
+        success: true, data: { ...documents, technicalEvidence, publicTechnicalEvidence, accountingYears, companyCnpj: account?.document ?? null },
       });
+    }),
+  );
+
+  router.post(
+    '/accounting-years',
+    tenderRoute('Tender accounting year create failed:', 'Não foi possível adicionar o exercício.', async (req, res) => {
+      const body = readRecord(req.body, 'Pedido inválido');
+      const year = readAccountingYear(body['year']);
+      await addAccountingYear(deps.db, actorOf(req).accountId, year);
+      res.status(201).json({ success: true, data: { year } });
+    }),
+  );
+
+  router.put(
+    '/documents/:id/public-contract',
+    [idParam('id'), validate],
+    tenderRoute('Tender public technical evidence update failed:', 'Não foi possível atualizar o vínculo do contrato.', async (req, res) => {
+      const { linked, contractKey } = readRecord(req.body, 'Pedido inválido');
+      if (typeof linked !== 'boolean') throw new RequestInputError('Informe se o contrato deve ficar vinculado.');
+      const key = parseContractKey(contractKey);
+      if (linked) await readRequiredContract(deps, key);
+      await setPublicTechnicalEvidence(deps.db, actorOf(req), Number(req.params['id']), key, linked);
+      res.json({ success: true, data: { linked } });
     }),
   );
 

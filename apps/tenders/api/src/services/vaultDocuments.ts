@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { and, asc, count, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
 import { accounts } from '../db/identity';
-import { tenderDocuments, tenderPeople, tenderProposalDocuments, tenderTechnicalEvidence } from '../db/schema';
+import { tenderAccountingYears, tenderDocuments, tenderPeople, tenderProposalDocuments, tenderPublicTechnicalEvidence, tenderTechnicalEvidence } from '../db/schema';
 import { findDocumentType, isDeclarationType, type DocumentStatus, type DocumentTypeId, type TenderRole } from '../domains';
 import type { ObjectStorage } from '../objectStorage';
 import { RequestInputError } from '../utils/requestInput';
@@ -47,6 +47,7 @@ export interface DocumentView {
   issuedOn: string | null;
   validUntil: string | null;
   reviewOn: string | null;
+  accountingYear: number | null;
   fileName: string;
   /** Tipo do arquivo (application/pdf, image/jpeg ou image/png). */
   fileType: string;
@@ -85,6 +86,7 @@ const viewColumns = {
   issuedOn: tenderDocuments.issuedOn,
   validUntil: tenderDocuments.validUntil,
   reviewOn: tenderDocuments.reviewOn,
+  accountingYear: tenderDocuments.accountingYear,
   fileName: tenderDocuments.fileName,
   fileType: tenderDocuments.fileType,
   fileSize: tenderDocuments.fileSize,
@@ -94,10 +96,7 @@ const viewColumns = {
   supersededAt: tenderDocuments.supersededAt,
 };
 
-type DocumentViewRow = Pick<
-  typeof tenderDocuments.$inferSelect,
-  'id' | 'type' | 'personId' | 'description' | 'issuedOn' | 'validUntil' | 'reviewOn' | 'fileName' | 'fileType' | 'fileSize' | 'createdAt' | 'updatedAt' | 'signatureConfirmedAt' | 'supersededAt'
->;
+type DocumentViewRow = Pick<typeof tenderDocuments.$inferSelect, keyof typeof viewColumns>;
 
 function toView(row: DocumentViewRow, current: boolean, today: string): DocumentView {
   const standing = documentStatusOn(row.validUntil ?? row.reviewOn, today);
@@ -109,6 +108,7 @@ function toView(row: DocumentViewRow, current: boolean, today: string): Document
     issuedOn: row.issuedOn,
     validUntil: row.validUntil,
     reviewOn: row.reviewOn,
+    accountingYear: row.accountingYear,
     fileName: row.fileName,
     fileType: row.fileType,
     fileSize: row.fileSize,
@@ -184,6 +184,30 @@ export function listTechnicalEvidence(db: TendersDb, accountId: number) {
     .orderBy(asc(tenderTechnicalEvidence.certificateId), asc(tenderTechnicalEvidence.contractId));
 }
 
+export function listPublicTechnicalEvidence(db: TendersDb, accountId: number) {
+  const evidence = tenderPublicTechnicalEvidence;
+  return db.select({ certificateId: evidence.certificateId, contractKey: evidence.contractKey })
+    .from(evidence).where(eq(evidence.accountId, accountId))
+    .orderBy(asc(evidence.certificateId), asc(evidence.contractKey));
+}
+
+export async function listAccountingYears(db: TendersDb, accountId: number) {
+  const rows = await db.select({ year: tenderAccountingYears.year }).from(tenderAccountingYears)
+    .where(eq(tenderAccountingYears.accountId, accountId)).orderBy(desc(tenderAccountingYears.year));
+  return rows.map(({ year }) => year);
+}
+
+export async function addAccountingYear(db: TendersDb, accountId: number, year: number) {
+  await db.insert(tenderAccountingYears).values({ accountId, year }).onConflictDoNothing();
+}
+
+async function assertAccountingYear(db: TendersDb, accountId: number, year: number | null | undefined) {
+  if (year == null) return;
+  const [existing] = await db.select({ year: tenderAccountingYears.year }).from(tenderAccountingYears)
+    .where(and(eq(tenderAccountingYears.accountId, accountId), eq(tenderAccountingYears.year, year))).limit(1);
+  if (!existing) throw new RequestInputError('Adicione o exercício no perfil da empresa.', 404);
+}
+
 // Serializa a alteração dos vínculos com a troca de via dos dois documentos da mesma conta.
 async function lockTechnicalEvidence(db: TendersDb, accountId: number): Promise<void> {
   await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, accountId)).for('no key update');
@@ -212,6 +236,25 @@ export function setTechnicalEvidence(db: TendersDb, actor: VaultActor, certifica
   });
 }
 
+export function setPublicTechnicalEvidence(
+  db: TendersDb, actor: VaultActor, certificateId: number, contractKey: string, linked: boolean,
+) {
+  return db.transaction(async (tx) => {
+    const { accountId } = actor;
+    await lockTechnicalEvidence(tx, accountId);
+    const certificate = await findVisibleDocument(tx, actor, certificateId);
+    if (certificate.type !== 'ATESTADO_CAPACIDADE') throw new RequestInputError('Escolha um atestado.');
+    const evidence = tenderPublicTechnicalEvidence;
+    if (linked) {
+      if (certificate.supersededAt) throw new RequestInputError('Selecione a via atual do atestado.', 409);
+      await tx.insert(evidence).values({ accountId, certificateId, contractKey }).onConflictDoNothing();
+    } else {
+      await tx.delete(evidence).where(and(eq(evidence.accountId, accountId),
+        eq(evidence.certificateId, certificateId), eq(evidence.contractKey, contractKey)));
+    }
+  });
+}
+
 async function copyTechnicalEvidence(db: TendersDb, accountId: number, previous: number, replacement: number, type: DocumentTypeId) {
   const evidence = tenderTechnicalEvidence;
   const isCertificate = type === 'ATESTADO_CAPACIDADE';
@@ -220,10 +263,17 @@ async function copyTechnicalEvidence(db: TendersDb, accountId: number, previous:
   const links = await db.select({ otherId }).from(evidence)
     .innerJoin(tenderDocuments, and(eq(tenderDocuments.id, otherId), eq(tenderDocuments.accountId, accountId)))
     .where(and(eq(evidence.accountId, accountId), eq(sourceId, previous), isNull(tenderDocuments.supersededAt)));
-  if (!links.length) return;
-  await db.insert(evidence).values(links.map(({ otherId }) => ({
+  if (links.length) await db.insert(evidence).values(links.map(({ otherId }) => ({
     accountId, certificateId: isCertificate ? replacement : otherId, contractId: isCertificate ? otherId : replacement,
   }))).onConflictDoNothing();
+  if (isCertificate) {
+    const publicLinks = tenderPublicTechnicalEvidence;
+    const rows = await db.select({ contractKey: publicLinks.contractKey }).from(publicLinks)
+      .where(and(eq(publicLinks.accountId, accountId), eq(publicLinks.certificateId, previous)));
+    if (rows.length) await db.insert(publicLinks).values(rows.map(({ contractKey }) => ({
+      accountId, certificateId: replacement, contractKey,
+    }))).onConflictDoNothing();
+  }
 }
 
 async function assertDocumentCreationAllowed(db: TendersDb, actor: VaultActor, input: NewDocumentInput) {
@@ -248,6 +298,7 @@ export async function createDocument(
   fileId?: string,
 ): Promise<DocumentView> {
   await assertDocumentCreationAllowed(deps.db, actor, input);
+  await assertAccountingYear(deps.db, actor.accountId, input.accountingYear);
   const storage = requireDocumentStorage(deps.storage);
   const fileKey = await storeDocumentFile(storage, actor.accountId, upload, fileId);
   const insert = async (db: TendersDb) => {
@@ -261,6 +312,7 @@ export async function createDocument(
         issuedOn: input.issuedOn,
         validUntil: input.validUntil,
         reviewOn: input.reviewOn,
+        accountingYear: input.accountingYear,
         fileKey,
         fileName: upload.fileName,
         fileType: upload.contentType,
@@ -342,11 +394,13 @@ export async function updateDocument(
     issuedOn: changes.issuedOn !== undefined ? changes.issuedOn : current.issuedOn,
     validUntil: changes.validUntil !== undefined ? changes.validUntil : current.validUntil,
     reviewOn: changes.reviewOn !== undefined ? changes.reviewOn : changes.validUntil ? null : current.reviewOn,
+    accountingYear: changes.accountingYear === undefined ? current.accountingYear : changes.accountingYear,
   };
   const type = findDocumentType(current.type);
   if (type) {
     assertDocumentFields(type, merged);
   }
+  if (changes.accountingYear !== undefined) await assertAccountingYear(deps.db, actor.accountId, changes.accountingYear);
 
   if (type && isDeclarationType(type.id)) {
     if (upload) {

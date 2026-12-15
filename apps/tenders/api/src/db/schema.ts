@@ -411,10 +411,19 @@ export const tenderPeople = tendersSchema.table(
   }),
 );
 
-/**
- * Documentos do cofre (migration 0006): da empresa (`personId` nulo) ou de uma pessoa, com emissão, validade e o arquivo no
- * R2 (só a chave, o nome, o tipo e o tamanho ficam aqui). A situação (válido, vencendo, vencido) sai da validade e do dia.
- */
+export const tenderAccountingYears = tendersSchema.table(
+  'exercicio_contabil',
+  {
+    accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+    year: smallint('ano').notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.accountId, table.year] }),
+    validYear: check('exercicio_contabil_ano_valido', sql`${table.year} between 1900 and 2100`),
+  }),
+);
+
+/** Documentos da empresa ou da pessoa, com metadados e referência ao arquivo privado no R2. */
 export const tenderDocuments = tendersSchema.table(
   'documento',
   {
@@ -428,6 +437,7 @@ export const tenderDocuments = tendersSchema.table(
     /** AAAA-MM-DD; o próprio dia ainda vale. */
     validUntil: date('valido_ate', { mode: 'string' }),
     reviewOn: date('revisar_em', { mode: 'string' }),
+    accountingYear: smallint('exercicio_ano'),
     /** Chave do objeto no R2 (relativa à pasta do ambiente); nunca sai na API. */
     fileKey: varchar('arquivo_chave', { length: 255 }).notNull(),
     fileName: varchar('arquivo_nome', { length: 200 }).notNull(),
@@ -446,6 +456,13 @@ export const tenderDocuments = tendersSchema.table(
       columns: [table.personId, table.accountId],
       foreignColumns: [tenderPeople.id, tenderPeople.accountId],
     }).onDelete('cascade'),
+    accountingYearFk: foreignKey({
+      name: 'documento_exercicio_fkey',
+      columns: [table.accountId, table.accountingYear],
+      foreignColumns: [tenderAccountingYears.accountId, tenderAccountingYears.year],
+    }),
+    accountingYearIdx: index('ix_documento_conta_exercicio').on(table.accountId, table.accountingYear)
+      .where(sql`${table.accountingYear} IS NOT NULL`),
     accountTypeIdx: index('ix_documento_conta_tipo').on(table.accountId, table.type, table.personId),
     accountDocumentKey: unique('documento_conta_id_key').on(table.accountId, table.id),
     declarationSignature: check('documento_estado_declaracao',
@@ -476,6 +493,23 @@ export const tenderTechnicalEvidence = tendersSchema.table(
     }).onDelete('cascade'),
     contractIdx: index('ix_documento_atestado_contrato_contrato').on(table.accountId, table.contractId),
     differentDocuments: check('documento_atestado_contrato_distintos', sql`${table.certificateId} <> ${table.contractId}`),
+  }),
+);
+
+export const tenderPublicTechnicalEvidence = tendersSchema.table(
+  'documento_atestado_contrato_publico',
+  {
+    accountId: integer('conta_id').notNull(),
+    certificateId: bigint('atestado_id', { mode: 'number' }).notNull(),
+    contractKey: varchar('contrato_chave', { length: 60 }).notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.accountId, table.certificateId, table.contractKey] }),
+    certificateFk: foreignKey({
+      name: 'documento_atestado_contrato_publico_atestado_fkey',
+      columns: [table.accountId, table.certificateId],
+      foreignColumns: [tenderDocuments.accountId, tenderDocuments.id],
+    }).onDelete('cascade'),
   }),
 );
 

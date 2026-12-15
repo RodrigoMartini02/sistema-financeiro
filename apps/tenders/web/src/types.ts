@@ -1019,6 +1019,7 @@ export interface VaultDocument {
   /** AAAA-MM-DD; o próprio dia ainda vale. */
   validUntil: string | null;
   reviewOn?: string | null;
+  accountingYear?: number | null;
   fileName: string;
   /** application/pdf, image/jpeg ou image/png. */
   fileType: string;
@@ -1039,6 +1040,8 @@ export interface VaultDocument {
 export interface VaultDocumentList {
   items: VaultDocument[];
   technicalEvidence?: Array<{ certificateId: number; contractId: number }>;
+  publicTechnicalEvidence?: Array<{ certificateId: number; contractKey: string }>;
+  accountingYears?: number[];
   companyCnpj?: string | null;
   /** O limite por conta (300). */
   limit: number;
@@ -1055,6 +1058,7 @@ export interface NewVaultDocument {
   issuedOn?: string;
   validUntil?: string;
   reviewOn?: string;
+  accountingYear?: number;
   file: { name: string; data: string };
 }
 
@@ -1064,6 +1068,7 @@ export interface VaultDocumentChanges {
   issuedOn?: string | null;
   validUntil?: string | null;
   reviewOn?: string | null;
+  accountingYear?: number | null;
   file?: { name: string; data: string };
 }
 
