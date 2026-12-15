@@ -49,7 +49,7 @@ export function TendersTopBar({ title, userName, access, sphereControl, openSett
 
   return (
     <header className="sticky top-0 z-30 border-b border-[rgba(14,196,216,0.18)] bg-[#0D2E3C]/95 backdrop-blur">
-      <div className="flex h-16 items-center gap-1 px-2 sm:gap-3 sm:px-6">
+      <div className="flex h-16 items-center gap-1 pl-2 sm:gap-3 sm:pl-6">
         <button type="button" onClick={onOpenMenu} aria-label="Abrir menu" className={`${iconButton} md:hidden`}>
           <Menu size={18} aria-hidden="true" />
         </button>
@@ -59,7 +59,7 @@ export function TendersTopBar({ title, userName, access, sphereControl, openSett
         </button>
 
         <p className="hidden min-w-0 truncate text-sm font-semibold text-[#E8F4F5] lg:block">Fin-Gerence <span className="font-normal text-slate-300">· {title}</span></p>
-        {sphereControl}
+        <div className="min-w-0">{sphereControl}</div>
 
         <div className="flex-1" />
 
@@ -79,8 +79,6 @@ export function TendersTopBar({ title, userName, access, sphereControl, openSett
         </button>
 
         <NotificationsBell buttonClassName={iconButton} />
-
-        <span className="hidden h-6 w-px shrink-0 bg-[rgba(14,196,216,0.15)] sm:block" aria-hidden="true" />
 
         <TendersUserMenu userName={userName} access={access} openSettings={openSettings} />
       </div>

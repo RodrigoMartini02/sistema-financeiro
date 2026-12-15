@@ -5,6 +5,7 @@ import type {
   CompanyUpdate,
   OwnerProfileChange,
   OwnerProfileUpdate,
+  PendingProfileEmail,
   Paginated,
   TeamChange,
   TeamMember,
@@ -44,6 +45,23 @@ export async function updateOwnerProfile(changes: OwnerProfileUpdate): Promise<O
   if (changes.newPassword && !token) {
     throw new Error('Não foi possível confirmar a troca de senha. Tente novamente em instantes.');
   }
+  if (previousToken && token) renewSessionToken(previousToken, token);
+  return { profile };
+}
+
+export function fetchPendingProfileEmail(): Promise<{ pending: PendingProfileEmail | null }> {
+  return tendersRequest('/profile/email');
+}
+
+export function requestProfileEmail(email: string, currentPassword: string): Promise<{ pending: PendingProfileEmail }> {
+  return tendersRequest('/profile/email', { method: 'POST', body: JSON.stringify({ email, currentPassword }) });
+}
+
+export async function confirmProfileEmail(requestId: string, code: string): Promise<OwnerProfileChange> {
+  const previousToken = getToken();
+  const { profile, token } = await tendersRequest<OwnerProfileChange & { token: string }>('/profile/email/confirm', {
+    method: 'POST', body: JSON.stringify({ requestId, code }),
+  });
   if (previousToken && token) renewSessionToken(previousToken, token);
   return { profile };
 }

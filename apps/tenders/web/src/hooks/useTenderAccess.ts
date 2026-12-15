@@ -7,6 +7,7 @@ import type { TendersPermissions } from '../utils/navigation';
 export interface TenderAccount {
   id: number;
   name: string;
+  legalName?: string;
   type: 'empresa';
 }
 

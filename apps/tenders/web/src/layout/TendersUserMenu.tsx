@@ -25,9 +25,10 @@ export function TendersUserMenu({ userName, access, openSettings }: TendersUserM
   const [profileOpen, setProfileOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const profile = useOwnerProfile(profileOpen && access.permissions.manageTeam);
+  const profile = useOwnerProfile(profileOpen);
   const logo = useCompanyLogo(access.account.id);
   const email = getUser()?.email;
+  const companyName = access.account.legalName?.trim() || 'Empresa';
 
   useEffect(() => {
     if (!open) return;
@@ -54,7 +55,7 @@ export function TendersUserMenu({ userName, access, openSettings }: TendersUserM
     'flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm text-slate-700 transition hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none dark:text-slate-200 dark:hover:bg-slate-800 dark:focus-visible:bg-slate-800';
 
   return (
-    <div ref={containerRef} className="relative shrink-0">
+    <div ref={containerRef} className="relative h-full shrink-0 sm:min-w-44 sm:shrink">
       <button
         ref={triggerRef}
         type="button"
@@ -62,28 +63,31 @@ export function TendersUserMenu({ userName, access, openSettings }: TendersUserM
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Menu de ${userName}`}
-        className="flex h-11 min-w-11 items-center justify-center gap-2.5 rounded-xl px-1 transition hover:bg-[rgba(14,196,216,0.08)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0EC4D8] sm:px-2"
+        className="relative flex h-full w-full items-center gap-2.5 px-1 text-left transition hover:bg-[rgba(14,196,216,0.08)] aria-expanded:bg-[rgba(14,196,216,0.08)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0EC4D8] sm:pl-3 sm:pr-4"
       >
+        <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 my-auto hidden h-6 w-px bg-[rgba(14,196,216,0.15)] sm:block" />
         <UserAvatar
           key={access.account.id}
-          name={access.account.name}
+          name={companyName}
           photoUrl={logo.data?.url ?? null}
-          size={34}
+          size={44}
+          desktopSize={48}
           variant="company"
         />
-        <span className="hidden min-w-0 flex-col items-start sm:flex">
-          <span className="max-w-[180px] truncate text-[12.5px] font-bold text-[#E8F4F5]">{userName}</span>
-          <span className="max-w-[180px] truncate text-[10.5px] font-medium text-[rgba(14,196,216,0.68)]">{access.account.name}</span>
+        <span className="hidden min-w-0 flex-1 flex-col sm:flex">
+          <span title={companyName} className="max-w-[180px] truncate text-[12.5px] font-bold text-[#E8F4F5]">{companyName}</span>
+          <span className="max-w-[180px] truncate text-[10.5px] font-medium text-[rgba(14,196,216,0.68)]">{userName}</span>
         </span>
-        <ChevronDown size={14} className="hidden text-[rgba(14,196,216,0.4)] sm:block" aria-hidden="true" />
+        <ChevronDown size={14} className="hidden shrink-0 text-[rgba(14,196,216,0.4)] sm:block" aria-hidden="true" />
       </button>
 
       {open && (
         <div
           role="menu"
-          className={`absolute right-0 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900 ${Z_DROPDOWN}`}
+          className={`absolute right-2 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900 sm:right-4 ${Z_DROPDOWN}`}
         >
           <div className="border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+            <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400 sm:hidden">{companyName}</p>
             <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{userName}</p>
             {email && <p className="truncate text-xs text-slate-500 dark:text-slate-400">{email}</p>}
           </div>
@@ -105,9 +109,7 @@ export function TendersUserMenu({ userName, access, openSettings }: TendersUserM
       )}
       <OwnerProfileDialog profile={profileOpen && profile.data ? profile.data.profile : null} onClose={() => setProfileOpen(false)} />
       <Dialog portal title="Meus dados" open={profileOpen && !profile.data} onClose={() => setProfileOpen(false)} size="sm">
-        {access.permissions.manageTeam
-          ? profile.isError ? <LoadError message={profile.error.message} onRetry={() => void profile.refetch()} /> : <LoadingBlock />
-          : <div className="space-y-2 text-sm"><p>{userName}</p>{email && <p>{email}</p>}</div>}
+        {profile.isError ? <LoadError message={profile.error.message} onRetry={() => void profile.refetch()} /> : <LoadingBlock />}
       </Dialog>
     </div>
   );

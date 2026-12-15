@@ -813,6 +813,12 @@ export interface OwnerProfileChange {
   profile: OwnerProfile;
 }
 
+export interface PendingProfileEmail {
+  requestId: string;
+  email: string;
+  expiresAt: string;
+}
+
 /** Corpo de PATCH /api/tenders/profile; texto vazio limpa o sobrenome e o telefone. */
 export interface OwnerProfileUpdate {
   name?: string;

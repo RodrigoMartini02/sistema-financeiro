@@ -68,6 +68,7 @@ export const tendersQueryKeys = {
   companyLogo: (accountId: number) => ['tenders', 'company-logo', accountId] as const,
   /** Perfil do titular (nome, telefone e foto): só ele o lê e o edita. */
   ownerProfile: ['tenders', 'profile'] as const,
+  profileEmail: (userId: number) => ['tenders', 'profile-email', userId] as const,
   /** Perfil da empresa (dados cadastrais da conta): só o titular o lê e o edita. */
   company: ['tenders', 'company'] as const,
   /** Prefixo das assinaturas: mudar usuários ou pagar invalida todas. */

@@ -17,14 +17,14 @@ export function readLoggedUserName(): string {
   return loggedUserName(getUser());
 }
 
-/** O titular mudou o próprio nome nas Configurações: a sessão guarda o nome novo e a barra superior o mostra. */
-export function rememberLoggedUserName(name: string, lastName: string | null): void {
+/** Atualiza a identidade exibida na sessão de Licitações depois de uma alteração confirmada. */
+export function rememberLoggedUserName(name: string, lastName: string | null, email?: string): void {
   const token = getToken();
   const user = getUser();
   if (!token || !user) {
     return;
   }
-  setSession(token, { ...user, nome: name, sobrenome: lastName });
+  setSession(token, { ...user, nome: name, sobrenome: lastName, email: email ?? user.email });
   window.dispatchEvent(new Event(USER_CHANGED_EVENT));
 }
 
