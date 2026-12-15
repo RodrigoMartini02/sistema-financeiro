@@ -14,11 +14,11 @@ export interface RecoveryEmail {
 
 export type RecoveryEmailSender = (message: RecoveryEmail) => Promise<void>;
 
-/** Sem as três variáveis do EmailJS, o envio falha com erro (a rota responde 502, sem expor o motivo). */
-export function createRecoveryEmailSender(env: NodeJS.ProcessEnv, fetchImpl: typeof fetch = fetch): RecoveryEmailSender {
-  return async ({ to, name, code }) => {
+export type ProfileEmailChangeSender = (message: { to: string; name: string; text: string; subject: string }) => Promise<void>;
+
+function emailJsSender(env: NodeJS.ProcessEnv, fetchImpl: typeof fetch) {
+  return async (templateId: string | undefined, params: Record<string, string>): Promise<void> => {
     const serviceId = env['EMAILJS_SERVICE_ID'];
-    const templateId = env['EMAILJS_TEMPLATE_ID'];
     const userId = env['EMAILJS_USER_ID'];
     if (!serviceId || !templateId || !userId) {
       throw new Error('Email service not configured');
@@ -34,14 +34,7 @@ export function createRecoveryEmailSender(env: NodeJS.ProcessEnv, fetchImpl: typ
         service_id: serviceId,
         template_id: templateId,
         user_id: userId,
-        template_params: {
-          to_email: to,
-          to_name: name,
-          codigo_recuperacao: code,
-          validade: `${RECOVERY_CODE_VALIDITY_MINUTES} minutos`,
-          sistema_nome: PRODUCT_NAME,
-          assunto: `[${PRODUCT_NAME}] Código de Recuperação de Senha`,
-        },
+        template_params: { sistema_nome: PRODUCT_NAME, ...params },
       }),
     });
 
@@ -51,4 +44,21 @@ export function createRecoveryEmailSender(env: NodeJS.ProcessEnv, fetchImpl: typ
       throw new Error(`EmailJS request failed (HTTP ${response.status})`);
     }
   };
+}
+
+/** Sem as três variáveis do EmailJS, o envio falha com erro (a rota responde 502). */
+export function createRecoveryEmailSender(env: NodeJS.ProcessEnv, fetchImpl: typeof fetch = fetch): RecoveryEmailSender {
+  const send = emailJsSender(env, fetchImpl);
+  return ({ to, name, code }) => send(env['EMAILJS_TEMPLATE_ID'], {
+    to_email: to, to_name: name, codigo_recuperacao: code,
+    validade: `${RECOVERY_CODE_VALIDITY_MINUTES} minutos`,
+    assunto: `[${PRODUCT_NAME}] Código de Recuperação de Senha`,
+  });
+}
+
+export function createProfileEmailChangeSender(env: NodeJS.ProcessEnv, fetchImpl: typeof fetch = fetch): ProfileEmailChangeSender {
+  const send = emailJsSender(env, fetchImpl);
+  return ({ to, name, text, subject }) => send(env['EMAILJS_PROFILE_EMAIL_TEMPLATE_ID'], {
+    to_email: to, to_name: name, mensagem: text, assunto: `[${PRODUCT_NAME}] ${subject}`,
+  });
 }

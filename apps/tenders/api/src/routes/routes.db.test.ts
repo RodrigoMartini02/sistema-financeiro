@@ -735,19 +735,29 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         assert.equal(removed.body.data.member.photoUrl, null);
         assert.equal(objects.size, 0);
 
-        // O colaborador (com acesso) não gerencia a equipe nem o perfil; o titular de outra conta não o alcança.
+        // O colaborador edita apenas o perfil próprio. A equipe continua restrita ao titular.
         const asMember = { id: member.userId, type: 'membro' as const };
         for (const [method, requestPath, body] of [
           ['GET', '/api/tenders/team', undefined],
           ['PATCH', path, { name: 'Eu mesmo' }],
           ['PUT', `${path}/photo`, { image: JPEG_DATA_URL }],
           ['DELETE', `${path}/photo`, undefined],
-          ['GET', '/api/tenders/profile', undefined],
-          ['PATCH', '/api/tenders/profile', { name: 'Eu mesmo' }],
-          ['PUT', '/api/tenders/profile/photo', { image: JPEG_DATA_URL }],
         ] as const) {
           assert.equal((await call(method, requestPath, { as: asMember, ...(body ? { body } : {}) })).status, 403, `${method} ${requestPath}`);
         }
+        const own = await call<ProfileData>('GET', '/api/tenders/profile', { as: asMember });
+        assert.equal(own.body.data.profile.userId, member.userId);
+        const ownUpdate = await call<ProfileData>('PATCH', '/api/tenders/profile', {
+          as: asMember, body: { name: 'Maria', phone: '11 88888-1111', userId: stranger },
+        });
+        assert.equal(ownUpdate.status, 200);
+        assert.equal(ownUpdate.body.data.profile.userId, member.userId);
+        assert.equal(ownUpdate.body.data.profile.phone, '11 88888-1111');
+        const ownPhoto = await call<ProfileData>('PUT', '/api/tenders/profile/photo', { as: asMember, body: { image: JPEG_DATA_URL } });
+        assert.equal(ownPhoto.status, 200);
+        assert.match(ownPhoto.body.data.profile.photoUrl ?? '', new RegExp(`^memory://usuarios/${member.userId}/`));
+        assert.equal((await call('DELETE', '/api/tenders/profile/photo', { as: asMember })).status, 200);
+        assert.equal(objects.size, 0);
         const otherTitular = { id: other.ownerId, type: 'titular' as const };
         assert.equal((await call('PATCH', path, { as: otherTitular, body: { name: 'Invasor' } })).status, 404);
         assert.equal((await call('PUT', `${path}/photo`, { as: otherTitular, body: { image: JPEG_DATA_URL } })).status, 404);

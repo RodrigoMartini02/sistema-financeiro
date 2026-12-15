@@ -1,4 +1,4 @@
-import { boolean, date, integer, jsonb, pgTable, serial, timestamp, varchar } from 'drizzle-orm/pg-core';
+import { boolean, date, integer, jsonb, pgTable, serial, timestamp, uuid, varchar } from 'drizzle-orm/pg-core';
 
 // Identidade de Licitações: usuários, contas (só de empresa), vínculos de colaborador e o código de recuperação de
 // senha. Mesmas tabelas e colunas do banco de Licitações (migrations/0001_baseline.sql, 0002_member_profile.sql e
@@ -102,6 +102,18 @@ export const passwordRecoveryCodes = pgTable('codigo_recuperacao', {
     .primaryKey()
     .references(() => users.id, { onDelete: 'cascade' }),
   code: varchar('codigo', { length: 6 }).notNull(),
+  expiresAt: timestamp('expira_em', { withTimezone: true, mode: 'string' }).notNull(),
+  attempts: integer('tentativas').notNull().default(0),
+});
+
+export const profileEmailChanges = pgTable('troca_email_perfil', {
+  userId: integer('usuario_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  requestId: uuid('pedido_id').notNull(),
+  currentEmail: varchar('email_atual', { length: 255 }).notNull(),
+  newEmail: varchar('novo_email', { length: 255 }).notNull(),
+  passwordVersion: integer('versao_senha').notNull(),
+  codeDigest: varchar('hash_codigo', { length: 64 }).notNull(),
   expiresAt: timestamp('expira_em', { withTimezone: true, mode: 'string' }).notNull(),
   attempts: integer('tentativas').notNull().default(0),
 });

@@ -9,7 +9,7 @@ import { readTendersAuthConfig, type TendersAuthConfig } from '../services/authT
 import { createBrasilApiCompanySource, type CompanyLookupSource } from '../services/companyLookup';
 import { createGoogleProfileReader, type GoogleProfileReader } from '../services/googleAuth';
 import { createPncpDetailSource, type PncpDetailSource } from '../services/pncpDetails';
-import { createRecoveryEmailSender, type RecoveryEmailSender } from '../services/recoveryEmail';
+import { createProfileEmailChangeSender, createRecoveryEmailSender, type ProfileEmailChangeSender, type RecoveryEmailSender } from '../services/recoveryEmail';
 import type { SanctionSource } from '../services/sanctionSource';
 
 /**
@@ -64,6 +64,7 @@ export interface TendersAuthDeps {
   config: TendersAuthConfig;
   now: () => Date;
   sendRecoveryEmail: RecoveryEmailSender;
+  sendProfileEmailChange?: ProfileEmailChangeSender;
   readGoogleProfile: GoogleProfileReader;
 }
 
@@ -74,6 +75,9 @@ export function tendersAuthDepsFromEnv(db: TendersDb, env: NodeJS.ProcessEnv): T
     config: readTendersAuthConfig(env),
     now: () => new Date(),
     sendRecoveryEmail: createRecoveryEmailSender(env),
+    ...(env['EMAILJS_SERVICE_ID'] && env['EMAILJS_USER_ID'] && env['EMAILJS_PROFILE_EMAIL_TEMPLATE_ID']
+      ? { sendProfileEmailChange: createProfileEmailChangeSender(env) }
+      : {}),
     readGoogleProfile: createGoogleProfileReader(env),
   };
 }

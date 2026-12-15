@@ -74,6 +74,28 @@ function readEmail(value: unknown): string {
   return email;
 }
 
+export function readProfileEmailRequest(body: unknown): { email: string; currentPassword: string } {
+  const record = readRecord(body, 'Pedido inválido');
+  const currentPassword = record['currentPassword'];
+  if (typeof currentPassword !== 'string' || !currentPassword || currentPassword.length > 1024) {
+    throw new RequestInputError('Informe a senha atual.');
+  }
+  return { email: readEmail(record['email']), currentPassword };
+}
+
+export function readProfileEmailConfirmation(body: unknown): { requestId: string; code: string } {
+  const record = readRecord(body, 'Pedido inválido');
+  const requestId = record['requestId'];
+  const code = record['code'];
+  if (typeof requestId !== 'string' || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(requestId)) {
+    throw new RequestInputError('Peça um novo código de confirmação.');
+  }
+  if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) {
+    throw new RequestInputError('Informe o código de seis dígitos.');
+  }
+  return { requestId, code: code.trim() };
+}
+
 /** CPF opcional, só com os dígitos; vazio (ou sem nenhum dígito) é "sem documento". A validade é conferida depois. */
 function readDocumentDigits(value: unknown): string | null {
   const text = readOptionalText(value, 'Documento', 30);

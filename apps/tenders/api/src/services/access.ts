@@ -15,6 +15,7 @@ import type { TenderRole } from '../domains';
 export interface TenderAccount {
   id: number;
   name: string;
+  legalName?: string;
   type: 'empresa';
 }
 
@@ -53,12 +54,13 @@ export async function isAccountMember(db: TendersDb, userId: number): Promise<bo
 // A função recebe a linha inteira da conta_habilitada, pelo nome da tabela no FROM.
 const hasModuleAccess = sql<boolean>`licitacoes.fn_conta_com_acesso(${sql.raw('conta_habilitada')})`;
 
-interface ModuleAccount extends TenderAccount {
+interface ModuleAccount extends Omit<TenderAccount, 'legalName'> {
+  legalName: string | null;
   hasAccess: boolean;
 }
 
-function toAccount({ id, name, type }: ModuleAccount): TenderAccount {
-  return { id, name, type };
+function toAccount({ id, name, legalName, type }: ModuleAccount): TenderAccount {
+  return { id, name, type, ...(legalName ? { legalName } : {}) };
 }
 
 /**
@@ -67,7 +69,7 @@ function toAccount({ id, name, type }: ModuleAccount): TenderAccount {
  */
 async function findModuleAccounts(db: TendersDb, condition: SQL | undefined): Promise<ModuleAccount[]> {
   return db
-    .select({ id: accounts.id, name: accounts.name, type: accounts.type, hasAccess: hasModuleAccess })
+    .select({ id: accounts.id, name: accounts.name, legalName: accounts.legalName, type: accounts.type, hasAccess: hasModuleAccess })
     .from(accounts)
     .innerJoin(
       tenderEnabledAccounts,

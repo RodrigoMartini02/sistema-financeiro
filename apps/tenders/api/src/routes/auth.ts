@@ -86,17 +86,22 @@ export function createTendersAuth(deps: TendersAuthDeps, companyLookup: CompanyL
     }),
   );
 
-  // POST /api/tenders/auth/register { razao_social, nome_fantasia?, documento (CNPJ), data_abertura?, email, senha }
+  // POST /api/tenders/auth/register { razao_social, nome_fantasia?, documento, data_abertura?, nome_responsavel?, email, senha }
   authRoutes.post(
     '/register',
     [
       body('email').isEmail().withMessage('E-mail inválido'),
       body('senha').isString().isLength({ min: MIN_PASSWORD_LENGTH }).withMessage(`A senha precisa ter ao menos ${MIN_PASSWORD_LENGTH} caracteres`),
+      body('nome_responsavel').optional().isString().withMessage('Informe o nome completo do responsável pela conta')
+        .bail().trim().isLength({ min: 1, max: 255 })
+        .withMessage('Informe o nome completo do responsável pela conta'),
       validate,
     ],
     authRoute('registration', 'Não foi possível concluir o cadastro agora.', async (req, res) => {
       const company = readCompanyAccountInput(req.body);
-      const { user } = await registerCompany(deps.db, { email: req.body.email, password: req.body.senha, company }, deps.now());
+      const { user } = await registerCompany(deps.db, {
+        email: req.body.email, password: req.body.senha, company, ownerName: req.body.nome_responsavel,
+      }, deps.now());
       const token = signTendersToken(user, deps.config);
       res.status(201).json({ success: true, message: 'User registered successfully', data: sessionBody(user, token) });
     }),

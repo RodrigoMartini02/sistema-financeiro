@@ -22,6 +22,7 @@ export interface CompanyOwnerInput {
   email: string;
   password: string;
   company: CompanyAccountInput;
+  ownerName?: string;
 }
 
 export interface CreatedCompanyOwner {
@@ -51,11 +52,11 @@ async function createCompanyOwner(db: TendersDb, input: NewCompanyOwner, now: Da
 
   try {
     return await db.transaction(async (transaction) => {
-      // O login da empresa é a própria empresa: leva o nome dela e nenhum dado de pessoa.
+      // Clientes antigos e o cadastro administrativo ainda enviam somente os dados da empresa.
       const [user] = await transaction
         .insert(users)
         .values({
-          name: input.company.displayName,
+          name: input.ownerName ?? input.company.displayName,
           email,
           document: input.company.document,
           password: passwordHash,

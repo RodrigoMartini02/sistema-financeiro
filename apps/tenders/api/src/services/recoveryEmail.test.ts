@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRecoveryEmailSender } from './recoveryEmail';
+import { createProfileEmailChangeSender, createRecoveryEmailSender } from './recoveryEmail';
 
 const ENV = { EMAILJS_SERVICE_ID: 'servico', EMAILJS_TEMPLATE_ID: 'modelo', EMAILJS_USER_ID: 'chave', FRONTEND_URL: 'https://site.exemplo' };
 const MESSAGE = { to: 'maria@empresa.com', name: 'Empresa ABC', code: '123456' };
@@ -33,6 +33,20 @@ test('e-mail do código: manda os dados do modelo, com o nome do produto e a val
       sistema_nome: 'FINGERENCE Licitações',
       assunto: '[FINGERENCE Licitações] Código de Recuperação de Senha',
     },
+  });
+});
+
+test('troca de e-mail usa o modelo próprio e preserva o modelo de recuperação', async () => {
+  const { fetchImpl, calls } = fakeFetch(true);
+  const message = { to: 'novo@empresa.test', name: 'Pessoa de teste', text: 'Código 456123', subject: 'Confirme seu novo e-mail' };
+  await assert.rejects(createProfileEmailChangeSender(ENV, fetchImpl)(message), /Email service not configured/);
+  assert.equal(calls.length, 0);
+  await createProfileEmailChangeSender({ ...ENV, EMAILJS_PROFILE_EMAIL_TEMPLATE_ID: 'modelo-troca' }, fetchImpl)(message);
+  const params = JSON.parse(String(calls[0]?.init?.body));
+  assert.equal(params.template_id, 'modelo-troca');
+  assert.deepEqual(params.template_params, {
+    sistema_nome: 'FINGERENCE Licitações', to_email: message.to, to_name: message.name,
+    mensagem: message.text, assunto: `[FINGERENCE Licitações] ${message.subject}`,
   });
 });
 

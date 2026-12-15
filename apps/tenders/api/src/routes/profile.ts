@@ -1,11 +1,17 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import type { TendersUser } from '../middleware/authenticate';
-import { requireTenderTitular } from '../middleware/tenderAccess';
+import { tenderAccessOf } from '../middleware/tenderAccess';
 import { userRateLimiter } from '../middleware/userRateLimiter';
 import { signTendersToken, type TendersAuthConfig } from '../services/authTokens';
-import { readProfileUpdateInput } from '../services/memberInput';
+import { readProfileEmailConfirmation, readProfileEmailRequest, readProfileUpdateInput } from '../services/memberInput';
 import { readProfile, toProfileView, updateProfile, updateProfileWithPassword, type ProfileRecord, type ProfileView } from '../services/profile';
+import {
+  confirmProfileEmailChange, discardProfileEmailChange, PROFILE_EMAIL_VALIDITY_MINUTES, readPendingProfileEmail, startProfileEmailChange,
+} from '../services/profileEmail';
+import type { ProfileEmailChangeSender } from '../services/recoveryEmail';
 import { changeUserPhoto, photoLink, readPhotoUpload } from '../services/userPhoto';
+import { logAuthFailure } from '../utils/authLogging';
+import { RequestInputError } from '../utils/requestInput';
 import type { TendersApiDeps } from './deps';
 import { authRoute } from './authHandler';
 import { tenderRoute } from './handler';
@@ -16,28 +22,37 @@ export const limitProfilePasswordChanges = userRateLimiter({
   max: 5, windowMs: 10 * 60 * 1000, message: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
 });
 
+const limitProfileEmailRequests = userRateLimiter({
+  max: 5, windowMs: 10 * 60 * 1000, message: 'Muitos pedidos de confirmação. Tente novamente em alguns minutos.',
+});
+
 export function isRecentProfileLogin(authenticatedAt: number | null): authenticatedAt is number {
   const now = Math.floor(Date.now() / 1000);
   return authenticatedAt !== null && authenticatedAt <= now && now - authenticatedAt <= RECENT_LOGIN_SECONDS;
 }
 
-// Perfil do próprio titular da conta: nome, sobrenome, telefone e foto. O usuário é sempre o da sessão
-// (`req.tendersUser`), nunca um identificador vindo do cliente. Só o titular: o colaborador não tem perfil próprio
-// nesta entrega (e as rotas dele respondem 403).
-
-export function profileRoutes(deps: Pick<TendersApiDeps, 'db' | 'userFiles'>, authConfig: TendersAuthConfig): Router {
+// Perfil próprio, protegido pela autenticação e pela trava de acesso ao módulo.
+export function profileRoutes(
+  deps: Pick<TendersApiDeps, 'db' | 'userFiles'> & Partial<Pick<TendersApiDeps, 'now'>>,
+  authConfig: TendersAuthConfig,
+  sendProfileEmailChange?: ProfileEmailChangeSender,
+): Router {
   const router = Router();
-  router.use(requireTenderTitular);
+  const now = deps.now ?? (() => new Date());
 
   const toView = async (record: ProfileRecord): Promise<ProfileView> =>
     toProfileView(record, await photoLink(deps.userFiles, record.photoKey));
 
-  // O `requireTenderTitular` roda depois da trava do módulo, que já exige o login: `tendersUser` existe aqui.
   const sessionUser = (req: { tendersUser?: TendersUser }): TendersUser => {
     if (!req.tendersUser) {
       throw new Error('authenticate não rodou antes da rota');
     }
     return req.tendersUser;
+  };
+
+  const emailScope = (req: Request) => {
+    const session = sessionUser(req);
+    return { userId: session.id, accountId: tenderAccessOf(req).account.id, passwordVersion: session.passwordVersion };
   };
 
   router.get(
@@ -76,6 +91,42 @@ export function profileRoutes(deps: Pick<TendersApiDeps, 'db' | 'userFiles'>, au
       });
     }),
   );
+
+  router.get('/email', authRoute('read-profile-email', 'Não foi possível consultar a troca de e-mail.', async (req, res) => {
+    const pending = await readPendingProfileEmail(deps.db, emailScope(req), now());
+    res.set('Cache-Control', 'no-store').json({ success: true, data: { pending } });
+  }));
+
+  router.post('/email', limitProfileEmailRequests, authRoute('request-profile-email', 'Não foi possível iniciar a troca de e-mail.', async (req, res) => {
+    if (!sendProfileEmailChange) throw new RequestInputError('O envio de confirmação de e-mail está indisponível.', 503);
+    const input = readProfileEmailRequest(req.body);
+    const scope = emailScope(req);
+    const { pending, name, code } = await startProfileEmailChange(deps.db, scope, input, authConfig.jwtSecret, now());
+    try {
+      await sendProfileEmailChange({
+        to: pending.email, name, subject: 'Confirme seu novo e-mail',
+        text: `Use o código ${code} para confirmar seu novo e-mail de login em Licitações. Ele vale por ${PROFILE_EMAIL_VALIDITY_MINUTES} minutos.`,
+      });
+    } catch {
+      logAuthFailure('request-profile-email');
+      await discardProfileEmailChange(deps.db, scope, pending.requestId);
+      throw new RequestInputError('Não foi possível enviar o código. Tente novamente em instantes.', 502);
+    }
+    res.status(201).set('Cache-Control', 'no-store').json({ success: true, data: { pending } });
+  }));
+
+  router.post('/email/confirm', authRoute('confirm-profile-email', 'Não foi possível confirmar o novo e-mail.', async (req, res) => {
+    const input = readProfileEmailConfirmation(req.body);
+    const change = await confirmProfileEmailChange(deps.db, emailScope(req), input, authConfig.jwtSecret, now());
+    const token = signTendersToken(change.user, authConfig, sessionUser(req).authenticatedAt ?? undefined);
+    res.set('Cache-Control', 'no-store').json({ success: true, data: { profile: await toView(change.profile), token } });
+    if (sendProfileEmailChange) {
+      void sendProfileEmailChange({
+        to: change.previousEmail, name: change.profile.name, subject: 'E-mail de login alterado',
+        text: 'O e-mail de login da sua conta de Licitações foi alterado. Se você não fez essa alteração, entre em contato com o suporte.',
+      }).catch(() => logAuthFailure('profile-email-notification'));
+    }
+  }));
 
   // PUT /api/tenders/profile/photo { image }
   router.put(

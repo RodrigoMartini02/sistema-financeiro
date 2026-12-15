@@ -58,7 +58,7 @@ export function createTendersApp({ api, auth, checkDatabase, env }: TendersAppDe
     }
   });
 
-  const tendersApi = createTendersRoutes(api, auth.config);
+  const tendersApi = createTendersRoutes(api, auth.config, auth.sendProfileEmailChange);
   const tendersAuth = createTendersAuth(auth, api.companyLookup);
   app.use('/api/tenders/auth', tendersAuth.authRoutes);
   app.post('/api/tenders/billing/webhook', tendersApi.billingWebhook);

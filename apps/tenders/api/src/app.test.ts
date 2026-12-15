@@ -150,7 +150,7 @@ test('API própria: auth e webhook públicos, demais rotas autenticadas e admin 
 test('logo da empresa: membros autorizados leem o da própria conta e só o titular pode alterá-lo', async () => {
   const deps = dependencies();
   const { storage, objects } = createMemoryStorage();
-  const account = { id: 5, name: 'Empresa', type: 'empresa', hasAccess: true };
+  const account = { id: 5, name: 'Empresa', legalName: 'Empresa de teste Ltda', type: 'empresa', hasAccess: true };
   let userType: 'membro' | 'titular' = 'membro';
   let hasMemberGrant = true;
   const db = {
@@ -177,6 +177,10 @@ test('logo da empresa: membros autorizados leem o da própria conta e só o titu
     const sessionHeaders = () => ({ Authorization: `Bearer ${signTendersToken({ id: 1, document: null, type: userType, passwordVersion: 0 }, AUTH_CONFIG)}` });
 
     assert.equal((await fetch(logo)).status, 401);
+    const access = await fetch(`${url}/api/tenders/access?compact=1`, { headers: sessionHeaders() });
+    assert.equal(access.status, 200);
+    const accessData = await access.json() as { data: { account: { legalName: string } } };
+    assert.equal(accessData.data.account.legalName, account.legalName);
     const ownLogo = await fetch(logo, { headers: sessionHeaders() });
     assert.equal(ownLogo.status, 200);
     assert.equal(ownLogo.headers.get('cache-control'), 'private, no-store');

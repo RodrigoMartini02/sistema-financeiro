@@ -2,17 +2,21 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { after, describe, test } from 'node:test';
+import bcrypt from 'bcryptjs';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
 import type { TendersDb } from '../collector/database';
-import { closeLocalTestDatabase, databaseTestsSkipReason, withRollback } from '../collector/dbTestSupport';
-import { users } from '../db/identity';
+import { closeLocalTestDatabase, databaseTestsSkipReason, localTestPool, withRollback } from '../collector/dbTestSupport';
+import { accountMembers, accounts, profileEmailChanges, users } from '../db/identity';
+import * as tenderTables from '../db/schema';
 import { createRequireTenderAccess } from '../middleware/tenderAccess';
 import { testCnpj, uniqueEmail } from '../services/apiTestSupport';
 import { signTendersToken, verifyTendersToken, type TendersAuthConfig } from '../services/authTokens';
 import type { GoogleProfile } from '../services/googleAuth';
-import type { RecoveryEmailSender } from '../services/recoveryEmail';
+import { confirmProfileEmailChange, startProfileEmailChange } from '../services/profileEmail';
+import type { ProfileEmailChangeSender, RecoveryEmailSender } from '../services/recoveryEmail';
 import { createTendersAuth } from './auth';
 import { profileRoutes } from './profile';
 
@@ -33,6 +37,7 @@ type ApiCall = <T = SessionData>(method: string, path: string, body?: unknown, t
 
 interface ApiOptions {
   sendRecoveryEmail?: RecoveryEmailSender;
+  sendProfileEmailChange?: ProfileEmailChangeSender;
   readGoogleProfile?: (code: string, redirectUri: string) => Promise<GoogleProfile>;
 }
 
@@ -47,7 +52,7 @@ async function withAuthApi(tx: TendersDb, run: (call: ApiCall) => Promise<void>,
     readGoogleProfile: options.readGoogleProfile ?? (async () => { throw new Error('Unexpected Google request in test'); }),
   }, { lookup: async () => { throw new Error('Unexpected company lookup in auth database test'); } });
   app.use('/api/tenders/auth', auth.authRoutes);
-  app.use('/api/tenders/profile', auth.authenticate, createRequireTenderAccess(tx), profileRoutes({ db: tx, userFiles: null }, CONFIG));
+  app.use('/api/tenders/profile', auth.authenticate, createRequireTenderAccess(tx), profileRoutes({ db: tx, userFiles: null }, CONFIG, options.sendProfileEmailChange));
   app.get('/api/tenders/admin/probe', auth.authenticate, auth.requireAdmin, (_req, res) => res.json({ success: true }));
   app.get('/api/tenders/probe', auth.authenticate, (req, res) => {
     res.json({ success: true, user: req.tendersUser, hasFinanceUser: Object.hasOwn(req, 'user') });
@@ -91,6 +96,7 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
           { ...registration(201), documento: '52998224725' },
           { ...registration(201), documento: '11222333000182' },
           { ...registration(201), razao_social: '' },
+          { ...registration(201), nome_responsavel: '   ' },
           { ...registration(201), email: 'invalid' },
           { ...registration(201), senha: 'short' },
         ]) {
@@ -102,6 +108,7 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
         const session = response.body.data!;
         assert.deepEqual(Object.keys(session.usuario).sort(), ['documento', 'email', 'id', 'nome', 'sobrenome', 'status', 'tipo']);
         assert.equal(session.usuario.tipo, 'titular');
+        assert.equal(session.usuario.nome, input.razao_social, 'compatibilidade com o formulário legado');
         assert.equal(verifyTendersToken(session.token, CONFIG).id, session.usuario.id);
         assert.equal((await call('POST', '/auth/register', { ...registration(202), email: input.email })).status, 400);
         assert.equal((await call('POST', '/auth/register', { ...registration(201), email: uniqueEmail('duplicate-cnpj') })).status, 400);
@@ -111,7 +118,114 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
         assert.equal((await call('POST', '/auth/login', { documento: input.email, senha: 'wrong-password' })).status, 401);
         assert.equal((await call('POST', '/auth/login', { documento: uniqueEmail('missing'), senha: PASSWORD })).status, 401);
         assert.equal((await call('POST', '/auth/login', {})).status, 400);
+        const named = await call('POST', '/auth/register', { ...registration(202), nome_responsavel: '  Nome da Pessoa Responsável  ' });
+        assert.equal(named.status, 201);
+        assert.equal(named.body.data?.usuario.nome, 'Nome da Pessoa Responsável');
+        const [company] = await tx.select({ legalName: accounts.legalName }).from(accounts).where(eq(accounts.userId, named.body.data!.usuario.id));
+        assert.equal(company?.legalName, registration(202).razao_social);
       });
+    });
+  });
+
+  test('troca de e-mail confirma a identidade e invalida login, sessão e recuperação antigos', async () => {
+    await withRollback(async (tx) => {
+      const notices: Array<Parameters<ProfileEmailChangeSender>[0]> = [];
+      let recoveryCode = '';
+      let google: GoogleProfile;
+      type Pending = { pending: { email: string; requestId: string } | null };
+      await withAuthApi(tx, async (call) => {
+        const owner = await register(call, 209);
+        const other = await register(call, 210);
+        const previousEmail = owner.usuario.email;
+        const email = uniqueEmail('new-login');
+        const path = '/profile/email';
+        const googleRequest = { code: 'simulated-code', redirect_uri: 'http://localhost:5173/index.html' };
+        google = { email: previousEmail, googleId: 'previous-google' };
+        assert.equal((await call('POST', '/auth/google', googleRequest)).status, 200);
+        assert.equal((await call('POST', '/auth/forgot-password', { email: previousEmail })).status, 200);
+
+        const requested = await call<Pending>('POST', path, { email, currentPassword: PASSWORD, userId: other.usuario.id }, owner.token);
+        assert.equal(requested.status, 201);
+        assert.equal(requested.body.data?.pending?.email, email);
+        const requestId = requested.body.data!.pending!.requestId;
+        assert.equal(notices[0]?.to, email);
+        const code = notices[0]?.text.match(/\b\d{6}\b/)?.[0];
+        assert.ok(code);
+        const [stored] = await tx.select().from(profileEmailChanges).where(eq(profileEmailChanges.userId, owner.usuario.id));
+        assert.equal(stored?.codeDigest.length, 64);
+        assert.notEqual(stored?.codeDigest, code);
+
+        assert.equal((await call<Pending>('GET', path, undefined, owner.token)).body.data?.pending?.email, email);
+        assert.equal((await call<Pending>('GET', path, undefined, other.token)).body.data?.pending, null);
+        assert.equal((await call('POST', `${path}/confirm`, { requestId, code }, other.token)).status, 410);
+        assert.equal((await call('POST', '/auth/login', { documento: previousEmail, senha: PASSWORD })).status, 200);
+        assert.equal((await call('POST', '/auth/login', { documento: email, senha: PASSWORD })).status, 401);
+
+        const confirmed = await call<{ profile: { email: string }; token: string }>('POST', `${path}/confirm`, { requestId, code }, owner.token);
+        assert.equal(confirmed.status, 200);
+        const token = confirmed.body.data?.token;
+        assert.ok(token);
+        assert.equal(confirmed.body.data?.profile.email, email);
+        assert.equal(notices[1]?.to, previousEmail);
+        assert.equal((await call('GET', '/profile', undefined, owner.token)).status, 401);
+        assert.equal((await call('GET', '/profile', undefined, token)).status, 200);
+        assert.equal((await call('POST', `${path}/confirm`, { requestId, code }, token)).status, 410);
+        assert.equal((await call('POST', '/auth/login', { documento: previousEmail, senha: PASSWORD })).status, 401);
+        assert.equal((await call('POST', '/auth/login', { documento: email, senha: PASSWORD })).body.data?.usuario.id, owner.usuario.id);
+        assert.equal((await call('POST', '/auth/verify-recovery-code', { email, codigo: recoveryCode })).status, 400);
+        assert.equal((await call('POST', '/auth/google', googleRequest)).status, 403);
+        google = { email, googleId: 'new-google' };
+        assert.equal((await call('POST', '/auth/google', googleRequest)).body.data?.usuario.id, owner.usuario.id);
+      }, {
+        sendProfileEmailChange: async (notice) => { notices.push(notice); },
+        sendRecoveryEmail: async (notice) => { recoveryCode = notice.code; },
+        readGoogleProfile: async () => google,
+      });
+    });
+  });
+
+  test('troca de e-mail limita tentativas e preserva o login em caso de falha ou vencimento', async () => {
+    await withRollback(async (tx) => {
+      let deliveryFails = true;
+      let sentCode = '';
+      type Pending = { pending: { email: string; requestId: string } | null };
+      await withAuthApi(tx, async (call) => {
+        const owner = await register(call, 211);
+        const other = await register(call, 212);
+        const token = owner.token;
+        const path = '/profile/email';
+        const email = uniqueEmail('email-delivery');
+        const input = { email, currentPassword: PASSWORD };
+        assert.equal((await call('POST', path, { ...input, currentPassword: 'wrong' }, token)).status, 400);
+        assert.equal((await call('POST', path, { ...input, email: other.usuario.email }, token)).status, 409);
+        assert.equal((await call('POST', path, input, token)).status, 502);
+        assert.equal((await call<Pending>('GET', path, undefined, token)).body.data?.pending, null);
+        assert.equal((await call('POST', '/auth/login', { documento: owner.usuario.email, senha: PASSWORD })).status, 200);
+
+        deliveryFails = false;
+        const previous = await call<Pending>('POST', path, input, token);
+        assert.equal(previous.status, 201);
+        const previousId = previous.body.data?.pending?.requestId;
+        const previousCode = sentCode;
+        const latest = await call<Pending>('POST', path, input, token);
+        assert.equal(latest.status, 201);
+        const requestId = latest.body.data!.pending!.requestId;
+        assert.notEqual(previousId, requestId);
+        assert.equal((await call('POST', `${path}/confirm`, { requestId: previousId, code: previousCode }, token)).status, 410);
+        const wrongCode = sentCode === '111111' ? '222222' : '111111';
+        for (let attempt = 1; attempt <= 5; attempt++) {
+          const wrong = await call('POST', `${path}/confirm`, { requestId, code: wrongCode }, token);
+          assert.equal(wrong.status, attempt === 5 ? 429 : 400);
+        }
+        assert.equal((await call('POST', `${path}/confirm`, { requestId, code: sentCode }, token)).status, 429);
+        await tx.update(profileEmailChanges).set({ expiresAt: '2000-01-01T00:00:00Z' }).where(eq(profileEmailChanges.userId, owner.usuario.id));
+        assert.equal((await call('POST', `${path}/confirm`, { requestId, code: sentCode }, token)).status, 410);
+        assert.equal((await call('POST', path, input, token)).status, 429);
+        assert.equal((await call('POST', '/auth/login', { documento: owner.usuario.email, senha: PASSWORD })).status, 200);
+      }, { sendProfileEmailChange: async (notice) => {
+        if (deliveryFails) throw new Error('Simulated email delivery failure');
+        sentCode = notice.text.match(/\b\d{6}\b/)?.[0] ?? '';
+      } });
     });
   });
 
@@ -215,6 +329,64 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
         assert.equal((await call('POST', '/auth/verify-recovery-code', { email, codigo: recoveryCode })).status, 400);
       }, { sendRecoveryEmail: async ({ code }) => { recoveryCode = code; } });
     });
+  });
+
+  test('dependente autorizado pode trocar a própria senha sem alterar o titular', async () => {
+    await withRollback(async (tx) => {
+      await withAuthApi(tx, async (call) => {
+        const owner = await register(call, 213);
+        const [account] = await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.userId, owner.usuario.id));
+        assert.ok(account);
+        const email = uniqueEmail('member-profile');
+        const [member] = await tx.insert(users).values({
+          name: 'Dependente de teste', email, password: await bcrypt.hash(PASSWORD, 4), type: 'membro',
+        }).returning({ id: users.id });
+        assert.ok(member);
+        await tx.insert(accountMembers).values({ accountId: account.id, userId: member.id });
+        await tx.insert(tenderTables.tenderMemberAccess).values({ accountId: account.id, userId: member.id });
+        const entered = await call('POST', '/auth/login', { documento: email, senha: PASSWORD });
+        assert.equal(entered.status, 200);
+        const token = entered.body.data!.token;
+        const newPassword = 'member-new-credential';
+        const saved = await call<{ token: string; profile: { userId: number } }>(
+          'PATCH', '/profile', { userId: owner.usuario.id, newPassword }, token,
+        );
+        assert.equal(saved.status, 200);
+        assert.equal(saved.body.data?.profile.userId, member.id);
+        assert.equal((await call('GET', '/profile', undefined, token)).status, 401);
+        assert.equal((await call('GET', '/profile', undefined, saved.body.data?.token)).status, 200);
+        assert.equal((await call('POST', '/auth/login', { documento: email, senha: newPassword })).status, 200);
+        assert.equal((await call('POST', '/auth/login', { documento: owner.usuario.email, senha: PASSWORD })).status, 200);
+      });
+    });
+  });
+
+  test('duas confirmações concorrentes consomem o código de e-mail uma vez', async () => {
+    const db = drizzle(localTestPool(), { schema: tenderTables });
+    const scope = await db.transaction(async (tx) => {
+      const [user] = await tx.insert(users).values({
+        name: 'Titular concorrência', email: uniqueEmail('email-concurrent'), password: await bcrypt.hash(PASSWORD, 4),
+      }).returning({ id: users.id });
+      assert.ok(user);
+      const [account] = await tx.insert(accounts).values({ userId: user.id, name: 'Conta concorrência' }).returning({ id: accounts.id });
+      assert.ok(account);
+      return { userId: user.id, accountId: account.id, passwordVersion: 0 };
+    });
+    try {
+      const email = uniqueEmail('confirmed-concurrent');
+      const now = new Date();
+      const { pending, code } = await startProfileEmailChange(db, scope, { email, currentPassword: PASSWORD }, CONFIG.jwtSecret, now);
+      const input = { requestId: pending.requestId, code };
+      const results = await Promise.allSettled([
+        confirmProfileEmailChange(db, scope, input, CONFIG.jwtSecret, now),
+        confirmProfileEmailChange(db, scope, input, CONFIG.jwtSecret, now),
+      ]);
+      assert.deepEqual(results.map(({ status }) => status).sort(), ['fulfilled', 'rejected']);
+      const [updated] = await db.select({ email: users.email, version: users.passwordVersion }).from(users).where(eq(users.id, scope.userId));
+      assert.deepEqual(updated, { email, version: 1 });
+    } finally {
+      await db.delete(users).where(eq(users.id, scope.userId));
+    }
   });
 
   test('recuperação por HTTP usa o e-mail simulado e o código só redefine uma vez', async () => {
