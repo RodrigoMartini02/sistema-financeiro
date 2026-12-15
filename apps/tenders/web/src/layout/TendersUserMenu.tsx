@@ -3,12 +3,13 @@ import { ChevronDown, LogOut, Settings, UserRound } from 'lucide-react';
 import { Z_DROPDOWN } from '@ui/components/zIndex';
 import { Dialog } from '@ui/components/dialog';
 import { OwnerProfileDialog } from '../components/settings/OwnerProfileDialog';
+import { UserAvatar } from '../components/settings/UserAvatar';
 import { LoadError, LoadingBlock } from '../components/LoadStates';
+import { useCompanyLogo } from '../hooks/useCompanyProfile';
 import { useOwnerProfile } from '../hooks/useOwnerProfile';
 import type { TenderAccess } from '../hooks/useTenderAccess';
 import { getUser, logout } from '../services/session';
 import { TENDERS_PUBLIC_ADDRESS } from '../utils/loginAddress';
-import { initials } from '../utils/teamMembers';
 
 // Menu do usuário: nome, conta e sair. Licitações não leva ao FINGERENCE: são
 // soluções separadas (plano .plans/site-novo.md).
@@ -25,6 +26,7 @@ export function TendersUserMenu({ userName, access, openSettings }: TendersUserM
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const profile = useOwnerProfile(profileOpen && access.permissions.manageTeam);
+  const logo = useCompanyLogo(access.account.id);
   const email = getUser()?.email;
 
   useEffect(() => {
@@ -62,9 +64,13 @@ export function TendersUserMenu({ userName, access, openSettings }: TendersUserM
         aria-label={`Menu de ${userName}`}
         className="flex h-11 min-w-11 items-center justify-center gap-2.5 rounded-xl px-1 transition hover:bg-[rgba(14,196,216,0.08)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0EC4D8] sm:px-2"
       >
-        <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[9px] bg-[#0EC4D8] text-[12px] font-bold text-[#04222b]">
-          {initials(userName)}
-        </span>
+        <UserAvatar
+          key={access.account.id}
+          name={access.account.name}
+          photoUrl={logo.data?.url ?? null}
+          size={34}
+          variant="company"
+        />
         <span className="hidden min-w-0 flex-col items-start sm:flex">
           <span className="max-w-[180px] truncate text-[12.5px] font-bold text-[#E8F4F5]">{userName}</span>
           <span className="max-w-[180px] truncate text-[10.5px] font-medium text-[rgba(14,196,216,0.68)]">{access.account.name}</span>

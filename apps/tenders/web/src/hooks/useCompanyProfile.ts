@@ -58,8 +58,13 @@ export function useCompanyLogo(accountId: number, enabled = true) {
 
 export function useCompanyLogoMutation(accountId: number) {
   const queryClient = useQueryClient();
+  const queryKey = tendersQueryKeys.companyLogo(accountId);
   return useMutation<CompanyLogo, TendersApiError, string | null>({
     mutationFn: updateCompanyLogo,
-    onSuccess: (logo) => queryClient.setQueryData(tendersQueryKeys.companyLogo(accountId), logo),
+    onSuccess: async (logo, image) => {
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      // Use the confirmed upload in this tab even when the signed URL has not changed.
+      queryClient.setQueryData(queryKey, logo.url && image ? { ...logo, url: image } : logo);
+    },
   });
 }
