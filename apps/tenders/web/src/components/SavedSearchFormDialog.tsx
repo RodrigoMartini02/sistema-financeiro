@@ -6,7 +6,6 @@ import { Loader2 } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
 import { Field, Input, ToggleGroup, ToggleRow } from '@ui/components/form';
-import { onlyDigits } from '@ui/utils/brazilDocuments';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { useDomainLists, useDomainLookups } from '../hooks/useDomainLists';
 import { useSaveSavedSearch } from '../hooks/useSavedSearchMutations';
@@ -14,17 +13,16 @@ import { tendersQueryKeys } from '../services/queryKeys';
 import { previewSavedSearch } from '../services/savedSearchesService';
 import type { TendersApiError } from '../services/tendersApiError';
 import type { SavedSearch, SavedSearchCriteriaBody, SavedSearchPreview } from '../types';
-import { isCnpjFormat } from '../utils/cnpj';
+import { parseCnpj } from '../utils/cnpj';
 import { TERMS_MODE_LABELS, formatCnpj } from '../utils/labels';
 import {
   MAX_AGENCIES,
   MAX_MUNICIPALITIES,
-  MAX_TERM_LENGTH,
   MAX_TERMS,
-  MIN_TERM_LENGTH,
   formToBody,
-  normalizeTerm,
+  parseTerm,
   previewCriteria,
+  savedSearchFieldError,
   savedSearchFormSchema,
   type SavedSearchFormValues,
 } from '../utils/savedSearchForm';
@@ -34,7 +32,7 @@ import { LoadError, LoadingBlock } from './LoadStates';
 import { MoneyField } from './MoneyField';
 import { MunicipalityPicker } from './MunicipalityPicker';
 import { noticePlace } from './NoticeCard';
-import { TagInput, type TagParseResult } from './TagInput';
+import { TagInput } from './TagInput';
 
 // Formulário da busca salva (escopo, seção 9.4): diálogo grande com prévia ao
 // vivo. Serve para criar, editar e "Salvar esta busca" (Editais).
@@ -65,30 +63,6 @@ export interface SavedSearchFormTarget {
   /** Busca em edição; sem ela, criação. */
   search?: SavedSearch;
   initialValues: SavedSearchFormValues;
-}
-
-export function parseTerm(text: string): TagParseResult {
-  const term = normalizeTerm(text);
-  return term.length >= MIN_TERM_LENGTH && term.length <= MAX_TERM_LENGTH
-    ? { value: term }
-    : { error: `Cada termo precisa ter de ${MIN_TERM_LENGTH} a ${MAX_TERM_LENGTH} caracteres.` };
-}
-
-export function parseCnpj(text: string): TagParseResult {
-  const digits = onlyDigits(text);
-  return isCnpjFormat(digits) ? { value: digits } : { error: 'Informe o CNPJ com 14 dígitos.' };
-}
-
-/** Mensagem do campo, também de listas (erro num item). */
-export function errorMessage(error: unknown): string | undefined {
-  if (!error || typeof error !== 'object') return undefined;
-  const record = error as Record<string, unknown>;
-  if (typeof record['message'] === 'string' && record['message']) return record['message'];
-  for (const value of Object.values(record)) {
-    const nested = errorMessage(value);
-    if (nested) return nested;
-  }
-  return undefined;
 }
 
 function PreviewPanel({ criteria }: { criteria: SavedSearchCriteriaBody | null }) {
@@ -193,7 +167,7 @@ function SavedSearchForm({ target, onClose, onSaved }: SavedSearchFormProps) {
     );
   });
 
-  const fieldError = (name: keyof FieldErrors<SavedSearchFormValues>) => errorMessage(errors[name]);
+  const fieldError = (name: keyof FieldErrors<SavedSearchFormValues>) => savedSearchFieldError(errors[name]);
   const hasValueRange = (values.minValue ?? 0) > 0 || (values.maxValue ?? 0) > 0;
 
   return (

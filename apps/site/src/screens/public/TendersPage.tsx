@@ -39,11 +39,7 @@ export function TendersPage() {
             </li>
           </ol>
         </div>
-        <div className="public-sanctions">
-          <h3>Consultas de sanções</h3>
-          <p>Consulte CEIS, CNEP e CEPIM para a empresa e as pessoas cadastradas no Cofre.</p>
-          <PublicGallery solution="tenders" />
-        </div>
+        <PublicGallery solution="tenders" />
       </section>
       <section id="preco" className="public-tenders-price">
         <div className="public-wrap public-split">

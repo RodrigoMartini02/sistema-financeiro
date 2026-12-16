@@ -137,7 +137,6 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, onCl
         }
       }
       void client.invalidateQueries({ queryKey: tendersQueryKeys.vault });
-      void client.invalidateQueries({ queryKey: tendersQueryKeys.sanctions });
       if (result.ownerName) void client.invalidateQueries({ queryKey: tendersQueryKeys.ownerProfile });
       if (saved.userId != null) void client.invalidateQueries({ queryKey: tendersQueryKeys.team });
       if (result.accessCreated) {

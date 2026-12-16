@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cnpjFromSearchText, cnpjLinkPath, cnpjPagePath, isCnpjFormat } from './cnpj';
+import { cnpjFromSearchText, cnpjLinkPath, cnpjPagePath, isCnpjFormat, parseCnpj } from './cnpj';
 
 // A Diretriz (22493902000140) é o CNPJ da conferência do plano; os outros são válidos de exemplo.
 const DIRETRIZ = '22493902000140';
@@ -18,6 +18,12 @@ test('texto da caixa de busca: só CNPJ válido (com ou sem pontuação) vira CN
   assert.equal(cnpjFromSearchText('22.493.902/0001-40'), DIRETRIZ);
   assert.equal(cnpjFromSearchText('  22.493.902/0001-40  '), DIRETRIZ);
   assert.equal(cnpjFromSearchText('22 493 902 0001 40'), DIRETRIZ);
+});
+
+test('filtros de órgão e fornecedor aceitam 14 dígitos mesmo com verificador incorreto', () => {
+  assert.deepEqual(parseCnpj('22.493.902/0001-40'), { value: DIRETRIZ });
+  assert.deepEqual(parseCnpj('10337488000192'), { value: '10337488000192' });
+  assert.deepEqual(parseCnpj('123'), { error: 'Informe o CNPJ com 14 dígitos.' });
 });
 
 test('texto da caixa de busca: dígito verificador errado, repetidos, tamanho errado ou texto com letra seguem como busca', () => {

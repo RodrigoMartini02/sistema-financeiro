@@ -15,21 +15,15 @@ import {
   buildNewDocument,
   buildNewPerson,
   companyDocuments,
-  documentExpiryText,
   documentFileMimeType,
   documentFormFrom,
-  documentLimitText,
   documentReviewOn,
   documentTitle,
   documentTypeName,
-  documentsOfPerson,
   fileSizeText,
-  filterEntries,
   personFormFrom,
-  personLimitText,
   personRolesText,
   suggestedReviewOn,
-  summarizeEntries,
   typesOfOwner,
   validateDocumentFile,
   validateDocumentForm,
@@ -160,26 +154,9 @@ const person = (overrides: Partial<VaultPerson> = {}): VaultPerson => ({
 const NO_FILE = null;
 const PDF_FILE = { name: 'a.pdf', size: 1000, type: 'application/pdf' };
 
-test('limites: "N de 300 documentos" e "N de 50 pessoas", com o singular', () => {
-  assert.equal(documentLimitText(12, 300), '12 de 300 documentos');
-  assert.equal(documentLimitText(0, 1), '0 de 1 documento');
-  assert.equal(personLimitText(3, 50), '3 de 50 pessoas');
-});
-
 test('situação: nomes e tons do selo', () => {
   assert.deepEqual(DOCUMENT_STATUS_LABELS, { VALID: 'Válido', EXPIRING: 'Vencendo', EXPIRED: 'Vencido' });
   assert.deepEqual(DOCUMENT_STATUS_TONES, { VALID: 'success', EXPIRING: 'warning', EXPIRED: 'danger' });
-});
-
-test('texto da validade: sem validade, vencido, hoje, amanhã, vencendo e válido', () => {
-  const text = (overrides: Partial<VaultDocument>) => documentExpiryText(document(overrides));
-  assert.equal(text({ validUntil: null, daysToExpire: null }), 'Sem validade');
-  assert.equal(text({ validUntil: '2026-11-10', daysToExpire: -1, status: 'EXPIRED' }), 'Venceu ontem (10/11/2026)');
-  assert.equal(text({ validUntil: '2026-11-08', daysToExpire: -3, status: 'EXPIRED' }), 'Venceu há 3 dias (08/11/2026)');
-  assert.equal(text({ validUntil: '2026-11-11', daysToExpire: 0, status: 'EXPIRING' }), 'Vence hoje (11/11/2026)');
-  assert.equal(text({ validUntil: '2026-11-12', daysToExpire: 1, status: 'EXPIRING' }), 'Vence amanhã (12/11/2026)');
-  assert.equal(text({ validUntil: '2026-11-23', daysToExpire: 12, status: 'EXPIRING' }), 'Vence em 12 dias (23/11/2026)');
-  assert.equal(text({ validUntil: '2027-03-01', daysToExpire: 110, status: 'VALID' }), 'Válido até 01/03/2027');
 });
 
 test('tamanho do arquivo em bytes, KB e MB', () => {
@@ -235,31 +212,12 @@ test('agrupamento: o vigente de cada tipo na ordem do catálogo, com o históric
   assert.deepEqual(buildDocumentEntries([newFgts], undefined).map((entry) => entry.document.id), [newFgts.id], 'catálogo ainda carregando');
 });
 
-test('documentos da empresa e de uma pessoa', () => {
+test('documentos da empresa excluem arquivos de pessoas', () => {
   const company = document({ personId: null });
   const ana = document({ personId: 7 });
   const bia = document({ personId: 8 });
   assert.deepEqual(companyDocuments([company, ana, bia]), [company]);
-  assert.deepEqual(documentsOfPerson([company, ana, bia], 7), [ana]);
-  assert.deepEqual(documentsOfPerson(undefined, 7), []);
   assert.deepEqual(companyDocuments(undefined), []);
-});
-
-test('resumo e filtro: contam só os vigentes, por situação', () => {
-  const valid = document({ status: 'VALID', type: 'ATESTADO' });
-  const expiring = document({ status: 'EXPIRING', type: 'ATESTADO' });
-  const expiredA = document({ status: 'EXPIRED', type: 'ATESTADO' });
-  const expiredB = document({ status: 'EXPIRED', type: 'ATESTADO' });
-  const history = document({ status: 'EXPIRED', type: 'CERTIDAO_FGTS', current: false });
-  const current = document({ status: 'VALID', type: 'CERTIDAO_FGTS' });
-  const entries = buildDocumentEntries([valid, expiring, expiredA, expiredB, history, current], TYPES);
-
-  assert.deepEqual(summarizeEntries(entries), { total: 5, valid: 2, expiring: 1, expired: 2 });
-  assert.deepEqual(summarizeEntries([]), { total: 0, valid: 0, expiring: 0, expired: 0 });
-  assert.equal(filterEntries(entries, 'ALL').length, 5);
-  assert.deepEqual(filterEntries(entries, 'EXPIRED').map((entry) => entry.document.id), [expiredA.id, expiredB.id]);
-  assert.deepEqual(filterEntries(entries, 'EXPIRING').map((entry) => entry.document.id), [expiring.id]);
-  assert.deepEqual(filterEntries(entries, 'VALID').map((entry) => entry.document.id), [current.id, valid.id], 'na ordem do catálogo: a certidão vem antes do atestado');
 });
 
 test('arquivo: PDF, JPG e PNG até 10 MB; o tipo vem do navegador ou, sem ele, da extensão', () => {

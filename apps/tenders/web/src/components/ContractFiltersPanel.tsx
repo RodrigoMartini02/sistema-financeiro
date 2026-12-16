@@ -2,7 +2,7 @@ import { Select, ToggleRow } from '@ui/components/form';
 import { useValueRangeFilter } from '../hooks/useValueRangeFilter';
 import type { DomainLookups } from '../hooks/useDomainLists';
 import type { DomainLists, OfficialSearchRequirement } from '../types';
-import { CNPJ_PAGE_LINK_LABEL, cnpjLinkPath } from '../utils/cnpj';
+import { CNPJ_PAGE_LINK_LABEL, cnpjLinkPath, parseCnpj } from '../utils/cnpj';
 import { CONTRACT_VIGENCIES, CONTRACT_VIGENCY_LABELS, contractVigencyDates, contractYearOptions, withContractFilters, type ContractSearchState } from '../utils/contractFilters';
 import { MAX_SUPPLIERS } from '../utils/contractSearchForm';
 import { formatCnpj } from '../utils/labels';
@@ -11,7 +11,6 @@ import { CollapsibleCheckList } from './ChoicePickers';
 import { FilterLocation, FilterPanel, FilterPeriod, FilterSection } from './FilterPanel';
 import { LoadError, LoadingBlock } from './LoadStates';
 import { MoneyField } from './MoneyField';
-import { parseCnpj } from './SavedSearchFormDialog';
 import { TagInput } from './TagInput';
 
 interface ContractFiltersPanelProps {

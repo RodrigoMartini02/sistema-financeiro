@@ -5,7 +5,6 @@ import {
   DEFAULT_SEARCH_STATE,
   appliesMinimumDeadline,
   clearAllFilters,
-  favoritesApiQuery,
   filterChips,
   isValidNumberSearch,
   minimumClosingDate,
@@ -333,8 +332,9 @@ test('favoritos: só "1" na URL liga o filtro', () => {
   assert.equal(parseSearchParams(params('busca=7&favoritos=1')).favoritesOnly, true, 'vale também com busca salva');
 });
 
-test('favoritos: a tela traz todos os favoritos, inclusive encerrados e descartados, pelo prazo', () => {
-  const api = new URLSearchParams(favoritesApiQuery());
+test('favoritos: filtros da URL permitem incluir encerrados e descartados e ordenar pelo prazo', () => {
+  const state = parseSearchParams(params('favoritos=1&descartados=1&ordem=prazo'));
+  const api = new URLSearchParams(toApiQuery(state));
   assert.equal(api.get('favoritesOnly'), 'true');
   assert.equal(api.get('openOnly'), 'false');
   assert.equal(api.get('hideDiscarded'), 'false');

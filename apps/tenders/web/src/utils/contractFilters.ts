@@ -263,11 +263,6 @@ export function toContractApiQuery(state: ContractSearchState): string {
   return params.toString();
 }
 
-/** Query da aba Contratos de Favoritos: todos os favoritos da pessoa, inclusive os vencidos, pelo vencimento. */
-export function contractFavoritesApiQuery(): string {
-  return toContractApiQuery({ ...DEFAULT_CONTRACT_SEARCH_STATE, favoritesOnly: true, vigency: 'vigentes', sort: 'expiryAsc' });
-}
-
 /** Ajusta a ordem padrão ao trocar a vigência. */
 export function withContractFilters(state: ContractSearchState, changes: Partial<ContractSearchState>): ContractSearchState {
   const next = { ...state, ...changes };
@@ -299,16 +294,6 @@ export function contractVigencyDates(state: ContractSearchState, todayIso: strin
 /** Atalho "vence em até N dias": de hoje até hoje + N. */
 export function expiryWithinDays(days: number, todayIso: string): Pick<ContractSearchState, 'expiryFrom' | 'expiryTo'> {
   return { expiryFrom: todayIso, expiryTo: addDaysToIsoDate(todayIso, days) };
-}
-
-/** Atalho em uso no vencimento, para destacar o botão; nenhum, null. */
-export function activeExpiryShortcut(state: ContractSearchState, todayIso: string): number | null {
-  return (
-    EXPIRY_SHORTCUT_DAYS.find((days) => {
-      const range = expiryWithinDays(days, todayIso);
-      return state.expiryFrom === range.expiryFrom && state.expiryTo === range.expiryTo;
-    }) ?? null
-  );
 }
 
 /**

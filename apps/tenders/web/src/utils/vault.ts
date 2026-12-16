@@ -9,12 +9,10 @@ import type {
   VaultDocumentChanges,
   VaultPerson,
 } from '../types';
-import { addDaysToIsoDate, formatIsoDate, isValidIsoDate } from './dates';
+import { addDaysToIsoDate, isValidIsoDate } from './dates';
 import type { CertificateDates } from './certificateDates';
 
-// Cofre de documentos (plano .plans/licitacoes-5-cofre-de-documentos.md): as abas da página, os textos de situação e de
-// validade, o agrupamento dos documentos (o vigente de cada tipo e o histórico), o resumo, os formulários de documento e de
-// pessoa (com as mesmas regras da API, que confere de novo) e a leitura do arquivo. Sem React, para ter teste.
+// Agrupamento, formulários e validação de documentos e de pessoas.
 
 
 // --- Limites (os da API) ------------------------------------------------------------------------------------------------
@@ -27,16 +25,6 @@ export const MAX_PERSON_EMAIL_LENGTH = 255;
 export const MAX_PERSON_PHONE_LENGTH = 20;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-/** "12 de 300 documentos", no cabeçalho do cofre. */
-export function documentLimitText(count: number, limit: number): string {
-  return `${count} de ${limit} ${limit === 1 ? 'documento' : 'documentos'}`;
-}
-
-/** "3 de 50 pessoas", no cabeçalho da aba Pessoas. */
-export function personLimitText(count: number, limit: number): string {
-  return `${count} de ${limit} ${limit === 1 ? 'pessoa' : 'pessoas'}`;
-}
 
 // --- Situação e validade ------------------------------------------------------------------------------------------------
 
@@ -52,17 +40,6 @@ export const DOCUMENT_STATUS_TONES: Record<DocumentStatus, 'success' | 'warning'
   EXPIRING: 'warning',
   EXPIRED: 'danger',
 };
-
-/** O texto da validade do documento, com a data: "Vence em 12 dias (23/11/2026)", "Venceu há 3 dias (08/11/2026)"... */
-export function documentExpiryText(document: Pick<VaultDocument, 'validUntil' | 'status' | 'daysToExpire'>): string {
-  if (document.validUntil === null || document.daysToExpire === null) return 'Sem validade';
-  const date = formatIsoDate(document.validUntil);
-  const days = document.daysToExpire;
-  if (days < 0) return days === -1 ? `Venceu ontem (${date})` : `Venceu há ${-days} dias (${date})`;
-  if (days === 0) return `Vence hoje (${date})`;
-  if (days === 1) return `Vence amanhã (${date})`;
-  return document.status === 'EXPIRING' ? `Vence em ${days} dias (${date})` : `Válido até ${date}`;
-}
 
 /** "340 KB", "1,5 MB". */
 export function fileSizeText(bytes: number): string {
@@ -123,31 +100,6 @@ export function buildDocumentEntries(documents: readonly VaultDocument[], types:
 /** Os documentos da empresa: os que não têm pessoa. */
 export function companyDocuments(documents: readonly VaultDocument[] | undefined): VaultDocument[] {
   return (documents ?? []).filter((document) => document.personId === null);
-}
-
-/** Os documentos de uma pessoa. */
-export function documentsOfPerson(documents: readonly VaultDocument[] | undefined, personId: number): VaultDocument[] {
-  return (documents ?? []).filter((document) => document.personId === personId);
-}
-
-export interface DocumentSummary {
-  total: number;
-  valid: number;
-  expiring: number;
-  expired: number;
-}
-
-/** Quantos documentos vigentes há em cada situação (o histórico não conta: o novo substituiu o antigo). */
-export function summarizeEntries(entries: readonly DocumentEntry[]): DocumentSummary {
-  const count = (status: DocumentStatus) => entries.filter((entry) => entry.document.status === status).length;
-  return { total: entries.length, valid: count('VALID'), expiring: count('EXPIRING'), expired: count('EXPIRED') };
-}
-
-/** O filtro do resumo: uma situação ou todas. */
-export type DocumentStatusFilter = DocumentStatus | 'ALL';
-
-export function filterEntries(entries: readonly DocumentEntry[], filter: DocumentStatusFilter): DocumentEntry[] {
-  return filter === 'ALL' ? [...entries] : entries.filter((entry) => entry.document.status === filter);
 }
 
 // --- Arquivo ------------------------------------------------------------------------------------------------------------

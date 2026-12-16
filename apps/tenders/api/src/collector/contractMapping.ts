@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
 import { SUPPLIER_PERSON_TYPES, type SupplierPersonType } from '../domains';
 import { payloadHash } from './mapping';
+import { PNCP_DATE_TIME, pncpIntegerUpTo } from './pncpFields';
 
 // Registro de contrato do PNCP → contrato do armazém do R2 (planos
 // .plans/licitacoes-contratos-a-vencer.md, .plans/licitacoes-base-nacional.md,
@@ -93,7 +94,6 @@ const MIN_VALID_DATE = '1990-01-01';
 const CHANGE_SIGNAL_MS = 24 * 60 * 60 * 1000;
 
 const PNCP_DATE = /^\d{4}-\d{2}-\d{2}$/;
-export const PNCP_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?$/;
 // NUMERIC(18,2): até 16 dígitos inteiros.
 const MAX_VALUE = 1e16;
 const SMALLINT_MAX = 32_767;
@@ -101,13 +101,6 @@ const INTEGER_MAX = 2_147_483_647;
 const MAX_REPORTED_ISSUES = 3;
 
 const optionalText = z.string().nullish();
-
-/** O PNCP manda alguns códigos como número e outros como texto. */
-const integerUpTo = (max: number) =>
-  z
-    .union([z.number(), z.string().trim().regex(/^\d+$/)])
-    .transform(Number)
-    .pipe(z.number().int().min(0).max(max));
 
 /** Valor em reais; negativo é aceito aqui e vira nulo no mapeamento, como nos editais. */
 const pncpValue = z
@@ -133,8 +126,8 @@ const optionalPncpDate = z.preprocess((value) => (typeof value === 'string' && v
 const pncpContractSchema = z.looseObject({
   numeroControlePNCP: z.string().trim().min(1, 'sem número de controle').max(60),
   numeroControlePncpCompra: z.string().trim().max(60).nullish(),
-  anoContrato: integerUpTo(INTEGER_MAX),
-  sequencialContrato: integerUpTo(INTEGER_MAX),
+  anoContrato: pncpIntegerUpTo(INTEGER_MAX),
+  sequencialContrato: pncpIntegerUpTo(INTEGER_MAX),
   numeroContratoEmpenho: optionalText,
   processo: optionalText,
   orgaoEntidade: z.looseObject({
@@ -151,8 +144,8 @@ const pncpContractSchema = z.looseObject({
       nomeUnidade: optionalText,
     })
     .nullish(),
-  categoriaProcesso: z.looseObject({ id: integerUpTo(SMALLINT_MAX).nullish(), nome: optionalText }).nullish(),
-  tipoContrato: z.looseObject({ id: integerUpTo(SMALLINT_MAX).nullish(), nome: optionalText }).nullish(),
+  categoriaProcesso: z.looseObject({ id: pncpIntegerUpTo(SMALLINT_MAX).nullish(), nome: optionalText }).nullish(),
+  tipoContrato: z.looseObject({ id: pncpIntegerUpTo(SMALLINT_MAX).nullish(), nome: optionalText }).nullish(),
   objetoContrato: z.string(),
   informacaoComplementar: optionalText,
   tipoPessoa: optionalText,
@@ -318,7 +311,7 @@ export function mapPncpContract(raw: unknown): MappedContract {
 const pncpTermSchema = z.looseObject({
   tipoTermoContratoNome: optionalText,
   numeroTermoContrato: optionalText,
-  sequencialTermoContrato: integerUpTo(INTEGER_MAX).nullish(),
+  sequencialTermoContrato: pncpIntegerUpTo(INTEGER_MAX).nullish(),
   dataAssinatura: optionalText,
   dataVigenciaFim: optionalText,
   qualificacaoVigencia: z.boolean().nullish(),

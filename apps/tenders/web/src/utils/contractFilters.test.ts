@@ -3,9 +3,7 @@ import test from 'node:test';
 import { withPaging } from './infiniteList';
 import {
   DEFAULT_CONTRACT_SEARCH_STATE,
-  activeExpiryShortcut,
   clearAllContractFilters,
-  contractFavoritesApiQuery,
   contractFilterChips,
   contractVigencyDates,
   contractYearOptions,
@@ -178,14 +176,14 @@ test('contratos: query da API, com e sem busca salva', () => {
   );
 });
 
-test('contratos: aba de Favoritos traz todos os favoritos, pelo vencimento', () => {
-  assert.equal(contractFavoritesApiQuery(), 'favoritesOnly=true&sort=expiryAsc');
+test('contratos: o link de favoritos mantém o filtro e ordena pelo vencimento', () => {
+  const state = parseContractSearchParams(params('favoritos=1'));
+  assert.equal(toContractApiQuery(state), 'favoritesOnly=true&sort=expiryAsc');
 });
 
 test('contratos: atalhos de vencimento de 30, 90, 180 e 365 dias', () => {
   assert.deepEqual(expiryWithinDays(90, TODAY), { expiryFrom: '2026-10-14', expiryTo: '2027-01-12' });
-  assert.equal(activeExpiryShortcut({ ...DEFAULT_CONTRACT_SEARCH_STATE, ...expiryWithinDays(365, TODAY) }, TODAY), 365);
-  assert.equal(activeExpiryShortcut({ ...DEFAULT_CONTRACT_SEARCH_STATE, expiryFrom: TODAY }, TODAY), null);
+  assert.deepEqual(expiryWithinDays(365, TODAY), { expiryFrom: '2026-10-14', expiryTo: '2027-10-14' });
 });
 
 test('contratos: dias até o vencimento e o texto do selo', () => {

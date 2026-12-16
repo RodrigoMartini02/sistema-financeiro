@@ -2,7 +2,6 @@ import { z } from 'zod/v4';
 import { FEDERAL_CONTRACT_KEY_PREFIX, PURCHASE_CONTROL_NUMBER, isContractKey } from '../contractStore/layout';
 import { CONTRACT_CATEGORIES, CONTRACT_TYPES } from '../domains';
 import {
-  PNCP_DATE_TIME,
   cleanText,
   isValidPncpDate,
   positiveValue,
@@ -12,6 +11,7 @@ import {
 } from './contractMapping';
 import { brasiliaDateTime } from './dates';
 import { payloadHash } from './mapping';
+import { PNCP_DATE_TIME } from './pncpFields';
 import { resolveSupplier } from './resultMapping';
 
 // Contrato de órgão federal do Compras.gov.br (módulo de contratos) → contrato do armazém do R2 (plano

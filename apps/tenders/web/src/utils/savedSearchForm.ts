@@ -119,6 +119,25 @@ export function normalizeTerm(term: string): string {
   return term.trim().replace(/\s+/g, ' ');
 }
 
+export function parseTerm(text: string) {
+  const term = normalizeTerm(text);
+  return term.length >= MIN_TERM_LENGTH && term.length <= MAX_TERM_LENGTH
+    ? { value: term }
+    : { error: `Cada termo precisa ter de ${MIN_TERM_LENGTH} a ${MAX_TERM_LENGTH} caracteres.` };
+}
+
+/** Mensagem de validação do campo ou de um dos seus itens. */
+export function savedSearchFieldError(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const record = error as Record<string, unknown>;
+  if (typeof record['message'] === 'string' && record['message']) return record['message'];
+  for (const value of Object.values(record)) {
+    const nested = savedSearchFieldError(value);
+    if (nested) return nested;
+  }
+  return undefined;
+}
+
 /** Critérios do formulário → corpo da API (prévia e gravação). */
 export function formToCriteria(values: CriteriaValues): SavedSearchCriteriaBody {
   const hasRange = (values.minValue ?? 0) > 0 || (values.maxValue ?? 0) > 0;

@@ -14,6 +14,7 @@ import { previewContractSavedSearch } from '../services/contractSearchesService'
 import { tendersQueryKeys } from '../services/queryKeys';
 import type { TendersApiError } from '../services/tendersApiError';
 import type { ContractSavedSearch, ContractSearchCriteriaBody, ContractSearchPreview } from '../types';
+import { parseCnpj } from '../utils/cnpj';
 import {
   MAX_SUPPLIERS,
   contractFormToBody,
@@ -22,14 +23,13 @@ import {
   type ContractSearchFormValues,
 } from '../utils/contractSearchForm';
 import { TERMS_MODE_LABELS, formatCnpj } from '../utils/labels';
-import { MAX_AGENCIES, MAX_MUNICIPALITIES, MAX_TERMS } from '../utils/savedSearchForm';
+import { MAX_AGENCIES, MAX_MUNICIPALITIES, MAX_TERMS, parseTerm, savedSearchFieldError } from '../utils/savedSearchForm';
 import { CheckList, StatePicker } from './ChoicePickers';
 import { ExpiryBadge } from './ContractBadges';
 import { LoadError, LoadingBlock } from './LoadStates';
 import { MoneyField } from './MoneyField';
 import { MunicipalityPicker } from './MunicipalityPicker';
 import { noticePlace } from './NoticeCard';
-import { errorMessage, parseCnpj, parseTerm } from './SavedSearchFormDialog';
 import { TagInput } from './TagInput';
 
 // Formulário da busca salva de contratos (plano .plans/licitacoes-contratos-a-vencer.md,
@@ -161,7 +161,7 @@ function ContractSearchForm({ target, onClose, onSaved }: ContractSearchFormProp
     );
   });
 
-  const fieldError = (name: keyof FieldErrors<ContractSearchFormValues>) => errorMessage(errors[name]);
+  const fieldError = (name: keyof FieldErrors<ContractSearchFormValues>) => savedSearchFieldError(errors[name]);
   const hasValueRange = (values.minValue ?? 0) > 0 || (values.maxValue ?? 0) > 0;
 
   return (

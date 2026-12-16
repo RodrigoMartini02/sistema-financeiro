@@ -13,6 +13,11 @@ export function isCnpjFormat(digits: string): boolean {
   return CNPJ_FORMAT.test(digits);
 }
 
+export function parseCnpj(text: string) {
+  const digits = onlyDigits(text);
+  return isCnpjFormat(digits) ? { value: digits } : { error: 'Informe o CNPJ com 14 dígitos.' };
+}
+
 /**
  * O CNPJ (14 dígitos) que o texto de uma caixa de busca é, ou null. Só vale texto com dígitos e a pontuação do CNPJ
  * ("22.493.902/0001-40" ou "22493902000140") e com os dígitos verificadores certos; qualquer outra coisa é busca de texto.

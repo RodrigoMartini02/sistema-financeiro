@@ -104,7 +104,7 @@
 .public-signature { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
 .public-signature p { margin-bottom: 18px; color: var(--public-muted); font-size: clamp(17px, 1.7vw, 23px); line-height: 1.54; }
 .public-split { grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--public-line); }
-.public-split h2 + p, .public-sanctions h3 + p { margin-top: 12px; color: var(--public-muted); }
+.public-split h2 + p { margin-top: 12px; color: var(--public-muted); }
 
 .public-directory { padding-block: clamp(34px, 5vw, 67px); }
 .public-directory h1 { margin-bottom: 30px; }
@@ -138,7 +138,6 @@
 .public-tender-steps li { padding: 11px 0 11px 8px; border-bottom: 1px solid var(--public-line); }
 .public-tender-steps li::marker { color: var(--public-teal); font-weight: 650; }
 .public-tender-steps p { margin-top: 4px; color: var(--public-muted); }
-.public-sanctions { padding-left: 22px; border-left: 2px solid #91b9bd; }
 .public-tenders-price { background: var(--public-pale); }
 .public-tenders-price .public-split { border-top: 0; }
 .public-estimate label, .public-estimate > small { display: block; }

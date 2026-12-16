@@ -90,7 +90,7 @@ export function PublicGallery({ solution }: { solution: SiteSolution }) {
                 onClick={() => setScreenIndex(index)}>{label}</button>
             ))}
           </div>
-          <small>{solution === 'finance' ? 'Telas com dados demonstrativos.' : 'Capturas do Rastreador de Licitações.'}</small>
+          <small>Telas com dados demonstrativos.</small>
         </figcaption>
       </figure>
       <dialog className="public-gallery-dialog" ref={dialog} aria-labelledby={headingId} onClose={() => setEnlarged(false)}

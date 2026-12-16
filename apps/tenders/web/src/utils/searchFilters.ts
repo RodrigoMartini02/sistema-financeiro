@@ -336,14 +336,6 @@ export function toApiQuery(state: SearchState): string {
 }
 
 /**
- * Query da tela Favoritos: todos os favoritos da pessoa, inclusive os
- * encerrados e os descartados, pelo prazo de encerramento.
- */
-export function favoritesApiQuery(): string {
-  return toApiQuery({ ...DEFAULT_SEARCH_STATE, openOnly: false, hideDiscarded: false, favoritesOnly: true, sort: 'closingAsc' });
-}
-
-/**
  * Muda filtros. A relevância exige texto, e o recorte de abertos já restringe
  * a situação a Divulgada.
  */

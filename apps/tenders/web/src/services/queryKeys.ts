@@ -53,8 +53,6 @@ export const tendersQueryKeys = {
   vault: ['tenders', 'vault'] as const,
   vaultDocuments: ['tenders', 'vault', 'documents'] as const,
   vaultPeople: ['tenders', 'vault', 'people'] as const,
-  /** Sanções: a empresa e, para o titular, as pessoas do cofre, numa leitura só (a consulta atualiza esta chave). */
-  sanctions: ['tenders', 'sanctions'] as const,
   dashboard: ['tenders', 'dashboard'] as const,
   dashboardView: (sphere: CatalogSphere) => ['tenders', 'dashboard', 'view', sphere] as const,
   domains: ['tenders', 'domains'] as const,

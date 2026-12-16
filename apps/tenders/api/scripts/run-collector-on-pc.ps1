@@ -41,6 +41,9 @@
 .PARAMETER DiskLimitMb
   Limite de ocupacao da pasta temporaria (TENDERS_DISK_LIMIT_MB). Padrao: 20000.
 
+.PARAMETER LogLevel
+  Nivel de log do coletor. Padrao: info. Use debug durante o diagnostico.
+
 .PARAMETER Yes
   Dispensa a confirmacao digitada (para o Agendador de Tarefas).
 
@@ -77,6 +80,9 @@ param(
 
     [ValidateRange(512, 1000000)]
     [int]$DiskLimitMb = 20000,
+
+    [ValidateSet('info', 'debug')]
+    [string]$LogLevel = 'info',
 
     [switch]$Yes,
 
@@ -344,7 +350,7 @@ Write-Host "Banco: $databaseLabel (producao)"
 Write-Host 'R2: pasta producao'
 Write-Host "Pasta de trabalho: $WorkDir (temporarios em $TempDirectory)"
 Write-Host "Log: $LogFile"
-Write-Host "Memoria do DuckDB: $DuckDbMemoryMb MB | limite de disco: $DiskLimitMb MB | nivel de log: debug"
+Write-Host "Memoria do DuckDB: $DuckDbMemoryMb MB | limite de disco: $DiskLimitMb MB | nivel de log: $LogLevel"
 if ($Mode -eq 'daily') {
     $historyLabel = if ($noticesHistoryFrom) { "desde $noticesHistoryFrom" } else { 'desativado' }
     Write-Host "Historico de editais: $historyLabel"
@@ -393,7 +399,7 @@ $env:TENDERS_FEDERAL_ENABLED = '1'
 $env:TENDERS_FEDERAL_MINUTES = '30'
 $env:TENDERS_DUCKDB_MEMORY_MB = "$DuckDbMemoryMb"
 $env:TENDERS_DISK_LIMIT_MB = "$DiskLimitMb"
-$env:TENDERS_COLLECTOR_LOG_LEVEL = 'debug'
+$env:TENDERS_COLLECTOR_LOG_LEVEL = $LogLevel.ToLowerInvariant()
 # Este script nao usa arquivo de ambiente do coletor: tira da sessao qualquer um que alguem tenha deixado definido.
 Remove-Item -Path 'Env:DOTENV_CONFIG_PATH' -ErrorAction SilentlyContinue
 

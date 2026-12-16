@@ -2,7 +2,7 @@ import { ToggleRow } from '@ui/components/form';
 import { useValueRangeFilter } from '../hooks/useValueRangeFilter';
 import type { DomainLookups } from '../hooks/useDomainLists';
 import type { DomainLists, OfficialSearchRequirement } from '../types';
-import { CNPJ_PAGE_LINK_LABEL, cnpjLinkPath } from '../utils/cnpj';
+import { CNPJ_PAGE_LINK_LABEL, cnpjLinkPath, parseCnpj } from '../utils/cnpj';
 import { formatCnpj } from '../utils/labels';
 import { MAX_AGENCIES } from '../utils/savedSearchForm';
 import { purchaseYearOptions, withFilters, type SearchState } from '../utils/searchFilters';
@@ -10,7 +10,6 @@ import { CollapsibleCheckList } from './ChoicePickers';
 import { FilterLocation, FilterPanel, FilterPeriod, FilterSection } from './FilterPanel';
 import { LoadError, LoadingBlock } from './LoadStates';
 import { MoneyField } from './MoneyField';
-import { parseCnpj } from './SavedSearchFormDialog';
 import { TagInput } from './TagInput';
 
 interface SearchFiltersPanelProps {

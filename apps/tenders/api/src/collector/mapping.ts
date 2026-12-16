@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod/v4';
 import type { NewTenderNotice } from '../db/schema';
+import { PNCP_DATE_TIME, pncpIntegerUpTo } from './pncpFields';
 
 // Registro de contratação do PNCP → linha de licitacoes.edital. O PNCP é dado
 // externo: tudo é validado, e um registro inválido vira erro contado na
@@ -15,7 +16,6 @@ export type MappedRecord =
   | { ok: true; row: TenderNoticeRow }
   | { ok: false; controlNumber: string | null; reason: string };
 
-const PNCP_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?$/;
 // NUMERIC(18,2): até 16 dígitos inteiros.
 const MAX_ESTIMATED_VALUE = 1e16;
 const SMALLINT_MAX = 32_767;
@@ -23,14 +23,6 @@ const INTEGER_MAX = 2_147_483_647;
 const MAX_REPORTED_ISSUES = 3;
 
 const optionalText = z.string().nullish();
-
-/** O PNCP manda alguns códigos como número e outros como texto (a situação, por exemplo). */
-const integerUpTo = (max: number) =>
-  z
-    .union([z.number(), z.string().trim().regex(/^\d+$/)])
-    .transform(Number)
-    .pipe(z.number().int().min(0).max(max))
-    .nullish();
 
 const pncpDateTime = z.union([z.literal(''), z.string().regex(PNCP_DATE_TIME, 'data e hora fora do formato do PNCP')]).nullish();
 
@@ -52,14 +44,14 @@ const pncpRecordSchema = z.looseObject({
       nomeUnidade: optionalText,
     })
     .nullish(),
-  modalidadeId: integerUpTo(SMALLINT_MAX),
+  modalidadeId: pncpIntegerUpTo(SMALLINT_MAX).nullish(),
   modalidadeNome: optionalText,
-  modoDisputaId: integerUpTo(SMALLINT_MAX),
+  modoDisputaId: pncpIntegerUpTo(SMALLINT_MAX).nullish(),
   modoDisputaNome: optionalText,
-  situacaoCompraId: integerUpTo(SMALLINT_MAX),
+  situacaoCompraId: pncpIntegerUpTo(SMALLINT_MAX).nullish(),
   situacaoCompraNome: optionalText,
-  anoCompra: integerUpTo(INTEGER_MAX),
-  sequencialCompra: integerUpTo(INTEGER_MAX),
+  anoCompra: pncpIntegerUpTo(INTEGER_MAX).nullish(),
+  sequencialCompra: pncpIntegerUpTo(INTEGER_MAX).nullish(),
   numeroCompra: optionalText,
   processo: optionalText,
   objetoCompra: z.string(),
