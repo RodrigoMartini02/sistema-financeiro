@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
-import { ExternalLink, Paperclip, ScanText } from 'lucide-react';
+import { ExternalLink, Paperclip, ScanText, Square, Trash2 } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
 import { Field, Input, Select } from '@ui/components/form';
@@ -10,6 +10,7 @@ import { DEFAULT_DOCUMENT_REVIEW_DAYS, isAccountingDocument, supportsDocumentRev
 import type { CertificateDates } from '../utils/certificateDates';
 import { readAttachmentDates } from '../utils/readAttachmentDates';
 import { fetchVaultDocumentFile } from '../services/vaultService';
+import { AttachmentPreviewDialog, FilePreviewButton } from './AttachmentPreviewDialog';
 import { DocumentDateField } from './DocumentDateField';
 import { DocumentIconButton } from './DocumentIconButton';
 import {
@@ -51,6 +52,7 @@ interface DocumentFormDialogProps {
   companyCnpj?: string | null;
   accountingYears?: readonly number[];
   readOnly?: boolean;
+  removing?: boolean;
   fileActions?: ReactNode;
   children?: ReactNode;
   onSaveDraft?: (draft: DocumentDraft) => void;
@@ -83,8 +85,11 @@ interface DocumentFormProps extends Omit<DocumentFormDialogProps, 'target'> {
   target: DocumentFormTarget;
 }
 
+type DocumentDates = Pick<DocumentFormValues, 'issuedOn' | 'validUntil' | 'reviewOn'>;
+type ManualDates = Record<'issuedOn' | 'validUntil', boolean>;
+
 function DocumentForm({
-  target, types, people, storageAvailable, companyCnpj, accountingYears, readOnly, fileActions, children, onSaveDraft, onClose,
+  target, types, people, storageAvailable, companyCnpj, accountingYears, readOnly, removing, fileActions, children, onSaveDraft, onClose,
 }: DocumentFormProps) {
   const create = useCreateVaultDocument();
   const update = useUpdateVaultDocument();
@@ -94,31 +99,37 @@ function DocumentForm({
   const [values, setValues] = useState<DocumentFormValues>(() => initialValues(target));
   const draft = target.mode === 'create' ? target.draft : undefined;
   const [file, setFile] = useState<File | null>(() => draft?.file ?? null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [errors, setErrors] = useState<DocumentFormErrors>({});
   const [reading, setReading] = useState(false);
   const [certificateDates, setCertificateDates] = useState<CertificateDates | null>(null);
   const [scanning, setScanning] = useState(false);
-  const [storedRead, setStoredRead] = useState(0);
+  const [readAttempt, setReadAttempt] = useState(0);
   const scan = useRef<AbortController | null>(null);
-  const manualDates = useRef({ issuedOn: Boolean(draft?.values.issuedOn), validUntil: Boolean(draft?.values.validUntil) });
+  const manualDates = useRef<ManualDates>({ issuedOn: Boolean(draft?.values.issuedOn), validUntil: Boolean(draft?.values.validUntil) });
+  const datesBeforeFileChange = useRef<{ values: DocumentDates; manual: ManualDates } | null>(null);
 
   const type = findDocumentTypeInfo(types, values.type);
-  const saving = reading || scanning || create.isPending || update.isPending;
+  const saving = reading || create.isPending || update.isPending;
+  const busy = saving || removing;
   const submitError = (create.error ?? update.error)?.message ?? null;
   const fixedPerson = target.mode === 'create' && target.personId !== undefined;
   const fixedType = target.mode === 'edit' || Boolean(target.type);
   const storedId = target.mode === 'edit' ? target.document.id : undefined;
+  const pickedFile = file !== draft?.file ? file : null;
+  const canReadFile = !readOnly && Boolean(type) && (file !== null || (storedId !== undefined && storageAvailable));
 
   useEffect(() => {
-    if (readOnly || !values.type || (file && (file === draft?.file || validateDocumentFile(file)))
-      || (!file && (!storedRead || storedId === undefined))) return;
+    if (!canReadFile || (file === draft?.file && !readAttempt) || (!file && !readAttempt)) return;
     const controller = new AbortController();
+    const timeout = AbortSignal.timeout(45_000);
+    const signal = AbortSignal.any([controller.signal, timeout]);
     scan.current = controller;
     setScanning(true);
-    const input = file ? Promise.resolve(file) : fetchVaultDocumentFile(storedId!, controller.signal)
+    const input = file ? Promise.resolve(file) : fetchVaultDocumentFile(storedId!, signal)
       .then(({ blob, filename }) => new File([blob], filename, { type: blob.type }));
-    void input.then((selected) => readAttachmentDates(selected, values.type, companyCnpj, controller.signal)).then((dates) => {
-      if (controller.signal.aborted) return;
+    void input.then((selected) => readAttachmentDates(selected, values.type, companyCnpj, signal)).then((dates) => {
+      signal.throwIfAborted();
       setCertificateDates(dates);
       if (values.type === 'DECLARACAO') return;
       setValues((current) => {
@@ -131,19 +142,28 @@ function DocumentForm({
         };
       });
     }).catch(() => {
-      if (!controller.signal.aborted) setCertificateDates({ warning: 'Não foi possível ler o arquivo. Preencha as datas manualmente.' });
+      if (!controller.signal.aborted) setCertificateDates({ warning: timeout.aborted
+        ? 'A leitura demorou demais. Tente ler as datas novamente ou preencha os campos manualmente.'
+        : 'Não foi possível ler o arquivo. Preencha as datas manualmente.' });
     }).finally(() => {
       if (!controller.signal.aborted) setScanning(false);
     });
     return () => controller.abort();
-  }, [file, values.type, companyCnpj, storedRead, storedId, readOnly, draft?.file]);
+  }, [file, values.type, companyCnpj, readAttempt, storedId, canReadFile, draft?.file]);
+
+  function stopReadingDates() {
+    scan.current?.abort();
+    setScanning(false);
+  }
 
   const setField = <K extends keyof DocumentFormValues>(field: K, value: DocumentFormValues[K]) => {
     if (field === 'type') {
-      scan.current?.abort();
+      stopReadingDates();
       setCertificateDates(null);
-      setScanning(false);
       manualDates.current = { issuedOn: false, validUntil: false };
+      if (datesBeforeFileChange.current) {
+        datesBeforeFileChange.current = { values: { issuedOn: '', validUntil: '' }, manual: { ...manualDates.current } };
+      }
       setValues((current) => ({ ...current, [field]: value, issuedOn: '', validUntil: '', reviewOn: undefined }));
       return;
     }
@@ -161,26 +181,47 @@ function DocumentForm({
   const handleFile = (event: ChangeEvent<HTMLInputElement>) => {
     const picked = event.target.files?.[0] ?? null;
     event.target.value = '';
-    scan.current?.abort();
+    if (!picked) return;
+    const error = validateDocumentFile(picked);
+    setErrors((current) => ({ ...current, file: error ?? undefined }));
+    if (error) return;
+    stopReadingDates();
     setCertificateDates(null);
-    setScanning(false);
-    setStoredRead(0);
-    if (picked && (file || mode === 'edit')) {
+    setReadAttempt(0);
+    if (!datesBeforeFileChange.current) {
+      const { issuedOn, validUntil, reviewOn } = values;
+      datesBeforeFileChange.current = { values: { issuedOn, validUntil, reviewOn }, manual: { ...manualDates.current } };
+    }
+    if (file || mode === 'edit') {
       manualDates.current = { issuedOn: false, validUntil: false };
       setValues((current) => ({ ...current, issuedOn: '', validUntil: '', reviewOn: undefined }));
     }
     setFile(picked);
-    setErrors((current) => ({ ...current, file: picked ? (validateDocumentFile(picked) ?? undefined) : undefined }));
   };
+
+  function discardPickedFile() {
+    stopReadingDates();
+    setCertificateDates(null);
+    setReadAttempt(0);
+    setFile(draft?.file ?? null);
+    setErrors((current) => ({ ...current, file: undefined }));
+    const previous = datesBeforeFileChange.current;
+    if (previous) {
+      setValues((current) => ({ ...current, ...previous.values }));
+      manualDates.current = previous.manual;
+    }
+    datesBeforeFileChange.current = null;
+  }
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     event.stopPropagation();
-    if (saving || readOnly || (!storageAvailable && (mode === 'create' || file))) return;
+    if (busy || scanning || readOnly || (!storageAvailable && (mode === 'create' || file))) return;
     const formValues = type?.descriptionRequired ? values : { ...values, description: '' };
     const found = validateDocumentForm(formValues, file, types, onSaveDraft ? 'draft' : mode);
     setErrors(found);
     if (Object.keys(found).length > 0) return;
+    stopReadingDates();
 
     if (onSaveDraft && file) {
       onSaveDraft({ id: draft?.id ?? crypto.randomUUID(), values: formValues, file });
@@ -222,7 +263,7 @@ function DocumentForm({
   const personalWithoutPeople = owner === 'PESSOA' && people.length === 0 && !fixedPerson && !onSaveDraft;
   const fileBlocked = !storageAvailable && (mode === 'create' || file !== null);
 
-  return (
+  return <>
     <form className="grid gap-3.5" onSubmit={(event) => void handleSubmit(event)} noValidate>
       {!storageAvailable && (
         <InfoBanner variant="warn">O envio de arquivos está indisponível agora. Tente de novo mais tarde.</InfoBanner>
@@ -321,10 +362,7 @@ function DocumentForm({
                 <DocumentDateField label="Revisar em" value={values.reviewOn} onChange={(iso) => setField('reviewOn', iso)} />
               </Field>
             )}
-            {scanning && <div role="status" className="flex items-center gap-2 text-sm">
-              Lendo as datas do documento…
-              <Button type="button" size="sm" variant="ghost" onClick={() => { scan.current?.abort(); setScanning(false); }}>Cancelar leitura</Button>
-            </div>}
+            {scanning && <p role="status" className="text-sm">Lendo as datas do documento…</p>}
             {certificateDates?.warning && <InfoBanner variant="warn">{certificateDates.warning}</InfoBanner>}
             {certificateDates && [certificateDates.issuedOn, certificateDates.validUntil].map((evidence, index) =>
               evidence && <p key={index} className="text-xs text-slate-500">Página {evidence.page} · {evidence.excerpt}</p>,
@@ -356,7 +394,7 @@ function DocumentForm({
             {file ? `${file.name} (${fileSizeText(file.size)})` : target.mode === 'edit'
               ? `${target.document.fileName} (${fileSizeText(target.document.fileSize)})` : 'Nenhum arquivo escolhido'}
           </span>
-          <div className="ml-auto flex flex-wrap items-center gap-1">
+          <fieldset disabled={busy} className="ml-auto flex min-w-0 flex-wrap items-center gap-1">
             <input
               ref={fileInput}
               type="file"
@@ -367,21 +405,25 @@ function DocumentForm({
               tabIndex={-1}
             />
             {!readOnly && <DocumentIconButton label={file || mode === 'edit' ? 'Trocar arquivo' : 'Escolher arquivo'} tone="edit"
-              disabled={!storageAvailable || saving && !scanning}
+              disabled={!storageAvailable}
               onClick={() => fileInput.current?.click()} icon={Paperclip} />}
-            {!readOnly && mode === 'edit' && !file && storageAvailable && (
-              <DocumentIconButton label="Ler datas" tone="edit" disabled={saving}
-                icon={ScanText} onClick={() => {
+            {canReadFile && (
+              <DocumentIconButton label={scanning ? 'Cancelar leitura' : 'Ler datas'} tone="edit"
+                icon={scanning ? Square : ScanText} onClick={scanning ? stopReadingDates : () => {
                   setCertificateDates(null);
-                  setStoredRead((attempt) => attempt + 1);
+                  setReadAttempt((attempt) => attempt + 1);
                 }} />
             )}
-            {fileActions}
-          </div>
+            {pickedFile ? <>
+              <FilePreviewButton filename={pickedFile.name} compact onClick={() => setPreviewOpen(true)} />
+              <DocumentIconButton label="Remover arquivo escolhido" tone="delete" icon={Trash2} onClick={discardPickedFile} />
+            </> : fileActions}
+          </fieldset>
         </div>
       </Field>
 
       {children}
+      {removing && <p role="status" className="text-sm">Excluindo arquivo…</p>}
       {submitError && (
         <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
           {submitError}
@@ -391,10 +433,11 @@ function DocumentForm({
         <Button type="button" variant="secondary" onClick={onClose}>
           {readOnly ? 'Fechar' : 'Cancelar'}
         </Button>
-        {!readOnly && <Button type="submit" disabled={saving || fileBlocked || (mode === 'create' && personalWithoutPeople)}>
+        {!readOnly && <Button type="submit" disabled={busy || scanning || fileBlocked || (mode === 'create' && personalWithoutPeople)}>
           {scanning ? 'Lendo datas…' : saving ? (reading ? 'Lendo o arquivo…' : 'Salvando…') : 'Salvar'}
         </Button>}
       </div>
     </form>
-  );
+    {pickedFile && previewOpen && <AttachmentPreviewDialog file={pickedFile} title={pickedFile.name} onClose={() => setPreviewOpen(false)} />}
+  </>;
 }

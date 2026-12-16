@@ -307,7 +307,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'registr
   async function removeFile(document: VaultDocument) {
     if (!await confirm({
       title: 'Excluir arquivo?', message: document.fileName + ' será apagado.',
-      confirmLabel: 'Excluir', variant: 'danger',
+      confirmLabel: 'Excluir', variant: 'danger', portal: true,
     })) return;
     remove.mutate(document.id, { onSuccess: () => {
       if (document.id === selected?.id) setForm(null);
@@ -408,7 +408,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'registr
       <DocumentFormDialog target={form}
         types={qualification && form?.mode === 'create' && !form.type
           ? types?.filter(({ category, id }) => category === DOCUMENT_CATEGORIES.company || id === 'OUTRO_EMPRESA') : types}
-        people={people.data?.items ?? []} storageAvailable={storageAvailable} readOnly={readOnly}
+        people={people.data?.items ?? []} storageAvailable={storageAvailable} readOnly={readOnly} removing={remove.isPending}
         companyCnpj={section === 'personal' ? undefined : documents.data?.companyCnpj}
         accountingYears={documents.data?.accountingYears} onSaveDraft={stage} onClose={() => setForm(null)}
         fileActions={selected ? <>

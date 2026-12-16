@@ -6,6 +6,7 @@ interface ConfirmOptions {
   message: string;
   confirmLabel?: string;
   variant?: 'danger' | 'default';
+  portal?: boolean;
 }
 
 type ConfirmFn = (options: ConfirmOptions) => Promise<boolean>;
@@ -42,6 +43,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
         message={options?.message ?? ''}
         confirmLabel={options?.confirmLabel}
         variant={options?.variant}
+        portal={options?.portal}
         onConfirm={handleConfirm}
         onCancel={handleCancel}
       />
