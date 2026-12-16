@@ -21,6 +21,7 @@ const queryClient = new QueryClient({
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Root element not found');
+document.body.classList.add('tenders-app');
 
 createRoot(root).render(
   <React.StrictMode>

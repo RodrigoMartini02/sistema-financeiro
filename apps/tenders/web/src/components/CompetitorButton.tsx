@@ -1,4 +1,5 @@
 import { Radar } from 'lucide-react';
+import { Button } from '@ui/components/button';
 import { useAddCompetitor, useCompetitors, useRemoveCompetitor } from '../hooks/useCompetitors';
 import { findCompetitor } from '../utils/competitors';
 
@@ -6,12 +7,6 @@ import { findCompetitor } from '../utils/competitors';
 // estilo do botão com rótulo do favorito. Lê a lista de concorrentes da pessoa (só o Postgres, então não depende do armazém
 // de contratos). Enquanto grava, já mostra o estado escolhido; com erro (por exemplo, o limite de 30), a mensagem aparece
 // embaixo. Com a lista carregando ou com falha, o botão fica desabilitado e a página segue inteira.
-
-const BUTTON_CLASS =
-  'inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-60';
-const BUTTON_ON = 'border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100 dark:border-brand-500/40 dark:bg-brand-500/10 dark:text-brand-200';
-const BUTTON_OFF =
-  'border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:text-brand-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:text-brand-300';
 
 export function CompetitorButton({ cnpj }: { cnpj: string }) {
   const list = useCompetitors();
@@ -35,18 +30,20 @@ export function CompetitorButton({ cnpj }: { cnpj: string }) {
   return (
     <span className="inline-flex flex-col items-start gap-1">
       {/* Sem `disabled` enquanto grava, para o foco não sair do botão. */}
-      <button
+      <Button
         type="button"
+        variant="secondary"
+        size="sm"
         aria-pressed={monitored}
         aria-busy={pending}
         title={list.isError ? 'Não foi possível carregar os concorrentes agora.' : actionLabel}
         disabled={!list.data}
         onClick={toggle}
-        className={`${BUTTON_CLASS} ${monitored ? BUTTON_ON : BUTTON_OFF}`}
+        className="tenders-toggle"
+        icon={<Radar size={16} aria-hidden="true" />}
       >
-        <Radar size={14} aria-hidden="true" />
         {monitored ? 'Acompanhando' : 'Acompanhar concorrente'}
-      </button>
+      </Button>
       {errorMessage && (
         <span role="alert" className="text-[11px] font-medium text-red-600 dark:text-red-400">
           {errorMessage}

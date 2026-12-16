@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { TendersDb } from '../collector/database';
 import { createMemoryStorage } from '../objectStorageTestSupport';
 import { RequestInputError } from '../utils/requestInput';
 import { DOCUMENT_LINK_TTL_SECONDS } from './documentUpload';
 import { DOCUMENT_STORAGE_PREFIX, removeDocumentFiles, requireDocumentStorage, signDocumentFileLink, storeDocumentFile } from './vaultFiles';
+import { readVaultDocumentFile, type VaultActor } from './vaultDocuments';
 
 // Os arquivos do cofre no R2 (item 5), com o R2 simulado: a chave do objeto, os cabeçalhos gravados, a limpeza que não
 // derruba a operação e o link de vida curta.
@@ -76,4 +80,39 @@ test('link de abertura: assinado e de vida curta; cliente que não assina dá 50
     signDocumentFileLink(unsigned, 'documentos/15/a.pdf'),
     (error: unknown) => error instanceof RequestInputError && error.status === 503,
   );
+});
+
+test('leitura do arquivo verifica conta e ID antes de consultar o armazenamento', async () => {
+  const memory = createMemoryStorage();
+  const fileKey = await storeDocumentFile(memory.storage, 15, UPLOAD);
+  const reads: string[] = [];
+  const storage = {
+    ...memory.storage,
+    async getObject(key: string) { reads.push(key); return memory.storage.getObject(key); },
+  };
+  const dialect = new PgDialect();
+  const db = {
+    select: () => ({
+      from: () => ({
+        where: (where: SQL) => ({
+          limit: async () => {
+            const { params } = dialect.sqlToQuery(where);
+            assert.equal(params.length, 2);
+            return params[0] === 15 && params[1] === 294
+              ? [{ fileKey, fileName: UPLOAD.fileName, fileType: UPLOAD.contentType, fileSize: UPLOAD.bytes.length }]
+              : [];
+          },
+        }),
+      }),
+    }),
+  } as unknown as TendersDb;
+  const deps = { db, storage, now: () => new Date() };
+  const actor: VaultActor = { accountId: 15, userId: 5, role: 'COLABORADOR' };
+  const signal = new AbortController().signal;
+  await assert.rejects(readVaultDocumentFile(deps, { ...actor, accountId: 16 }, 294, signal),
+    (error: unknown) => error instanceof RequestInputError && error.status === 404);
+  assert.deepEqual(reads, []);
+  const file = await readVaultDocumentFile(deps, actor, 294, signal);
+  assert.deepEqual(reads, [fileKey]);
+  assert.deepEqual(file, { bytes: UPLOAD.bytes, fileName: UPLOAD.fileName, fileType: UPLOAD.contentType });
 });

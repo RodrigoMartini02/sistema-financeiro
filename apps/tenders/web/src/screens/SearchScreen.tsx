@@ -209,11 +209,11 @@ export function SearchScreen() {
                 </Button>
               )}
               {criteriaReady && <Link to={`/contratos?${contractParams}`} className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Procurar em Contratos</Link>}
-              <button type="button" className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300"
+              <Button type="button" variant="ghost" size="sm"
                 onClick={() => {
                   const field = document.getElementById('tenders-local-search');
                   if (field instanceof HTMLInputElement) { field.focus(); field.select(); }
-                }}>Abrir CNPJ</button>
+                }}>Abrir CNPJ</Button>
             </div>
             {data.source !== 'pncp' && page === 1 && !results.isPlaceholderData && (
               <SearchCoverageDetails dataset="notices" scope={sphere} municipalityCodes={municipalityCodes}
@@ -306,13 +306,15 @@ export function SearchScreen() {
                 <span>
                   Prazo mínimo de {MIN_DAYS_TO_CLOSE} dias. A lista inclui editais que encerram a partir de {formatIsoDate(minimumClosingDate(todayIso)).slice(0, 5)}.
                 </span>
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => applyState(withFilters(state, { includeClosingSoon: true }))}
-                  className="tenders-control-chip rounded font-semibold underline underline-offset-2 hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600"
+                  className="!text-inherit"
                 >
                   Incluir prazos mais curtos
-                </button>
+                </Button>
               </p>
             )}
 

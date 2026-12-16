@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ChevronDown, ExternalLink, Pencil, Trash2 } from 'lucide-react';
+import { ChevronDown, ExternalLink, Eye, Pencil, Trash2 } from 'lucide-react';
+import { Button } from '@ui/components/button';
 import { KebabMenu } from '@ui/components/KebabMenu';
 import type { DocumentTypeInfo, VaultDocument } from '../types';
 import { formatIsoDate } from '../utils/dates';
@@ -13,7 +14,7 @@ import {
   findDocumentTypeInfo,
   type DocumentEntry,
 } from '../utils/vault';
-import { CARD_ACTION_CONTROLS, ListCard, ListCardAction, ListCardLine } from './ListCard';
+import { ListCard, ListCardLine } from './ListCard';
 import { Pill } from './Pill';
 
 // Um documento do cofre na tela: o cartão do vigente (com os anteriores recolhidos) e a linha compacta, que serve ao histórico
@@ -23,8 +24,6 @@ const LINK_BUTTON =
   'inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50';
 const LINK_NEUTRAL =
   'border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:text-brand-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:text-brand-300';
-const ROW_ICON_BUTTON =
-  'inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100';
 
 /** O selo da situação do documento. */
 export function DocumentStatusPill({ document }: { document: Pick<VaultDocument, 'status' | 'validUntil'> }) {
@@ -36,9 +35,8 @@ export function DocumentStatusPill({ document }: { document: Pick<VaultDocument,
 }
 
 export interface DocumentActions {
-  /** Abre o arquivo (link de vida curta); o id em andamento desabilita o botão do documento. */
+  /** Abre a pré-visualização do arquivo. */
   onOpen: (document: VaultDocument) => void;
-  openingId: number | null;
   onEdit?: (document: VaultDocument) => void;
   onRemove: (document: VaultDocument) => void;
   /** Sem R2 configurado, abrir o arquivo fica indisponível. */
@@ -73,10 +71,13 @@ export function DocumentRow({
 }) {
   const title = showTypeName ? documentTitle(document, types) : documentExpiryText(document);
   const details = showTypeName ? contextLines(document, types) : contextLines(document, types).slice(1);
-  const opening = actions.openingId === document.id;
-  const canOpen = actions.storageAvailable && !opening;
+  const canOpen = actions.storageAvailable;
   return (
-    <div className={`relative z-10 flex flex-wrap items-start justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-900/40 ${canOpen ? CARD_ACTION_CONTROLS : ''}`}>
+    <div className={`flex flex-wrap items-start justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-900/40${canOpen ? ' cursor-pointer hover:border-brand-300' : ''}`}
+      onClick={canOpen ? (event) => {
+        if (event.target instanceof Element && event.target.closest('button, a')) return;
+        actions.onOpen(document);
+      } : undefined}>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           {previous && <Pill tone="muted">Anterior</Pill>}
@@ -86,21 +87,22 @@ export function DocumentRow({
         <p className="mt-0.5 break-words text-[11.5px] text-slate-500 dark:text-slate-400">{details.join(' · ')}</p>
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        {opening && <span role="status" className="text-xs text-slate-500">Abrindo…</span>}
-        {actions.onEdit && <button type="button" onClick={() => actions.onEdit?.(document)} aria-label={`Editar ${document.fileName}`} title="Editar" className={ROW_ICON_BUTTON}>
-          <Pencil size={15} aria-hidden="true" />
-        </button>}
-        <button
+        <Button type="button" variant="secondary" size="icon" disabled={!canOpen}
+          aria-label={`Pré-visualizar ${document.fileName}`} title="Pré-visualizar"
+          icon={<Eye size={15} aria-hidden="true" />} onClick={() => actions.onOpen(document)} />
+        {actions.onEdit && <Button type="button" variant="ghost" size="icon" onClick={() => actions.onEdit?.(document)}
+          aria-label={`Editar ${document.fileName}`} title="Editar" icon={<Pencil size={15} aria-hidden="true" />} />}
+        <Button
           type="button"
+          variant="ghost"
+          size="icon"
           onClick={() => actions.onRemove(document)}
           aria-label={`Excluir ${document.fileName}`}
           title="Excluir"
-          className={`${ROW_ICON_BUTTON} hover:!text-red-600 dark:hover:!text-red-400`}
-        >
-          <Trash2 size={15} aria-hidden="true" />
-        </button>
+          className="tenders-destructive"
+          icon={<Trash2 size={15} aria-hidden="true" />}
+        />
       </div>
-      {canOpen && <ListCardAction action={{ label: `Abrir ${document.fileName}`, onClick: () => actions.onOpen(document) }} />}
     </div>
   );
 }
@@ -117,12 +119,11 @@ export function DocumentCard({ entry, types, actions }: DocumentCardProps) {
   const [showHistory, setShowHistory] = useState(false);
   const type = findDocumentTypeInfo(types, document.type);
   const lines = contextLines(document, types);
-  const opening = actions.openingId === document.id;
 
   return (
     <ListCard
-      action={actions.storageAvailable && !opening
-        ? { label: `Abrir ${documentTitle(document, types)}`, onClick: () => actions.onOpen(document) }
+      action={actions.storageAvailable
+        ? { label: `Pré-visualizar ${documentTitle(document, types)}`, onClick: () => actions.onOpen(document) }
         : undefined}
       badges={<DocumentStatusPill document={document} />}
       topAction={
@@ -142,7 +143,6 @@ export function DocumentCard({ entry, types, actions }: DocumentCardProps) {
       footer={
         <div className="grid grid-cols-1 gap-3">
           <div className="flex flex-wrap gap-2">
-            {opening && <span role="status" className="text-xs text-slate-500">Abrindo…</span>}
             {type?.issuerUrl && (
               <a href={type.issuerUrl} target="_blank" rel="noopener noreferrer" className={`${LINK_BUTTON} ${LINK_NEUTRAL}`}>
                 <ExternalLink size={14} aria-hidden="true" />
@@ -150,15 +150,16 @@ export function DocumentCard({ entry, types, actions }: DocumentCardProps) {
               </a>
             )}
             {history.length > 0 && (
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 aria-expanded={showHistory}
                 onClick={() => setShowHistory((open) => !open)}
-                className={`${LINK_BUTTON} ${LINK_NEUTRAL}`}
               >
                 Anteriores ({history.length})
                 <ChevronDown size={14} className={showHistory ? 'rotate-180' : ''} aria-hidden="true" />
-              </button>
+              </Button>
             )}
           </div>
           {showHistory && (

@@ -4,18 +4,15 @@ import type {
   OwnerProfile,
   VaultDocument,
   VaultDocumentChanges,
-  VaultDocumentLink,
   VaultDocumentList,
   VaultPerson,
   VaultPersonChanges,
   VaultPersonList,
 } from '../types';
-import { tendersRequest } from './tendersApi';
+import { fetchTenderDownload, tendersRequest } from './tendersApi';
 import { getToken, renewSessionToken } from './session';
 
-// Cofre de documentos (plano .plans/licitacoes-5-cofre-de-documentos.md). Os documentos da empresa são de todos com acesso
-// ao módulo; as pessoas e os documentos delas, só do titular. O arquivo vai no corpo como data URL e mora no R2; a chave
-// dele nunca vem na resposta: o arquivo abre por um link de vida curta.
+// O cofre usa a conta autenticada. O arquivo enviado como data URL fica no R2 com acesso controlado pela API.
 
 export function fetchVaultDocuments(): Promise<VaultDocumentList> {
   return tendersRequest<VaultDocumentList>('/vault/documents');
@@ -61,9 +58,12 @@ export function addVaultAccountingYear(year: number) {
   return tendersRequest<{ year: number }>('/vault/accounting-years', { method: 'POST', body: JSON.stringify({ year }) });
 }
 
-/** O link de abertura do arquivo (vale por 2 minutos): pede-se a cada clique em "Abrir". */
-export function fetchVaultDocumentLink(id: number): Promise<VaultDocumentLink> {
-  return tendersRequest<VaultDocumentLink>(`/vault/documents/${id}/link`);
+export function vaultDocumentFilePath(id: number) {
+  return `/vault/documents/${id}/download`;
+}
+
+export function fetchVaultDocumentFile(id: number, signal?: AbortSignal) {
+  return fetchTenderDownload(vaultDocumentFilePath(id), signal);
 }
 
 export function fetchVaultPeople(): Promise<VaultPersonList> {

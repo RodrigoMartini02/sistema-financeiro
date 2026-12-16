@@ -6,6 +6,7 @@ import { Z_SYSTEM_OVERLAY } from '@ui/components/zIndex';
 import { LoadError, LoadingBlock, RetainedListNotice } from '../components/LoadStates';
 import { Tabs } from '../components/Tabs';
 import { Select } from '@ui/components/form';
+import { Button } from '@ui/components/button';
 import { formatMoneyValue } from '../utils/money';
 import { useMarkAllNotificationsRead, useMarkNotificationRead, useOpenNotification } from '../hooks/useNotificationActions';
 import { useUnreadNotificationsCount } from '../hooks/useUnreadNotificationsCount';
@@ -215,9 +216,11 @@ export function NotificationsBell({ buttonClassName }: NotificationsBellProps) {
 
   return (
     <>
-      <button
+      <Button
         ref={buttonRef}
         type="button"
+        variant="ghost"
+        size="icon"
         onClick={() => setOpen((value) => !value)}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -232,7 +235,7 @@ export function NotificationsBell({ buttonClassName }: NotificationsBellProps) {
             </span>
           )}
         </span>
-      </button>
+      </Button>
 
       {open &&
         createPortal(
@@ -252,14 +255,8 @@ export function NotificationsBell({ buttonClassName }: NotificationsBellProps) {
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Editais, contratos, prazos e documentos</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={dismiss}
-                  aria-label="Fechar notificações"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:hover:bg-slate-900 dark:hover:text-white"
-                >
-                  <X size={17} aria-hidden="true" />
-                </button>
+                <Button type="button" variant="ghost" size="icon" onClick={dismiss} aria-label="Fechar notificações"
+                  icon={<X size={17} aria-hidden="true" />} />
               </div>
 
               <div className="grid gap-2 px-5 pt-3">
@@ -275,8 +272,8 @@ export function NotificationsBell({ buttonClassName }: NotificationsBellProps) {
                   onRetry={() => void list.refetch()} retrying={list.isFetching} />}
                 {body}
                 {selectedGroup === null && (page > 1 || (shownPage?.totalPages ?? 0) > page) && <nav aria-label="Páginas das notificações" className="mt-4 flex justify-between text-xs">
-                  <button type="button" className={linkClass} disabled={page === 1 || list.isFetching} onClick={() => setPage(page - 1)}>Anterior</button>
-                  <button type="button" className={linkClass} disabled={list.isFetching || shownPage?.page !== page || shownPage.totalPages <= page} onClick={() => setPage(page + 1)}>Próxima</button>
+                  <Button type="button" variant="secondary" size="sm" disabled={page === 1 || list.isFetching} onClick={() => setPage(page - 1)}>Anterior</Button>
+                  <Button type="button" variant="secondary" size="sm" disabled={list.isFetching || shownPage?.page !== page || shownPage.totalPages <= page} onClick={() => setPage(page + 1)}>Próxima</Button>
                 </nav>}
               </div>
 
@@ -286,14 +283,15 @@ export function NotificationsBell({ buttonClassName }: NotificationsBellProps) {
                 </p>
               )}
               <div className="flex items-center border-t border-slate-100 px-5 py-3 dark:border-slate-800">
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => markAll.mutate()}
                   disabled={unreadCount === 0 || markAll.isPending}
-                  className={`${linkClass} text-xs disabled:pointer-events-none disabled:opacity-40`}
                 >
                   Marcar todas como lidas
-                </button>
+                </Button>
               </div>
             </aside>
           </>,

@@ -53,7 +53,7 @@ export function TendersUserMenu({ userName, access, openSettings }: TendersUserM
   };
 
   const itemClass =
-    'flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm text-slate-700 transition hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none dark:text-slate-200 dark:hover:bg-slate-800 dark:focus-visible:bg-slate-800';
+    'tenders-menu-item flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm text-slate-700 transition hover:bg-slate-50 focus-visible:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800 dark:focus-visible:bg-slate-800';
 
   return (
     <div ref={containerRef} className="relative h-full shrink-0 sm:min-w-44 sm:shrink">

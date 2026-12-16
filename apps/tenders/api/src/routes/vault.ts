@@ -7,11 +7,11 @@ import { validate } from '../middleware/validation';
 import { signTendersToken, type TendersAuthConfig } from '../services/authTokens';
 import { parseContractKey, readRequiredContract } from '../services/contractDetail';
 import { DependentPasswordReauthenticationRequired, saveDependent } from '../services/dependents';
-import { readDocumentUpload } from '../services/documentUpload';
+import { contentDispositionFor, readDocumentUpload } from '../services/documentUpload';
 import { syncRecurringAmount } from '../services/recurringAmount';
 import { readAccountingYear, readDocumentChanges, readNewDocumentInput, readPersonChanges, readPersonInput } from '../services/vaultInput';
 import { addAccountingYear, createDocument, createPersonDocumentOnce, deleteDocument, documentLink, isProposalDocumentReferenceError,
-  listAccountingYears, listDocuments, listPublicTechnicalEvidence, listTechnicalEvidence, recordDeclarationSignature,
+  listAccountingYears, listDocuments, listPublicTechnicalEvidence, listTechnicalEvidence, readVaultDocumentFile, recordDeclarationSignature,
   setPublicTechnicalEvidence, setTechnicalEvidence, updateDocument, type VaultActor, type VaultDeps } from '../services/vaultDocuments';
 import { createPerson, deletePerson, listPeople, updatePerson } from '../services/vaultPeople';
 import { RequestInputError, readRecord } from '../utils/requestInput';
@@ -115,6 +115,32 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
         ? await createDocument(vaultDeps(), actor, input, upload)
         : await createPersonDocumentOnce(vaultDeps(), actor, input, upload, body['uploadId']);
       res.status(201).json({ success: true, data: { document } });
+    }),
+  );
+
+  // GET /api/tenders/vault/documents/:id/download: conteúdo autenticado para prévia, leitura e download.
+  router.get(
+    '/documents/:id/download',
+    [idParam('id'), validate],
+    tenderRoute('Tender vault document read failed:', 'Não foi possível carregar o arquivo agora.', async (req, res) => {
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      res.once('close', cancel);
+      try {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]);
+        const file = await readVaultDocumentFile(vaultDeps(), actorOf(req), Number(req.params['id']), signal);
+        if (res.destroyed) return;
+        res.set({
+          'Content-Type': file.fileType,
+          'Content-Disposition': contentDispositionFor(file.fileName).replace(/^inline/, 'attachment'),
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+        }).send(Buffer.from(file.bytes));
+      } catch (error) {
+        if (!res.destroyed) throw error;
+      } finally {
+        res.off('close', cancel);
+      }
     }),
   );
 

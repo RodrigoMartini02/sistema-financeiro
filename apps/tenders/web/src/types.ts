@@ -1103,7 +1103,7 @@ export interface VaultPersonDetails {
   state?: string | null;
 }
 
-/** Pessoa ligada à empresa (API `/vault/people`, só o titular). */
+/** Pessoa ligada à empresa (API `/vault/people`). */
 export interface VaultPerson extends VaultPersonDetails {
   id: number;
   userId?: number | null;
@@ -1138,13 +1138,6 @@ export interface NewVaultPerson extends VaultPersonDetails {
 
 /** Na alteração, campo ausente mantém e vazio limpa (o que pode ficar vazio). */
 export type VaultPersonChanges = Partial<NewVaultPerson> & { partnerRole?: 'SOCIO' | 'SOCIO_ADMINISTRADOR' | null };
-
-/** O link de abertura do arquivo, de vida curta, direto do R2. */
-export interface VaultDocumentLink {
-  url: string;
-  expiresInSeconds: number;
-  fileName: string;
-}
 
 /** Os cadastros federais de sanções consultados na aba Sanções (API `/sanctions`). */
 export type SanctionBase = 'CEIS' | 'CNEP' | 'CEPIM';

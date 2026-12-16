@@ -1,3 +1,4 @@
+import { createElement, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { tendersQueryKeys } from '../services/queryKeys';
 import type { TendersApiError } from '../services/tendersApiError';
@@ -7,7 +8,6 @@ import {
   createVaultPerson,
   deleteVaultDocument,
   deleteVaultPerson,
-  fetchVaultDocumentLink,
   fetchVaultDocuments,
   fetchVaultPeople,
   setPublicTechnicalEvidence,
@@ -15,18 +15,19 @@ import {
   updateDeclarationSignature,
   updateVaultDocument,
   updateVaultPerson,
+  vaultDocumentFilePath,
 } from '../services/vaultService';
 import type {
   NewVaultDocument,
   NewVaultPerson,
   VaultDocument,
   VaultDocumentChanges,
-  VaultDocumentLink,
   VaultDocumentList,
   VaultPerson,
   VaultPersonChanges,
   VaultPersonList,
 } from '../types';
+import { AttachmentPreviewDialog } from '../components/AttachmentPreviewDialog';
 
 // Cofre de documentos. A lista de documentos e a de pessoas ficam sob o mesmo prefixo: guardar, alterar ou apagar um
 // documento ou uma pessoa lê as duas de novo (a pessoa mostra quantos documentos tem, e apagá-la leva os documentos).
@@ -36,7 +37,7 @@ export function useVaultDocuments() {
   return useQuery<VaultDocumentList, TendersApiError>({ queryKey: tendersQueryKeys.vaultDocuments, queryFn: fetchVaultDocuments });
 }
 
-/** As pessoas do cofre; `enabled` fica falso para quem não é titular (a API as recusa). */
+/** As pessoas do cofre da conta, quando a tela precisa dos cadastros. */
 export function useVaultPeople(enabled: boolean) {
   return useQuery<VaultPersonList, TendersApiError>({ queryKey: tendersQueryKeys.vaultPeople, queryFn: fetchVaultPeople, enabled });
 }
@@ -97,32 +98,15 @@ export function useAddVaultAccountingYear() {
   return useMutation({ mutationFn: addVaultAccountingYear, onSuccess: invalidate });
 }
 
-/**
- * Abrir o arquivo de um documento: pede o link de vida curta e o abre numa aba nova. A aba é aberta já no clique (antes de o
- * link chegar) para o navegador não a tratar como janela indesejada; se o pedido falhar, ela é fechada e o erro fica em `error`.
- */
 export function useOpenVaultDocument() {
-  const mutation = useMutation<VaultDocumentLink, TendersApiError, number>({ mutationFn: fetchVaultDocumentLink });
-  const { mutate } = mutation;
-  const open = (documentId: number) => {
-    const tab = window.open('', '_blank');
-    if (tab) {
-      // A aba nova não precisa (nem deve) enxergar esta.
-      tab.opener = null;
-    }
-    mutate(documentId, {
-      onSuccess: (link) => {
-        if (tab) {
-          tab.location.href = link.url;
-          return;
-        }
-        // Navegador bloqueou a aba nova: abre nesta mesma, o botão Voltar traz o cofre de volta.
-        window.location.assign(link.url);
-      },
-      onError: () => tab?.close(),
-    });
-  };
-  return { open, isOpening: mutation.isPending, openingId: mutation.isPending ? mutation.variables : null, error: mutation.error };
+  const [selected, open] = useState<Pick<VaultDocument, 'id' | 'fileName'> | null>(null);
+  const preview = selected && createElement(AttachmentPreviewDialog, {
+    key: selected.id,
+    title: selected.fileName,
+    path: vaultDocumentFilePath(selected.id),
+    onClose: () => open(null),
+  });
+  return { open, preview };
 }
 
 export function useCreateVaultPerson() {

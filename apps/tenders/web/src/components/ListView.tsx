@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { LayoutGrid, Table2 } from 'lucide-react';
+import { ArrowDown, ArrowDownUp, ArrowUp, LayoutGrid, Table2 } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Tabs } from './Tabs';
 
@@ -60,9 +60,13 @@ export function CompactTable<Item>({ items, getKey, columns, label, rowAction, s
     <table aria-label={label} className="w-full border-collapse text-left text-sm text-slate-700 dark:text-slate-200">
       <thead className={`bg-slate-50 dark:bg-slate-900${scrollRows ? ' sticky top-0 z-10' : ''}`}>
         <tr>{columns.map((column) => <th key={column.key} scope="col" aria-sort={column.sort} className={`whitespace-nowrap px-3 py-2 text-xs font-semibold ${column.className ?? ''}`}>
-          {column.onSort ? <button type="button" onClick={column.onSort} className="rounded hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600">
-            {column.label} {column.sort === 'ascending' ? '↑' : column.sort === 'descending' ? '↓' : '↕'}
-          </button> : column.label}
+          {column.onSort ? <Button type="button" variant="ghost" size="sm" onClick={column.onSort}
+            className="tenders-table-sort whitespace-nowrap">
+            {column.label}
+            {column.sort === 'ascending' ? <ArrowUp size={13} aria-hidden="true" />
+              : column.sort === 'descending' ? <ArrowDown size={13} aria-hidden="true" />
+                : <ArrowDownUp size={13} aria-hidden="true" />}
+          </Button> : column.label}
         </th>)}</tr>
       </thead>
       <tbody>{items.map((item) => {

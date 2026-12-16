@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pencil } from 'lucide-react';
 import { AvatarUploadDialog } from '@ui/components/AvatarUploadDialog';
+import { Button } from '@ui/components/button';
 import { UserAvatar } from './UserAvatar';
 
 interface PhotoControlProps {
@@ -40,13 +41,15 @@ export function PhotoControl({ name, photoUrl, onUpload, onRemove, busy, error }
           {busy ? 'Salvando a foto…' : 'Toque no avatar para enviar · JPG, PNG ou WebP, até 2 MB'}
         </span>
         {photoUrl !== null && !busy && (
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             onClick={onRemove}
-            className="w-fit text-[11.5px] font-semibold text-red-600 hover:underline dark:text-red-400"
+            className="tenders-destructive w-fit"
           >
             Remover foto
-          </button>
+          </Button>
         )}
         {error && (
           <p role="alert" className="text-[11.5px] font-medium text-red-600 dark:text-red-400">{error}</p>

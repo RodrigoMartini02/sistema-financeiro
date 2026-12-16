@@ -59,8 +59,9 @@ export function tendersRequest<T>(path: string, init: RequestInit = {}): Promise
   return apiJson<T>(`/tenders${path}`, init);
 }
 
-export async function fetchTenderDownload(path: string): Promise<{ blob: Blob; filename: string }> {
-  const init: RequestInit = { signal: AbortSignal.timeout(60_000), redirect: 'error' };
+export async function fetchTenderDownload(path: string, signal?: AbortSignal): Promise<{ blob: Blob; filename: string }> {
+  const timeout = AbortSignal.timeout(60_000);
+  const init: RequestInit = { signal: signal ? AbortSignal.any([timeout, signal]) : timeout, redirect: 'error' };
   const token = getToken();
   const response = await apiResponse(`/tenders${path}`, init, token);
   if (!response.ok) {
@@ -71,7 +72,11 @@ export async function fetchTenderDownload(path: string): Promise<{ blob: Blob; f
   const disposition = response.headers.get('content-disposition') ?? '';
   if (!/^attachment(?:;|$)/i.test(disposition)) throw new TendersApiError('A resposta não contém um arquivo para baixar.', 502);
   const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
-  const filename = encoded ? decodeURIComponent(encoded) : /filename="([^"]+)"/i.exec(disposition)?.[1] ?? 'documento';
+  const fallback = /filename="([^"]+)"/i.exec(disposition)?.[1] ?? 'documento';
+  let filename = fallback;
+  if (encoded) {
+    try { filename = decodeURIComponent(encoded); } catch { /* Usa o nome ASCII da mesma resposta. */ }
+  }
   const blob = await response.blob();
   if (blob.size === 0) throw new TendersApiError('A fonte retornou um arquivo vazio.', 502);
   return { blob, filename };

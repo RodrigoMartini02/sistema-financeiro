@@ -1,8 +1,8 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ComponentPropsWithRef, ReactNode } from 'react';
 
-interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+interface ButtonProps extends ComponentPropsWithRef<'button'> {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'icon';
   icon?: ReactNode;
 }
 
@@ -16,12 +16,15 @@ const styles = {
 const sizes = {
   md: 'rounded-[14px] px-5 py-2.5 text-sm',
   sm: 'h-9 rounded-xl px-3.5 text-sm',
+  icon: 'size-9 shrink-0 rounded-xl p-0',
 };
 
 export function Button({ variant = 'primary', size = 'md', icon, children, className = '', disabled, ...props }: ButtonProps) {
   return (
     <button
       {...props}
+      data-button-variant={variant}
+      data-button-size={size}
       disabled={disabled}
       className={[
         'ui-button inline-flex items-center justify-center gap-2 font-semibold transition-all',

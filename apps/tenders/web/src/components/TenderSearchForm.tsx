@@ -39,14 +39,15 @@ function SearchOrderControl<Value extends string>({ value, options, onChange }: 
         close();
       }}>
       <summary ref={trigger} aria-label={current ? `Ordenar: ${current}` : 'Ordenar'} title="Ordenar"
-        className="ui-button flex aspect-square h-11 cursor-pointer list-none items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:border-brand-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 [&::-webkit-details-marker]:hidden">
+        data-button-variant="secondary" data-button-size="icon"
+        className="ui-button tenders-primary-search flex cursor-pointer list-none items-center justify-center border [&::-webkit-details-marker]:hidden">
         <ArrowDownUp size={17} aria-hidden="true" />
       </summary>
       <div role="group" aria-label="Opções de ordenação"
         className={`absolute right-0 top-full mt-1 w-max max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-600 dark:bg-slate-800 ${Z_DROPDOWN}`}>
         {options.map((option) => (
           <button key={option.value} type="button" aria-pressed={value === option.value}
-            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-start text-sm hover:bg-slate-100 focus-visible:bg-slate-100 dark:hover:bg-slate-700 dark:focus-visible:bg-slate-700"
+            className="tenders-menu-item flex w-full items-center gap-2 px-3 py-2 text-start text-sm hover:bg-slate-100 focus-visible:bg-slate-100 dark:hover:bg-slate-700 dark:focus-visible:bg-slate-700"
             onClick={() => {
               close();
               if (option.value !== value) onChange(option.value);

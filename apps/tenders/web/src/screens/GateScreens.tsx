@@ -1,4 +1,5 @@
 import { Clock, Lock } from 'lucide-react';
+import { Button } from '@ui/components/button';
 import { BillingPanel } from '../components/BillingPanel';
 import { logout } from '../services/session';
 import type { ExpiredSubscriptionInfo } from '../types';
@@ -17,9 +18,6 @@ function GateCard({ wide = false, children }: { wide?: boolean; children: React.
     </div>
   );
 }
-const secondaryButton =
-  'inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800';
-
 function signOut() {
   logout();
   window.location.replace(TENDERS_PUBLIC_ADDRESS);
@@ -28,9 +26,9 @@ function signOut() {
 function GateActions() {
   return (
     <div className="mt-5 flex justify-center">
-      <button type="button" onClick={signOut} className={secondaryButton}>
+      <Button type="button" variant="secondary" onClick={signOut}>
         Sair
-      </button>
+      </Button>
     </div>
   );
 }

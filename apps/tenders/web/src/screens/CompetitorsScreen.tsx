@@ -198,13 +198,16 @@ export function CompetitorsScreen() {
           }] : []),
           { key: 'activeValue', label: 'Valor vigente', className: 'min-w-36', ...sortColumn('activeValue'), render: (item) => <span className="whitespace-nowrap">{formatMoneyValue(byCnpj.get(item.cnpj)?.activeValue ?? null)}</span> },
           { key: 'lastPublishedAt', label: 'Último publicado', ...sortColumn('lastPublishedAt'), render: (item) => <span className="whitespace-nowrap">{formatIsoDateTime(byCnpj.get(item.cnpj)?.lastPublishedAt ?? null)}</span> },
-          { key: 'notify', label: 'Aviso', render: (item) => <button type="button" disabled={patch.isPending} aria-pressed={item.notify} aria-label={'Avisos de ' + competitorTitle(item, byCnpj.get(item.cnpj))}
-            onClick={() => patch.mutate({ cnpj: item.cnpj, changes: { notify: !item.notify } })} className="rounded p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700">{item.notify ? <Bell size={16} /> : <BellOff size={16} />}</button> },
+          { key: 'notify', label: 'Aviso', render: (item) => <Button type="button" variant="ghost" size="icon" disabled={patch.isPending}
+            aria-pressed={item.notify} aria-label={'Avisos de ' + competitorTitle(item, byCnpj.get(item.cnpj))}
+            onClick={() => patch.mutate({ cnpj: item.cnpj, changes: { notify: !item.notify } })}
+            icon={item.notify ? <Bell size={16} aria-hidden="true" /> : <BellOff size={16} aria-hidden="true" />} /> },
           { key: 'actions', label: 'Ações', render: (item) => <details>
-            <summary className="cursor-pointer list-none p-1.5" aria-label="Ações do concorrente"><MoreVertical size={16} /></summary>
+            <summary data-button-variant="ghost" data-button-size="icon" className="ui-button grid cursor-pointer list-none place-items-center hover:bg-slate-100 dark:hover:bg-slate-700"
+              aria-label="Ações do concorrente"><MoreVertical size={16} aria-hidden="true" /></summary>
             <div className="grid min-w-32 gap-2 p-1 text-xs">
-              <button type="button" onClick={() => setFormTarget({ mode: 'edit', competitor: item })} className="text-left hover:underline">Editar apelido</button>
-              <button type="button" onClick={() => void handleRemove(item)} className="text-left text-red-700 hover:underline dark:text-red-300">Deixar de acompanhar</button>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setFormTarget({ mode: 'edit', competitor: item })}>Editar apelido</Button>
+              <Button type="button" variant="ghost" size="sm" className="tenders-destructive" onClick={() => void handleRemove(item)}>Deixar de acompanhar</Button>
             </div>
           </details> },
         ]} />

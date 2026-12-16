@@ -15,6 +15,7 @@ interface DialogProps {
   portal?: boolean;
   /** Altura fixa de 85% da tela, em vez de crescer com o conteúdo (modais de lançamento em grade). */
   fullHeight?: boolean;
+  centered?: boolean;
 }
 
 // Larguras da especificação: categoria 340 · conta 440 · cartão 600.
@@ -28,7 +29,8 @@ const maxWSize: Record<NonNullable<DialogProps['size']>, string> = {
   xxl: 'max-w-[1240px]',
 };
 
-export function Dialog({ open, title, description, onClose, children, size = 'md', scrollBody = true, fullHeight = false, portal = false }: DialogProps) {
+export function Dialog({ open, title, description, onClose, children, size = 'md', scrollBody = true, fullHeight = false,
+  portal = false, centered = false }: DialogProps) {
   useFirstAccessGuideSurface(GUIDE_LAYER_MODAL, open);
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -77,7 +79,7 @@ export function Dialog({ open, title, description, onClose, children, size = 'md
   if (!open) return null;
 
   const dialog = (
-    <div className={['fixed inset-0', 'flex items-end justify-center p-4 sm:items-center', Z_MODAL].join(' ')}>
+    <div className={['fixed inset-0 flex justify-center p-4', centered ? 'items-center' : 'items-end sm:items-center', Z_MODAL].join(' ')}>
       <div
         className="absolute inset-0 bg-slate-950/50 backdrop-blur-sm"
         onClick={onClose}
@@ -113,6 +115,7 @@ export function Dialog({ open, title, description, onClose, children, size = 'md
             type="button"
             onClick={onClose}
             aria-label="Fechar"
+            data-dialog-close
             className="grid h-7 w-7 shrink-0 place-items-center rounded-full border-0 bg-slate-100 text-slate-500 transition hover:bg-slate-200 hover:text-slate-900 dark:bg-slate-700 dark:text-slate-400 dark:hover:bg-slate-600 dark:hover:text-slate-100"
           >
             <X size={12} strokeWidth={2.4} />

@@ -9,7 +9,7 @@ import type { ObjectStorage } from '../objectStorage';
 import { RequestInputError } from '../utils/requestInput';
 import { toBrasiliaIso } from './dates';
 import { documentRecencyOrder } from './documentRecency';
-import type { DocumentUpload } from './documentUpload';
+import { MAX_DOCUMENT_BYTES, type DocumentUpload } from './documentUpload';
 import { documentStatusOn } from './documentStatus';
 import { assertDocumentFields, type DocumentChanges, type DocumentFields, type NewDocumentInput } from './vaultInput';
 import { documentFileKey, removeDocumentFiles, requireDocumentStorage, signDocumentFileLink, storeDocumentFile } from './vaultFiles';
@@ -507,4 +507,15 @@ export async function documentLink(deps: VaultDeps, actor: VaultActor, documentI
   const current = await findVisibleDocument(deps.db, actor, documentId);
   const link = await signDocumentFileLink(requireDocumentStorage(deps.storage), current.fileKey);
   return { ...link, fileName: current.fileName };
+}
+
+export async function readVaultDocumentFile(deps: VaultDeps, actor: VaultActor, documentId: number, signal: AbortSignal) {
+  const row = await findVisibleDocument(deps.db, actor, documentId);
+  if (row.fileSize <= 0 || row.fileSize > MAX_DOCUMENT_BYTES) {
+    throw new RequestInputError('O arquivo está fora do limite de tamanho.', 413);
+  }
+  const bytes = await requireDocumentStorage(deps.storage).getObject(row.fileKey, signal);
+  if (!bytes) throw new RequestInputError('Arquivo do documento não encontrado.', 404);
+  if (bytes.length !== row.fileSize) throw new RequestInputError('Não foi possível ler o arquivo completo.', 502);
+  return { bytes, fileName: row.fileName, fileType: row.fileType };
 }

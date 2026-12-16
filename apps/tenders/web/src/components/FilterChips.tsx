@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { Button } from '@ui/components/button';
 
 /** Um filtro ativo: o texto do chip e o estado da tela sem ele (Editais ou Contratos a vencer). */
 interface Chip<State> {
@@ -30,20 +31,21 @@ export function FilterChips<State>({ chips, onRemove, onClearAll, canClear = chi
               type="button"
               onClick={() => onRemove(chip.without)}
               aria-label={`Remover filtro ${chip.label}`}
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full hover:bg-brand-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:hover:bg-brand-500/20"
+              className="tenders-chip-action flex shrink-0 items-center justify-center hover:bg-brand-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:hover:bg-brand-500/20"
             >
               <X size={12} aria-hidden="true" />
             </button>
           </li>
         ))}
       </ul>
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="sm"
         onClick={onClearAll}
-        className="tenders-control-chip ml-1 rounded px-1 text-xs font-semibold text-slate-700 underline-offset-2 hover:text-slate-900 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-slate-200 dark:hover:text-white"
       >
         Limpar tudo
-      </button>
+      </Button>
     </div>
   );
 }
@@ -56,10 +58,10 @@ export function QuickFilterChips({ label, choices, onChange }: {
   return (
     <div role="group" aria-label={label} className="flex flex-wrap gap-2">
       {choices.map((item) => (
-        <button key={item.id} type="button" aria-pressed={item.active} onClick={() => onChange(item.id)}
-          className="tenders-control-chip rounded-full border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 aria-pressed:border-brand-600 aria-pressed:bg-brand-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:aria-pressed:bg-brand-500/20">
+        <Button key={item.id} type="button" variant="secondary" size="sm" aria-pressed={item.active} onClick={() => onChange(item.id)}
+          className="tenders-toggle">
           {item.label}{item.count === undefined ? '' : ` · ${item.count.toLocaleString('pt-BR')}`}
-        </button>
+        </Button>
       ))}
     </div>
   );

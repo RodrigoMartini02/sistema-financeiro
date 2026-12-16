@@ -17,7 +17,7 @@ export function useVaultDocumentActions({
   types: readonly DocumentTypeInfo[] | undefined;
   storageAvailable: boolean;
   onEdit?: (document: VaultDocument) => void;
-}): { actions: DocumentActions; error: string | null } {
+}) {
   const confirm = useConfirm();
   const remove = useDeleteVaultDocument();
   const opener = useOpenVaultDocument();
@@ -34,12 +34,12 @@ export function useVaultDocumentActions({
 
   return {
     actions: {
-      onOpen: (document) => opener.open(document.id),
-      openingId: opener.openingId,
+      onOpen: (document) => opener.open(document),
       onEdit,
       onRemove: (document) => void handleRemove(document),
       storageAvailable,
-    },
-    error: (remove.error ?? opener.error)?.message ?? null,
+    } satisfies DocumentActions,
+    preview: opener.preview,
+    error: remove.error?.message ?? null,
   };
 }

@@ -31,7 +31,7 @@
   }
 }
 
-.tenders-controls :is(.ui-field, .ui-button, .tenders-primary-search, .tenders-tag-field, .tenders-tag-field input) {
+.tenders-controls :is(.ui-field, input.tenders-primary-search, .tenders-tag-field, .tenders-tag-field input) {
   min-height: var(--control-h);
   border-radius: var(--control-radius);
   font-size: var(--control-font);
@@ -56,17 +56,158 @@
   }
 }
 
-.tenders-controls .ui-button {
+.tenders-app {
+  --action-h: 40px;
+  --action-compact: 36px;
+  --action-radius: 12px;
+  --action-border: #cbd7e2;
+  --action-bg: #fff;
+  --action-ink: #294155;
+  --action-hover: #edf5f7;
+  --action-brand: #08778b;
+  --action-brand-hover: #096477;
+  --action-focus: #168ca0;
+}
+
+.dark .tenders-app {
+  --action-border: #40566a;
+  --action-bg: #203344;
+  --action-ink: #e3eef5;
+  --action-hover: #2b465a;
+  --action-brand: #16778a;
+  --action-brand-hover: #126579;
+  --action-focus: #62dde8;
+}
+
+@media (pointer: coarse), (max-width: 639px) {
+  .tenders-app {
+    --action-h: 44px;
+    --action-compact: 42px;
+  }
+}
+
+.tenders-app :is(.ui-button, [data-dialog-close]) {
+  min-block-size: var(--action-h);
+  border-radius: var(--action-radius);
+  font-size: .875rem;
+  font-weight: 500;
+  line-height: 1.25;
+  box-shadow: none;
+  transition: background-color 140ms, border-color 140ms, color 140ms;
+}
+
+.tenders-app .ui-button {
   padding-block: 0;
-  padding-inline: var(--control-px);
+  padding-inline: 14px;
+}
+
+.tenders-app .ui-button[data-button-size="sm"] {
+  min-block-size: var(--action-compact);
+}
+
+.tenders-app :is(.ui-button[data-button-size="icon"], [data-dialog-close]) {
+  inline-size: var(--action-compact);
+  block-size: var(--action-compact);
+  min-block-size: var(--action-compact);
+  padding-inline: 0;
+}
+
+.tenders-app .ui-button[data-button-variant="primary"] {
+  background: var(--action-brand);
+}
+
+.tenders-app .ui-button[data-button-variant="primary"]:hover:not(:disabled) {
+  background: var(--action-brand-hover);
+}
+
+.tenders-app :is(.ui-button[data-button-variant="secondary"], summary.ui-button) {
+  border-color: var(--action-border);
+  background: var(--action-bg);
+  color: var(--action-ink);
+}
+
+.tenders-app [data-dialog-close] {
+  background: transparent;
+  color: var(--action-ink);
+}
+
+.tenders-app :is(.ui-button[data-button-variant="secondary"], .ui-button[data-button-variant="ghost"], [data-dialog-close], summary.ui-button):hover:not(:disabled) {
+  background: var(--action-hover);
+}
+
+.tenders-app :is(.ui-button, [data-dialog-close], .tenders-menu-item):focus-visible {
+  outline: 2px solid var(--action-focus);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+.tenders-app .ui-button[data-button-variant="ghost"].tenders-header-action {
+  color: #92c5d0;
+  background: transparent;
+}
+
+.tenders-app .ui-button[data-button-variant="ghost"].tenders-header-action:hover:not(:disabled) {
+  color: #e3fbff;
+  background: #204757;
+}
+
+.tenders-app .tenders-menu-item {
+  min-block-size: var(--action-compact);
+  border-radius: calc(var(--action-radius) - 3px);
+  font-weight: 500;
+}
+
+.tenders-app .tenders-chip-action {
+  inline-size: 26px;
+  block-size: 26px;
+  border-radius: 9px;
+}
+
+@media (pointer: coarse) {
+  .tenders-app .tenders-chip-action {
+    inline-size: 33px;
+    block-size: 33px;
+  }
+}
+
+.tenders-app button[role="tab"] {
+  min-block-size: var(--action-compact);
+  font-weight: 500;
+}
+
+.tenders-app .ui-button.tenders-toggle[aria-pressed="true"] {
+  background: var(--action-hover);
+  border-color: var(--action-focus);
+}
+.tenders-app .ui-button.tenders-settings-action[aria-current="page"] {
+  background: var(--action-hover);
+  color: var(--action-ink);
+}
+.tenders-app .ui-button.tenders-table-sort {
+  padding-inline: 0;
+  font-size: .75rem;
+}
+
+.tenders-app .ui-button.tenders-favorite[aria-pressed="true"] { color: #be345e; }
+.dark .tenders-app .ui-button.tenders-favorite[aria-pressed="true"] { color: #fb8aaa; }
+.tenders-app .ui-button.tenders-destructive:hover:not(:disabled) { color: #bc303b; }
+.dark .tenders-app .ui-button.tenders-destructive:hover:not(:disabled) { color: #fca5a5; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tenders-app :is(.ui-button, [data-dialog-close], .tenders-menu-item) { transition: none; }
 }
 
 .tenders-controls .ui-button:not(.border) {
   border: 1px solid transparent;
 }
 
-.tenders-controls :is(input, button).tenders-primary-search {
+.tenders-controls :is(input, button, summary).tenders-primary-search {
   height: var(--control-h-lg);
+}
+
+.tenders-controls summary.tenders-primary-search {
+  inline-size: var(--control-h-lg);
+  min-block-size: var(--control-h-lg);
 }
 
 .tenders-controls :is(input, select, textarea).ui-field,

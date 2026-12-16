@@ -53,7 +53,7 @@ export function DocumentationScreen() {
         </TabPanel>
       </div>
       {filesTab && <TabPanel idPrefix={idPrefix} tabId={tab} className="flex min-h-0 flex-1 flex-col">
-        <DocumentationFilesTab key={accountId + '-' + tab} declarations={tab === 'declaracoes'} />
+        <DocumentationFilesTab key={accountId + '-' + tab} section="qualification" declarations={tab === 'declaracoes'} />
       </TabPanel>}
     </section>
   );

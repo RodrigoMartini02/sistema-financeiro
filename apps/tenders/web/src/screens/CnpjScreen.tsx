@@ -6,6 +6,7 @@ import { isValidCnpj, onlyDigits } from '@ui/utils/brazilDocuments';
 import { CnpjContractList, CnpjNoticeList, CnpjWinnersList } from '../components/CnpjLists';
 import { CnpjSection, PartnerRanking, StatTiles, WinnersByYear, type StatTile } from '../components/CnpjSections';
 import { CompetitorButton } from '../components/CompetitorButton';
+import { Button } from '@ui/components/button';
 import { ContractsUpdating, LoadError, LoadingBlock } from '../components/LoadStates';
 import { Pill } from '../components/Pill';
 import { TabPanel, Tabs } from '../components/Tabs';
@@ -221,14 +222,16 @@ export function CnpjScreen() {
 
   return (
     <section>
-      <button
+      <Button
         type="button"
+        variant="secondary"
+        size="sm"
         onClick={() => (canGoBack ? navigate(-1) : navigate('/buscar'))}
-        className="mb-3 inline-flex items-center gap-1.5 rounded text-sm font-semibold text-slate-600 hover:text-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-slate-300 dark:hover:text-brand-300"
+        className="mb-3"
+        icon={<ArrowLeft size={16} aria-hidden="true" />}
       >
-        <ArrowLeft size={16} aria-hidden="true" />
         Voltar
-      </button>
+      </Button>
       {content}
     </section>
   );

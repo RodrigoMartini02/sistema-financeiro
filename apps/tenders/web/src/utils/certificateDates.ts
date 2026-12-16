@@ -90,3 +90,60 @@ export function readCertificateDates(
     ...(!validUntil ? { warning: 'Confira a validade no documento. A leitura não conseguiu identificá-la.' } : {}),
   };
 }
+
+const months = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto',
+  'setembro', 'outubro', 'novembro', 'dezembro'];
+const printedDate = String.raw`(?:\d{1,2}[/.\-]\d{1,2}[/.\-]\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}\s+de\s+(?:${months.join('|')})\s+de\s+\d{4})(?!\d)`;
+const issueLabel = String.raw`(?:data\s+(?:(?:de|da)\s+)?(?:emissao|expedicao)|emissao|expedicao|expedid[oa]\s+em|emitid[oa]\s+(?:em|as\s+\d{2}:\d{2}(?::\d{2})?\s+do\s+dia))`;
+const endLabel = String.raw`(?:valid[oa]\s+ate|vencimento|vigencia\s+ate|fim\s+da\s+vigencia|termino\s+da\s+vigencia|expira\s+em)`;
+const labelSeparator = String.raw`\s*[:\-–]?\s*`;
+const intervalSeparator = String.raw`\s+(?:a|ate|[-–])\s+`;
+const genericIssue = new RegExp(String.raw`\b${issueLabel}${labelSeparator}(${printedDate})`, 'g');
+const genericEnd = new RegExp(String.raw`\b${endLabel}${labelSeparator}(${printedDate})`, 'g');
+const validityPeriod = new RegExp(String.raw`\b(?:validade|(?:periodo\s+de\s+)?vigencia)${labelSeparator}(?:de\s+)?(${printedDate})${intervalSeparator}(${printedDate})`, 'g');
+const singleValidity = new RegExp(String.raw`\bvalidade${labelSeparator}(${printedDate})(?!${intervalSeparator}${printedDate})`, 'g');
+
+function isoFromPrintedDate(value: string): string | null {
+  if (isValidIsoDate(value)) return value;
+  const written = /^(\d{1,2})\s+de\s+(\w+)\s+de\s+(\d{4})$/.exec(value);
+  const numeric = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/.exec(value);
+  if (!written && !numeric) return null;
+  const day = (written?.[1] ?? numeric![1]!).padStart(2, '0');
+  const month = String(written ? months.indexOf(written[2]!) + 1 : numeric![2]).padStart(2, '0');
+  const date = `${written?.[3] ?? numeric![3]}-${month}-${day}`;
+  return isValidIsoDate(date) ? date : null;
+}
+
+function readGenericDocumentDates(pages: readonly { page: number; text: string }[]): CertificateDates {
+  const issued = new Map<string, CertificateDateEvidence>();
+  const validity = new Map<string, CertificateDateEvidence>();
+  let invalid = false;
+  for (const page of pages) {
+    const original = page.text.normalize('NFC').replace(/\s+/g, ' ').trim();
+    const plain = original.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+    for (const [pattern, destination, position] of [
+      [genericIssue, issued, 1], [genericEnd, validity, 1],
+      [validityPeriod, validity, 2], [singleValidity, validity, 1],
+    ] as const) {
+      for (const match of plain.matchAll(pattern)) {
+        const date = isoFromPrintedDate(match[position]!);
+        if (!date) { invalid = true; continue; }
+        destination.set(date, { date, page: page.page, excerpt: original.slice(match.index, match.index + match[0].length) });
+      }
+    }
+  }
+  const issuedOn = issued.size === 1 ? issued.values().next().value : undefined;
+  const validUntil = validity.size === 1 ? validity.values().next().value : undefined;
+  if (invalid || (issuedOn && validUntil && issuedOn.date > validUntil.date)) {
+    return { warning: 'Confira as datas no arquivo. A leitura encontrou uma data inválida ou fora de ordem.' };
+  }
+  const warning = issued.size > 1 || validity.size > 1 ? 'O arquivo traz datas diferentes para o mesmo campo. Confira as datas no documento.'
+    : !issuedOn && !validUntil ? 'A leitura não identificou datas de emissão ou validade. Confira o arquivo.' : undefined;
+  return { issuedOn, validUntil, warning };
+}
+
+export function readDocumentDates(type: string, pages: readonly { page: number; text: string }[], expectedCnpj?: string | null): CertificateDates {
+  return supportsCertificateReading(type)
+    ? readCertificateDates(type, pages, expectedCnpj)
+    : readGenericDocumentDates(pages);
+}

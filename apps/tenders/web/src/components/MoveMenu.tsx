@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, ChevronDown } from 'lucide-react';
+import { Button } from '@ui/components/button';
 import { Z_DROPDOWN } from '@ui/components/zIndex';
 import { TRACKING_STATUSES, type TrackingStatus } from '../types';
 import { TRACKING_STATUS_LABELS } from '../utils/labels';
@@ -45,20 +46,21 @@ export function MoveMenu({ current, onMove, noticeLabel, disabled = false }: Mov
   const targets = TRACKING_STATUSES.filter((status) => status !== current);
   return (
     <div ref={containerRef} className="relative">
-      <button
+      <Button
         ref={buttonRef}
         type="button"
+        variant="secondary"
+        size="sm"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Mover para… ${noticeLabel}`}
         disabled={disabled}
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 transition hover:border-brand-300 hover:text-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 disabled:cursor-wait disabled:opacity-60 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-brand-300 sm:h-8"
+        icon={<ArrowLeftRight size={15} aria-hidden="true" />}
       >
-        <ArrowLeftRight size={13} aria-hidden="true" />
         Mover para…
         <ChevronDown size={12} aria-hidden="true" />
-      </button>
+      </Button>
       {open && (
         <div
           role="menu"
@@ -74,7 +76,7 @@ export function MoveMenu({ current, onMove, noticeLabel, disabled = false }: Mov
                 setOpen(false);
                 onMove(status);
               }}
-              className="flex w-full items-center px-3.5 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none dark:text-slate-200 dark:hover:bg-slate-800 dark:focus-visible:bg-slate-800"
+              className="tenders-menu-item flex w-full items-center px-3.5 py-2.5 text-left text-sm text-slate-700 transition hover:bg-slate-50 focus-visible:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800 dark:focus-visible:bg-slate-800"
             >
               {TRACKING_STATUS_LABELS[status]}
             </button>

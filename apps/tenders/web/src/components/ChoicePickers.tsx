@@ -1,3 +1,5 @@
+import { Button } from '@ui/components/button';
+
 // Escolhas múltiplas dos filtros e do formulário: UFs em grade de botões e
 // listas de opções com caixa de seleção (modalidade, acompanhamento). As duas
 // têm "Todos" e "Limpar" no topo: marcar tudo e tirar só o que não quer.
@@ -13,16 +15,14 @@ interface BulkActionsProps {
 }
 
 function BulkActions({ label, allSelected, noneSelected, disabled, onSelectAll, onClear }: BulkActionsProps) {
-  const buttonClass =
-    'tenders-control-chip rounded px-1 font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 disabled:pointer-events-none disabled:opacity-40 dark:text-brand-200';
   return (
     <div className="mb-1 flex justify-end gap-2">
-      <button type="button" onClick={onSelectAll} disabled={disabled || allSelected} aria-label={`Selecionar todas as opções de ${label}`} className={buttonClass}>
+      <Button type="button" variant="ghost" size="sm" onClick={onSelectAll} disabled={disabled || allSelected} aria-label={`Selecionar todas as opções de ${label}`}>
         Todos
-      </button>
-      <button type="button" onClick={onClear} disabled={disabled || noneSelected} aria-label={`Limpar a seleção de ${label}`} className={buttonClass}>
+      </Button>
+      <Button type="button" variant="ghost" size="sm" onClick={onClear} disabled={disabled || noneSelected} aria-label={`Limpar a seleção de ${label}`}>
         Limpar
-      </button>
+      </Button>
     </div>
   );
 }
@@ -52,21 +52,18 @@ export function StatePicker({ label, states, selected, onChange, disabled = fals
         {states.map((state) => {
           const active = selected.includes(state);
           return (
-            <button
+            <Button
               key={state}
               type="button"
+              variant="secondary"
+              size="sm"
               aria-pressed={active}
               disabled={disabled}
               onClick={() => toggle(state)}
-              className={[
-                'h-8 rounded-lg border text-[12px] font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50',
-                active
-                  ? 'border-brand-600 bg-brand-600 text-white'
-                  : 'border-slate-200 bg-white text-slate-600 hover:border-brand-300 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-brand-500/60',
-              ].join(' ')}
+              className="tenders-toggle !px-0"
             >
               {state}
-            </button>
+            </Button>
           );
         })}
       </div>

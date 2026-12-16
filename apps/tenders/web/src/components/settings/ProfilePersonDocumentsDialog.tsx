@@ -19,7 +19,7 @@ export function ProfilePersonDocumentsDialog({ person, onClose }: { person: Vaul
   const [form, setForm] = useState<DocumentFormTarget | null>(null);
   const types = lists.data?.documentTypes;
   const storageAvailable = documents.data?.storageAvailable === true;
-  const { actions, error } = useVaultDocumentActions({
+  const { actions, error, preview } = useVaultDocumentActions({
     types, storageAvailable, onEdit: (document) => setForm({ mode: 'edit', document }),
   });
   const entries = buildDocumentEntries(documentsOfPerson(documents.data?.items, person.id), types);
@@ -56,5 +56,6 @@ export function ProfilePersonDocumentsDialog({ person, onClose }: { person: Vaul
     </Dialog>
     <DocumentFormDialog target={form} people={[person]} types={types} storageAvailable={storageAvailable}
       onClose={() => setForm(null)} />
+    {preview}
   </>;
 }

@@ -1,7 +1,7 @@
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Paperclip, Pencil, Trash2 } from 'lucide-react';
 import { Button } from '@ui/components/button';
-import { IsoDateField } from '@ui/components/DateField';
 import { Dialog } from '@ui/components/dialog';
 import { Field, Input, PasswordInput, Select } from '@ui/components/form';
 import { useConfirm } from '@ui/context/ConfirmContext';
@@ -18,7 +18,8 @@ import { TendersApiError } from '../services/tendersApiError';
 import { createVaultDocument, saveDependent, updateVaultDocument } from '../services/vaultService';
 import type { DocumentTypeInfo, VaultDocument, VaultPerson, VaultPersonDetails } from '../types';
 import { formatCents, priceNote, usersLabel } from '../utils/billing';
-import { formatIsoDate } from '../utils/dates';
+import { formatIsoDate, isValidIsoDate } from '../utils/dates';
+import { readAttachmentDates } from '../utils/readAttachmentDates';
 import { rememberLoggedUserName } from '../utils/loggedUser';
 import { MIN_PASSWORD_LENGTH } from '../utils/teamMembers';
 import {
@@ -28,6 +29,8 @@ import {
 } from '../utils/vault';
 import { PhotoControl } from './settings/PhotoControl';
 import { DocumentFormDialog } from './DocumentFormDialog';
+import { DocumentDateField } from './DocumentDateField';
+import { FilePreviewButton } from './AttachmentPreviewDialog';
 
 export interface PersonFormTarget {
   person?: VaultPerson;
@@ -59,11 +62,33 @@ const addressFields = [
 
 type DetailField = typeof civilFields[number] | typeof addressFields[number];
 type PendingAttachment = {
-  id: string; file: File; type: string; documentId?: number; validUntil?: string; error?: string;
+  id: string; file: File; type: string; documentId?: number; issuedOn?: string; validUntil?: string;
+  reading: boolean; dateWarning?: string; error?: string;
 };
+
+const personalAttachments = [
+  { type: 'DOCUMENTO_IDENTIDADE', label: 'Documento pessoal' },
+  { type: 'PROCURACAO', label: 'Procuração' },
+] as const;
 
 const sectionClass = 'grid min-w-0 gap-3 border-t border-slate-200 pt-3 dark:border-slate-700';
 const legendClass = 'pr-2 text-sm font-medium text-slate-800 dark:text-slate-100';
+
+function PersonalFileButton({ label, name, disabled, onFile }: {
+  label: string; name: string; disabled?: boolean; onFile: (file: File) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return <>
+    <input ref={input} hidden type="file" accept={DOCUMENT_FILE_ACCEPT} aria-label={name}
+      onChange={({ currentTarget }) => {
+        const file = currentTarget.files?.[0];
+        currentTarget.value = '';
+        if (file) onFile(file);
+      }} />
+    <Button type="button" size="sm" variant="secondary" aria-label={name} disabled={disabled}
+      icon={<Paperclip size={16} aria-hidden="true" />} onClick={() => input.current?.click()}>{label}</Button>
+  </>;
+}
 
 export function PersonFormDialog({ target, accountId, canManageTeam, roles, documentTypes, onClose, onWarning }: PersonFormDialogProps) {
   const client = useQueryClient();
@@ -72,8 +97,12 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, docu
   const removePerson = useDeleteVaultPerson();
   const access = useTeamAccess();
   const photo = useTeamMemberPhoto();
-  const fileInputId = useId();
   const running = useRef(false);
+  const scans = useRef(new Map<string, AbortController>());
+  useEffect(() => {
+    const active = scans.current;
+    return () => { active.forEach((scan) => scan.abort()); active.clear(); };
+  }, []);
   const [personId, setPersonId] = useState(target.person?.id);
   const [userId, setUserId] = useState(target.user?.id ?? target.person?.userId ?? undefined);
   const hasAccess = access.data?.member.hasAccess ?? target.user?.hasAccess;
@@ -90,41 +119,61 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, docu
   const [errors, setErrors] = useState<PersonFormErrors & { password?: string }>({});
   const [saveError, setSaveError] = useState<Error | null>(null);
   const [saving, setSaving] = useState(false);
-  const [attachmentType, setAttachmentType] = useState('DOCUMENTO_IDENTIDADE');
-  const [selectedPowerOfAttorney, setSelectedPowerOfAttorney] = useState<VaultDocument | null>(null);
+  const [selectedDocument, setSelectedDocument] = useState<VaultDocument | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingAttachment[]>([]);
+  const [emptyPowerValidity, setEmptyPowerValidity] = useState('');
+  const [savedValidities, setSavedValidities] = useState<Record<number, string>>({});
   const [uploaded, setUploaded] = useState<string[]>([]);
   const storageAvailable = documents.data?.storageAvailable === true;
-  const { actions, error: documentError } = useVaultDocumentActions({ types: documentTypes, storageAvailable });
+  const { actions, error: documentError, preview } = useVaultDocumentActions({ types: documentTypes, storageAvailable });
   const initialPasswordRequired = canManageTeam && userId === undefined && personId === undefined;
   const loginRequired = initialPasswordRequired || (canManageTeam && userId !== undefined);
-  const personalTypes = documentTypes.filter((type) => type.id === 'DOCUMENTO_IDENTIDADE' || type.id === 'PROCURACAO');
-  const selectedType = personalTypes.find((type) => type.id === attachmentType);
   const busy = saving || access.isPending || removePerson.isPending || photo.isPending;
+  const scanningAttachment = pending.some(({ reading }) => reading);
   const setField = <K extends keyof PersonFormValues>(field: K, value: PersonFormValues[K]) =>
     setValues((current) => ({ ...current, [field]: value }));
 
-  function queueAttachment(file: File, metadata: Pick<PendingAttachment, 'type' | 'documentId'>) {
-    const issue = validateDocumentFile(file);
-    setAttachmentError(issue);
-    if (issue) return false;
-    const id = crypto.randomUUID();
-    setPending((current) => [
-      ...current.filter((item) => metadata.documentId === undefined || item.documentId !== metadata.documentId),
-      { id, file, ...metadata },
-    ]);
-    return true;
+  function updatePending(id: string, changes: Partial<PendingAttachment>) {
+    setPending((current) => current.map((item) => item.id === id ? { ...item, ...changes } : item));
   }
 
-  function addAttachment(file: File) {
-    if (!selectedType) return setAttachmentError('Selecione o tipo do documento.');
-    queueAttachment(file, { type: selectedType.id });
+  function cancelScan(id: string) {
+    scans.current.get(id)?.abort();
+    scans.current.delete(id);
+    updatePending(id, { reading: false });
+  }
+
+  function queueAttachment(file: File, type: string, documentId?: number) {
+    const issue = validateDocumentFile(file);
+    setAttachmentError(issue);
+    if (issue) return;
+    const id = crypto.randomUUID();
+    const previous = documentId === undefined ? undefined : pending.find((item) => item.documentId === documentId);
+    if (previous) cancelScan(previous.id);
+    const controller = new AbortController();
+    scans.current.set(id, controller);
+    const validUntil = type === 'PROCURACAO' && documentId === undefined ? emptyPowerValidity || undefined : undefined;
+    if (validUntil) setEmptyPowerValidity('');
+    setPending((current) => [
+      ...current.filter((item) => item.id !== previous?.id),
+      { id, file, type, documentId, validUntil, reading: true },
+    ]);
+    void readAttachmentDates(file, type, null, controller.signal).then((dates) => {
+      if (controller.signal.aborted) return;
+      setPending((current) => current.map((item) => item.id === id ? {
+        ...item, reading: false, dateWarning: dates.warning,
+        issuedOn: item.issuedOn ?? dates.issuedOn?.date,
+        validUntil: item.validUntil ?? dates.validUntil?.date,
+      } : item));
+    }).catch(() => {
+      if (!controller.signal.aborted) updatePending(id, { reading: false, dateWarning: 'Confira as datas no arquivo.' });
+    }).finally(() => scans.current.delete(id));
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (running.current || busy) return;
+    if (running.current || busy || scanningAttachment) return;
     const form = event.currentTarget;
     const password = String(new FormData(form).get('password') ?? '');
     const found: typeof errors = validatePersonForm(values);
@@ -133,6 +182,13 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, docu
     else if (password && password.length < MIN_PASSWORD_LENGTH) found.password = `Use pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`;
     setErrors(found);
     if (Object.keys(found).length) return;
+    const replacing = new Set(pending.map(({ documentId }) => documentId));
+    const dateUpdates = savedDocuments.filter(({ id, supersededAt }) => !supersededAt && !replacing.has(id) && savedValidities[id] !== undefined);
+    if (pending.some(({ issuedOn, validUntil }) => !validDates(issuedOn, validUntil))
+      || dateUpdates.some(({ id, issuedOn }) => !validDates(issuedOn, savedValidities[id]))) {
+      setAttachmentError('Confira as datas dos anexos. A emissão deve ser igual ou anterior à validade.');
+      return;
+    }
 
     running.current = true;
     setSaving(true);
@@ -149,12 +205,22 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, docu
       onWarning(result.warning);
 
       let attachmentFailed = false;
+      for (const document of dateUpdates) {
+        try {
+          await updateVaultDocument(document.id, { validUntil: savedValidities[document.id] || null });
+          setSavedValidities(({ [document.id]: _saved, ...current }) => current);
+        } catch {
+          attachmentFailed = true;
+        }
+      }
       for (const attachment of pending) {
         try {
           const file = { name: attachment.file.name, data: await readFileAsDataUrl(attachment.file) };
-          if (attachment.documentId !== undefined) await updateVaultDocument(attachment.documentId, { file });
+          if (attachment.documentId !== undefined) await updateVaultDocument(attachment.documentId, {
+            file, issuedOn: attachment.issuedOn || null, validUntil: attachment.validUntil || null,
+          });
           else await createVaultDocument({
-            type: attachment.type, validUntil: attachment.validUntil || undefined,
+            type: attachment.type, issuedOn: attachment.issuedOn || undefined, validUntil: attachment.validUntil || undefined,
             personId: saved.id, uploadId: attachment.id, file,
           });
           setPending((current) => current.filter(({ id }) => id !== attachment.id));
@@ -174,7 +240,7 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, docu
         void client.invalidateQueries({ queryKey: tendersQueryKeys.billingAll });
         void client.invalidateQueries({ queryKey: tendersQueryKeys.access });
       }
-      if (attachmentFailed) setAttachmentError('Os dados foram salvos. Clique em Salvar para reenviar os arquivos pendentes.');
+      if (attachmentFailed) setAttachmentError('A ficha foi salva. Clique em Salvar para tentar novamente as alterações de documentos pendentes.');
       else onClose();
     } catch (error) {
       setSaveError(error instanceof Error ? error : new Error('Não foi possível salvar o dependente.'));
@@ -211,8 +277,6 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, docu
   }
 
   const savedDocuments = personId === undefined ? [] : documentsOfPerson(documents.data?.items, personId);
-  const personalFiles = savedDocuments.filter(({ type }) => type !== 'PROCURACAO');
-  const powersOfAttorney = savedDocuments.filter(({ type }) => type === 'PROCURACAO');
   return <>
   <Dialog portal open title={target.person || target.user ? 'Editar dependente' : 'Adicionar dependente'}
     onClose={() => { if (!running.current && !busy) onClose(); }} size="xl" scrollBody={false}>
@@ -286,80 +350,86 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, docu
 
         <fieldset className={sectionClass} disabled={saving}>
           <legend className={legendClass}>Documentos pessoais</legend>
-          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-            <Field label="Tipo de documento">
-              <Select aria-label="Tipo de documento" value={attachmentType}
-                onChange={(event) => setAttachmentType(event.target.value)}>
-                {personalTypes.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-              </Select>
-            </Field>
-            <label htmlFor={fileInputId} className={storageAvailable && selectedType
-              ? 'cursor-pointer rounded-lg border border-slate-300 px-4 py-2 text-sm has-[:focus-visible]:outline dark:border-slate-600'
-              : 'cursor-not-allowed rounded-lg border border-slate-300 px-4 py-2 text-sm opacity-50'}>
-              Anexar arquivo
-              <input id={fileInputId} className="sr-only" type="file" accept={DOCUMENT_FILE_ACCEPT}
-                disabled={!storageAvailable || !selectedType} onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (file) addAttachment(file);
-                  event.target.value = '';
-                }} />
-            </label>
-          </div>
           {documents.isError && <Button type="button" variant="secondary" size="sm" onClick={() => void documents.refetch()}>
             Tentar carregar os documentos novamente
           </Button>}
           {documents.data && !storageAvailable && <p className="text-sm text-slate-500">Anexos indisponíveis no momento.</p>}
-          {[{ label: 'Documento Pessoal', files: personalFiles }, { label: 'Procuração', files: powersOfAttorney }].map(({ label, files }) =>
-            files.length > 0 && <section key={label} className="grid gap-2" aria-label={label}>
-            <p className="text-sm">{label}</p>
-          {files.map((document) => (
-            <div key={document.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-2 dark:border-slate-700">
-              <div className="min-w-0 break-all text-sm">
-                <p>{document.fileName}</p>
-                {document.validUntil && <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Validade {formatIsoDate(document.validUntil)}
-                </p>}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" variant="secondary" size="sm" disabled={!storageAvailable || actions.openingId === document.id}
-                  onClick={() => actions.onOpen(document)}>Abrir</Button>
-                {storageAvailable && !document.supersededAt && (
-                  <label className="cursor-pointer rounded-lg border border-slate-300 px-3 py-1.5 text-xs has-[:focus-visible]:outline dark:border-slate-600">
-                    Substituir
-                    <input className="sr-only" type="file" accept={DOCUMENT_FILE_ACCEPT}
-                      aria-label={`Substituir ${document.fileName}`} onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        if (file) queueAttachment(file, { type: document.type, documentId: document.id });
-                        event.target.value = '';
-                      }} />
-                  </label>
+          {personalAttachments.map(({ type, label }) => {
+            const inGroup = (documentType: string) => type === 'PROCURACAO' ? documentType === type : documentType !== 'PROCURACAO';
+            const files = savedDocuments.filter((document) => inGroup(document.type));
+            const queued = pending.filter((item) => inGroup(item.type));
+            return <section key={type} aria-label={label} className="grid gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+              <div className="flex flex-wrap items-end gap-3">
+                <p className="mr-auto self-center text-sm">{label}</p>
+                {type === 'PROCURACAO' && !queued.length && !files.some((item) => !item.supersededAt) && (
+                  <Field label="Válido até"><DocumentDateField label="Validade da nova procuração"
+                    value={emptyPowerValidity} onChange={setEmptyPowerValidity} /></Field>
                 )}
-                <Button type="button" variant="ghost" size="sm" disabled={pending.some(({ documentId }) => documentId === document.id)}
-                  onClick={() => actions.onRemove(document)}>Remover</Button>
-                {document.type === 'PROCURACAO' && !document.supersededAt && <Button type="button" variant="ghost" size="sm"
-                  onClick={() => setSelectedPowerOfAttorney(document)}>Editar validade</Button>}
+                <PersonalFileButton label="Anexar" name={`Anexar ${label}`}
+                  disabled={!storageAvailable || !documentTypes.some((entry) => entry.id === type)}
+                  onFile={(file) => queueAttachment(file, type)} />
               </div>
-            </div>
-          ))}</section>)}
+              {files.map((document) => {
+                const replacing = queued.some(({ documentId }) => documentId === document.id);
+                return <div key={document.id} className="grid gap-2 border-t border-slate-100 pt-2 dark:border-slate-700">
+                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 break-words text-sm">
+                      <p>{document.fileName}</p>
+                      {document.supersededAt && <p className="text-xs text-slate-500">Via anterior</p>}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <FilePreviewButton filename={document.fileName} disabled={!storageAvailable} onClick={() => actions.onOpen(document)} />
+                      {!document.supersededAt && !replacing && <>
+                        <PersonalFileButton label="Substituir" name={`Substituir ${document.fileName}`} disabled={!storageAvailable}
+                          onFile={(file) => queueAttachment(file, document.type, document.id)} />
+                        <Button type="button" variant="secondary" size="icon" aria-label={`Editar datas de ${document.fileName}`} title="Editar datas"
+                          icon={<Pencil size={15} aria-hidden="true" />} onClick={() => setSelectedDocument(document)} />
+                      </>}
+                      <Button type="button" variant="ghost" size="icon" disabled={replacing} aria-label={`Remover ${document.fileName}`} title="Remover"
+                        className="tenders-destructive"
+                        icon={<Trash2 size={15} aria-hidden="true" />} onClick={() => actions.onRemove(document)} />
+                    </div>
+                  </div>
+                  {type === 'PROCURACAO' && !document.supersededAt && !replacing
+                    ? <div className="w-full sm:max-w-52"><Field label="Válido até">
+                      <DocumentDateField label={`Validade de ${document.fileName}`} value={savedValidities[document.id] ?? document.validUntil ?? ''}
+                        onChange={(date) => setSavedValidities((current) => ({ ...current, [document.id]: date }))} />
+                    </Field></div>
+                    : document.validUntil && <p className="text-xs text-slate-500">Válido até {formatIsoDate(document.validUntil)}</p>}
+                </div>;
+              })}
+              {queued.map(({ id, file, documentId, issuedOn, validUntil, reading, dateWarning, error }) => (
+                <div key={id} className="grid min-w-0 gap-2 border-t border-slate-100 pt-2 text-sm dark:border-slate-700">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 break-words">
+                      <p>{file.name}</p>
+                      <p className={error ? 'text-red-600 dark:text-red-400' : 'text-slate-500'}>
+                        {error ?? (documentId === undefined ? 'Aguarda envio' : 'Substituição pendente')}
+                      </p>
+                    </div>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => {
+                      cancelScan(id);
+                      setPending((current) => current.filter((item) => item.id !== id));
+                    }} icon={<Trash2 size={15} aria-hidden="true" />}>Remover</Button>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Field label="Emitido em"><DocumentDateField label={`Emissão de ${file.name}`} value={issuedOn ?? ''}
+                      onChange={(date) => updatePending(id, { issuedOn: date })} /></Field>
+                    <Field label="Válido até"><DocumentDateField label={`Validade de ${file.name}`} value={validUntil ?? ''}
+                      onChange={(date) => updatePending(id, { validUntil: date })} /></Field>
+                  </div>
+                  {reading && <div className="flex items-center gap-2">
+                    <p role="status" className="text-xs text-slate-500">Lendo as datas…</p>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => cancelScan(id)}>Cancelar leitura</Button>
+                  </div>}
+                  {dateWarning && <p className="text-xs text-slate-600 dark:text-slate-400">{dateWarning}</p>}
+                </div>
+              ))}
+            </section>;
+          })}
           {uploaded.length > 0 && <p role="status" className="break-words text-sm text-slate-600 dark:text-slate-300">
             Arquivos enviados nesta edição · {uploaded.join(', ')}
           </p>}
-          {pending.map(({ id, file, type, documentId, validUntil, error }) => <div key={id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-sm">
-            <div className="min-w-0 break-words">
-              <p>{file.name}</p>
-              <p className={error ? 'text-red-600 dark:text-red-400' : 'text-slate-500'}>
-                {error ?? (documentId === undefined
-                  ? `${documentTypes.find((item) => item.id === type)?.name ?? 'Documento'} · Aguarda envio`
-                  : 'Substituição pendente')}
-              </p>
-            </div>
-            {documentId === undefined && <Field label="Validade">
-              <IsoDateField label={'Validade de ' + file.name} value={validUntil ?? ''}
-                onChange={(validUntil) => setPending((current) => current.map((item) => item.id === id ? { ...item, validUntil } : item))} />
-            </Field>}
-            <Button type="button" variant="ghost" size="sm"
-              onClick={() => setPending((current) => current.filter((item) => item.id !== id))}>Remover</Button>
-          </div>)}
           {documentError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{documentError}</p>}
         </fieldset>
       </div>
@@ -377,12 +447,18 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, docu
           {saveError instanceof TendersApiError && saveError.code === 'PASSWORD_REAUTH_REQUIRED' &&
             <Button type="button" variant="secondary" onClick={() => logout()}>Entrar novamente</Button>}
           <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancelar</Button>
-          <Button type="submit" disabled={busy}>{saving ? 'Salvando…' : 'Salvar'}</Button>
+          <Button type="submit" disabled={busy || scanningAttachment}>{saving ? 'Salvando…' : 'Salvar'}</Button>
         </div>
       </div>
     </form>
   </Dialog>
-  <DocumentFormDialog target={selectedPowerOfAttorney ? { mode: 'edit', document: selectedPowerOfAttorney } : null}
-    types={documentTypes} people={[]} storageAvailable={storageAvailable} onClose={() => setSelectedPowerOfAttorney(null)} />
+  <DocumentFormDialog target={selectedDocument ? { mode: 'edit', document: selectedDocument } : null}
+    types={documentTypes} people={target.person ? [target.person] : []} storageAvailable={storageAvailable} onClose={() => setSelectedDocument(null)} />
+  {preview}
   </>;
+}
+
+function validDates(issuedOn?: string | null, validUntil?: string | null): boolean {
+  return (!issuedOn || isValidIsoDate(issuedOn)) && (!validUntil || isValidIsoDate(validUntil))
+    && (!issuedOn || !validUntil || issuedOn <= validUntil);
 }

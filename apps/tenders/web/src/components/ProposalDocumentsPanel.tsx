@@ -10,6 +10,7 @@ import { formatIsoDate, formatIsoDateTime } from '../utils/dates';
 import { proposalDocumentIssue, proposalRequirementIssue } from '../utils/proposalDocuments';
 import { documentTypeName } from '../utils/vault';
 import { LoadingBlock, LoadError } from './LoadStates';
+import { FilePreviewButton } from './AttachmentPreviewDialog';
 
 interface Props {
   disabled: boolean;
@@ -118,12 +119,12 @@ export function ProposalDocumentsPanel({
                 </span>
               </span>
             </label>
-            <Button type="button" size="sm" variant="secondary" disabled={opener.isOpening || documents.data?.storageAvailable === false}
-              onClick={() => opener.open(document.id)}>Abrir</Button>
+            <FilePreviewButton filename={document.fileName} compact disabled={documents.data?.storageAvailable === false}
+              onClick={() => opener.open(document)} />
           </li>;
         })}
       </ul>}
-      {opener.error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{opener.error.message}</p>}
+      {opener.preview}
     </fieldset>
   );
 }

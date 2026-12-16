@@ -132,6 +132,7 @@ export function Drawer({ open, title, subtitle, onClose, onBack, children, foote
             type="button"
             onClick={onClose}
             aria-label="Fechar"
+            data-dialog-close
             className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border border-[#e3ecf1] text-[#7b93a1] transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 sm:h-[34px] sm:w-[34px]"
           >
             <X size={14} />

@@ -61,7 +61,7 @@ export function NoticeFilesTab({ noticeId, sourceLink }: { noticeId: number; sou
   return (
     <div className="grid grid-cols-1 gap-3">
       <ListNotes list={list} />
-      <TenderDocumentList directLinks files={list.records} path={`/notices/${noticeId}/files`} portalUrl={list.pncpLink ?? sourceLink} />
+      <TenderDocumentList files={list.records} path={`/notices/${noticeId}/files`} portalUrl={list.pncpLink ?? sourceLink} />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Activity, Bell, Building2, Crown, Users, type LucideIcon } from 'lucide-react';
 import { Drawer } from '@ui/components/drawer';
+import { Button } from '@ui/components/button';
 import { CFG, CONFIG_SCOPE_CLASS, cfgNavGroupLabelStyle } from '@ui/components/configTokens';
 import {
   groupSettingsItems,
@@ -63,32 +64,18 @@ export function SettingsModal({ open, items, activeItem, accountId, canManageCom
                 const Icon = ICONS[item.id];
                 const isActive = item.id === current?.id || (group === 'Empresa' && companyTab !== null);
                 return (
-                  <button
+                  <Button
                     key={item.id}
                     type="button"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => onSelect(item.id)}
                     aria-current={isActive ? 'page' : undefined}
-                    className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] text-left sm:w-full"
-                    style={{
-                      height: 30,
-                      padding: '0 8px',
-                      fontSize: 12.5,
-                      lineHeight: 1.15,
-                      fontWeight: isActive ? 600 : 500,
-                      background: isActive ? CFG.primarySoft : 'transparent',
-                      color: isActive ? CFG.primaryDark : CFG.chipText,
-                      transition: 'background .13s ease, color .13s ease',
-                    }}
-                    onMouseEnter={(event) => {
-                      if (!isActive) event.currentTarget.style.background = CFG.chipBg;
-                    }}
-                    onMouseLeave={(event) => {
-                      if (!isActive) event.currentTarget.style.background = 'transparent';
-                    }}
+                    className="tenders-settings-action shrink-0 !justify-start whitespace-nowrap text-left sm:w-full"
+                    icon={<Icon size={15} className="shrink-0" aria-hidden="true" />}
                   >
-                    <Icon size={13} style={{ flex: 'none' }} aria-hidden="true" />
                     <span className="truncate">{group === 'Empresa' && hasDependents ? 'Empresa e dependentes' : item.label}</span>
-                  </button>
+                  </Button>
                 );
               })}
             </div>

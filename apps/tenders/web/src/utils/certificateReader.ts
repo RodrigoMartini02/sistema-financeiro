@@ -1,8 +1,7 @@
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { readCertificateDates, type CertificateDates } from './certificateDates';
+import { readDocumentDates, type CertificateDates } from './certificateDates';
 
-const MAX_PAGES = 3;
 const MAX_IMAGE_SIDE = 2200;
 const MAX_IMAGE_PIXELS = 32_000_000;
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -48,12 +47,12 @@ async function ocrPages(pdf: PDFDocumentProxy | null, file: File, pages: number[
   });
 }
 
-export async function readCertificateFile(
+export async function readDocumentFile(
   file: File, type: string, companyCnpj: string | null | undefined, signal: AbortSignal,
 ): Promise<CertificateDates> {
   signal.throwIfAborted();
   if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
-    return readCertificateDates(type, await ocrPages(null, file, [1], signal), companyCnpj);
+    return readDocumentDates(type, await ocrPages(null, file, [1], signal), companyCnpj);
   }
   const bytes = await file.arrayBuffer();
   signal.throwIfAborted();
@@ -66,16 +65,16 @@ export async function readCertificateFile(
     const pdf = await loading.promise;
     const pages: { page: number; text: string }[] = [];
     const imagePages: number[] = [];
-    for (let page = 1; page <= Math.min(pdf.numPages, MAX_PAGES); page++) {
+    for (let page = 1; page <= pdf.numPages; page++) {
       signal.throwIfAborted();
       const content = await (await pdf.getPage(page)).getTextContent();
       const text = content.items.map((item) => 'str' in item ? item.str : '').join(' ');
       if (text.trim().length < 60) imagePages.push(page);
-      else pages.push({ page, text });
+      if (text.trim()) pages.push({ page, text });
     }
-    const detected = readCertificateDates(type, pages, companyCnpj);
+    const detected = readDocumentDates(type, pages, companyCnpj);
     if (imagePages.length === 0) return detected;
-    return readCertificateDates(type, [...pages, ...await ocrPages(pdf, file, imagePages, signal)], companyCnpj);
+    return readDocumentDates(type, [...pages, ...await ocrPages(pdf, file, imagePages, signal)], companyCnpj);
   } finally {
     signal.removeEventListener('abort', cancel);
     await dispose();
