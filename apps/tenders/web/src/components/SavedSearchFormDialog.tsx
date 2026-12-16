@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Controller, useForm, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -20,6 +20,8 @@ import {
   MAX_MUNICIPALITIES,
   MAX_TERMS,
   formToBody,
+  formToCriteria,
+  sameNoticeCriteria,
   parseTerm,
   previewCriteria,
   savedSearchFieldError,
@@ -63,6 +65,7 @@ export interface SavedSearchFormTarget {
   /** Busca em edição; sem ela, criação. */
   search?: SavedSearch;
   initialValues: SavedSearchFormValues;
+  fromNotices?: boolean;
 }
 
 function PreviewPanel({ criteria }: { criteria: SavedSearchCriteriaBody | null }) {
@@ -123,13 +126,15 @@ function PreviewPanel({ criteria }: { criteria: SavedSearchCriteriaBody | null }
 interface SavedSearchFormProps {
   target: SavedSearchFormTarget;
   onClose: () => void;
-  onSaved?: (search: SavedSearch) => void;
+  onSaved?: (search: SavedSearch, matchesInitialCriteria: boolean) => void;
 }
 
 function SavedSearchForm({ target, onClose, onSaved }: SavedSearchFormProps) {
   const domains = useDomainLists();
   const lookups = useDomainLookups();
   const save = useSaveSavedSearch();
+  const [notify, setNotify] = useState(false);
+  const fromNotices = target.fromNotices && !target.search;
   const form = useForm<SavedSearchFormValues>({
     resolver: zodResolver(savedSearchFormSchema),
     defaultValues: target.initialValues,
@@ -156,10 +161,14 @@ function SavedSearchForm({ target, onClose, onSaved }: SavedSearchFormProps) {
 
   const onSubmit = form.handleSubmit((data) => {
     save.mutate(
-      { id: target.search?.id, body: formToBody(data) },
+      {
+        id: target.search?.id,
+        body: fromNotices ? { ...formToBody(data), notify } : formToBody(data),
+        checkDuplicate: fromNotices,
+      },
       {
         onSuccess: (saved) => {
-          onSaved?.(saved);
+          onSaved?.(saved, sameNoticeCriteria(saved, formToCriteria(target.initialValues)));
           onClose();
         },
         onError: applyServerErrors,
@@ -173,11 +182,16 @@ function SavedSearchForm({ target, onClose, onSaved }: SavedSearchFormProps) {
   return (
     <form onSubmit={(event) => void onSubmit(event)} noValidate className="flex min-h-0 flex-1 flex-col">
       <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-[var(--dialog-px)] py-4">
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <div className={fromNotices ? '' : 'grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_300px]'}>
           <div className="grid grid-cols-1 content-start gap-4">
             <Field label="Nome" required error={fieldError('name')}>
               <Input {...form.register('name')} aria-label="Nome da busca" placeholder="Ex.: Software de gestão em SP" autoFocus />
             </Field>
+
+            {fromNotices && (
+              <ToggleRow label="Notificar sobre novos editais" description="Receba no sino os avisos desta busca."
+                checked={notify} onChange={() => setNotify((current) => !current)} />
+            )}
 
             <Field label="Termos" error={fieldError('terms')} hint="Enter ou vírgula acrescenta. Cada termo pode ser uma frase, como licença de uso.">
               <Controller
@@ -361,9 +375,11 @@ function SavedSearchForm({ target, onClose, onSaved }: SavedSearchFormProps) {
             </Field>
           </div>
 
-          <div className="lg:sticky lg:top-0 lg:self-start">
-            <PreviewPanel criteria={previewCriteria(values)} />
-          </div>
+          {!fromNotices && (
+            <div className="lg:sticky lg:top-0 lg:self-start">
+              <PreviewPanel criteria={previewCriteria(values)} />
+            </div>
+          )}
         </div>
       </div>
 
@@ -387,17 +403,19 @@ function SavedSearchForm({ target, onClose, onSaved }: SavedSearchFormProps) {
 interface SavedSearchFormDialogProps {
   target: SavedSearchFormTarget | null;
   onClose: () => void;
-  onSaved?: (search: SavedSearch) => void;
+  onSaved?: (search: SavedSearch, matchesInitialCriteria: boolean) => void;
 }
 
 export function SavedSearchFormDialog({ target, onClose, onSaved }: SavedSearchFormDialogProps) {
   return (
     <Dialog
       open={target !== null}
-      title={target?.search ? 'Editar busca salva' : 'Nova busca salva'}
-      description="Os editais abertos que batem aparecem em Buscas salvas e, com Notificar ligado, no sino."
+      title={target?.fromNotices ? 'Salvar busca de editais' : target?.search ? 'Editar busca salva' : 'Nova busca salva'}
+      description={target?.fromNotices
+        ? 'Confira os critérios da última pesquisa. Somente os campos abaixo serão salvos. Prazos, número e esfera ficam na tela de Editais.'
+        : 'Os editais abertos que batem aparecem em Buscas salvas e, com Notificar ligado, no sino.'}
       onClose={onClose}
-      size="xl"
+      size={target?.fromNotices ? 'lg' : 'xl'}
       scrollBody={false}
       fullHeight
     >

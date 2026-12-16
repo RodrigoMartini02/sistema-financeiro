@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { analyzeCompanyFile } from './companyIntake';
 import { companyReadiness, suggestedTerms } from './companyReadiness';
+import { parseSearchSubmission } from './searchKeywords';
 import { matchContract, preparePartners } from './partnerImport';
 import type { CompanyProfile, VaultDocument } from '../types';
 
@@ -67,4 +68,27 @@ test('checklist ignora via vencida ou histórica e buscas combinam atividades e 
     { type: 'BALANCO_PATRIMONIAL_AVULSO', status: 'VALID', current: false }] as VaultDocument[];
   assert.equal(companyReadiness(profile, [], docs).progress, 17);
   assert.deepEqual(suggestedTerms(profile, docs), ['engenharia', 'manutenção elétrica', 'arquitetura']);
+});
+
+test('sugestões não repetem palavras, ignoram atestados anteriores e entram na pesquisa só por escolha', () => {
+  const profile = { mainCnae: { code: '1', description: 'Serviços de programação' },
+    secondaryCnaes: [{ code: '2', description: 'PROGRAMACAO, consultoria' }] };
+  const docs = [
+    { type: 'ATESTADO_CAPACIDADE', current: false, description: 'Atividade antiga' },
+    { type: 'ATESTADO_CAPACIDADE', current: true, description: 'Objeto Desenvolvimento' },
+  ] as VaultDocument[];
+  const suggestions = suggestedTerms(profile, docs);
+  assert.deepEqual(suggestions, ['programação', 'desenvolvimento', 'consultoria']);
+  const selected = [suggestions[1]!];
+  assert.deepEqual(parseSearchSubmission('Software, desenvolvimento', selected), {
+    kind: 'keywords', terms: ['desenvolvimento', 'Software'],
+  });
+  assert.deepEqual(selected, ['desenvolvimento']);
+});
+
+test('sugestões respeitam o limite de 16 e aceitam uma empresa sem dados', () => {
+  const empty = { mainCnae: null, secondaryCnaes: [] };
+  assert.deepEqual(suggestedTerms(empty, []), []);
+  const secondaryCnaes = Array.from({ length: 21 }, (_, index) => ({ code: String(index), description: 'Ramo ' + index }));
+  assert.equal(suggestedTerms({ ...empty, secondaryCnaes }, []).length, 16);
 });

@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { formatCurrency } from '@ui/utils/formatters';
 import type { SavedSearch } from '../types';
+import { DEFAULT_SEARCH_STATE } from './searchFilters';
 import {
   CRITERION_REQUIRED_MESSAGE,
   EMPTY_SAVED_SEARCH_FORM,
   VALUE_RANGE_MESSAGE,
   criteriaSummary,
   formToBody,
+  noticeSearchToForm,
+  sameNoticeCriteria,
   previewCriteria,
   savedSearchFormSchema,
   savedSearchToForm,
@@ -162,4 +165,37 @@ test('busca salva: resumo dos critérios para o card', () => {
     'UF: RJ',
     'Sem registro de preços (SRP)',
   ]);
+});
+
+test('Editais leva à busca salva só os critérios compatíveis e respeita a interpretação da API', () => {
+  const query = { terms: ['licença de uso', 'sistemas'], termsMode: 'OU' as const, excludedTerms: ['veículos'] };
+  const state = {
+    ...DEFAULT_SEARCH_STATE, q: '-veículos', terms: ['sistemas'], states: ['SC'], municipalityCodes: ['4205407'],
+    agencyCnpjs: ['46395000000139'], modalities: [6], minValue: '1200.50', maxValue: '9000.00',
+    number: '45/2026', closingTo: '2027-05-01', includeWithoutValue: true,
+  };
+  const values = noticeSearchToForm(state, query);
+  assert.ok(values);
+  assert.deepEqual(formToBody(values), {
+    name: 'licença de uso, sistemas', ...query, states: ['SC'], cityIbgeCodes: ['4205407'],
+    agencyCnpjs: ['46395000000139'], modalities: [6], minValue: '1200.50', maxValue: '9000.00',
+    includeWithoutValue: true, priceRegistration: null,
+  });
+  assert.equal(noticeSearchToForm({ ...state, savedSearchId: 8 }, query), null);
+});
+
+test('Editais mantém a pesquisa só por número ou prazo fora das buscas salvas', () => {
+  const query = { terms: [], termsMode: 'E' as const, excludedTerms: [] };
+  const state = { ...DEFAULT_SEARCH_STATE, number: '95/2021', publishedFrom: '2026-03-22' };
+  assert.equal(noticeSearchToForm(state, query), null);
+  assert.deepEqual(noticeSearchToForm({ ...state, states: ['PR'] }, query)?.states, ['PR']);
+});
+
+test('duplicatas consideram frases, exclusões e filtros, independentemente da ordem das etiquetas', () => {
+  const body = formToBody(savedSearchToForm(SAVED));
+  assert.ok(sameNoticeCriteria(SAVED, { ...body, terms: ['REFORMA PREDIAL', 'obra'] }));
+  assert.equal(sameNoticeCriteria(SAVED, { ...body, excludedTerms: [] }), false);
+  assert.equal(sameNoticeCriteria(SAVED, { ...body, states: ['RS'] }), false);
+  assert.equal(sameNoticeCriteria(SAVED, { ...body, termsMode: 'OU' }), false);
+  assert.equal(sameNoticeCriteria(SAVED, { ...body, minValue: null }), false);
 });

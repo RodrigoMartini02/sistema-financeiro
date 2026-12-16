@@ -3,7 +3,6 @@ export const settingsPages = [
   ['empresa', 'Empresa', 'viewCompany'],
   ['dependentes', 'Dependentes', 'manageVaultPeople'],
   ['documentos-empresa', 'Documentos da empresa', 'viewCompany'],
-  ['oportunidades', 'Oportunidades', 'manageCompany'],
   ['modelos-documentos', 'Modelos de documentos', 'manageCompany'],
   ['timbrados', 'Timbrados', 'manageCompany'],
   ['integracoes-ia', 'Integrações de IA', 'manageProposalAi'],
@@ -26,7 +25,10 @@ export function legacyTarget(path: string, search: string, permissions: TendersP
   const pages = visibleSettingsItems(permissions);
   const settings = (key: string) => pages.find((page) => page.id === key)?.path ?? pages[0]?.path ?? '/';
   let to = path;
-  if (config !== null) {
+  if (config === 'oportunidades' || (path === '/configuracoes/oportunidades' && config === null)) {
+    p.delete('config');
+    to = '/buscar';
+  } else if (config !== null) {
     p.delete('config');
     if (config !== 'notificacoes')
       to = settings(

@@ -4,10 +4,13 @@ import {
   createSavedSearch,
   deleteSavedSearch,
   duplicateSavedSearch,
+  fetchSavedSearches,
   patchSavedSearch,
   updateSavedSearch,
 } from '../services/savedSearchesService';
-import type { TendersApiError } from '../services/tendersApiError';
+import { TendersApiError } from '../services/tendersApiError';
+import { getToken } from '../services/session';
+import { sameNoticeCriteria } from '../utils/savedSearchForm';
 import type { SavedSearch, SavedSearchBody } from '../types';
 
 // Buscas salvas. Depois de mudar: a lista, o Dashboard e os editais
@@ -26,8 +29,19 @@ function useInvalidateSavedSearches() {
 /** Cria (sem `id`) ou altera a busca salva. */
 export function useSaveSavedSearch() {
   const invalidate = useInvalidateSavedSearches();
-  return useMutation<SavedSearch, TendersApiError, { id?: number; body: SavedSearchBody }>({
-    mutationFn: ({ id, body }) => (id === undefined ? createSavedSearch(body) : updateSavedSearch(id, body)),
+  return useMutation<SavedSearch, TendersApiError, { id?: number; body: SavedSearchBody; checkDuplicate?: boolean }>({
+    mutationFn: async ({ id, body, checkDuplicate }) => {
+      if (id !== undefined) return updateSavedSearch(id, body);
+      if (checkDuplicate) {
+        const token = getToken();
+        const existing = await fetchSavedSearches();
+        if (getToken() !== token) throw new TendersApiError('A conta mudou. Tente novamente.', 409);
+        if (existing.some((search) => sameNoticeCriteria(search, body))) {
+          throw new TendersApiError('Esta busca já está salva. Confira os avisos em Buscas salvas.', 409);
+        }
+      }
+      return createSavedSearch(body);
+    },
     onSuccess: invalidate,
   });
 }

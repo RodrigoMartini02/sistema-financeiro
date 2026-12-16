@@ -1,6 +1,6 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDownUp, Check, X } from 'lucide-react';
+import { ArrowDownUp, Check, ChevronDown, Sparkles, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { Z_DROPDOWN } from '@ui/components/zIndex';
@@ -8,10 +8,13 @@ import { normalizeSearchText } from '@ui/utils/text';
 import { changeNoticeInterests, fetchNoticeInterests } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { getToken, getUser } from '../services/session';
-import { useTenderAccountKey, type TenderAccess } from '../hooks/useTenderAccess';
+import { useTenderAccess, type TenderAccess } from '../hooks/useTenderAccess';
 import { cnpjFromSearchText, cnpjPagePath } from '../utils/cnpj';
 import { parseSearchSubmission, searchNumberInput, type SearchText } from '../utils/searchKeywords';
 import { TagInput } from './TagInput';
+import { ScreenBoundary } from './ScreenBoundary';
+
+const CompanyKeywordSuggestions = lazy(() => import('./CompanyKeywordSuggestions'));
 
 interface SearchOrder<Value extends string> {
   value: Value;
@@ -65,6 +68,8 @@ interface TenderSearchFormProps<Value extends string> {
   label: string;
   applied: SearchText;
   appliedNumber: string;
+  showCompanySuggestions?: boolean;
+  onDraftChange?: (changed: boolean) => void;
   onSearch: (search: SearchText, number: string) => boolean | void;
   order: SearchOrder<Value>;
 }
@@ -77,15 +82,21 @@ interface SearchDraft {
 
 export const TENDERS_SEARCH_FORM_ID = 'tenders-search-form';
 
-export function TenderSearchForm<Value extends string>({ label, applied, appliedNumber, onSearch, order }: TenderSearchFormProps<Value>) {
-  const account = useTenderAccountKey();
+export function TenderSearchForm<Value extends string>({
+  label, applied, appliedNumber, onSearch, order, showCompanySuggestions = false, onDraftChange,
+}: TenderSearchFormProps<Value>) {
+  const access = useTenderAccess(true).data;
+  const account = access ? String(access.account.id) : null;
+  const userId = getUser()?.id ?? null;
+  const [expanded, setExpanded] = useState(false);
+  const suggestionsId = useId();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [draft, setDraft] = useState<SearchDraft>();
   const [validationError, setValidationError] = useState<string>();
   const [status, setStatus] = useState<string>();
 
-  const interestsKey = tendersQueryKeys.noticeInterests(account, getUser()?.id ?? null);
+  const interestsKey = tendersQueryKeys.noticeInterests(account, userId);
   const saved = useQuery({
     queryKey: interestsKey,
     queryFn: ({ signal }) => fetchNoticeInterests(signal),
@@ -114,6 +125,9 @@ export function TenderSearchForm<Value extends string>({ label, applied, applied
   const number = draft?.number ?? appliedNumber;
   const tags = number && !terms.includes(number) ? [number, ...terms] : terms;
   const selectedKeys = new Set(terms.map(normalizeSearchText));
+  const changed = text !== applied.q || number !== appliedNumber || terms.length !== applied.terms.length ||
+    terms.some((term, i) => term !== applied.terms[i]);
+  useEffect(() => { onDraftChange?.(changed); }, [changed, onDraftChange]);
 
   function updateDraft(next: Partial<SearchDraft>) {
     setDraft({ terms, text, number, ...next });
@@ -141,7 +155,7 @@ export function TenderSearchForm<Value extends string>({ label, applied, applied
     else setStatus('Use Buscar para aplicar as exclusões.');
   }
 
-  function toggleSavedTerm(term: string) {
+  function toggleKeyword(term: string) {
     const key = normalizeSearchText(term);
     if (selectedKeys.has(key)) {
       updateDraft({ terms: terms.filter((value) => normalizeSearchText(value) !== key), text });
@@ -215,12 +229,13 @@ export function TenderSearchForm<Value extends string>({ label, applied, applied
         </div>
       </div>
       <div role="group" aria-label="Palavras salvas" className="scrollbar-thin mt-2 flex max-h-20 flex-wrap items-center gap-2 overflow-y-auto px-0.5 text-xs">
+        {showCompanySuggestions && <span className="self-center font-semibold">Minhas palavras</span>}
         {saved.isPending && <p role="status">Carregando palavras salvas…</p>}
         {saved.isError && <button type="button" className="text-red-700 underline dark:text-red-300" onClick={() => void saved.refetch()}>Tentar carregar palavras salvas novamente</button>}
         {saved.data && savedTerms.length === 0 && <p className="text-slate-500 dark:text-slate-400">Nenhuma palavra salva.</p>}
         {savedTerms.map((term) => (
           <span key={term} className="inline-flex max-w-full items-center rounded-md border border-slate-200 dark:border-slate-600">
-            <button type="button" aria-pressed={selectedKeys.has(normalizeSearchText(term))} onClick={() => toggleSavedTerm(term)}
+            <button type="button" aria-pressed={selectedKeys.has(normalizeSearchText(term))} onClick={() => toggleKeyword(term)}
               className="break-all rounded-l-md px-2 py-1 hover:text-brand-700 aria-pressed:bg-brand-50 aria-pressed:text-brand-700 dark:aria-pressed:bg-brand-500/20 dark:aria-pressed:text-brand-200">
               {term}
             </button>
@@ -233,6 +248,27 @@ export function TenderSearchForm<Value extends string>({ label, applied, applied
         ))}
         {save.isError && <p role="alert" className="text-red-700 dark:text-red-300">{save.error.message}</p>}
       </div>
+      {showCompanySuggestions && access?.permissions.manageCompany && (
+        <div className="mt-2 text-xs text-slate-600 dark:text-slate-300">
+          <button type="button" aria-expanded={expanded} aria-controls={suggestionsId}
+            onClick={() => setExpanded((open) => !open)}
+            className="inline-flex items-center gap-1.5 rounded py-1 font-semibold text-teal-700 hover:underline dark:text-teal-300">
+            <Sparkles size={14} aria-hidden="true" />
+            Sugestões para sua empresa
+            <ChevronDown size={14} aria-hidden="true" className={expanded ? 'rotate-180' : ''} />
+          </button>
+          <div id={suggestionsId} hidden={!expanded} className="mt-1 rounded-lg border border-slate-200 p-2.5 dark:border-slate-700">
+            {expanded && (
+              <ScreenBoundary>
+                <Suspense fallback={<p role="status">Carregando sugestões…</p>}>
+                  <CompanyKeywordSuggestions accountId={access.account.id} userId={userId}
+                    savedKeys={savedKeys} selectedKeys={selectedKeys} onToggle={toggleKeyword} />
+                </Suspense>
+              </ScreenBoundary>
+            )}
+          </div>
+        </div>
+      )}
     </form>
   );
 }

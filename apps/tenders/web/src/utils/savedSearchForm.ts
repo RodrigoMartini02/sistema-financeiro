@@ -1,12 +1,15 @@
 import { z } from 'zod';
+import { normalizeSearchText } from '@ui/utils/text';
 import {
   SEARCH_TERMS_MODES,
+  type ParsedQuery,
   type SavedSearch,
   type SavedSearchBody,
   type SavedSearchCriteriaBody,
 } from '../types';
 import { TERMS_MODE_LABELS, formatCnpj, listWithMore, valueRangeLabel } from './labels';
-import { reaisToDecimal } from './money';
+import { decimalToReais, reaisToDecimal } from './money';
+import type { SearchState } from './searchFilters';
 
 // Formulário da busca salva (escopo, seção 9.4), com as mesmas regras da API
 // (validators.ts e savedSearches.ts da Fase 2): nome de 1 a 120; ao menos um
@@ -168,6 +171,43 @@ export function formToBody(values: SavedSearchFormValues): SavedSearchBody {
 export function previewCriteria(values: SavedSearchFormValues): SavedSearchCriteriaBody | null {
   const parsed = savedSearchFormSchema.safeParse({ ...values, name: values.name.trim() || 'prévia' });
   return parsed.success ? formToCriteria(parsed.data) : null;
+}
+
+/** Só os critérios que Buscas salvas suporta. A API já separou frases e exclusões. */
+export function noticeSearchToForm(state: SearchState, query: ParsedQuery): SavedSearchFormValues | null {
+  if (state.savedSearchId !== null) return null;
+  const values = {
+    ...EMPTY_SAVED_SEARCH_FORM,
+    name: query.terms.join(', ').slice(0, MAX_SAVED_SEARCH_NAME_LENGTH),
+    terms: query.terms,
+    termsMode: query.termsMode,
+    excludedTerms: query.excludedTerms,
+    states: state.states,
+    cityIbgeCodes: state.municipalityCodes,
+    agencyCnpjs: state.agencyCnpjs,
+    modalities: state.modalities,
+    minValue: decimalToReais(state.minValue),
+    maxValue: decimalToReais(state.maxValue),
+    includeWithoutValue: state.includeWithoutValue,
+  };
+  return hasCriterion(values) ? values : null;
+}
+
+function sameList(left: readonly (string | number)[], right: readonly (string | number)[]) {
+  const keys = new Set(left.map((item) => normalizeSearchText(String(item))));
+  const other = new Set(right.map((item) => normalizeSearchText(String(item))));
+  return keys.size === other.size && [...keys].every((key) => other.has(key));
+}
+
+/** A ordem das etiquetas e o nome não mudam os critérios monitorados. */
+export function sameNoticeCriteria(existing: SavedSearch, criteria: SavedSearchCriteriaBody): boolean {
+  const saved = formToCriteria(savedSearchToForm(existing));
+  return saved.termsMode === criteria.termsMode &&
+    sameList(saved.terms, criteria.terms) && sameList(saved.excludedTerms, criteria.excludedTerms) &&
+    sameList(saved.states, criteria.states) && sameList(saved.cityIbgeCodes, criteria.cityIbgeCodes) &&
+    sameList(saved.agencyCnpjs, criteria.agencyCnpjs) && sameList(saved.modalities, criteria.modalities) &&
+    saved.minValue === criteria.minValue && saved.maxValue === criteria.maxValue &&
+    saved.includeWithoutValue === criteria.includeWithoutValue && saved.priceRegistration === criteria.priceRegistration;
 }
 
 /** Busca salva gravada → formulário de edição. */

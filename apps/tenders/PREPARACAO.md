@@ -9,13 +9,13 @@ Rotas relativas a `/licitacoes/app`. O menu expandido, o menu recolhido e o menu
 | Grupo ou contexto | Destino | Rota | Acesso |
 | --- | --- | --- | --- |
 | Rastreador | Início, Editais, Contratos, Concorrentes | `/`, `/buscar`, `/contratos`, `/concorrentes` | Módulo ativo |
+| Rastreador | Editais → Sugestões para sua empresa | `/buscar` | Gerir empresa |
 | Licitação | Meus editais | `/acompanhamento` | Módulo ativo |
 | Licitação | Documentos | `/documentos` | Módulo ativo |
 | Edital | Preparar licitação | `/editais/:id/preparacao` | Titular ou colaborador habilitado. Início em Vou participar |
 | Configurações | Empresa | `/configuracoes/empresa` | Ver empresa. Edição conforme permissão |
 | Configurações | Dependentes | `/configuracoes/dependentes` | Pessoas da conta. Acessos geridos pelo titular |
 | Configurações | Documentos da empresa | `/configuracoes/documentos-empresa` | Ver empresa |
-| Configurações | Oportunidades | `/configuracoes/oportunidades` | Gerir empresa |
 | Configurações | Modelos de documentos | `/configuracoes/modelos-documentos` | Gerir empresa |
 | Configurações | Timbrados | `/configuracoes/timbrados` | Gerir empresa |
 | Configurações | Integrações de IA | `/configuracoes/integracoes-ia` | Titular |
@@ -25,11 +25,18 @@ Rotas relativas a `/licitacoes/app`. O menu expandido, o menu recolhido e o menu
 
 O avatar mantém **Meus dados** e **Sair**. A edição de senha depende da sessão autenticada. Leitura, histórico e abertura de notificações permanecem no sino.
 
+## Sugestões em Editais
+
+**Minhas palavras** mostra as etiquetas pessoais. Abra **Sugestões para sua empresa** para consultar até 16 termos dos CNAEs e dos atestados de capacidade técnica da conta. Termos já salvos ficam disponíveis em Minhas palavras. Clique para incluir ou retirar sugestões e use **Buscar** para aplicar a seleção com os demais filtros.
+
+**Salvar etiquetas** guarda palavras para reutilização. Após pesquisar, **Salvar busca** permite conferir os critérios compatíveis e escolher se deseja receber avisos. Prazos, número, esfera e demais filtros exclusivos da tela continuam na pesquisa atual. Uma busca salva aberta mantém os critérios originais. Para fazer uma nova seleção, retire o filtro da busca salva.
+
 ## Transferência das operações
 
 | Antes | Local de trabalho atual |
 | --- | --- |
 | Documentação, proposta de preço | Preparação, **Preparar proposta**. Itens do edital, preços, descontos, representante, documentos selecionados, original e readequada ficam no contexto. A emissão usa a revisão salva. |
+| Oportunidades | **Editais → Sugestões para sua empresa**. Os links `/configuracoes/oportunidades` e `?config=oportunidades` levam a `/buscar`. |
 | Proposta antiga sem edital | **Meus editais → Propostas sem edital** permite conferir e vincular o original e a readequada a uma participação. |
 | Documentação, habilitação | Arquivos permanentes em **Documentos da empresa**. Conferência, seleção, envio e substituição no checklist por edital. |
 | Documentação, declarações | Acervo, vias e confirmação de assinatura em **Documentos da empresa**. Criação, vínculo e conferência por exigência na preparação. |

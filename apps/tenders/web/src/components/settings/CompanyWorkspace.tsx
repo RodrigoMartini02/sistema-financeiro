@@ -9,7 +9,6 @@ import { companyReadiness } from '../../utils/companyReadiness';
 import { formatCnpj } from '../../utils/labels';
 import { LoadError, LoadingBlock } from '../LoadStates';
 import { CompanyDocuments, CompanyProfileSection } from './CompanyProfileSection';
-import { OpportunitySuggestions } from './CompanyTools';
 import { DependentsSection } from './DependentsSection';
 import { useCompanyRegistry } from './PartnerSuggestions';
 import { UserAvatar } from './UserAvatar';
@@ -107,7 +106,6 @@ export function CompanyWorkspace({
     ) : (
       <LoadingBlock />
     );
-  if (active === 'oportunidades') return <OpportunitySuggestions company={company} />;
   if (active === 'documentos-empresa')
     return <CompanyDocuments company={company} canManageCompany={canManageCompany} />;
   return (

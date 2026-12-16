@@ -28,6 +28,7 @@ export function useCompanyMutations() {
   const queryClient = useQueryClient();
   const store = (change: CompanyChange) => {
     queryClient.setQueryData(tendersQueryKeys.company, change);
+    void queryClient.invalidateQueries({ queryKey: tendersQueryKeys.companySuggestions });
     void queryClient.invalidateQueries({ queryKey: tendersQueryKeys.access });
   };
 

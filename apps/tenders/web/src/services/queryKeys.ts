@@ -52,6 +52,7 @@ export const tendersQueryKeys = {
   /** Cofre de documentos: os documentos (os da empresa e, para o titular, os de pessoa) e as pessoas, sob o mesmo prefixo. */
   vault: ['tenders', 'vault'] as const,
   vaultDocuments: ['tenders', 'vault', 'documents'] as const,
+  companySuggestions: ['tenders', 'vault', 'company-suggestions'] as const,
   vaultPeople: ['tenders', 'vault', 'people'] as const,
   dashboard: ['tenders', 'dashboard'] as const,
   dashboardView: (sphere: CatalogSphere) => ['tenders', 'dashboard', 'view', sphere] as const,

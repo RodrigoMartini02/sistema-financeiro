@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Clock, Loader2, SearchX, SlidersHorizontal } from 'lucide-react';
+import { Bookmark, Clock, Loader2, SearchX, SlidersHorizontal } from 'lucide-react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { ResponsiveSearchFilters } from '../components/ResponsiveSearchFilters';
@@ -28,6 +28,7 @@ import { useTenderAccountKey } from '../hooks/useTenderAccess';
 import { NOTICE_SORTS, type SearchNoticeItem } from '../types';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
 import { hasSearchText } from '../utils/searchKeywords';
+import { noticeSearchToForm } from '../utils/savedSearchForm';
 import { DEFAULT_CONTRACT_SEARCH_STATE, toContractSearchParams } from '../utils/contractFilters';
 import { formatIsoDate } from '../utils/dates';
 import { setListPaging } from '../utils/listPaging';
@@ -47,6 +48,10 @@ import {
 } from '../utils/searchFilters';
 
 const NoticeDetailView = lazy(() => import('../components/NoticeDetailView').then(({ NoticeDetailView }) => ({ default: NoticeDetailView })));
+
+const SavedSearchFormDialog = lazy(() =>
+  import('../components/SavedSearchFormDialog').then(({ SavedSearchFormDialog }) => ({ default: SavedSearchFormDialog })),
+);
 
 const PNCP_NOTICE_PARAM = 'editalPncp';
 
@@ -98,6 +103,9 @@ export function SearchScreen() {
   });
   const noticeId = localId ?? resolved.data?.id ?? null;
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [searchEdited, setSearchEdited] = useState(false);
+  const [savingSearch, setSavingSearch] = useState<string>();
+  const [savedQuery, setSavedQuery] = useState<{ query: string; matches: boolean }>();
   const resultsHeader = useRef<HTMLDivElement>(null);
 
   const domains = useDomainLists();
@@ -141,6 +149,9 @@ export function SearchScreen() {
   });
   const chips = appliedChips.filter(({ key }) => key !== 'number' && (key !== 'q' || state.terms.length === 0));
   const canClear = appliedChips.length > 0;
+  const regularSearch = !newInMySearches && state.savedSearchId === null;
+  const saveValues = regularSearch && !searchEdited && filters === state && data?.parsedQuery && !showingLastResult
+    ? noticeSearchToForm(state, data.parsedQuery) : null;
   const items = data?.items ?? [];
   const sortOptions = NOTICE_SORTS.filter((sort) => sort !== 'relevance' || hasSearchText(state));
 
@@ -237,11 +248,13 @@ export function SearchScreen() {
   }
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <section className="scrollbar-thin flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
       <div className="shrink-0">
         <PageHeader title="Editais" subtitle={newInMySearches ? 'Editais novos nas suas buscas salvas.' : 'Encontre oportunidades e acompanhe as etapas em Meus editais.'}
           action={newInMySearches ? <Link to={`/buscar?sphere=${sphere}`} className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver todos os editais</Link> : undefined} />
         <TenderSearchForm
+          showCompanySuggestions={regularSearch}
+          onDraftChange={setSearchEdited}
           key={JSON.stringify([account, state.q, state.terms, state.termsMode, state.number, state.savedSearchId, newInMySearches])}
           label="Buscar editais por objeto, número, processo ou número de controle"
           order={{
@@ -273,7 +286,7 @@ export function SearchScreen() {
         </div>
       </div>
 
-      <div className="mt-3 flex min-h-0 flex-1 items-start gap-3">
+      <div className="mt-3 flex min-h-64 flex-1 items-start gap-3">
         <ResponsiveSearchFilters open={filtersOpen} onClose={closeFilters}>
           {filtersPanel}
         </ResponsiveSearchFilters>
@@ -293,7 +306,19 @@ export function SearchScreen() {
                 <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />
               )}
             </p>
-            {sourceButton}
+            <div className="flex flex-wrap items-center gap-2">
+              {sourceButton}
+              {saveValues && savedQuery?.query === apiQuery && (
+                <span role="status" className="text-sm">
+                  {savedQuery.matches ? 'Busca salva' : 'Busca salva com alterações'} ·{' '}
+                  <Link to="/buscas" className="font-medium text-teal-700 underline dark:text-teal-300">Ver buscas</Link>
+                </span>
+              )}
+              {saveValues && !(savedQuery?.query === apiQuery && savedQuery.matches) && (
+                <Button type="button" size="sm" variant="secondary" onClick={() => setSavingSearch(apiQuery)}
+                  icon={<Bookmark size={15} aria-hidden="true" />}>Salvar busca</Button>
+              )}
+            </div>
           </div>
 
           <ListScrollArea label="Editais" resetKey={`${apiQuery}:${page}:${perPage}`} className="flex flex-col gap-2">
@@ -331,6 +356,19 @@ export function SearchScreen() {
           </div>
         </div>
       </div>
+
+      {savingSearch === apiQuery && saveValues && (
+        <ScreenBoundary>
+          <Suspense fallback={<p role="status">Abrindo formulário…</p>}>
+            <SavedSearchFormDialog
+              key={account}
+              target={{ initialValues: saveValues, fromNotices: true }}
+              onClose={() => setSavingSearch(undefined)}
+              onSaved={(_, matches) => setSavedQuery({ query: apiQuery, matches })}
+            />
+          </Suspense>
+        </ScreenBoundary>
+      )}
 
       <Drawer open={noticeId !== null || pncpControl !== null} title="Detalhe do edital" onClose={closeNotice}>
         {noticeId === null && pncpControl !== null && (resolved.isError

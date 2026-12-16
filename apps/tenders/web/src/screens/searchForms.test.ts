@@ -40,6 +40,23 @@ test('Editais e Contratos exibem as etiquetas explícitas e abrem sem aplicar pa
         createElement(Routes, {},
           createElement(Route, { element: createElement(Outlet, { context: 'M' }) }, createElement(Route, { path, element: screen }))))));
     const initial = render(path);
+    const suggestions = /Sugestões para sua empresa/;
+    assert.doesNotMatch(initial, suggestions);
+    client.setQueryData(tendersQueryKeys.access, { account: { id: 9 }, permissions: { manageCompany: false } });
+    assert.doesNotMatch(render(path), suggestions);
+    client.setQueryData(tendersQueryKeys.access, { account: { id: 9 }, permissions: { manageCompany: true } });
+    if (path === '/buscar') {
+      const allowed = render(path);
+      assert.match(allowed, /Minhas palavras/);
+      assert.match(allowed, /aria-expanded="false" aria-controls="[^"]+"[^>]*>[\s\S]*?Sugestões para sua empresa/);
+      assert.doesNotMatch(render('/buscar?busca=7'), suggestions);
+      assert.doesNotMatch(render('/buscar?minhasBuscas=1'), suggestions);
+      assert.equal(client.getQueryCache().findAll({ queryKey: tendersQueryKeys.companySuggestions }).length, 0);
+    } else {
+      assert.doesNotMatch(render(path), suggestions);
+    }
+    client.removeQueries({ queryKey: tendersQueryKeys.access, exact: true });
+
     assert.equal([...initial.matchAll(/type="search"/g)].length, 1, path);
     assert.match(initial, /type="submit"[^>]*>Buscar<\/button>/);
     const label = path === '/buscar' ? 'editais' : 'contratos';
