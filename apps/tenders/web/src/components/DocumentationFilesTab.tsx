@@ -319,10 +319,10 @@ export function DocumentationFilesTab({ declarations = false, section = 'registr
       <span className="min-w-0 break-words [overflow-wrap:anywhere]">{label} · {document.fileName}</span>
       <div className="ml-auto flex gap-1">
         <FilePreviewButton filename={document.fileName} compact disabled={!storageAvailable} onClick={() => opener.open(document)} />
-        <DocumentIconButton icon={<Pencil size={16} aria-hidden="true" />} tone="edit"
+        <DocumentIconButton icon={Pencil} tone="edit"
           label={document.current && !document.supersededAt ? 'Editar arquivo' : 'Ver dados do arquivo'}
           onClick={() => openForm({ mode: 'edit', document })} />
-        <DocumentIconButton icon={<Trash2 size={16} aria-hidden="true" />} tone="delete" label="Excluir arquivo"
+        <DocumentIconButton icon={Trash2} tone="delete" label="Excluir arquivo"
           disabled={remove.isPending} onClick={() => void removeFile(document)} />
       </div>
     </li>;
@@ -414,10 +414,10 @@ export function DocumentationFilesTab({ declarations = false, section = 'registr
         fileActions={selected ? <>
           <FilePreviewButton filename={selected.fileName} compact disabled={!storageAvailable} onClick={() => opener.open(selected)} />
           <DocumentIconButton label="Excluir arquivo" tone="delete" disabled={remove.isPending}
-            icon={<Trash2 size={17} aria-hidden="true" />} onClick={() => void removeFile(selected)} />
+            icon={Trash2} onClick={() => void removeFile(selected)} />
         </> : draft && <>
           <FilePreviewButton filename={draft.file.name} compact onClick={() => setDraftPreview(draft.file)} />
-          <DocumentIconButton label="Descartar anexo pendente" tone="delete" icon={<Trash2 size={17} aria-hidden="true" />}
+          <DocumentIconButton label="Descartar anexo pendente" tone="delete" icon={Trash2}
             onClick={() => { person?.onDiscardDraft?.(draft.id); setForm(null); }} />
         </>}>
         {selected?.type === 'ATESTADO_CAPACIDADE' && <TechnicalEvidence key={selected.id}

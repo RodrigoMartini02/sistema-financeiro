@@ -159,6 +159,63 @@
   background: #204757;
 }
 
+.ui-button.tenders-document-action[data-button-size="icon"] {
+  --document-action-size: 40px;
+  inline-size: var(--document-action-size);
+  block-size: var(--document-action-size);
+  min-block-size: var(--document-action-size);
+  padding: 0;
+  border-radius: 10px;
+  background-color: var(--document-action-bg);
+  color: var(--document-action-ink);
+}
+
+.ui-button.tenders-document-action[data-button-size="icon"]:hover:not(:disabled) {
+  background-color: var(--document-action-hover);
+}
+
+@media (pointer: coarse), (max-width: 639px) {
+  .ui-button.tenders-document-action[data-button-size="icon"] {
+    --document-action-size: 44px;
+  }
+}
+
+.tenders-document-action[data-document-tone="preview"] {
+  --document-action-ink: #0f766e;
+  --document-action-bg: #e3f4f1;
+  --document-action-hover: #caece6;
+}
+
+.tenders-document-action[data-document-tone="edit"] {
+  --document-action-ink: #0369a1;
+  --document-action-bg: #e5f2fc;
+  --document-action-hover: #cce8fa;
+}
+
+.tenders-document-action[data-document-tone="delete"] {
+  --document-action-ink: #b91c1c;
+  --document-action-bg: #fcebea;
+  --document-action-hover: #f9d8d5;
+}
+
+.dark .tenders-document-action[data-document-tone="preview"] {
+  --document-action-ink: #99f6e4;
+  --document-action-bg: #193c39;
+  --document-action-hover: #24534c;
+}
+
+.dark .tenders-document-action[data-document-tone="edit"] {
+  --document-action-ink: #bae6fd;
+  --document-action-bg: #1b384f;
+  --document-action-hover: #254f68;
+}
+
+.dark .tenders-document-action[data-document-tone="delete"] {
+  --document-action-ink: #fecaca;
+  --document-action-bg: #492d36;
+  --document-action-hover: #63383f;
+}
+
 .tenders-app .tenders-menu-item {
   min-block-size: var(--action-compact);
   border-radius: calc(var(--action-radius) - 3px);

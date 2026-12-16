@@ -264,7 +264,7 @@ export function validateDocumentForm(
   }
   const description = values.description.trim();
   if (type.descriptionRequired && description === '') {
-    errors.description = 'Descreva o documento';
+    errors.description = 'Informe o nome do documento';
   } else if (description.length > MAX_DOCUMENT_DESCRIPTION_LENGTH) {
     errors.description = `Até ${MAX_DOCUMENT_DESCRIPTION_LENGTH} caracteres`;
   }

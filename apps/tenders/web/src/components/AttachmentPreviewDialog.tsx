@@ -27,7 +27,7 @@ export function FilePreviewButton({ filename, onClick, disabled, compact }: {
   compact?: boolean;
 }) {
   if (compact) return <DocumentIconButton label="Pré-visualizar" ariaLabel={`Pré-visualizar ${filename}`} tone="preview"
-    icon={<Eye size={17} aria-hidden="true" />} disabled={disabled} onClick={onClick} />;
+    icon={Eye} disabled={disabled} onClick={onClick} />;
   return <Button type="button" variant="secondary" size="sm" disabled={disabled}
     aria-label={`Pré-visualizar ${filename}`} title="Pré-visualizar"
     icon={<Eye size={17} aria-hidden="true" />} onClick={onClick}>

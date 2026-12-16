@@ -177,12 +177,13 @@ function DocumentForm({
     event.preventDefault();
     event.stopPropagation();
     if (saving || readOnly || (!storageAvailable && (mode === 'create' || file))) return;
-    const found = validateDocumentForm(values, file, types, onSaveDraft ? 'draft' : mode);
+    const formValues = type?.descriptionRequired ? values : { ...values, description: '' };
+    const found = validateDocumentForm(formValues, file, types, onSaveDraft ? 'draft' : mode);
     setErrors(found);
     if (Object.keys(found).length > 0) return;
 
     if (onSaveDraft && file) {
-      onSaveDraft({ id: draft?.id ?? crypto.randomUUID(), values, file });
+      onSaveDraft({ id: draft?.id ?? crypto.randomUUID(), values: formValues, file });
       onClose();
       return;
     }
@@ -200,10 +201,12 @@ function DocumentForm({
       }
     }
     if (target.mode === 'edit') {
-      update.mutate({ id: target.document.id, changes: buildDocumentChanges(values, upload) }, { onSuccess: onClose });
+      const changes = buildDocumentChanges(formValues, upload);
+      if (!type?.descriptionRequired) delete changes.description;
+      update.mutate({ id: target.document.id, changes }, { onSuccess: onClose });
       return;
     }
-    if (upload) create.mutate(buildNewDocument(values, upload, types), { onSuccess: onClose });
+    if (upload) create.mutate(buildNewDocument(formValues, upload, types), { onSuccess: onClose });
   };
 
   const isProcurator = people.some(({ id, roles }) => String(id) === values.personId && roles.includes('PROCURADOR'));
@@ -269,21 +272,15 @@ function DocumentForm({
                 {accountingYears?.map((year) => <option key={year} value={year}>{year}</option>)}
               </Select>
             </Field>}
-            <Field
-              label="Descrição"
-              required={type.descriptionRequired}
-              error={errors.description}
-              hint={type.descriptionRequired ? 'Diga do que se trata.' : 'Opcional. Ajuda a distinguir documentos do mesmo tipo.'}
-            >
+            {type.descriptionRequired && <Field label="Nome do documento" required error={errors.description}>
               <Input
-                aria-label="Descrição"
+                aria-label="Nome do documento"
                 value={values.description}
                 data-dialog-autofocus={fixedType && !readOnly ? '' : undefined}
                 onChange={(event) => setField('description', event.target.value)}
                 maxLength={MAX_DOCUMENT_DESCRIPTION_LENGTH}
-                placeholder={type.descriptionRequired ? 'Ex.: Alvará de funcionamento' : 'Ex.: Filial Centro'}
               />
-            </Field>
+            </Field>}
 
             {type.id !== 'DECLARACAO' && <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
               <Field label="Emitido em" error={errors.issuedOn}>
@@ -371,10 +368,10 @@ function DocumentForm({
             />
             {!readOnly && <DocumentIconButton label={file || mode === 'edit' ? 'Trocar arquivo' : 'Escolher arquivo'} tone="edit"
               disabled={!storageAvailable || saving && !scanning}
-              onClick={() => fileInput.current?.click()} icon={<Paperclip size={17} aria-hidden="true" />} />}
+              onClick={() => fileInput.current?.click()} icon={Paperclip} />}
             {!readOnly && mode === 'edit' && !file && storageAvailable && (
               <DocumentIconButton label="Ler datas" tone="edit" disabled={saving}
-                icon={<ScanText size={15} aria-hidden="true" />} onClick={() => {
+                icon={ScanText} onClick={() => {
                   setCertificateDates(null);
                   setStoredRead((attempt) => attempt + 1);
                 }} />

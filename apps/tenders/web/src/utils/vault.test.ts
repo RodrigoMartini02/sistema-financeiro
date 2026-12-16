@@ -228,8 +228,8 @@ test('formulário de documento: tipo, pessoa, descrição, validade, ordem das d
 
   // Tipo genérico: descrição obrigatória e de até 120 caracteres.
   const generic = { ...EMPTY_DOCUMENT_FORM, type: 'OUTRO_EMPRESA' };
-  assert.deepEqual(validateDocumentForm(generic, PDF_FILE, TYPES, 'create'), { description: 'Descreva o documento' });
-  assert.deepEqual(validateDocumentForm({ ...generic, description: '   ' }, PDF_FILE, TYPES, 'create'), { description: 'Descreva o documento' });
+  assert.deepEqual(validateDocumentForm(generic, PDF_FILE, TYPES, 'create'), { description: 'Informe o nome do documento' });
+  assert.deepEqual(validateDocumentForm({ ...generic, description: '   ' }, PDF_FILE, TYPES, 'create'), { description: 'Informe o nome do documento' });
   assert.deepEqual(validateDocumentForm({ ...generic, description: 'x'.repeat(121) }, PDF_FILE, TYPES, 'create'), { description: 'Até 120 caracteres' });
 
   // Tipo de pessoa: a pessoa é obrigatória ao guardar.
