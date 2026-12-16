@@ -789,3 +789,21 @@ export const tenderProposalItems = tendersSchema.table(
     }).onDelete('cascade'),
   }),
 );
+
+export const studioVersions = tendersSchema.table('documento_editor', {
+  accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  id: uuid('id').notNull(),
+  revision: integer('revisao').notNull(),
+  kind: varchar('tipo', {length: 16}).notNull(),
+  title: varchar('titulo', {length: 150}).notNull(),
+  payload: jsonb('conteudo').$type<import('../services/documentInput').StudioPayload>().notNull(),
+  noticeId: bigint('edital_id', { mode: 'number' }).references(() => tenderNotices.id, {onDelete:'set null'}),
+  pdfId: uuid('arquivo_pdf'),
+  current: boolean('vigente').notNull().default(true),
+  updatedAt: timestampWithZone('atualizado_em').notNull().defaultNow(),
+}, t => [
+  primaryKey({ columns: [t.accountId,t.id,t.revision] }),
+  uniqueIndex('ux_documento_editor_vigente').on(t.accountId,t.id).where(sql`${t.current}`),
+  index('ix_documento_editor_lista').on(t.accountId,t.kind,t.updatedAt.desc(),t.id).where(sql`${t.current}`),
+  index('ix_documento_editor_edital').on(t.noticeId).where(sql`${t.noticeId} is not null`),
+]);

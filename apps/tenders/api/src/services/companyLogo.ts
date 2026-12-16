@@ -3,7 +3,7 @@ import { RequestInputError } from '../utils/requestInput';
 import { photoLink, readPhotoUpload } from './userPhoto';
 
 const MAX_LOGO_BYTES = 5 * 1024 * 1024;
-const companyLogoKey = (accountId: number) => `empresas/${accountId}/logo`;
+export const companyLogoKey = (accountId: number) => `empresas/${accountId}/logo`;
 
 export async function readCompanyLogo(storage: ObjectStorage | null, accountId: number) {
   if (!storage?.signedGetUrl) return { available: false, url: null };

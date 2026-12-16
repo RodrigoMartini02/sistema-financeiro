@@ -19,6 +19,7 @@ const CnpjScreen = lazy(() => import('./screens/CnpjScreen').then(({ CnpjScreen 
 const CompetitorsScreen = lazy(() => import('./screens/CompetitorsScreen').then(({ CompetitorsScreen }) => ({ default: CompetitorsScreen })));
 const CompetitorScreen = lazy(() => import('./screens/CompetitorScreen').then(({ CompetitorScreen }) => ({ default: CompetitorScreen })));
 const ContractScreen = lazy(() => import('./screens/ContractScreen').then(({ ContractScreen }) => ({ default: ContractScreen })));
+const DocumentsScreen = lazy(() => import('./screens/DocumentsScreen'));
 const DocumentationScreen = lazy(() => import('./screens/DocumentationScreen').then(({ DocumentationScreen }) => ({ default: DocumentationScreen })));
 const ExpiredScreen = lazy(() => import('./screens/GateScreens').then(({ ExpiredScreen }) => ({ default: ExpiredScreen })));
 const NoAccessScreen = lazy(() => import('./screens/GateScreens').then(({ NoAccessScreen }) => ({ default: NoAccessScreen })));
@@ -89,6 +90,7 @@ export function TendersApp() {
             <Route path="buscas" element={<SavedSearchesScreen />} />
             <Route path="favoritos" element={<LegacyFavorites />} />
             <Route path="acompanhamento" element={<TrackingScreen />} />
+            <Route path="documentos" element={<DocumentsScreen />} />
             <Route path="documentacao" element={<DocumentationScreen />} />
             <Route path="pessoas" element={<Navigate to={peopleSettingsTarget(activeAccess.permissions)} replace />} />
             <Route path="sancoes" element={<Navigate to="/documentacao?aba=habilitacao" replace />} />

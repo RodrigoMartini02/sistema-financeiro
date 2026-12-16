@@ -15,6 +15,7 @@ export type TendersRouteKey =
   | 'favoritos'
   | 'acompanhamento'
   | 'documentacao'
+  | 'documentos'
   | 'configuracoes'
   | 'contas';
 
@@ -41,6 +42,7 @@ export const TENDERS_ROUTES: readonly TendersRoute[] = [
   { key: 'favoritos', path: '/favoritos', title: 'Favoritos', inMenu: false, platformAdminOnly: false },
   { key: 'acompanhamento', path: '/acompanhamento', title: TRACKING_PAGE_TITLE, inMenu: true, platformAdminOnly: false },
   { key: 'documentacao', path: '/documentacao', title: 'Documentação', inMenu: true, platformAdminOnly: false },
+  { key: 'documentos', path: '/documentos', title: 'Documentos', inMenu: true, platformAdminOnly: false },
   // Configurações não é uma página: abre em modal (botão no menu lateral). A rota fica só para o retorno da cobrança do
   // Mercado Pago, que redireciona para o modal (utils/settings.ts).
   { key: 'configuracoes', path: '/configuracoes', title: 'Configurações', inMenu: false, platformAdminOnly: false },

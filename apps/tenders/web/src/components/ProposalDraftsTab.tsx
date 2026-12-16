@@ -375,6 +375,8 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, canCon
               <Link to={'/acompanhamento?edital=' + noticeId} className="text-brand-700 hover:underline dark:text-brand-300">
                 Edital {notice.data?.purchaseNumber || notice.data?.processNumber || noticeId}
               </Link>
+              {revision > 0 && !dirty && <Link className="ml-3 text-sm font-medium text-teal-700 hover:underline dark:text-teal-300"
+                to={'/documentos?aba=modelos&edital=' + noticeId + '&proposta=' + draftId}>Criar documento</Link>}
               {notice.data?.agencyName && <p className="text-xs text-slate-600 dark:text-slate-400">{notice.data.agencyName}</p>}
               {currentDeadline && <p className="text-xs text-slate-500">Encerramento {formatIsoDateTime(currentDeadline)}</p>}
             </div>

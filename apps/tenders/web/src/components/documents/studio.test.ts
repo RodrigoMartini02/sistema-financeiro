@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { amountWords, money } from './money';
+import { definition } from './pdfDefinition';
+import { modelBody, models, token } from './models';
+import { companyPaper, emptySettings, newWriting, noPaper } from './studio';
+import { fill, inspect, resolveFields } from './variables';
+import type { CompanyProfile, VaultPerson } from '../../types';
+import type { ProposalDraft } from '../../services/proposalDraftService';
+
+const company = { legalName: 'Exemplo', document: '12345678000100', city: 'Brasília' } as CompanyProfile;
+const people = [
+  { id: 1, name: 'Pessoa 1', roles: ['SOCIO_ADMINISTRADOR'] },
+  { id: 2, name: 'Pessoa 2', roles: ['SOCIO'] },
+] as VaultPerson[];
+
+test('todos os marcadores dos oito modelos têm uma variável cadastrada', () => {
+  const ctx = resolveFields(emptySettings, company, people);
+  assert.equal(models.length, 8);
+  for (const index of models.keys()) {
+    const result = inspect(modelBody(index), companyPaper(false), ctx);
+    assert.deepEqual(result.invalid, []);
+    assert.ok(result.used.every((k) => ctx.fields.some((f) => f.key === k)));
+    assert.ok(result.missing.includes('signer.name'));
+  }
+});
+test('sócio, representante e CPF não são adivinhados, mesmo com nome preenchido', () => {
+  const doc = newWriting('document', 'company');
+  doc.partnerId = 2;
+  doc.representativeId = 1;
+  const ctx = resolveFields(emptySettings, company, people, doc);
+  assert.equal(ctx.values['partner.name'], 'Pessoa 2');
+  assert.equal(ctx.values['signer.name'], 'Pessoa 1');
+  assert.equal(ctx.grids['partner.list'].length, 3);
+  assert.equal(ctx.values['partner.cpf'], '');
+  assert.equal(fill('{{company.name}} / {{company.cnpj}}', ctx), 'Exemplo / 12.345.678/0001-00');
+  assert.deepEqual(inspect(token('partner.cpf'), noPaper, ctx).missing, ['partner.cpf']);
+});
+test('valores da proposta respeitam os centavos do servidor, descontos e preços incompletos', () => {
+  const item = { total: '1234.50', quantity: '3', unitPrice: '411.50', description: 'Item', discount: '0', unit: 'UN' };
+  const draft = { representativeId: 1, items: [item, { ...item, total: '0.05' }] } as ProposalDraft;
+  const ctx = resolveFields(emptySettings, company, people, undefined, undefined, draft);
+  assert.equal(ctx.values['proposal.total'], 'R$ 1.234,55');
+  assert.equal(ctx.values['proposal.words'], 'mil duzentos e trinta e quatro reais e cinquenta e cinco centavos');
+  assert.equal(ctx.values['signer.name'], 'Pessoa 1');
+  assert.equal(ctx.grids['proposal.items'].length, 3);
+  draft.items[0].total = null;
+  const pending = resolveFields(emptySettings, company, people, undefined, undefined, draft);
+  assert.equal(pending.values['proposal.total'], '');
+  assert.ok(inspect(modelBody(1), noPaper, pending).missing.includes('proposal.items'));
+});
+test('extenso usa singular, plural, milhão e centavos sem arredondar', () => {
+  assert.equal(amountWords(0n), 'zero reais');
+  assert.equal(amountWords(1n), 'um centavo');
+  assert.equal(amountWords(101n), 'um real e um centavo');
+  assert.equal(amountWords(100000000n), 'um milhão de reais');
+  assert.equal(amountWords(200010000n), 'dois milhões e cem reais');
+  assert.equal(money(9007199254740993n), 'R$ 90.071.992.547.409,93');
+});
+test('bloqueia campos desconhecidos e marcadores crus, permite variáveis opcionais', () => {
+  const ctx = resolveFields(
+    { ...emptySettings, fields: [{ key: 'custom.demo', label: 'Extra', required: false, value: '' }] },
+    company,
+    people,
+  );
+  assert.equal(inspect({ type: 'text', text: '{{chave}}' }, noPaper, ctx).invalid.length, 1);
+  assert.deepEqual(inspect(token('custom.demo'), noPaper, ctx).missing, []);
+  assert.deepEqual(inspect(token('custom.removed'), noPaper, ctx).missing, ['custom.removed']);
+});
+
+test('a data e o bloco de assinatura ficam juntos no PDF', () => {
+  const writing = newWriting('document', 'company', modelBody(0));
+  writing.representativeId = 1;
+  const context = resolveFields(emptySettings, company, people, writing);
+  const doc = definition({ writing, paper: companyPaper(false), context, images: {} });
+  assert.ok(Array.isArray(doc.content));
+  assert.equal((doc.content[doc.content.length - 1] as { unbreakable: boolean }).unbreakable, true);
+  assert.doesNotMatch(JSON.stringify(doc.content), /documentToken|\{\{[^{}]+\}\}/);
+});

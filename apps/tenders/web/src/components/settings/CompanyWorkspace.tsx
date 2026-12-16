@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { CheckCircle2, ChevronDown, CircleDashed } from 'lucide-react';
 import { Dialog } from '@ui/components/dialog';
@@ -11,7 +12,7 @@ import type { SettingsItem } from '../../utils/settings';
 import { LoadError, LoadingBlock } from '../LoadStates';
 import { TabPanel, Tabs } from '../Tabs';
 import { CompanyDocuments, CompanyProfileSection } from './CompanyProfileSection';
-import { CompanyDrafts, OpportunitySuggestions } from './CompanyTools';
+import { OpportunitySuggestions } from './CompanyTools';
 import { DependentsSection } from './DependentsSection';
 import { useCompanyRegistry } from './PartnerSuggestions';
 import { UserAvatar } from './UserAvatar';
@@ -72,7 +73,7 @@ export function CompanyWorkspace({ active, items, accountId, canManageCompany, c
   if (canRead) tabs.push({ id: 'perfil', label: 'Cadastro' });
   if (canSeePeople) tabs.push({ id: 'usuarios', label: 'Dependentes' });
   if (canRead) tabs.push({ id: 'docs', label: 'Documentos' });
-  if (canRead && canManageCompany) tabs.push({ id: 'opportunities', label: 'Oportunidades' }, { id: 'drafts', label: 'Minutas' });
+  if (canRead && canManageCompany) tabs.push({ id: 'opportunities', label: 'Oportunidades' }, { id: 'drafts', label: 'Minutas e timbrados' });
   function select(id: Page) {
     setPage(id === 'usuarios' ? 'perfil' : id);
     if (id === 'usuarios' || active === 'usuarios') onChange(id === 'usuarios' ? 'usuarios' : 'perfil');
@@ -110,7 +111,13 @@ export function CompanyWorkspace({ active, items, accountId, canManageCompany, c
           {company && id === 'perfil' && <CompanyProfileSection company={company} canManageCompany={canManageCompany} canManageTeam={canManageTeam} />}
           {company && id === 'docs' && <CompanyDocuments company={company} canManageCompany={canManageCompany} />}
           {company && id === 'opportunities' && visible && <OpportunitySuggestions company={company} />}
-          {company && id === 'drafts' && <CompanyDrafts company={company} />}
+          {company && id === 'drafts' && <div className="grid gap-4 p-5 text-sm">
+            <p>Use o cadastro de {name} para criar documentos com timbre e dados da licitação.</p>
+            <div className="flex flex-wrap gap-3">
+              <Link className="rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white" to="/documentos?aba=modelos">Criar documento</Link>
+              <Link className="rounded-lg border px-4 py-2 font-semibold" to="/documentos?aba=timbrados">Editar timbrados</Link>
+            </div>
+          </div>}
         </TabPanel>
       </div>;
     })}
