@@ -7,7 +7,7 @@ import { CONTRACT_VIGENCIES, CONTRACT_VIGENCY_LABELS, contractVigencyDates, cont
 import { MAX_SUPPLIERS } from '../utils/contractSearchForm';
 import { formatCnpj } from '../utils/labels';
 import { MAX_AGENCIES } from '../utils/savedSearchForm';
-import { CheckList } from './ChoicePickers';
+import { CollapsibleCheckList } from './ChoicePickers';
 import { FilterLocation, FilterPanel, FilterPeriod, FilterSection } from './FilterPanel';
 import { LoadError, LoadingBlock } from './LoadStates';
 import { MoneyField } from './MoneyField';
@@ -37,16 +37,24 @@ export function ContractFiltersPanel({ state, onChange, domains, lookups, todayI
   const lists = domains.data;
 
   return (
-    <FilterPanel advanced={<>
-      {lists && <FilterSection title="Tipo de contrato">
-        <CheckList label="Tipo de contrato" options={lists.contractTypes.map(({ id, name }) => ({ value: id, label: name }))}
-          selected={state.contractTypes} onChange={(contractTypes) => update({ contractTypes })} />
-      </FilterSection>}
-      <ToggleRow label="Monitorados" checked={state.favoritesOnly} onChange={() => update({ favoritesOnly: !state.favoritesOnly })} />
-    </>}>
+    <FilterPanel>
       {locked && <p className="text-xs text-slate-600 dark:text-slate-300">
         Termos, localidade, categoria, valor, órgão e fornecedor seguem os critérios da busca salva.
       </p>}
+
+      <FilterSection title="CNPJ do órgão" requiredHint={officialRequirements.includes('agency')
+        ? 'Para consultar a fonte oficial, informe o CNPJ de um órgão.' : undefined}>
+        <TagInput label="CNPJ do órgão" inputMode="numeric" values={state.agencyCnpjs} onChange={(agencyCnpjs) => update({ agencyCnpjs })}
+          parse={parseCnpj} format={formatCnpj} linkFor={cnpjLinkPath} linkLabel={CNPJ_PAGE_LINK_LABEL}
+          placeholder="00.000.000/0000-00 e Enter" maxItems={MAX_AGENCIES} maxItemsMessage={`Até ${MAX_AGENCIES} órgãos.`} disabled={locked} />
+      </FilterSection>
+
+      <FilterSection title="CNPJ do fornecedor">
+        <TagInput label="CNPJ do fornecedor" inputMode="numeric" values={state.supplierCnpjs} onChange={(supplierCnpjs) => update({ supplierCnpjs })}
+          parse={parseCnpj} format={formatCnpj} linkFor={cnpjLinkPath} linkLabel={CNPJ_PAGE_LINK_LABEL}
+          placeholder="00.000.000/0000-00 e Enter" maxItems={MAX_SUPPLIERS} maxItemsMessage={`Até ${MAX_SUPPLIERS} fornecedores.`}
+          disabled={locked || supplierLocked} />
+      </FilterSection>
 
       {lists ? (
         <FilterLocation lists={lists} lookups={lookups} value={state} onChange={update} locked={locked} required={false} />
@@ -68,11 +76,13 @@ export function ContractFiltersPanel({ state, onChange, domains, lookups, todayI
         }}
         required={officialRequirements.includes('publication')} />
 
-      <FilterSection title="Órgão (CNPJ)" requiredHint={officialRequirements.includes('agency')
-        ? 'Para consultar a fonte oficial, informe o CNPJ de um órgão.' : undefined}>
-        <TagInput label="CNPJ do órgão" inputMode="numeric" values={state.agencyCnpjs} onChange={(agencyCnpjs) => update({ agencyCnpjs })}
-          parse={parseCnpj} format={formatCnpj} linkFor={cnpjLinkPath} linkLabel={CNPJ_PAGE_LINK_LABEL}
-          placeholder="00.000.000/0000-00 e Enter" maxItems={MAX_AGENCIES} maxItemsMessage={`Até ${MAX_AGENCIES} órgãos.`} disabled={locked} />
+      <FilterSection title="Valor global" error={valueError}>
+        <div className="grid grid-cols-2 gap-2">
+          <MoneyField label="Valor mínimo" value={minDraft} onChange={setMinDraft} onBlur={commitValues} invalid={Boolean(valueError)} disabled={locked} />
+          <MoneyField label="Valor máximo" value={maxDraft} onChange={setMaxDraft} onBlur={commitValues} invalid={Boolean(valueError)} disabled={locked} />
+        </div>
+        {hasValueRange && <ToggleRow label="Incluir contratos sem valor" checked={state.includeWithoutValue} disabled={locked}
+          onChange={() => update({ includeWithoutValue: !state.includeWithoutValue })} />}
       </FilterSection>
 
       <FilterSection title="Vigência">
@@ -84,26 +94,8 @@ export function ContractFiltersPanel({ state, onChange, domains, lookups, todayI
         </Select>
       </FilterSection>
 
-      {lists && <FilterSection title="Categoria">
-        <CheckList label="Categoria" options={lists.contractCategories.map(({ id, name }) => ({ value: id, label: name }))}
-          selected={state.categories} onChange={(categories) => update({ categories })} disabled={locked} />
-      </FilterSection>}
-
-      <FilterSection title="Fornecedor (CNPJ)">
-        <TagInput label="CNPJ do fornecedor" inputMode="numeric" values={state.supplierCnpjs} onChange={(supplierCnpjs) => update({ supplierCnpjs })}
-          parse={parseCnpj} format={formatCnpj} linkFor={cnpjLinkPath} linkLabel={CNPJ_PAGE_LINK_LABEL}
-          placeholder="00.000.000/0000-00 e Enter" maxItems={MAX_SUPPLIERS} maxItemsMessage={`Até ${MAX_SUPPLIERS} fornecedores.`}
-          disabled={locked || supplierLocked} />
-      </FilterSection>
-
-      <FilterSection title="Valor global" error={valueError}>
-        <div className="grid grid-cols-2 gap-2">
-          <MoneyField label="Valor mínimo" value={minDraft} onChange={setMinDraft} onBlur={commitValues} invalid={Boolean(valueError)} disabled={locked} />
-          <MoneyField label="Valor máximo" value={maxDraft} onChange={setMaxDraft} onBlur={commitValues} invalid={Boolean(valueError)} disabled={locked} />
-        </div>
-        {hasValueRange && <ToggleRow label="Incluir contratos sem valor" checked={state.includeWithoutValue} disabled={locked}
-          onChange={() => update({ includeWithoutValue: !state.includeWithoutValue })} />}
-      </FilterSection>
+      {lists && <CollapsibleCheckList label="Categoria" options={lists.contractCategories.map(({ id, name }) => ({ value: id, label: name }))}
+        selected={state.categories} onChange={(categories) => update({ categories })} disabled={locked} />}
     </FilterPanel>
   );
 }

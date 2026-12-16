@@ -1,8 +1,9 @@
 import { Button } from '@ui/components/button';
+import { ChevronDown } from 'lucide-react';
 
 // Escolhas múltiplas dos filtros e do formulário: UFs em grade de botões e
-// listas de opções com caixa de seleção (modalidade, acompanhamento). As duas
-// têm "Todos" e "Limpar" no topo: marcar tudo e tirar só o que não quer.
+// listas de opções com caixa de seleção (modalidade, acompanhamento). No modo
+// compacto da lateral, a grade mostra somente os botões das UFs.
 
 interface BulkActionsProps {
   /** Nome do grupo, para o leitor de tela ("UF", "Modalidade"...). */
@@ -33,22 +34,23 @@ interface StatePickerProps {
   selected: string[];
   onChange: (states: string[]) => void;
   disabled?: boolean;
+  compact?: boolean;
 }
 
-export function StatePicker({ label, states, selected, onChange, disabled = false }: StatePickerProps) {
+export function StatePicker({ label, states, selected, onChange, disabled = false, compact = false }: StatePickerProps) {
   const toggle = (state: string) =>
     onChange(selected.includes(state) ? selected.filter((item) => item !== state) : [...selected, state]);
   return (
     <div>
-      <BulkActions
+      {!compact && <BulkActions
         label={label}
         allSelected={states.every((state) => selected.includes(state))}
         noneSelected={selected.length === 0}
         disabled={disabled}
         onSelectAll={() => onChange([...states])}
         onClear={() => onChange([])}
-      />
-      <div role="group" aria-label={label} className="grid grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-1">
+      />}
+      <div role="group" aria-label={label} className={`grid gap-1 ${compact ? 'grid-cols-4' : 'grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))]'}`}>
         {states.map((state) => {
           const active = selected.includes(state);
           return (
@@ -113,5 +115,25 @@ export function CheckList<T extends string | number>({ label, options, selected,
         </label>
       ))}
     </fieldset>
+  );
+}
+
+export function CollapsibleCheckList<T extends string | number>(props: CheckListProps<T>) {
+  const { label, selected } = props;
+  return (
+    <details className="group rounded-lg border border-slate-200 dark:border-slate-700">
+      <summary className="flex min-h-[var(--control-h,36px)] cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-2.5 text-sm text-slate-700 outline-brand-600 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 dark:text-slate-200 dark:hover:bg-slate-700/50 [&::-webkit-details-marker]:hidden">
+        <span>
+          {label}
+          {selected.length > 0 && <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">
+            {selected.length} {selected.length === 1 ? 'selecionada' : 'selecionadas'}
+          </span>}
+        </span>
+        <ChevronDown aria-hidden="true" size={16} className="shrink-0 group-open:rotate-180" />
+      </summary>
+      <div className="border-t border-slate-200 p-2 dark:border-slate-700">
+        <CheckList {...props} />
+      </div>
+    </details>
   );
 }

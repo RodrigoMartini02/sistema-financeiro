@@ -17,7 +17,7 @@ export function ResponsiveSearchFilters({ open, onClose, children }: {
 
   if (wideScreen) {
     return (
-      <aside aria-label="Filtros" className="scrollbar-thin max-h-full w-72 shrink-0 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-3 xl:w-[304px] dark:border-slate-700 dark:bg-slate-800">
+      <aside aria-label="Filtros" className="scrollbar-thin max-h-full w-80 shrink-0 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-800">
         {children}
       </aside>
     );

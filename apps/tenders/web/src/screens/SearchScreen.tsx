@@ -273,7 +273,7 @@ export function SearchScreen() {
         </div>
       </div>
 
-      <div className="mt-3 flex min-h-0 flex-1 items-start gap-4">
+      <div className="mt-3 flex min-h-0 flex-1 items-start gap-3">
         <ResponsiveSearchFilters open={filtersOpen} onClose={closeFilters}>
           {filtersPanel}
         </ResponsiveSearchFilters>

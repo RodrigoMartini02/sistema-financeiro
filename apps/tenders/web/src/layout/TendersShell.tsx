@@ -39,7 +39,8 @@ export function TendersShell({ access }: { access?: TenderAccess }) {
   const title = route?.title ?? NOT_FOUND_TITLE;
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get('aba');
-  const scrollList = route?.key === 'buscar' || route?.key === 'contratos' || route?.key === 'acompanhamento' || route?.key === 'buscas'
+  const searchList = route?.key === 'buscar' || route?.key === 'contratos';
+  const scrollList = searchList || route?.key === 'acompanhamento' || route?.key === 'buscas'
     || route?.path === '/concorrentes'
     || (route?.key === 'concorrentes' && tab === 'contratos')
     || (route?.key === 'documentacao' && (tab === 'habilitacao' || tab === 'cofre' || tab === 'declaracoes'));
@@ -117,7 +118,7 @@ export function TendersShell({ access }: { access?: TenderAccess }) {
           </header>
         )}
         {/* Tokens de tela (claro e escuro) do `.config-scope`, os mesmos que o EmptyState usa. */}
-        <main className={`${CONFIG_SCOPE_CLASS} px-4 py-6 sm:px-6 lg:px-8${scrollList ? ' flex min-h-0 flex-1 flex-col overflow-hidden' : ''}`}>
+        <main className={`${CONFIG_SCOPE_CLASS} px-4 py-6 sm:px-6 ${searchList ? 'lg:px-3' : 'lg:px-8'}${scrollList ? ' flex min-h-0 flex-1 flex-col overflow-hidden' : ''}`}>
           <ScreenBoundary key={location.pathname}>
             <Suspense fallback={<LoadingBlock label={`Carregando ${title}…`} />}>
               <Outlet context={sphere} />

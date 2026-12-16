@@ -3,19 +3,12 @@ import { Select } from '@ui/components/form';
 import type { DomainLookups } from '../hooks/useDomainLists';
 import type { DomainLists } from '../types';
 import { MAX_MUNICIPALITIES } from '../utils/savedSearchForm';
+import { StatePicker } from './ChoicePickers';
 import { FilterDateField } from './FilterDateField';
 import { MunicipalityPicker } from './MunicipalityPicker';
 
-export function FilterPanel({ children, advanced }: { children: ReactNode; advanced: ReactNode }) {
-  return (
-    <div className="grid min-w-0 gap-3">
-      {children}
-      <details className="rounded-lg border border-slate-200 px-3 py-2.5 dark:border-slate-700">
-        <summary className="cursor-pointer text-sm font-medium text-slate-700 dark:text-slate-200">Mais filtros</summary>
-        <div className="mt-3 grid gap-3">{advanced}</div>
-      </details>
-    </div>
-  );
+export function FilterPanel({ children }: { children: ReactNode }) {
+  return <div className="grid min-w-0 gap-3">{children}</div>;
 }
 
 export function FilterSection({ title, children, error, requiredHint }: {
@@ -53,10 +46,11 @@ export function FilterLocation({ lists, lookups, value, onChange, locked, requir
   return (
     <FilterSection title="Localidade"
       requiredHint={required ? 'Para consultar a fonte oficial, selecione uma UF ou um município, ou informe o CNPJ do órgão.' : undefined}>
-      <MunicipalityPicker label="UF ou município" municipalities={lists.municipalities}
+      <StatePicker label="UF" states={lists.states} selected={value.states} onChange={(states) => onChange({ states })}
+        disabled={locked} compact />
+      <MunicipalityPicker label="Município" municipalities={lists.municipalities} restrictToStates={value.states}
         selected={value.municipalityCodes} onChange={(municipalityCodes) => onChange({ municipalityCodes })}
-        nameOf={lookups.municipalityName} maxItems={MAX_MUNICIPALITIES} disabled={locked}
-        states={{ options: lists.states, selected: value.states, onChange: (states) => onChange({ states }) }} />
+        nameOf={lookups.municipalityName} maxItems={MAX_MUNICIPALITIES} disabled={locked} />
     </FilterSection>
   );
 }

@@ -27,7 +27,10 @@ test('Editais e Contratos exibem as etiquetas explícitas e abrem sem aplicar pa
   });
   client.setQueryData(tendersQueryKeys.domains, {
     states: ['SC'], municipalities: [{ code: '4206009', name: 'Governador Celso Ramos', state: 'SC' }],
-    modalities: [], situations: [], contractCategories: [], contractTypes: [], spheres: [],
+    modalities: [{ id: 6, name: 'Pregão eletrônico' }],
+    situations: [{ id: 1, name: 'Divulgado' }],
+    contractCategories: [{ id: 1, name: 'Serviços' }],
+    contractTypes: [{ id: 1, name: 'Acordo' }], spheres: [],
   });
 
   const { createElement } = React;
@@ -45,8 +48,21 @@ test('Editais e Contratos exibem as etiquetas explícitas e abrem sem aplicar pa
     const filters = initial.indexOf('>Filtros</button>');
     assert.ok(search >= 0 && resultsArea > search, path);
     assert.ok(filters >= 0 && resultsArea > filters, path);
-    assert.ok(initial.indexOf('Buscar UF ou município') > filters && initial.indexOf('Buscar UF ou município') < resultsArea, path);
-    assert.ok(initial.indexOf('Publicação: de') < initial.indexOf('Mais filtros'), path);
+    const panel = initial.slice(filters, resultsArea);
+    const locationFields = ['>Localidade</h3>', 'aria-label="UF"', 'aria-pressed="false"', 'aria-label="Município"'];
+    const order = path === '/buscar'
+      ? [...locationFields, '>CNPJ do órgão</h3>', 'aria-label="Ano da compra"', 'aria-label="Publicação: de"',
+        'aria-label="Encerramento: de"', '>Valor estimado</h3>', '>Modalidade</span>', '>Situação</span>']
+      : ['>CNPJ do órgão</h3>', '>CNPJ do fornecedor</h3>', ...locationFields, 'aria-label="Ano do contrato"',
+        'aria-label="Publicação: de"', 'aria-label="Vencimento: de"', '>Valor global</h3>', 'aria-label="Vigência"', '>Categoria</span>'];
+    let previousFilter = -1;
+    for (const field of order) {
+      const position = panel.indexOf(field, previousFilter + 1);
+      assert.ok(position > previousFilter, `${path} deve exibir ${field} na ordem dos filtros`);
+      previousFilter = position;
+    }
+    assert.equal([...panel.matchAll(/<details\b/g)].length, path === '/buscar' ? 2 : 1, path);
+    assert.doesNotMatch(panel, /<details[^>]*\sopen=|Mais filtros|Em Meus editais|Tipo de contrato|Monitorados/);
     assert.ok(initial.indexOf('aria-label="Paginação"') > resultsArea, path);
     assert.match(initial, /Palavras salvas/);
     assert.doesNotMatch(initial, /aria-label="Remover |meu ramo/i);

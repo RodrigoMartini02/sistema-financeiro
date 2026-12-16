@@ -1,12 +1,12 @@
 import { ToggleRow } from '@ui/components/form';
 import { useValueRangeFilter } from '../hooks/useValueRangeFilter';
 import type { DomainLookups } from '../hooks/useDomainLists';
-import { TRACKING_STATUSES, type DomainLists, type OfficialSearchRequirement } from '../types';
+import type { DomainLists, OfficialSearchRequirement } from '../types';
 import { CNPJ_PAGE_LINK_LABEL, cnpjLinkPath } from '../utils/cnpj';
 import { formatCnpj } from '../utils/labels';
 import { MAX_AGENCIES } from '../utils/savedSearchForm';
 import { purchaseYearOptions, withFilters, type SearchState } from '../utils/searchFilters';
-import { CheckList } from './ChoicePickers';
+import { CollapsibleCheckList } from './ChoicePickers';
 import { FilterLocation, FilterPanel, FilterPeriod, FilterSection } from './FilterPanel';
 import { LoadError, LoadingBlock } from './LoadStates';
 import { MoneyField } from './MoneyField';
@@ -34,10 +34,7 @@ export function SearchFiltersPanel({ state, onChange, domains, lookups, todayIso
   const lists = domains.data;
 
   return (
-    <FilterPanel advanced={
-      <ToggleRow label="Em Meus editais" checked={state.trackingStatuses.length > 0 || state.favoritesOnly}
-        onChange={() => update({ trackingStatuses: state.trackingStatuses.length || state.favoritesOnly ? [] : [...TRACKING_STATUSES], favoritesOnly: false })} />
-    }>
+    <FilterPanel>
       {locked && <p className="text-xs text-slate-600 dark:text-slate-300">
         Termos, localidade, modalidade, valor e órgão seguem os critérios da busca salva.
       </p>}
@@ -48,6 +45,12 @@ export function SearchFiltersPanel({ state, onChange, domains, lookups, todayIso
       ) : domains.errorMessage ? (
         <LoadError title="Listas indisponíveis" message={domains.errorMessage} onRetry={domains.retry} retrying={domains.retrying} />
       ) : <LoadingBlock label="Carregando listas…" />}
+
+      <FilterSection title="CNPJ do órgão">
+        <TagInput label="CNPJ do órgão" inputMode="numeric" values={state.agencyCnpjs} onChange={(agencyCnpjs) => update({ agencyCnpjs })}
+          parse={parseCnpj} format={formatCnpj} linkFor={cnpjLinkPath} linkLabel={CNPJ_PAGE_LINK_LABEL}
+          placeholder="00.000.000/0000-00 e Enter" maxItems={MAX_AGENCIES} maxItemsMessage={`Até ${MAX_AGENCIES} órgãos.`} disabled={locked} />
+      </FilterSection>
 
       <FilterPeriod yearLabel="Ano da compra" year={state.purchaseYear}
         years={purchaseYearOptions(todayIso, state.purchaseYear, !state.openOnly)}
@@ -62,22 +65,6 @@ export function SearchFiltersPanel({ state, onChange, domains, lookups, todayIso
         }}
         required={officialRequirements.includes('publication')} />
 
-      <FilterSection title="Órgão (CNPJ)">
-        <TagInput label="CNPJ do órgão" inputMode="numeric" values={state.agencyCnpjs} onChange={(agencyCnpjs) => update({ agencyCnpjs })}
-          parse={parseCnpj} format={formatCnpj} linkFor={cnpjLinkPath} linkLabel={CNPJ_PAGE_LINK_LABEL}
-          placeholder="00.000.000/0000-00 e Enter" maxItems={MAX_AGENCIES} maxItemsMessage={`Até ${MAX_AGENCIES} órgãos.`} disabled={locked} />
-      </FilterSection>
-
-      {lists && !state.openOnly && <FilterSection title="Situação">
-        <CheckList label="Situação" options={lists.situations.map(({ id, name }) => ({ value: id, label: name }))}
-          selected={state.situations} onChange={(situations) => update({ situations })} />
-      </FilterSection>}
-
-      {lists && <FilterSection title="Modalidade">
-        <CheckList label="Modalidade" options={lists.modalities.map(({ id, name }) => ({ value: id, label: name }))}
-          selected={state.modalities} onChange={(modalities) => update({ modalities })} disabled={locked} />
-      </FilterSection>}
-
       <FilterSection title="Valor estimado" error={valueError}>
         <div className="grid grid-cols-2 gap-2">
           <MoneyField label="Valor mínimo" value={minDraft} onChange={setMinDraft} onBlur={commitValues} invalid={Boolean(valueError)} disabled={locked} />
@@ -86,6 +73,12 @@ export function SearchFiltersPanel({ state, onChange, domains, lookups, todayIso
         {hasValueRange && <ToggleRow label="Incluir editais sem valor" checked={state.includeWithoutValue} disabled={locked}
           onChange={() => update({ includeWithoutValue: !state.includeWithoutValue })} />}
       </FilterSection>
+
+      {lists && <CollapsibleCheckList label="Modalidade" options={lists.modalities.map(({ id, name }) => ({ value: id, label: name }))}
+        selected={state.modalities} onChange={(modalities) => update({ modalities })} disabled={locked} />}
+
+      {lists && !state.openOnly && <CollapsibleCheckList label="Situação" options={lists.situations.map(({ id, name }) => ({ value: id, label: name }))}
+        selected={state.situations} onChange={(situations) => update({ situations })} />}
     </FilterPanel>
   );
 }
