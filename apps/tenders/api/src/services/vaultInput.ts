@@ -180,6 +180,7 @@ export interface DocumentFields {
 }
 
 export interface NewDocumentInput extends DocumentFields {
+  originNoticeId?: number | null;
   type: DocumentCatalogEntry;
   /** A pessoa do documento (tipos de pessoa); nulo nos tipos da empresa. */
   personId: number | null;
@@ -277,6 +278,7 @@ export function readNewDocumentInput(body: unknown): NewDocumentInput {
   const record = readRecord(body, 'Pedido inválido');
   const type = readDocumentTypeCode(record['type']);
   const input: NewDocumentInput = {
+    ...(record['originNoticeId']!==undefined?{originNoticeId:readOptionalPositiveId(record['originNoticeId'],'Edital inválido')}:{}),
     type,
     personId: readDocumentPersonId(record['personId'], type),
     description: readDocumentDescription(record['description']),

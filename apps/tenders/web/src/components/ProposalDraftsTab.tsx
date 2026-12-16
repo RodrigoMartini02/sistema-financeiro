@@ -84,13 +84,14 @@ function formatCents(cents: bigint): string {
   return 'R$ ' + AMOUNT_FORMAT.format(cents / 100n) + ',' + (cents % 100n).toString().padStart(2, '0');
 }
 
-export function ProposalDraftsTab({ accountId, active, requestedNoticeId, canConfigureAi, onSelectNotice, onContinue }: {
+export function ProposalDraftsTab({ accountId, active, requestedNoticeId, canConfigureAi, onSelectNotice, onContinue,contextual=false,requirementId,anonymous,officialModel,officialFile }: {
   accountId: number;
   active: boolean;
   requestedNoticeId: number | null;
   canConfigureAi: boolean;
   onSelectNotice: (id: number | null) => void;
   onContinue: () => void;
+  contextual?:boolean;requirementId?:string;anonymous?:boolean;officialModel?:string;officialFile?:string|null;
 }) {
   const idPrefix = useId();
   const confirm = useConfirm();
@@ -174,12 +175,13 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, canCon
   useEffect(() => {
     if (!requestedNoticeId || initialDraft.current || !draftList.data || draftList.isFetching) return;
     initialDraft.current = true;
-    const latest = draftList.data.find((draft) => draft.noticeId === requestedNoticeId);
+    const chosen=new URLSearchParams(window.location.search).get('proposta');
+    const latest = draftList.data.find(d=>d.noticeId===requestedNoticeId&&(d.id===chosen||d.adaptationId===chosen))??draftList.data.find((draft) => draft.noticeId === requestedNoticeId);
     if (!latest) {
       setReady(true);
       return;
     }
-    load.mutate(latest.id, { onSuccess: applyDraft, onSettled: () => setReady(true) });
+    load.mutate(chosen && latest.adaptationId===chosen?chosen:latest.id, { onSuccess: applyDraft, onSettled: () => setReady(true) });
   }, [requestedNoticeId, draftList.data, draftList.isFetching, load.mutate]);
 
   async function canLeave(): Promise<boolean> {
@@ -321,6 +323,9 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, canCon
       onSuccess(draft) {
         applyDraft(draft);
         void queryClient.invalidateQueries({ queryKey: key });
+        void queryClient.invalidateQueries({queryKey:['documentProposal',accountId]});
+        void queryClient.invalidateQueries({queryKey:['documentProposals',accountId]});
+        void queryClient.invalidateQueries({queryKey:['preparations',accountId]});
         setMessage('Proposta salva.');
         if (advance) onContinue();
       },
@@ -334,10 +339,11 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, canCon
   </Button>;
   return (
     <>
+    {contextual&&<Button variant="secondary" size="sm" className="self-start" disabled={busy} onClick={async()=>{if(await canLeave())onContinue()}}>Voltar ao checklist</Button>}
     <form onSubmit={saveDraft} className="grid min-w-0 gap-3">
       <section aria-label="Dados da proposta" className="grid min-w-0 gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:p-4 dark:border-slate-700 dark:bg-slate-800">
         <div className="grid min-w-0 items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)_minmax(0,1fr)]">
-          <Field label="Editais em Vou participar" htmlFor={idPrefix + '-notice'}>
+          {!contextual&&<Field label="Editais em Vou participar" htmlFor={idPrefix + '-notice'}>
             <Select id={idPrefix + '-notice'} className="min-w-0 text-ellipsis" value={requestedNoticeId ?? ''} disabled={busy && ready}
               onChange={(event) => {
                 const next = Number(event.target.value) || null;
@@ -350,7 +356,7 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, canCon
                 {[number || 'Edital ' + id, agency, deadline && formatIsoDateTime(deadline)].filter(Boolean).join(' · ')}
               </option>)}
             </Select>
-          </Field>
+          </Field>}
           <Field label="Nome da proposta" htmlFor={idPrefix + '-title'}>
             <Input id={idPrefix + '-title'} className="min-w-0" value={proposalTitle} maxLength={120} required disabled={busy}
               onChange={(event) => { setTitle(event.target.value); markChanged(); }} />
@@ -376,7 +382,7 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, canCon
                 Edital {notice.data?.purchaseNumber || notice.data?.processNumber || noticeId}
               </Link>
               {revision > 0 && !dirty && <Link className="ml-3 text-sm font-medium text-teal-700 hover:underline dark:text-teal-300"
-                to={'/documentos?aba=modelos&edital=' + noticeId + '&proposta=' + draftId}>Criar documento</Link>}
+                to={'/documentos?novo=1&tipo=PROPOSTA_COMERCIAL&preparacao=1&edital=' + noticeId + '&proposta=' + draftId+(requirementId?'&exigencia='+requirementId:'')+(anonymous?'&anonimo=1':'')+(officialModel?'&oficial='+encodeURIComponent(officialModel)+(officialFile?'&arquivo='+encodeURIComponent(officialFile):''):'')}>Emitir proposta</Link>}
               {notice.data?.agencyName && <p className="text-xs text-slate-600 dark:text-slate-400">{notice.data.agencyName}</p>}
               {currentDeadline && <p className="text-xs text-slate-500">Encerramento {formatIsoDateTime(currentDeadline)}</p>}
             </div>
@@ -505,7 +511,7 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, canCon
             <output className="text-sm tabular-nums" aria-label="Total da proposta">{formatCents(total)}</output>
           </div>
         </section>
-        {showDocuments && <ProposalDocumentsPanel disabled={busy} referenceDate={referenceDate}
+        {showDocuments && <ProposalDocumentsPanel noticeId={noticeId} disabled={busy} referenceDate={referenceDate}
           noticeDeadline={noticeDeadline} currentDeadline={currentDeadline} requirements={requirements} selected={selected}
           onReferenceDate={(value) => { setReferenceDate(value); setSavedDeadline(currentDeadline); markChanged(); }}
           onConfirmDeadline={() => { setReferenceDate(currentDeadline?.slice(0, 10) ?? referenceDate); setSavedDeadline(currentDeadline); markChanged(); }}
@@ -518,7 +524,7 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, canCon
       {message && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{message}</p>}
       <div className="sticky bottom-0 z-10 flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-slate-50 py-2.5 dark:border-slate-700 dark:bg-slate-900">
         <Button type="submit" variant="secondary" disabled={busy || cannotStart}>Salvar proposta</Button>
-        {noticeId === null && <Button type="submit" value="continue" disabled={busy}>{save.isPending ? 'Salvando…' : 'Salvar e continuar'}</Button>}
+        {(noticeId === null||contextual) && <Button type="submit" value="continue" disabled={busy}>{save.isPending ? 'Salvando…' : contextual?'Salvar e voltar ao checklist':'Salvar e continuar'}</Button>}
       </div>
     </form>
     {supplierRegistrationOpen && <SupplierRegistrationDialog onClose={() => setSupplierRegistrationOpen(false)} />}

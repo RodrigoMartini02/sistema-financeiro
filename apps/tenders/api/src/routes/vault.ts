@@ -255,7 +255,7 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
       const personId = Number(req.params['id']);
       const { removedDocuments } = await deletePerson({ db: deps.db, storage: deps.userFiles }, actorOf(req).accountId, personId).catch((error: unknown) => {
         if (isProposalDocumentReferenceError(error)) {
-          throw new RequestInputError('Um documento desta pessoa está em uma proposta. Remova a seleção da proposta antes de excluir.', 409);
+          throw new RequestInputError('Um arquivo desta pessoa está vinculado a uma proposta, preparação ou documento finalizado. O histórico precisa ser preservado.', 409);
         }
         throw error;
       });

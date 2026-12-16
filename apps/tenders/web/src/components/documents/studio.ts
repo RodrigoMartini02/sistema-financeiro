@@ -15,6 +15,9 @@ export type Summary = {
   title: string;
   kind: StudioPayload['kind'];
   final: boolean;
+  documentType?: string | null;
+  customType?: string | null;
+  documentId?: number | null;
   noticeId?: number | null;
   updatedAt?: string;
 };
@@ -24,15 +27,15 @@ export const settingsId = '00000000-0000-4000-8000-000000000001';
 export const emptySettings: StudioSettings = { kind: 'settings', fields: [], defaultId: 'company' };
 export const message = (e: unknown) => (e instanceof Error ? e.message : 'Não foi possível concluir a operação.');
 
-export async function listItems(signal: AbortSignal, history?: string) {
+export async function listItems(signal: AbortSignal, history?: string, kind?: Summary['kind']) {
   const items: Summary[] = [];
   for (let page = 0; ; page++) {
     const part = await tendersSummaryRequest<Summary[]>(
-      path + '?page=' + page + (history ? '&history=' + history : ''),
+      path + '?page=' + page + (kind ? '&kind=' + kind : '') + (history ? '&history=' + history : ''),
       signal,
     );
     items.push(...part);
-    if (part.length < 100) return items;
+    if (part.length < (kind ? 20 : 100)) return items;
   }
 }
 export function openItem(id: string, revision?: number) {
@@ -46,7 +49,14 @@ export function saveItem(item: Item, pdf?: string) {
   });
 }
 export function fresh(title: string, payload: StudioPayload): Item {
-  return { id: crypto.randomUUID(), title: title.slice(0, 150), revision: 0, kind: payload.kind, payload, final: false };
+  return {
+    id: crypto.randomUUID(),
+    title: title.slice(0, 150),
+    revision: 0,
+    kind: payload.kind,
+    payload,
+    final: false,
+  };
 }
 export function newWriting(kind: StudioWriting['kind'], letterheadId: string, body?: EditorNode): StudioWriting {
   return {

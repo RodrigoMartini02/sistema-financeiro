@@ -1,88 +1,69 @@
 import type { TendersPermissions } from './navigation';
-
-// Configurações do módulo como modal (itens 1A e 1C): quais seções cada pessoa vê, e como o modal abre e fecha pela URL.
-// O modal vale por um parâmetro da URL (`?config=usuarios`), como o painel do edital em Editais: o botão voltar do
-// navegador fecha o modal, e o endereço pode ser compartilhado. A rota antiga `/configuracoes` é a que o Mercado Pago
-// usa na volta da cobrança: ela redireciona para a página inicial com o modal aberto na Assinatura.
-
-export type SettingsItemId = 'perfil' | 'usuarios' | 'assinatura' | 'notificacoes' | 'integracoes-ia' | 'contas' | 'coleta';
-export type SettingsGroup = 'Empresa' | 'Conta' | 'Admin';
-
-export interface SettingsItem {
-  id: SettingsItemId;
-  label: string;
-  group: SettingsGroup;
+export const settingsPages = [
+  ['empresa', 'Empresa', 'viewCompany'],
+  ['dependentes', 'Dependentes', 'manageVaultPeople'],
+  ['documentos-empresa', 'Documentos da empresa', 'viewCompany'],
+  ['oportunidades', 'Oportunidades', 'manageCompany'],
+  ['modelos-documentos', 'Modelos de documentos', 'manageCompany'],
+  ['timbrados', 'Timbrados', 'manageCompany'],
+  ['integracoes-ia', 'Integrações de IA', 'manageProposalAi'],
+  ['assinatura', 'Assinatura', 'manageBilling'],
+  ['contas', 'Contas habilitadas', 'manageEnabledAccounts'],
+  ['coleta', 'Coleta', 'viewCollectionRuns'],
+] as const;
+export type SettingsPage = (typeof settingsPages)[number][0];
+export function visibleSettingsItems(permissions: TendersPermissions) {
+  const access = { ...permissions, viewCompany: permissions.viewCompany ?? permissions.manageCompany };
+  return settingsPages
+    .filter(([, , key]) => access[key])
+    .map(([id, label]) => ({ id, label, path: '/configuracoes/' + id }));
 }
-
-/** Cada seção e a permissão de `GET /access` que a libera (a API confere de novo em cada rota). */
-const SETTINGS_ITEMS: ReadonlyArray<SettingsItem & { permission?: keyof TendersPermissions }> = [
-  { id: 'perfil', label: 'Dados da empresa', group: 'Empresa', permission: 'viewCompany' },
-  { id: 'usuarios', label: 'Dependentes', group: 'Empresa', permission: 'manageVaultPeople' },
-  { id: 'assinatura', label: 'Assinatura', group: 'Conta', permission: 'manageBilling' },
-  { id: 'notificacoes', label: 'Notificações', group: 'Conta' },
-  { id: 'integracoes-ia', label: 'Integrações de IA', group: 'Conta', permission: 'manageProposalAi' },
-  { id: 'contas', label: 'Contas habilitadas', group: 'Admin', permission: 'manageEnabledAccounts' },
-  { id: 'coleta', label: 'Coleta', group: 'Admin', permission: 'viewCollectionRuns' },
-];
-
-/** Ordem dos grupos no menu lateral do modal. */
-const GROUP_ORDER: readonly SettingsGroup[] = ['Empresa', 'Conta', 'Admin'];
-
-/** Parâmetro da URL que abre o modal. */
-export const SETTINGS_PARAM = 'config';
-
-/** Rota antiga das Configurações, mantida por causa do retorno da cobrança do Mercado Pago. */
-export const SETTINGS_ROUTE_PATH = '/configuracoes';
-
-/** Seções que a pessoa pode ver, na ordem do menu. */
-export function visibleSettingsItems(permissions: TendersPermissions): SettingsItem[] {
-  const available = { ...permissions, viewCompany: permissions.viewCompany ?? permissions.manageCompany };
-  return SETTINGS_ITEMS.filter(({ permission }) => !permission || available[permission]).map(({ id, label, group }) => ({ id, label, group }));
-}
-
-/** As seções agrupadas para o menu lateral; grupo sem seção visível não aparece. */
-export function groupSettingsItems(items: readonly SettingsItem[]): Array<{ group: SettingsGroup; items: SettingsItem[] }> {
-  return GROUP_ORDER.map((group) => ({ group, items: items.filter((item) => item.group === group) })).filter(
-    (entry) => entry.items.length > 0,
-  );
-}
-
-function isSettingsItemId(value: string | null): value is SettingsItemId {
-  return SETTINGS_ITEMS.some((item) => item.id === value);
-}
-
-/** A seção pedida na URL: só vale um código conhecido; sem parâmetro ou com código desconhecido, o modal fica fechado. */
-export function readSettingsRequest(search: string): SettingsItemId | null {
-  const value = new URLSearchParams(search).get(SETTINGS_PARAM);
-  if (value === 'pessoas' || value === 'dependentes') return 'usuarios';
-  return isSettingsItemId(value) ? value : null;
-}
-
-/** A seção que abre: a pedida, se a pessoa a vê; senão a primeira que vê; sem nenhuma, o modal não abre (null). */
-export function resolveSettingsItem(requested: SettingsItemId | null, visible: readonly SettingsItem[]): SettingsItemId | null {
-  if (requested !== null && visible.some((item) => item.id === requested)) {
-    return requested;
-  }
-  return visible[0]?.id ?? null;
-}
-
-/** A query string com o parâmetro do modal posto (seção) ou tirado (null), mantendo os outros parâmetros da página. */
-export function withSettingsParam(search: string, item: SettingsItemId | null): string {
-  const params = new URLSearchParams(search);
-  if (item === null) {
-    params.delete(SETTINGS_PARAM);
-  } else {
-    params.set(SETTINGS_PARAM, item);
-  }
-  const text = params.toString();
-  return text === '' ? '' : `?${text}`;
-}
-
-/** Destino da rota antiga `/configuracoes`: a página inicial com o modal na Assinatura (ou na primeira seção visível). */
-export function settingsRouteTarget(permissions: TendersPermissions): { pathname: string; search: string } {
-  return { pathname: '/', search: withSettingsParam('', resolveSettingsItem('assinatura', visibleSettingsItems(permissions))) };
-}
-
-export function peopleSettingsTarget(permissions: TendersPermissions): string {
-  return permissions.manageVaultPeople ? `/${withSettingsParam('', 'usuarios')}` : '/documentacao?aba=habilitacao';
+export function legacyTarget(path: string, search: string, permissions: TendersPermissions) {
+  const p = new URLSearchParams(search);
+  const config = p.get('config'),
+    tab = p.get('aba'),
+    id = p.get('edital');
+  const pages = visibleSettingsItems(permissions);
+  const settings = (key: string) => pages.find((page) => page.id === key)?.path ?? pages[0]?.path ?? '/';
+  let to = path;
+  if (config !== null) {
+    p.delete('config');
+    if (config !== 'notificacoes')
+      to = settings(
+        ['usuarios', 'pessoas', 'dependentes'].includes(config)
+          ? 'dependentes'
+          : config === 'perfil'
+            ? 'empresa'
+            : config,
+      );
+  } else if (path === '/configuracoes') to = settings('assinatura');
+  else if (path === '/admin/contas') to = settings('contas');
+  else if (path === '/pessoas') to = settings('dependentes');
+  else if (path === '/documentacao' || path === '/sancoes') {
+    p.delete('aba');
+    if (tab === 'pessoas') to = settings('dependentes');
+    else if (tab === 'cofre') to = settings('documentos-empresa');
+    else if (id && /^[1-9]\d*$/.test(id)) {
+      to = '/editais/' + id + '/preparacao';
+      p.delete('edital');
+      if (tab) p.set('area', tab);
+    } else {
+      to =
+        tab === 'habilitacao' || tab === 'sancoes' || path === '/sancoes' || tab === 'declaracoes'
+          ? settings('documentos-empresa')
+          : '/acompanhamento';
+      if (path === '/sancoes' || tab === 'sancoes') p.set('area', 'sancoes');
+      if (tab === 'declaracoes') p.set('area', tab);
+      if (tab === 'proposta') p.set('propostas', '1');
+    }
+  } else if (path === '/documentos' && tab) {
+    p.delete('aba');
+    if (tab === 'modelos') {
+      if (id || p.has('proposta')) p.set('novo', '1');
+      else to = settings('modelos-documentos');
+    }
+    if (tab === 'timbrados') to = settings('timbrados');
+    if (tab === 'variaveis') p.set('variaveis', '1');
+  } else return null;
+  return { pathname: to, search: p.toString() };
 }

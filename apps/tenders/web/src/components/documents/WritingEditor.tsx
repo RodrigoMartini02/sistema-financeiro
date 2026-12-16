@@ -1,3 +1,6 @@
+import { DOCUMENT_TYPES } from '../../../../api/src/domains';
+import { FieldLibrary } from './FieldLibrary';
+import { Overlay } from './Session';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -26,7 +29,8 @@ type Props = {
 const panels = ['Dados', 'Variáveis', 'Página'] as const;
 export function WritingEditor({ writing: w, resources, title, change, notify, finish }: Props) {
   const { account, company, people, settings, items, logo } = resources;
-  const [panel, setPanel] = useState<(typeof panels)[number]>('Dados');
+  const [panel, setPanel] = useState<(typeof panels)[number]>(resources.showVariables ? 'Variáveis' : 'Dados');
+  const [manage, setManage] = useState(false);
   const [search, setSearch] = useState('');
   const [pdf, setPdf] = useState<Blob>();
   const [making, make] = useState(false);
@@ -37,7 +41,10 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
   const editor = useEditor({
     extensions,
     content: w.body,
-    editorProps: { attributes: { 'aria-label': 'Texto do documento', role: 'textbox' }, transformPastedHTML: cleanHtml },
+    editorProps: {
+      attributes: { 'aria-label': 'Texto do documento', role: 'textbox' },
+      transformPastedHTML: cleanHtml,
+    },
     onUpdate: ({ editor }) => change({ ...w, body: editorBody(editor.getJSON()) }),
     onCreate: () => setActions(document.getElementById('studio-preview-action')),
     shouldRerenderOnTransaction: false,
@@ -59,6 +66,7 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
   const proposal = useQuery({
     queryKey: ['documentProposal', account, w.proposalId],
     enabled: !!w.proposalId,
+    refetchOnMount: 'always',
     queryFn: ({ signal }) => fetchProposalDraft(w.proposalId!, signal),
   });
   const selected = useQuery({
@@ -92,6 +100,11 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
       .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase();
   async function preview() {
+    if (!w.documentType) {
+      setPanel('Dados');
+      return notify('Escolha o tipo documental.');
+    }
+    if (w.proposalId && proposal.data) patch({ proposalRevision: proposal.data.revision });
     if (check.invalid.length || check.missing.length) {
       setPanel('Dados');
       const missing = check.missing.map((k) => context.fields.find((f) => f.key === k)?.label ?? k).join(', ');
@@ -122,7 +135,13 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
   function selectNotice(id: number | null) {
     const matches = proposals.data?.filter((p) => p.noticeId === id) ?? [];
     const only = matches.length === 1 && id && !matches[0].adaptationId ? matches[0].id : null;
-    patch({ noticeId: id, proposalId: only, representativeId: null, values: clearReferences() });
+    patch({
+      noticeId: id,
+      proposalId: only,
+      proposalRevision: undefined,
+      representativeId: null,
+      values: clearReferences(),
+    });
   }
   function clearReferences() {
     return Object.fromEntries(
@@ -179,9 +198,45 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
             ))}
             {panel === 'Dados' && (
               <>
+                {w.anonymous && (
+                  <p role="alert">Este documento deve ser anônimo. Revise também o texto e o nome do arquivo.</p>
+                )}
+                {w.officialModel && (
+                  <p role="alert">Preserve a estrutura de {w.officialModel} e confira o original antes de emitir.</p>
+                )}
+                <label>
+                  Tipo de documento
+                  <select
+                    disabled={!!w.requirementId && !!w.documentType}
+                    value={w.documentType ?? ''}
+                    onChange={(e) => patch({ documentType: e.target.value || undefined })}
+                  >
+                    <option value="">Selecione o tipo</option>
+                    {DOCUMENT_TYPES.filter((t) => !t.legacy || t.id === w.documentType).map((t) => (
+                      <option value={t.id} key={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {w.documentType?.startsWith('OUTRO_') && (
+                  <label>
+                    Tipo personalizado
+                    <input
+                      maxLength={100}
+                      value={w.customType ?? ''}
+                      placeholder="Informe o tipo para conferência"
+                      onChange={(e) => patch({ customType: e.target.value || undefined })}
+                    />
+                  </label>
+                )}
                 <label>
                   Timbrado
-                  <select value={w.letterheadId} onChange={(e) => patch({ letterheadId: e.target.value })}>
+                  <select
+                    disabled={w.anonymous}
+                    value={w.letterheadId}
+                    onChange={(e) => patch({ letterheadId: e.target.value })}
+                  >
                     <option value="company">Padrão da empresa</option>
                     {custom.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -191,50 +246,59 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
                     <option value="none">Sem timbrado</option>
                   </select>
                 </label>
-                <label>
-                  Edital
-                  <select value={w.noticeId ?? ''} onChange={(e) => selectNotice(Number(e.target.value) || null)}>
-                    <option value="">Selecionar edital</option>
-                    {w.noticeId && !notices.data?.some((n) => n.id === w.noticeId) && (
-                      <option value={w.noticeId}>{notice.data?.purchaseNumber ?? w.noticeId}</option>
-                    )}
-                    {notices.data?.map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.number} · {n.agency}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Proposta
-                  <select
-                    value={w.proposalId ?? ''}
-                    onChange={(e) => {
-                      const id = e.target.value;
-                      const source = proposals.data?.find((p) => p.id === id || p.adaptationId === id);
-                      patch({
-                        proposalId: id || null,
-                        noticeId: source?.noticeId ?? w.noticeId,
-                        representativeId: null,
-                        values: clearReferences(),
-                      });
-                    }}
-                  >
-                    <option value="">Selecionar proposta</option>
-                    {proposals.data
-                      ?.filter((p) => !w.noticeId || p.noticeId === w.noticeId)
-                      .flatMap((p) => [
-                        <option key={p.id} value={p.id}>
-                          {p.title}
-                        </option>,
-                        p.adaptationId && (
-                          <option key={p.adaptationId} value={p.adaptationId}>
-                            {p.title} · Readequada
+                {!template && (
+                  <>
+                    <label>
+                      Edital
+                      <select
+                        disabled={!!w.requirementId}
+                        value={w.noticeId ?? ''}
+                        onChange={(e) => selectNotice(Number(e.target.value) || null)}
+                      >
+                        <option value="">Selecionar edital</option>
+                        {w.noticeId && !notices.data?.some((n) => n.id === w.noticeId) && (
+                          <option value={w.noticeId}>{notice.data?.purchaseNumber ?? w.noticeId}</option>
+                        )}
+                        {notices.data?.map((n) => (
+                          <option key={n.id} value={n.id}>
+                            {n.number} · {n.agency}
                           </option>
-                        ),
-                      ])}
-                  </select>
-                </label>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Proposta
+                      <select
+                        value={w.proposalId ?? ''}
+                        onChange={(e) => {
+                          const id = e.target.value;
+                          const source = proposals.data?.find((p) => p.id === id || p.adaptationId === id);
+                          patch({
+                            proposalId: id || null,
+                            proposalRevision: undefined,
+                            noticeId: source?.noticeId ?? w.noticeId,
+                            representativeId: null,
+                            values: clearReferences(),
+                          });
+                        }}
+                      >
+                        <option value="">Selecionar proposta</option>
+                        {proposals.data
+                          ?.filter((p) => !w.noticeId || p.noticeId === w.noticeId)
+                          .flatMap((p) => [
+                            <option key={p.id} value={p.id}>
+                              {p.title}
+                            </option>,
+                            p.adaptationId && (
+                              <option key={p.adaptationId} value={p.adaptationId}>
+                                {p.title} · Readequada
+                              </option>
+                            ),
+                          ])}
+                      </select>
+                    </label>
+                  </>
+                )}
                 <label>
                   Quem assina
                   <select
@@ -254,7 +318,10 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
                 {check.used.some((k) => k.startsWith('partner.') && k !== 'partner.list') && (
                   <label>
                     Sócio
-                    <select value={w.partnerId ?? ''} onChange={(e) => patch({ partnerId: Number(e.target.value) || null })}>
+                    <select
+                      value={w.partnerId ?? ''}
+                      onChange={(e) => patch({ partnerId: Number(e.target.value) || null })}
+                    >
                       <option value="">Selecionar sócio</option>
                       {people.filter(isPartner).map((p) => (
                         <option key={p.id} value={p.id}>
@@ -288,7 +355,9 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
                     <textarea
                       rows={f.key === 'extra.statement' ? 4 : 2}
                       maxLength={4000}
-                      value={context.values[f.key] && !(f.key in w.values) ? context.values[f.key] : (w.values[f.key] ?? '')}
+                      value={
+                        context.values[f.key] && !(f.key in w.values) ? context.values[f.key] : (w.values[f.key] ?? '')
+                      }
                       onChange={(e) => patch({ values: { ...w.values, [f.key]: e.target.value } })}
                     />
                   </label>
@@ -306,6 +375,11 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
                     ))}
                 </details>
               </>
+            )}
+            {panel === 'Variáveis' && (
+              <button type="button" onClick={() => setManage(true)}>
+                Gerenciar variáveis personalizadas
+              </button>
             )}
             {panel === 'Variáveis' && (
               <>
@@ -380,6 +454,22 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
           </aside>
         </div>
       </div>
+      {manage && (
+        <Overlay label="Variáveis personalizadas" close={() => setManage(false)}>
+          <header className="ds-bar">
+            <button onClick={() => setManage(false)}>Voltar ao editor</button>
+          </header>
+          <div className="ds-proof">
+            <FieldLibrary
+              settings={settings}
+              save={async (value) => {
+                await resources.saveSettings(value);
+                setManage(false);
+              }}
+            />
+          </div>
+        </Overlay>
+      )}
       {pdf && (
         <Preview
           blob={pdf}

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { Sparkles } from 'lucide-react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { Select } from '@ui/components/form';
 import { InfoBanner } from '@ui/components/InfoBanner';
@@ -12,7 +12,7 @@ import { fetchProposalAiSettings, fetchProposalAnalysis, proposalAiSettingsKey, 
   type ProposalDocument, type ProposalRequirement } from '../services/proposalDraftService';
 import { formatIsoDateTime } from '../utils/dates';
 import { matchProposalDocuments } from '../utils/proposalDocuments';
-import { withSettingsParam } from '../utils/settings';
+
 import { AttachmentPreviewDialog, FilePreviewButton } from './AttachmentPreviewDialog';
 import { LoadError } from './LoadStates';
 
@@ -43,7 +43,7 @@ export function ProposalAnalysisPanel({
   accountId, noticeId, disabled, canConfigureAi, representativeId, referenceDate, selected, onApply,
 }: Props) {
   const id = useId();
-  const { search } = useLocation();
+
   const queryClient = useQueryClient();
   const [chosen, setChosen] = useState<ProposalProvider>();
   const [preview, setPreview] = useState<ProposalSource | null>(null);
@@ -61,7 +61,7 @@ export function ProposalAnalysisPanel({
     onSuccess: (data) => queryClient.setQueryData(['tenders', 'proposal-analysis', accountId, noticeId, data.provider], data),
   });
   const result = analysis.data?.result;
-  const matches = result ? matchProposalDocuments(result.requirements, documents.data?.items ?? [], selected, referenceDate, representativeId) : [];
+  const matches = result ? matchProposalDocuments(result.requirements, documents.data?.items.filter(d=>!d.originNoticeId||d.originNoticeId===noticeId) ?? [], selected, referenceDate, representativeId) : [];
   const running = start.isPending || analysis.data?.status === 'running';
   const items = result?.items.filter((item) => !item.differsFromStructured && (!item.evidence || item.evidence.verified)) ?? [];
   const evidenceItems = result?.items.filter((item) => item.evidence) ?? [];
@@ -93,7 +93,7 @@ export function ProposalAnalysisPanel({
           Última análise {formatIsoDateTime(analysis.data.updatedAt)}
         </p>}
       </div>
-      {canConfigureAi && settings.data?.available && !provider && <Link to={{ search: withSettingsParam(search, 'integracoes-ia') }}
+      {canConfigureAi && settings.data?.available && !provider && <Link to="/configuracoes/integracoes-ia"
         className="text-sm text-brand-700 hover:underline dark:text-brand-300">Integrações de IA</Link>}
       {provider && <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Select aria-label="Provedor" className="min-w-28" value={provider} disabled={disabled || start.isPending} onChange={(event) => {

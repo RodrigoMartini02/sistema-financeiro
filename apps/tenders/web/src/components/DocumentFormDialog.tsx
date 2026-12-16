@@ -42,10 +42,11 @@ export interface DocumentDraft {
 }
 
 export type DocumentFormTarget =
-  | { mode: 'create'; owner: DocumentOwner; personId?: number; type?: string; declaration?: boolean; accountingYear?: number; draft?: DocumentDraft }
+  | { mode: 'create'; originNoticeId?: number; owner: DocumentOwner; personId?: number; type?: string; declaration?: boolean; accountingYear?: number; draft?: DocumentDraft }
   | { mode: 'edit'; document: VaultDocument };
 
 interface DocumentFormDialogProps {
+  onSaved?:(document:VaultDocument)=>void;
   target: DocumentFormTarget | null;
   types: readonly DocumentTypeInfo[] | undefined;
   /** Pessoas da conta disponíveis para associar ao documento. */
@@ -92,7 +93,7 @@ type DocumentDates = Pick<DocumentFormValues, 'issuedOn' | 'validUntil' | 'revie
 type ManualDates = Record<'issuedOn' | 'validUntil', boolean>;
 
 function DocumentForm({
-  target, types, people, storageAvailable, companyCnpj, accountingYears, readOnly, removing, fileActions, children, onSaveDraft, onClose,
+  target, types, people, storageAvailable, companyCnpj, accountingYears, readOnly, removing, fileActions, children, onSaveDraft, onClose,onSaved,
 }: DocumentFormProps) {
   const create = useCreateVaultDocument();
   const update = useUpdateVaultDocument();
@@ -293,10 +294,10 @@ function DocumentForm({
     if (target.mode === 'edit') {
       const changes = buildDocumentChanges(formValues, upload);
       if (!type?.descriptionRequired) delete changes.description;
-      update.mutate({ id: target.document.id, changes }, { onSuccess: onClose });
+      update.mutate({ id: target.document.id, changes }, { onSuccess: document=>{onSaved?.(document);onClose()} });
       return;
     }
-    if (upload) create.mutate(buildNewDocument(formValues, upload, types), { onSuccess: onClose });
+    if (upload) create.mutate({...buildNewDocument(formValues, upload, types),originNoticeId:target.mode==="create"?target.originNoticeId:undefined}, { onSuccess: document=>{onSaved?.(document);onClose()} });
   };
 
   const isProcurator = people.some(({ id, roles }) => String(id) === values.personId && roles.includes('PROCURADOR'));

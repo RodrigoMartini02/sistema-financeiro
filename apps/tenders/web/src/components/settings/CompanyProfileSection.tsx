@@ -1,3 +1,4 @@
+import {Sanctions} from '../Sanctions';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Contact, Files, Landmark, MapPin, Pencil, UserRound, type LucideIcon } from 'lucide-react';
 import { Button } from '@ui/components/button';
@@ -18,7 +19,6 @@ import { CompanyDetailsEditor, CompanyFact, CompanyLookupDialog } from './Compan
 import { DocumentIntake } from './DocumentIntake';
 import { useCompanyRegistry } from './PartnerSuggestions';
 import { CompanyPartners } from './CompanyPartners';
-import { OwnerProfileDialog } from './OwnerProfileDialog';
 
 function CompanyAccountingDocuments() {
   const documents = useVaultDocuments();
@@ -107,7 +107,7 @@ export function CompanyProfileSection({ company, canManageCompany, canManageTeam
   const yesNo = (value?: boolean | null) => value == null ? 'Não informado' : value ? 'Sim' : 'Não';
   const ownerQuery = useOwnerProfile(canManageTeam);
   const owner = ownerQuery.data?.profile;
-  const [dialog, setDialog] = useState<'edit' | 'lookup' | 'owner' | null>(null);
+  const [dialog, setDialog] = useState<'edit' | 'lookup' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const size = lists.data?.companySizes.find(({ id }) => id === company.size)?.name ?? company.size;
   const nature = legalNatureLabel(company.legalNature)
@@ -171,12 +171,7 @@ export function CompanyProfileSection({ company, canManageCompany, canManageTeam
           <CompanyFact label="CEP">{company.zipCode && formatCep(company.zipCode)}</CompanyFact>
         </dl>
       </ProfileBlock>
-      {canManageTeam && <ProfileBlock icon={UserRound} label="Acesso do titular" action={owner?.inlinePasswordChangeAvailable && (
-        <Button type="button" size="sm" variant="secondary" onClick={(event) => {
-          event.currentTarget.focus({ preventScroll: true });
-          open('owner');
-        }}>Alterar senha</Button>
-      )}>
+      {canManageTeam && <ProfileBlock icon={UserRound} label="Acesso do titular">
         {owner ? (
           <dl className="grid gap-3 sm:grid-cols-2">
             <CompanyFact label="Titular">{fullName(owner)}</CompanyFact>
@@ -192,7 +187,6 @@ export function CompanyProfileSection({ company, canManageCompany, canManageTeam
       onSaved={() => saved('Dados da empresa atualizados.')} />}
     {canManageCompany && dialog === 'lookup' && <CompanyLookupDialog company={company} lists={lists.data} onClose={close}
       onSaved={() => saved('Dados da Receita Federal atualizados.')} />}
-    {canManageTeam && dialog === 'owner' && <OwnerProfileDialog profile={owner ?? null} onClose={close} focusPassword />}
   </div>;
 }
 
@@ -201,9 +195,10 @@ export function CompanyDocuments({ company, canManageCompany }: { company: Compa
   const [accounting, setAccounting] = useState(false);
   return <div className={panelClass}>
     {canManageCompany && <DocumentIntake company={company} />}
-    <ProfileBlock icon={Files} label="Dados societários">
-      <DocumentationFilesTab section="corporate" />
-    </ProfileBlock>
+    <Sanctions/>
+    <DocumentationFilesTab section="qualification" />
+    <details open={new URLSearchParams(window.location.search).get('area')==='declaracoes'}><summary className="cursor-pointer py-3 font-semibold">Declarações do acervo</summary><DocumentationFilesTab section="qualification" declarations /></details>
+    <DocumentationFilesTab section="supplier" />
     <ProfileBlock icon={Files} label="Habilitação econômico-financeira" action={
       <Button type="button" size="sm" variant="secondary" onClick={() => setAccounting(true)}>Ver exercícios e certidão</Button>
     } />

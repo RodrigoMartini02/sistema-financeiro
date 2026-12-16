@@ -44,7 +44,10 @@ export function useVaultPeople(enabled: boolean) {
 
 function useInvalidateVault() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: tendersQueryKeys.vault });
+  return () => {
+    void queryClient.invalidateQueries({queryKey:['preparations']});
+    return queryClient.invalidateQueries({ queryKey: tendersQueryKeys.vault });
+  };
 }
 
 export function useCreateVaultDocument() {

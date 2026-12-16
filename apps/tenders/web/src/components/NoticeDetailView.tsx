@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Circle, CircleCheck, FileSearch } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { EmptyState } from '@ui/components/EmptyState';
+import {usePreparationProgress,preparationLabel} from '../hooks/usePreparationProgress';
 import { useNow } from '../hooks/useNow';
 import { fetchNotice } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
@@ -80,7 +81,8 @@ function NoticeTimeline({ notice }: { notice: NoticeDetail }) {
   );
 }
 
-function NoticeDetailContent({ notice, showProposal }: { notice: NoticeDetail; showProposal: boolean }) {
+function NoticeDetailContent({ notice }: { notice: NoticeDetail }) {
+ const progress=usePreparationProgress(notice.tracking?.status==='PARTICIPAR'?[notice.id]:[]).data?.[0];
   const [tab, setTab] = useState<TabId>('arquivos');
   const idPrefix = useId();
   const city = [notice.cityName, notice.state].filter(Boolean).join('/');
@@ -91,10 +93,10 @@ function NoticeDetailContent({ notice, showProposal }: { notice: NoticeDetail; s
       <header className="grid grid-cols-1 gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <TrackAction notice={notice} />
-          {showProposal && notice.tracking?.status === 'PARTICIPAR' && (
-            <Link to={'/documentacao?edital=' + notice.id}
+          {notice.tracking?.status === 'PARTICIPAR' && (
+            <Link to={'/editais/'+notice.id+'/preparacao'}
               className="rounded-md border border-brand-600 px-3 py-2 text-sm text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-slate-800">
-              Montar proposta
+              {preparationLabel(progress)} {progress?.total ? `· ${progress.done}/${progress.total}` : null}
             </Link>
           )}
         </div>
@@ -131,7 +133,7 @@ function NoticeDetailContent({ notice, showProposal }: { notice: NoticeDetail; s
 }
 
 /** Edital pela API, com carregando, não encontrado e erro. */
-export function NoticeDetailView({ noticeId, showProposal = false }: { noticeId: number; showProposal?: boolean }) {
+export function NoticeDetailView({ noticeId }: { noticeId: number; }) {
   const detail = useQuery<NoticeDetail, TendersApiError>({
     queryKey: tendersQueryKeys.notice(noticeId),
     queryFn: () => fetchNotice(noticeId),
@@ -155,5 +157,5 @@ export function NoticeDetailView({ noticeId, showProposal = false }: { noticeId:
     }
     return <LoadError title="Não foi possível abrir o edital" message={detail.error.message} onRetry={() => void detail.refetch()} retrying={detail.isFetching} />;
   }
-  return <NoticeDetailContent notice={detail.data} showProposal={showProposal} />;
+  return <NoticeDetailContent notice={detail.data} />;
 }

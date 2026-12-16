@@ -7,7 +7,7 @@ import { RequestInputError } from '../utils/requestInput';
 import { toBrasiliaIso } from './dates';
 import { getNoticeFiles, getNoticeItems } from './pncpDetails';
 import { getProposalAiKey } from './proposalAiSettings';
-import { extractProposal } from './proposalAiProvider';
+import { extractProposal, type ProposalExtraction, type ProposalAiPart } from './proposalAiProvider';
 import { collectProposalSources, resolveProposalExtraction } from './proposalAnalysisSources';
 import type { ProposalAnalysis, ProposalAnalysisResult, ProposalProvider } from './proposalAnalysisTypes';
 
@@ -39,6 +39,9 @@ function analysisFilter(accountId: number, noticeId: number, provider: ProposalP
   return and(eq(analyses.accountId, accountId), eq(analyses.noticeId, noticeId), eq(analyses.provider, provider));
 }
 
+// Só há estágios locais para as execuções desta instância. A concessão no banco
+// continua sendo a autoridade para o estado, inclusive após uma reinicialização.
+const stages=new Map<string,NonNullable<ProposalAnalysis['stage']>>();
 export async function getProposalAnalysis(db: TendersDb, accountId: number, noticeId: number, provider: ProposalProvider): Promise<ProposalAnalysis> {
   const version = await noticeVersion(db, accountId, noticeId);
   const [row] = await db.select({
@@ -48,12 +51,36 @@ export async function getProposalAnalysis(db: TendersDb, accountId: number, noti
   }).from(analyses).where(analysisFilter(accountId, noticeId, provider));
   if (!row) return { provider, status: 'idle' };
   const updatedAt = toBrasiliaIso(row.updatedAt) ?? undefined;
-  if (row.running) return { provider, status: 'running', updatedAt };
+  if (row.running) return { provider, status: 'running', updatedAt,stage:row.executionId?stages.get(row.executionId):undefined };
   if (row.executionId || row.error) return {
     provider, status: 'error', updatedAt, error: row.error ?? 'A análise foi interrompida. Inicie outra tentativa.',
   };
   return row.result ? { provider, status: 'ready', updatedAt, result: row.result, outdated: row.version !== version }
     : { provider, status: 'idle' };
+}
+
+// Limita cada requisição e repete a identificação de fonte e página nos cortes.
+export function sourceBatches(parts:ProposalAiPart[],limit=140000){
+ const batches:ProposalAiPart[][]=[];
+ let batch:ProposalAiPart[]=[],used=0;
+ for(const part of parts){
+  if(!('text' in part)){batch.push(part);continue}
+  const [heading,...pages]=part.text.split(/\n(?=Página \d+\n)/);
+  if(!pages.length){batch.push(part);continue}
+  for(const page of pages){
+   const split=page.indexOf('\n');
+   const prefix=heading+'\n'+page.slice(0,split+1);
+   const body=page.slice(split+1);
+   const chunk=Math.max(1,limit-prefix.length);
+   for(let i=0;i<body.length;i+=chunk){
+    const text=prefix+body.slice(i,i+chunk);
+    if(batch.length&&used+text.length>limit){batches.push(batch);batch=[];used=0}
+    batch.push({text});used+=text.length;
+   }
+  }
+ }
+ if(batch.length)batches.push(batch);
+ return batches;
 }
 
 async function runProposalAnalysis(
@@ -64,6 +91,7 @@ async function runProposalAnalysis(
   const finished = { expiresAt: null, executionId: null, updatedAt: sql`now()` };
   try {
     const signal = AbortSignal.timeout(EXECUTION_MS);
+    stages.set(executionId,'fetch');
     const refresh = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
     const [files, items] = await Promise.allSettled([
       getNoticeFiles(deps.db, deps.pncpDetails, noticeId, refresh),
@@ -71,17 +99,24 @@ async function runProposalAnalysis(
     ]);
     const structured = items.status === 'fulfilled' ? items.value.records.filter(({ number }) => number > 0)
       .map(({ number, description, unit, quantity }) => ({ number, description, unit, quantity })) : [];
+    stages.set(executionId,'read');
     const official = await collectProposalSources(files.status === 'fulfilled' ? files.value.records : [], signal, deps.proposalOfficialFetch ?? fetch);
-    const sourceVersion = createHash('sha256').update(JSON.stringify([version, official.version, structured,
+    const sourceVersion = createHash('sha256').update(JSON.stringify([2,version, official.version, structured,
       files.status === 'fulfilled' && !files.value.hasMore && !files.value.stale,
       items.status === 'fulfilled' && !items.value.hasMore && !items.value.stale,
     ])).digest('hex');
     const priorVersion = previous.sourceVersion?.trim();
     let result = previous.result;
     if (!result || sourceVersion !== priorVersion) {
-      const output = official.parts.length
-        ? await extractProposal(provider, apiKey, official.parts, signal, deps.proposalProviderFetch)
-        : { items: [], requirements: [], complete: false };
+      stages.set(executionId,'extract');
+      const output:ProposalExtraction={items:[],requirements:[],complete:official.parts.length>0};
+      for(const parts of sourceBatches(official.parts)){
+        const part=await extractProposal(provider,apiKey,parts,signal,deps.proposalProviderFetch);
+        output.items.push(...part.items);
+        output.requirements.push(...part.requirements);
+        output.complete &&= part.complete;
+      }
+      stages.set(executionId,'compare');
       const resolved = resolveProposalExtraction(output, structured, official.checkEvidence);
       result = {
         ...resolved, sources: official.sources, sourcesChanged: Boolean(priorVersion),
@@ -117,7 +152,7 @@ export async function startProposalAnalysis(deps: TendersApiDeps, accountId: num
     started = true;
     void runProposalAnalysis(deps, accountId, noticeId, provider, apiKey, executionId, version, claimed)
       .catch(() => console.error('Could not store proposal analysis status', { accountId, noticeId, provider }))
-      .finally(() => { activeAnalyses -= 1; });
+      .finally(() => { stages.delete(executionId);activeAnalyses -= 1; });
   } finally {
     if (!started) activeAnalyses -= 1;
   }

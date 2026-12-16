@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ChevronDown, LogOut, Settings, UserRound } from 'lucide-react';
+import { ChevronDown, LogOut, UserRound } from 'lucide-react';
 import { Z_DROPDOWN } from '@ui/components/zIndex';
 import { Dialog } from '@ui/components/dialog';
 import { UserAvatar } from '../components/settings/UserAvatar';
@@ -18,10 +18,9 @@ const OwnerProfileDialog = lazy(() => import('../components/settings/OwnerProfil
 interface TendersUserMenuProps {
   userName: string;
   access: TenderAccess;
-  openSettings?: () => void;
 }
 
-export function TendersUserMenu({ userName, access, openSettings }: TendersUserMenuProps) {
+export function TendersUserMenu({ userName, access }: TendersUserMenuProps) {
   const [open, setOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -99,9 +98,6 @@ export function TendersUserMenu({ userName, access, openSettings }: TendersUserM
           }} className={itemClass}>
             <UserRound size={16} aria-hidden="true" /> Meus dados
           </button>
-          {openSettings && <button role="menuitem" type="button" onClick={() => { setOpen(false); openSettings(); }} className={itemClass}>
-            <Settings size={16} aria-hidden="true" /> Configurações
-          </button>}
           <button role="menuitem" type="button" onClick={signOut} className={itemClass}>
             <LogOut size={16} aria-hidden="true" />
             Sair

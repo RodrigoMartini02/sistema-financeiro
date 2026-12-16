@@ -144,7 +144,7 @@ export function createProposalAdaptation(db: TendersDb, accountId: number, id: s
 }
 
 async function replaceSelections(
-  db: TendersDb, accountId: number, draftId: string,
+  db: TendersDb, accountId: number, draftId: string, noticeId:number|null,
   picks: NonNullable<ReturnType<typeof readProposalDraftInput>['selectedDocuments']>,
 ) {
   const existing = await db.select({ id: selections.documentId }).from(selections)
@@ -155,12 +155,12 @@ async function replaceSelections(
   const additions = picks.filter(({ id }) => !saved.has(id));
   if (additions.length) {
     const rows = await db.select({
-      id: documents.id, updatedAt: documents.updatedAt, supersededAt: documents.supersededAt,
+      id: documents.id,origin:documents.originNoticeId, updatedAt: documents.updatedAt, supersededAt: documents.supersededAt,
     }).from(documents)
       .where(and(eq(documents.accountId, accountId), inArray(documents.id, additions.map(({ id }) => id))))
       .orderBy(asc(documents.id)).for('update');
     const byId = new Map(rows.map((row) => [row.id, row]));
-    if (rows.length !== additions.length) throw new RequestInputError('Documento não encontrado.', 404);
+    if (rows.length !== additions.length||rows.some(row=>row.origin&&row.origin!==noticeId)) throw new RequestInputError('Documento não encontrado.', 404);
     if (additions.some(({ id, version }) => byId.get(id)?.supersededAt || byId.get(id)?.updatedAt !== version)) {
       throw new RequestInputError('Um documento mudou após a seleção. Recarregue a lista e selecione a via novamente.', 409);
     }
@@ -227,8 +227,21 @@ export async function saveProposalDraft(
     if (input.items.length) {
       await tx.insert(items).values(input.items.map((line, position) => ({ ...line, accountId, draftId: id, position })));
     }
-    if (input.selectedDocuments !== undefined) await replaceSelections(tx, accountId, id, input.selectedDocuments);
+    if (input.selectedDocuments !== undefined) await replaceSelections(tx, accountId, id, noticeId, input.selectedDocuments);
     const data = await readDraft(tx, accountId, id);
     return { ...data, items: input.items };
   });
+}
+
+export async function associateDraft(db:TendersDb,accountId:number,id:string,noticeId:number,revision:number){
+ return db.transaction(async tx=>{
+ const [participating]=await tx.select({id:trackings.noticeId}).from(trackings).where(and(eq(trackings.accountId,accountId),eq(trackings.noticeId,noticeId),eq(trackings.status,'PARTICIPAR'))).for('share');
+ if(!participating)throw new RequestInputError('Marque o edital em Vou participar.',409);
+ const [original]=await tx.select({revision:drafts.revision,notice:drafts.noticeId,source:drafts.originalId}).from(drafts)
+ .where(and(eq(drafts.accountId,accountId),eq(drafts.id,id))).for('update');
+ if(!original||original.notice||original.source||original.revision!==revision)throw new RequestInputError('A proposta já foi vinculada ou alterada.',409);
+ const updated=await tx.update(drafts).set({noticeId,revision:sql`${drafts.revision}+1`,updatedAt:sql`now()`})
+ .where(and(eq(drafts.accountId,accountId),sql`${drafts.noticeId} is null`,sql`(${drafts.id}=${id} or ${drafts.originalId}=${id})`)).returning({id:drafts.id});
+ return updated;
+ });
 }

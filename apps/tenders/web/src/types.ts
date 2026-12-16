@@ -1024,6 +1024,7 @@ export interface DocumentTypeInfo {
 
 /** Documento do cofre (API `/vault/documents`); a chave do arquivo no R2 nunca vem. */
 export interface VaultDocument {
+  originNoticeId?: number | null;
   id: number;
   type: string;
   /** A pessoa do documento; nulo nos documentos da empresa. */
@@ -1066,6 +1067,7 @@ export interface VaultDocumentList {
 
 /** O que a API recebe para guardar um documento: o arquivo vai como data URL. */
 export interface NewVaultDocument {
+  originNoticeId?: number | null;
   type: string;
   personId?: number;
   uploadId?: string;

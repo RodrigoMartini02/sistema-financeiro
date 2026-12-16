@@ -743,11 +743,11 @@ Item 5 de Licitações (plano `.plans/licitacoes-5-cofre-de-documentos.md`, migr
 - **Permissões do coletor e a view `licitacoes.usuario_com_acesso`:** a rotina diária roda com o usuário restrito `licitacoes_coletor`, que **não lê a identidade** em `public` (ver [Usuário de banco restrito](#usuário-de-banco-restrito)). Para saber a quem avisar, a `0006` cria a view `licitacoes.usuario_com_acesso`, que só expõe `(conta_id, usuario_id, papel)` de quem pode usar o módulo agora (o titular ativo da conta ativa e os colaboradores ativos com vínculo ativo e linha em `acesso_membro`); a view roda com os direitos de quem a criou, então o coletor lê só essas três colunas. A migration também concede ao papel (se ele existir) o `SELECT` nas tabelas novas e na view, **e em `concorrente_monitorado`, da `0005`, que ficou sem o GRANT**: sem ele, a etapa de avisos de contratos falharia no banco de produção depois de o coletor receber o código novo (provado numa instância descartável com o papel simulado: "permissão negada para tabela concorrente_monitorado").
 - **Publicação:** a `0006` tem de estar aplicada no banco **antes** de a API e o coletor novos rodarem (a listagem de notificações lê a coluna nova e as rotas e a etapa de lembretes leem as tabelas). O aviso só sai quando a máquina da coleta rodar a rotina diária com o código novo.
 - **LGPD:** o cofre guarda CPF e documentos de sócios e procuradores. A Política de Privacidade e os Termos de Uso (versão de novembro de 2026, item 9 do ESCOPO) cobrem isso: a FINGERENCE é operadora desses dados e o Usuário, o controlador. O texto fica em `apps/site/src/screens/public/legalContent.ts`, com a lista dos comportamentos do produto que ele afirma: se um deles mudar, o texto muda junto.
-- **Tela**. Consulte a descrição atual de Documentação na seção [Telas](#telas-fase-4).
+- **Tela**. Consulte [Preparação de licitações](../PREPARACAO.md) para a localização de cada operação.
 
 ## Documentação › Sanções
 
-As rotas de consulta continuam na API autenticada. Na interface atual, os endereços antigos `/sancoes` e `/documentacao?aba=sancoes` redirecionam para Documentos de habilitação.
+As rotas de consulta continuam na API autenticada. Na interface atual, os endereços antigos `/sancoes` e `/documentacao?aba=sancoes` abrem as consultas em Documentos da empresa.
 
 Item 6 de Licitações (plano `.plans/licitacoes-6-sancoes.md`, migration `0007_sanctions.sql`): a consulta aos cadastros federais de sanções, **CEIS** (Cadastro Nacional de Empresas Inidôneas e Suspensas), **CNEP** (Cadastro Nacional de Empresas Punidas) e **CEPIM** (Cadastro de Entidades Privadas sem Fins Lucrativos Impedidas), para a empresa da conta e para as pessoas do cofre, com o resultado guardado e a situação cadastral da empresa na Receita (a que o Perfil já guarda). Sem IA e sem etapa nova no coletor: não há rotina diária nem aviso no sino de sanção nova. **Sem a chave do portal, a consulta fica "indisponível"** e o resto do módulo não muda.
 
@@ -1125,20 +1125,11 @@ As telas usam a largura toda da janela. UF, Modalidade e Acompanhamento têm "To
 - **Acompanhamento (`/acompanhamento`):**
   - quadro com as colunas Analisar, Vou participar e Descartado (até 100 por coluna, inclusive os encerrados), ordenadas pelo prazo;
   - arrastar e soltar no desktop e "Mover para…" em cada card, para o teclado e o celular; a mudança mantém a observação gravada;
-  - só o quadro: não há visão em tabela.
-- **Documentação (`/documentacao`).** Tem as abas Proposta de preço, Documentos de habilitação e Declarações. A aba de documentos abre o cadastro ou a edição pela linha e oferece prévia do arquivo. Os dados da empresa, dos sócios e dos representantes são organizados em Configurações.
-  - Os endereços antigos de Pessoas abrem a seção correspondente em Configurações, conforme as permissões da conta. `/sancoes` e `/documentacao?aba=sancoes` redirecionam para Documentos de habilitação.
-  - O sino mostra os avisos de vencimento `DOCUMENTO_VENCE_30D` e `DOCUMENTO_VENCE_7D` e abre o destino correspondente.
-- **Notificações:**
-  - o sino abre um painel lateral à direita, no visual do painel de notificações do app de finanças, com as 10 mais recentes e "Marcar todas como lidas"; não há página de notificações, o sino é o único lugar;
-  - o clique marca como lida e abre o `link` gravado (relativo à base do app).
-- **Configurações (modal):** não é uma página. O botão "Configurações" no pé do menu lateral abre um modal sobre a página atual (`?config=perfil`, `usuarios`, `assinatura` ou `coleta`; o botão voltar do navegador fecha), no modelo do modal de Finanças, com casco próprio (`components/settings/SettingsModal.tsx`). O menu agrupa Empresa (Perfil e Usuários), Conta (Assinatura) e Avançado (Coleta), e sem seção pedida abre na primeira que a pessoa vê (o titular, no Perfil). A rota `/licitacoes/app/configuracoes` continua, por causa do retorno do Mercado Pago, e redireciona para a página inicial com o modal na Assinatura (`utils/settings.ts`):
-  - **Cadastro** mostra os dados da empresa, as atividades e o quadro societário. Titulares e dependentes com acesso podem editar os dados e o logotipo. O indicador de preenchimento detalha seis critérios internos.
-  - **Documentos** aceita lotes de PDFs e imagens. O navegador sugere tipos e datas, verifica duplicatas e bloqueia arquivos com CNPJ divergente. Os links de emissão levam ao órgão responsável quando há endereço no catálogo. A emissão e a confirmação do envio continuam manuais.
-  - **Oportunidades** sugere termos pelos CNAEs e atestados, consulta a prévia e permite salvar a busca. **Minutas** gera textos editáveis e exporta os rascunhos em TXT.
-  - **Dependentes** abre o mesmo modal ao selecionar uma linha ou cadastrar uma ficha. Os membros podem editar dados pessoais, papéis e arquivos. Quem administra os acessos pode criar logins e alterar credenciais de dependentes pela ficha;
-  - **Assinatura** (só o titular): situação, valor do mês, pagar (Pix, cartão ou recorrente) e cancelar o recorrente;
-  - **Coleta** (titular ou admin): últimas execuções da incremental, revisão de abertos e lembretes, com previsão em `COLLECTION_SCHEDULE` (`services/collectionOverview.ts`) e histórico dos erros por execução.
+  - o quadro e a tabela dão acesso à preparação pelo edital acompanhado.
+- **Meus editais** abre `/editais/:id/preparacao`. A participação reúne as fontes, o checklist, a proposta de preço, a conferência e a montagem do pacote. Consulte [Preparação de licitações](../PREPARACAO.md) para as rotas, as regras de acesso e a migração 0022.
+- **Documentos** reúne rascunhos e versões finalizadas. A emissão usa o editor compartilhado e disponibiliza o PDF no acervo da conta.
+- **Configurações** expande páginas no menu lateral. Empresa preserva a consulta do CNPJ e dos sócios. Dependentes reúne as fichas e os acessos. Documentos da empresa reúne habilitação, declarações, ficha de fornecedor, exercícios contábeis e sanções. Modelos e timbrados têm grades próprias. Oportunidades, IA, assinatura, contas e coleta respeitam as permissões da conta.
+- **Meus dados** permanece no avatar, com o campo de senha conforme a autenticação. O sino abre o painel de notificações com leitura e acesso aos destinos dos avisos antigos.
 
 **Parâmetros da URL de Editais** (em português; os padrões ficam fora):
 

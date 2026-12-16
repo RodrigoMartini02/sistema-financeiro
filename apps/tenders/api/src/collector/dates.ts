@@ -51,5 +51,5 @@ export function isValidCalendarDate(value: string): boolean {
 
 /** AAAA-MM-DD → AAAAMMDD, o formato dos parâmetros de data da API do PNCP. */
 export function toPncpDate(date: string): string {
-  return date.replaceAll('-', '');
+  return date.replace(/-/g, '');
 }

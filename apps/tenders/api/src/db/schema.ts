@@ -440,6 +440,7 @@ export const tenderDocuments = tendersSchema.table(
     reviewOn: date('revisar_em', { mode: 'string' }),
     accountingYear: smallint('exercicio_ano'),
     /** Chave do objeto no R2 (relativa à pasta do ambiente); nunca sai na API. */
+    originNoticeId: bigint('edital_origem_id',{mode:'number'}).references(()=>tenderNotices.id),
     fileKey: varchar('arquivo_chave', { length: 255 }).notNull(),
     fileName: varchar('arquivo_nome', { length: 200 }).notNull(),
     fileType: varchar('arquivo_tipo', { length: 100 }).notNull(),
@@ -799,6 +800,7 @@ export const studioVersions = tendersSchema.table('documento_editor', {
   payload: jsonb('conteudo').$type<import('../services/documentInput').StudioPayload>().notNull(),
   noticeId: bigint('edital_id', { mode: 'number' }).references(() => tenderNotices.id, {onDelete:'set null'}),
   pdfId: uuid('arquivo_pdf'),
+  documentId: bigint('documento_id',{mode:'number'}),
   current: boolean('vigente').notNull().default(true),
   updatedAt: timestampWithZone('atualizado_em').notNull().defaultNow(),
 }, t => [
@@ -807,3 +809,21 @@ export const studioVersions = tendersSchema.table('documento_editor', {
   index('ix_documento_editor_lista').on(t.accountId,t.kind,t.updatedAt.desc(),t.id).where(sql`${t.current}`),
   index('ix_documento_editor_edital').on(t.noticeId).where(sql`${t.noticeId} is not null`),
 ]);
+
+export const preparations=tendersSchema.table('preparacao',{
+  accountId:integer('conta_id').notNull().references(()=>accounts.id,{onDelete:'cascade'}),
+  noticeId:bigint('edital_id',{mode:'number'}).notNull().references(()=>tenderNotices.id),
+  revision:integer('revisao').notNull(),
+  state:jsonb('conteudo').$type<import('../services/preparationRules').Preparation>().notNull(),
+  userId:integer('responsavel_id').notNull(),
+  updatedAt:timestampWithZone('atualizado_em').defaultNow().notNull(),
+}, t=>[primaryKey({columns:[t.accountId,t.noticeId,t.revision]})]);
+export const preparationDocuments=tendersSchema.table('preparacao_documento',{
+  accountId:integer('conta_id').notNull(),
+  noticeId:bigint('edital_id',{mode:'number'}).notNull(),
+  revision:integer('revisao').notNull(),
+  requirementId:uuid('exigencia').notNull(),
+  documentId:bigint('documento_id',{mode:'number'}).notNull(),
+},t=>[primaryKey({columns:[t.accountId,t.noticeId,t.revision,t.requirementId,t.documentId]}),
+foreignKey({columns:[t.accountId,t.documentId],foreignColumns:[tenderDocuments.accountId,tenderDocuments.id]}),
+foreignKey({columns:[t.accountId,t.noticeId,t.revision],foreignColumns:[preparations.accountId,preparations.noticeId,preparations.revision]}).onDelete('cascade')]);

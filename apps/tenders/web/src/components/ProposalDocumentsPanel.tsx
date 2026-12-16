@@ -14,6 +14,7 @@ import { FilePreviewButton } from './AttachmentPreviewDialog';
 import { DocumentDateField } from './DocumentDateField';
 
 interface Props {
+  noticeId:number|null;
   disabled: boolean;
   referenceDate: string;
   noticeDeadline: string | null;
@@ -27,7 +28,7 @@ interface Props {
 }
 
 export function ProposalDocumentsPanel({
-  disabled, referenceDate, noticeDeadline, currentDeadline, requirements, selected,
+  noticeId,disabled, referenceDate, noticeDeadline, currentDeadline, requirements, selected,
   onReferenceDate, onConfirmDeadline, onRequirements, onSelection,
 }: Props) {
   const documents = useVaultDocuments();
@@ -36,7 +37,7 @@ export function ProposalDocumentsPanel({
   const idPrefix = useId();
   const [newType, setNewType] = useState('');
   const types = lists.data?.documentTypes;
-  const available = (documents.data?.items ?? []).filter((item) => item.current && !item.supersededAt && item.version);
+  const available = (documents.data?.items ?? []).filter((item) => (!item.originNoticeId||item.originNoticeId===noticeId)&&item.current && !item.supersededAt && item.version);
   const recordsById = new Map(documents.data?.items.map((item) => [item.id, item]));
   const selectedIds = new Set(selected.map(({ id }) => id));
   const savedIds = new Set(available.map(({ id }) => id));
@@ -109,7 +110,7 @@ export function ProposalDocumentsPanel({
       {lists.isError && <LoadError message={lists.error.message} onRetry={() => void lists.refetch()} retrying={lists.isFetching} />}
       {documents.isPending && <LoadingBlock label="Carregando os arquivos da conta…" />}
       {documents.isError && <LoadError message={documents.error.message} onRetry={() => void documents.refetch()} retrying={documents.isFetching} />}
-      {documents.isSuccess && rows.length === 0 && <p className="text-sm text-slate-500">Nenhum arquivo disponível na Documentação.</p>}
+      {documents.isSuccess && rows.length === 0 && <p className="text-sm text-slate-500">Nenhum arquivo disponível em Documentos da empresa.</p>}
       {rows.length > 0 && <ul aria-label="Arquivos da conta" className="max-h-[min(48vh,24rem)] divide-y divide-slate-100 overflow-y-auto border-t border-slate-100 pr-1 dark:divide-slate-700 dark:border-slate-700">
         {rows.map((row) => {
           const saved = selected.find(({ id }) => id === row.id);

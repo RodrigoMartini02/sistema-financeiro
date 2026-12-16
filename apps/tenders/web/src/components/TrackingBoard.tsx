@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import { usePreparationProgress, preparationLabel, type Progress } from '../hooks/usePreparationProgress';
 import { useState, type DragEvent } from 'react';
 import { useNow } from '../hooks/useNow';
 import { TRACKING_STATUSES, type NoticeListItem, type TrackingStatus } from '../types';
@@ -44,6 +46,7 @@ const DEADLINE_BORDERS = {
 } as const;
 
 interface BoardCardProps {
+  progress?: Progress;
   notice: NoticeListItem;
   status: TrackingStatus;
   moving: boolean;
@@ -54,7 +57,17 @@ interface BoardCardProps {
   detailState?: unknown;
 }
 
-function BoardCard({ notice, status, moving, onMove, onDragStart, onDragEnd, detailLink, detailState }: BoardCardProps) {
+function BoardCard({
+  progress,
+  notice,
+  status,
+  moving,
+  onMove,
+  onDragStart,
+  onDragEnd,
+  detailLink,
+  detailState,
+}: BoardCardProps) {
   const now = useNow();
   const tone = countdownFor(notice.proposalClosesAt, now).tone;
   return (
@@ -73,17 +86,47 @@ function BoardCard({ notice, status, moving, onMove, onDragStart, onDragEnd, det
     >
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <CountdownBadge closesAt={notice.proposalClosesAt} />
-        <span className="text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-200">{formatMoneyValue(notice.estimatedTotalValue)}</span>
+        <span className="text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+          {formatMoneyValue(notice.estimatedTotalValue)}
+        </span>
       </div>
-      <h3 className="mt-1.5 line-clamp-3 text-sm font-semibold leading-snug text-slate-900 dark:text-slate-100" title={notice.procurementObject}>
+      <h3
+        className="mt-1.5 line-clamp-3 text-sm font-semibold leading-snug text-slate-900 dark:text-slate-100"
+        title={notice.procurementObject}
+      >
         {sentenceText(notice.procurementObject)}
       </h3>
-      <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">{noticePlace(notice) || 'Órgão não informado'}</p>
-      <div className="mt-2 flex items-center justify-between gap-2">
-        <span className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{formatIsoDateTime(notice.proposalClosesAt)}</span>
-        <MoveMenu current={status} onMove={onMove} noticeLabel={notice.procurementObject.slice(0, 80)} disabled={moving} />
+      <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">
+        {noticePlace(notice) || 'Órgão não informado'}
+      </p>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+          {formatIsoDateTime(notice.proposalClosesAt)}
+        </span>
+        <MoveMenu
+          current={status}
+          onMove={onMove}
+          noticeLabel={notice.procurementObject.slice(0, 80)}
+          disabled={moving}
+        />
       </div>
-      <ListCardAction action={{ to: detailLink, state: detailState, label: sentenceText(notice.procurementObject) }} draggableCard />
+      {status === 'PARTICIPAR' && (
+        <Link
+          className="relative z-10 mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-xs font-semibold text-teal-700 dark:border-slate-700 dark:text-teal-300"
+          to={'/editais/' + notice.id + '/preparacao'}
+        >
+          {preparationLabel(progress)}
+          {!!progress?.total && (
+            <span>
+              {progress.done}/{progress.total}
+            </span>
+          )}
+        </Link>
+      )}
+      <ListCardAction
+        action={{ to: detailLink, state: detailState, label: sentenceText(notice.procurementObject) }}
+        draggableCard
+      />
     </article>
   );
 }
@@ -99,11 +142,21 @@ interface TrackingBoardProps {
   empty?: boolean;
 }
 
-export function TrackingBoard({ columns, totals, movingIds, onMove, detailLink, detailState, empty = false }: TrackingBoardProps) {
+export function TrackingBoard({
+  columns,
+  totals,
+  movingIds,
+  onMove,
+  detailLink,
+  detailState,
+  empty = false,
+}: TrackingBoardProps) {
+  const progress = usePreparationProgress(columns.PARTICIPAR.map((n) => n.id));
   const [draggedId, setDraggedId] = useState<number | null>(null);
   const [dropTarget, setDropTarget] = useState<TrackingStatus | null>(null);
 
-  const findNotice = (id: number) => TRACKING_STATUSES.flatMap((status) => columns[status]).find((notice) => notice.id === id);
+  const findNotice = (id: number) =>
+    TRACKING_STATUSES.flatMap((status) => columns[status]).find((notice) => notice.id === id);
 
   const handleDrop = (event: DragEvent<HTMLElement>, status: TrackingStatus) => {
     event.preventDefault();
@@ -137,7 +190,9 @@ export function TrackingBoard({ columns, totals, movingIds, onMove, detailLink, 
             }}
             onDrop={(event) => handleDrop(event, status)}
             className={`flex min-w-0 flex-col rounded-2xl border bg-slate-100/70 p-3 transition dark:bg-slate-800/40 ${
-              highlighted ? 'border-brand-400 ring-2 ring-brand-300 dark:ring-brand-500/50' : 'border-slate-200 dark:border-slate-700'
+              highlighted
+                ? 'border-brand-400 ring-2 ring-brand-300 dark:ring-brand-500/50'
+                : 'border-slate-200 dark:border-slate-700'
             }`}
           >
             <h2 className="flex items-center gap-2 px-1 text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -154,16 +209,19 @@ export function TrackingBoard({ columns, totals, movingIds, onMove, detailLink, 
             )}
             {notices.length === 0 ? (
               <p className="mt-3 rounded-xl border border-dashed border-slate-300 px-3 py-6 text-center text-xs text-slate-500 dark:border-slate-600 dark:text-slate-400">
-                {empty && status === 'INTERESSE' ? "Use 'Acompanhar' em um edital para trazê-lo para cá." : EMPTY_COLUMN_HINTS[status]}
+                {empty && status === 'INTERESSE'
+                  ? "Use 'Acompanhar' em um edital para trazê-lo para cá."
+                  : EMPTY_COLUMN_HINTS[status]}
               </p>
             ) : (
               <ul className="mt-3 grid grid-cols-1 gap-2">
                 {notices.map((notice) => (
                   <li key={notice.id}>
                     <BoardCard
+                      progress={progress.data?.find((p) => p.id === notice.id)}
                       notice={notice}
-                  detailLink={detailLink(notice.id)}
-                  detailState={detailState}
+                      detailLink={detailLink(notice.id)}
+                      detailState={detailState}
                       status={status}
                       moving={movingIds.has(notice.id)}
                       onMove={(target) => onMove(notice, target)}

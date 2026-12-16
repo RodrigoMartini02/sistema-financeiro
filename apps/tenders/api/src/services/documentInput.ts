@@ -123,7 +123,10 @@ export function validBody(value: unknown): value is EditorNode {
     if (!parsed.success) return false;
     const { type, attrs, content, text } = parsed.data;
     if (!nodes.has(type) || (depth === 0) !== (type === 'doc')) return false;
-    if (content && ['image', 'documentToken', 'pageBreak', 'signatureBlock', 'hardBreak', 'horizontalRule'].includes(type))
+    if (
+      content &&
+      ['image', 'documentToken', 'pageBreak', 'signatureBlock', 'hardBreak', 'horizontalRule'].includes(type)
+    )
       return false;
     if (type === 'text') return !!text && !content;
     if (type === 'image') return !!attrs?.src && ++images <= 24;
@@ -140,6 +143,14 @@ const fields = z.object({
   value: z.string().max(4000),
 });
 const writing = {
+  anonymous: z.boolean().optional(),
+  officialModel: z.string().max(180).optional(),
+  customType: z.string().trim().min(1).max(100).optional(),
+  documentType: z.string().min(1).max(30).optional(),
+  templateId: studioId.optional(),
+  templateRevision: positive.optional(),
+  requirementId: studioId.optional(),
+  proposalRevision: positive.optional(),
   body: z.custom<EditorNode>(validBody),
   layout,
   letterheadId: z.union([studioId, z.literal('company'), z.literal('none')]),

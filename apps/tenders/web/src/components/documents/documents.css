@@ -881,3 +881,13 @@
     transition: none !important;
   }
 }
+
+@media (max-width: 767px) {
+  .ds .ds-library, .ds .ds-library tbody { display: block; }
+  .ds .ds-library thead { display: none; }
+  .ds .ds-library tr { display: flex; flex-wrap: wrap; align-items: center; padding: .65rem; gap: .4rem .75rem; }
+  .ds .ds-library tr td { padding: 0; font-size: .8rem; }
+  .ds .ds-library td:first-child { width: 100%; overflow-wrap: anywhere; font-weight: 600; }
+  .ds .ds-library td:first-child button { padding: 0; font-size: .9rem; }
+  .ds .ds-library td:last-child { margin-left: auto; }
+}

@@ -20,6 +20,7 @@ import { profileRoutes } from './profile';
 import { proposalAiRoutes } from './proposalAnalysis';
 import { documentStudioRoutes } from './documentStudio';
 import { proposalDraftRoutes } from './proposalDrafts';
+import {preparationRoutes} from './preparations';
 import { sanctionRoutes } from './sanctions';
 import { savedSearchRoutes } from './savedSearches';
 import { teamRoutes } from './team';
@@ -63,6 +64,7 @@ export function createTendersRoutes(deps: TendersApiDeps, authConfig: TendersAut
   routes.use('/document-studio', documentStudioRoutes(deps));
   routes.use('/proposal-drafts', proposalDraftRoutes(deps));
   routes.use('/proposal-ai', proposalAiRoutes(deps));
+  routes.use('/preparations',preparationRoutes(deps));
   routes.use('/sanctions', sanctionRoutes(deps));
   routes.use(overviewRoutes(deps));
 

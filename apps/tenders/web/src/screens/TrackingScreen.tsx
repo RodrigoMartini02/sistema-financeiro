@@ -1,3 +1,4 @@
+import {LegacyProposals} from '../components/LegacyProposals';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { LoadError, LoadingBlock, RetainedListNotice, useFirstContentMark } from '../components/LoadStates';
@@ -88,7 +89,7 @@ export function TrackingScreen() {
         { key: 'agency', label: 'Órgão / UF', render: (notice) => [notice.agencyName, notice.state].filter(Boolean).join(' · ') },
         { key: 'deadline', label: 'Prazo', render: (notice) => formatIsoDateTime(notice.proposalClosesAt) },
         { key: 'value', label: 'Valor', render: (notice) => formatMoneyValue(notice.estimatedTotalValue) },
-        { key: 'status', label: 'Etapa', render: (notice) => <TrackAction notice={notice} /> },
+        { key: 'status', label: 'Etapa', render: (notice) => <div className="grid gap-1"><TrackAction notice={notice} />{columns.PARTICIPAR.includes(notice)&&<Link className="text-xs font-semibold text-teal-700 dark:text-teal-300" onClick={event=>event.stopPropagation()} to={'/editais/'+notice.id+'/preparacao'}>Preparar licitação</Link>}</div> },
       ]}
       cards={board} />;
   }
@@ -96,7 +97,7 @@ export function TrackingScreen() {
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
       <PageHeader title={TRACKING_PAGE_TITLE} subtitle={byDeadline ? 'Editais com prazo nos próximos 7 dias.' : 'Organize os editais acompanhados e a próxima etapa da equipe.'}
-        action={byDeadline && <Link to="/acompanhamento" className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver todos os prazos</Link>} />
+        action={<div className="flex flex-wrap gap-2"><LegacyProposals/>{byDeadline && <Link to="/acompanhamento" className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver todos os prazos</Link>}</div>} />
       {moveError && (
         <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
           {moveError}
@@ -111,7 +112,7 @@ export function TrackingScreen() {
       )}
       {content}
       <Drawer open={id !== null} title="Detalhe do edital" onClose={closeDetail}>
-        {id !== null && <NoticeDetailView noticeId={id} key={id} showProposal />}
+        {id !== null && <NoticeDetailView noticeId={id} key={id} />}
       </Drawer>
     </section>
   );

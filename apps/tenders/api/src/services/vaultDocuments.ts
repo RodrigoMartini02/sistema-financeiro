@@ -3,7 +3,7 @@ import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
 import { accounts } from '../db/identity';
-import { tenderAccountingYears, tenderDocuments, tenderPeople, tenderProposalDocuments, tenderPublicTechnicalEvidence, tenderTechnicalEvidence } from '../db/schema';
+import { tenderTrackings, preparationDocuments, studioVersions, tenderAccountingYears, tenderDocuments, tenderPeople, tenderProposalDocuments, tenderPublicTechnicalEvidence, tenderTechnicalEvidence } from '../db/schema';
 import { findDocumentType, isDeclarationType, type DocumentStatus, type DocumentTypeId, type TenderRole } from '../domains';
 import type { ObjectStorage } from '../objectStorage';
 import { RequestInputError } from '../utils/requestInput';
@@ -39,6 +39,7 @@ export interface VaultDeps {
 }
 
 export interface DocumentView {
+  originNoticeId?:number|null;
   id: number;
   type: DocumentTypeId;
   /** A pessoa do documento; nulo nos documentos da empresa. */
@@ -79,6 +80,7 @@ export interface DocumentList {
 
 /** As colunas que a API usa; a chave do arquivo no R2 fica de fora, porque nunca sai. */
 const viewColumns = {
+  originNoticeId:tenderDocuments.originNoticeId,
   id: tenderDocuments.id,
   type: tenderDocuments.type,
   personId: tenderDocuments.personId,
@@ -102,6 +104,7 @@ function toView(row: DocumentViewRow, current: boolean, today: string): Document
   const standing = documentStatusOn(row.validUntil ?? row.reviewOn, today);
   return {
     id: row.id,
+    originNoticeId:row.originNoticeId,
     type: row.type,
     personId: row.personId,
     description: row.description,
@@ -134,7 +137,7 @@ export async function listDocuments(deps: VaultDeps, actor: VaultActor): Promise
 
   const seenGroups = new Set<string>();
   const items = rows.map((row) => {
-    const group = `${row.type}:${row.personId ?? ''}`;
+    const group = String(row.originNoticeId??'')+':'+`${row.type}:${row.personId ?? ''}`;
     // Nos tipos em que o novo substitui o anterior, só o primeiro do grupo (o mais recente) é o vigente.
     const current = row.supersededAt === null && (findDocumentType(row.type)?.latestOnly !== true || !seenGroups.has(group));
     if (row.supersededAt === null) seenGroups.add(group);
@@ -297,6 +300,11 @@ export async function createDocument(
   replaces?: { id: number; updatedAt: string },
   fileId?: string,
 ): Promise<DocumentView> {
+  if(input.originNoticeId && !replaces){
+   const [tracked]=await deps.db.select({id:tenderTrackings.noticeId}).from(tenderTrackings)
+    .where(and(eq(tenderTrackings.accountId,actor.accountId),eq(tenderTrackings.noticeId,input.originNoticeId)));
+   if(!tracked)throw new RequestInputError('Edital não encontrado.',404);
+  }
   await assertDocumentCreationAllowed(deps.db, actor, input);
   await assertAccountingYear(deps.db, actor.accountId, input.accountingYear);
   const storage = requireDocumentStorage(deps.storage);
@@ -307,6 +315,7 @@ export async function createDocument(
       .values({
         accountId: actor.accountId,
         type: input.type.id,
+        originNoticeId:input.originNoticeId,
         personId: input.personId,
         description: input.description,
         issuedOn: input.issuedOn,
@@ -407,7 +416,7 @@ export async function updateDocument(
 
   if (type && isDeclarationType(type.id)) {
     if (upload) {
-      return createDocument(deps, actor, { ...merged, type, personId: null }, upload, {
+      return createDocument(deps, actor, { ...merged, type, personId: null, originNoticeId:current.originNoticeId }, upload, {
         id: current.id,
         updatedAt: current.updatedAt,
       });
@@ -436,14 +445,18 @@ export async function updateDocument(
       if (newFile) {
         const [selected] = await tx.select({ id: tenderProposalDocuments.documentId }).from(tenderProposalDocuments)
           .where(and(eq(tenderProposalDocuments.accountId, actor.accountId), eq(tenderProposalDocuments.documentId, documentId))).limit(1);
-        if (selected) {
+        const [used]=await tx.select({id:preparationDocuments.documentId}).from(preparationDocuments)
+          .where(and(eq(preparationDocuments.accountId,actor.accountId),eq(preparationDocuments.documentId,documentId))).limit(1);
+        const [issued]=await tx.select({id:studioVersions.id}).from(studioVersions)
+          .where(and(eq(studioVersions.accountId,actor.accountId),eq(studioVersions.documentId,documentId))).limit(1);
+        if (selected || used || issued) {
           const [existing] = await tx.select({ total: count() }).from(tenderDocuments).where(eq(tenderDocuments.accountId, actor.accountId));
           if ((existing?.total ?? 0) >= MAX_DOCUMENTS_PER_ACCOUNT) {
             throw new RequestInputError(`Esta conta já tem ${MAX_DOCUMENTS_PER_ACCOUNT} documentos. Libere espaço para guardar a nova via.`);
           }
           await tx.update(tenderDocuments).set({ supersededAt: sql`now()`, updatedAt: sql`clock_timestamp()` }).where(target);
           const [newVersion] = await tx.insert(tenderDocuments).values({
-            ...merged, ...newFile, accountId: actor.accountId, type: current.type, personId: current.personId, createdBy: actor.userId,
+            ...merged, ...newFile, originNoticeId:current.originNoticeId, accountId: actor.accountId, type: current.type, personId: current.personId, createdBy: actor.userId,
           }).returning({ id: tenderDocuments.id });
           if (!newVersion) throw new Error('Nova via não gravada');
           if (technicalEvidence) await copyTechnicalEvidence(tx, actor.accountId, documentId, newVersion.id, current.type);
@@ -488,7 +501,7 @@ export async function deleteDocument(deps: VaultDeps, actor: VaultActor, documen
     await removeDocumentFiles(deps.storage, [removed.fileKey]);
   } catch (error) {
     if (isProposalDocumentReferenceError(error)) {
-      throw new RequestInputError('Este arquivo está em uma proposta. Remova a seleção da proposta antes de excluir.', 409);
+      throw new RequestInputError('Este arquivo faz parte de uma proposta, preparação ou documento finalizado. Preserve o histórico e cadastre uma nova via.', 409);
     }
     throw error;
   }
@@ -496,7 +509,7 @@ export async function deleteDocument(deps: VaultDeps, actor: VaultActor, documen
 
 export function isProposalDocumentReferenceError(error: unknown): boolean {
   const source = error as { constraint?: string; cause?: { constraint?: string } } | null;
-  return (source?.constraint ?? source?.cause?.constraint) === 'proposta_rascunho_documento_documento_fkey';
+  return ['proposta_rascunho_documento_documento_fkey','preparacao_documento_fkey','editor_documento_fkey'].includes(source?.constraint ?? source?.cause?.constraint ?? '');
 }
 
 export interface DocumentLink {

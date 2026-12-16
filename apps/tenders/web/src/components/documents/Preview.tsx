@@ -1,7 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
-import { Archive, ArrowLeft, Check, Download } from 'lucide-react';
-import { useCreateVaultDocument } from '../../hooks/useVault';
-import { getBrasiliaTodayIso } from '../../utils/dates';
+import { ArrowLeft, Check, Download } from 'lucide-react';
 import { readFileAsDataUrl } from '../../utils/vault';
 import { message } from './studio';
 import { Overlay } from './Session';
@@ -13,9 +11,7 @@ export function Preview({
   title,
   close,
   finish,
-  noticeId,
   final = false,
-  issuedAt,
 }: {
   blob: Blob;
   title: string;
@@ -27,7 +23,7 @@ export function Preview({
 }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const archive = useCreateVaultDocument();
+
   const fileName =
     title
       .replace(/[\\/:*?"<>|]/g, ' ')
@@ -41,15 +37,6 @@ export function Preview({
       if (finish) {
         await finish(data, blob);
         download(blob, title);
-      } else {
-        await archive.mutateAsync({
-          type: 'OUTRO_EMPRESA',
-          issuedOn: issuedAt
-            ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date(issuedAt))
-            : getBrasiliaTodayIso(),
-          description: ((noticeId ? 'Edital #' + noticeId + ' · ' : '') + title).slice(0, 120),
-          file: { name: fileName, data },
-        });
       }
     } catch (e) {
       setError(message(e));
@@ -70,12 +57,7 @@ export function Preview({
           Voltar
         </button>
         <strong style={{ flex: 1 }}>{title}</strong>
-        {final && (
-          <button disabled={busy || archive.isSuccess} onClick={() => void submit()}>
-            <Archive size={16} />
-            {archive.isSuccess ? 'Salvo no Cofre' : 'Guardar no Cofre'}
-          </button>
-        )}
+
         {finish ? (
           <button disabled={busy} className="primary" onClick={() => void submit()}>
             <Check size={16} />

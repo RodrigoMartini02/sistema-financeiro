@@ -14,6 +14,8 @@ export type Resources = {
   settings: StudioSettings;
   logo: boolean;
   items: Summary[];
+  saveSettings: (settings: StudioSettings) => Promise<void>;
+  showVariables: boolean;
 };
 export function Overlay({ children, close, label }: { children: ReactNode; close: () => void; label: string }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -136,7 +138,12 @@ export default function Session({
           <ArrowLeft size={19} />
         </button>
         <span className="ds-eyebrow">{name}</span>
-        <input aria-label="Título" value={item.title} onChange={(e) => change({ title: e.target.value })} maxLength={150} />
+        <input
+          aria-label="Título"
+          value={item.title}
+          onChange={(e) => change({ title: e.target.value })}
+          maxLength={150}
+        />
         <span role="status" className="ds-save">
           {status === 'Salvo' ? <Check size={14} /> : <CloudUpload size={15} />}
           {status}

@@ -1,21 +1,12 @@
-import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import {
-  ArrowRight,
-  Check,
-  Copy,
-  FilePenLine,
-  Files,
-  History,
-  Layers,
-  Pencil,
-  Plus,
-  Search,
-  Star,
-  Variable,
-  X,
-} from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { History, Copy, Plus, Star, X, FilePenLine } from 'lucide-react';
+import { Dialog } from '@ui/components/dialog';
+import { types, modelTypes, NewDocument } from '../components/documents/NewDocument';
+import { fetchProposalNotices } from '../services/proposalDraftService';
+import { tendersSummaryRequest } from '../services/tendersApi';
+import { tendersQueryKeys } from '../services/queryKeys';
 import { useTenderAccess } from '../hooks/useTenderAccess';
 import { useCompanyLogo, useCompanyProfile } from '../hooks/useCompanyProfile';
 import { useVaultPeople } from '../hooks/useVault';
@@ -38,38 +29,61 @@ import {
   type Summary,
 } from '../components/documents/studio';
 import { modelBody, models } from '../components/documents/models';
-import { FieldLibrary } from '../components/documents/FieldLibrary';
+
 import Session, { Overlay, type Resources } from '../components/documents/Session';
 import { Preview } from '../components/documents/Preview';
 import '../components/documents/documents.css';
 
-const tabs = [
-  ['meus', 'Meus documentos', Files],
-  ['modelos', 'Modelos', FilePenLine],
-  ['timbrados', 'Timbrados', Layers],
-  ['variaveis', 'Variáveis', Variable],
-] as const;
-export default function DocumentsScreen() {
+type Mode = 'document' | 'template' | 'letterhead';
+export default function DocumentsScreen({ mode = 'document' }: { mode?: Mode }) {
   const access = useTenderAccess(true);
-  return access.data ? <Library key={access.data.account.id} account={access.data.account.id} /> : null;
+  return access.data ? (
+    <Library mode={mode} key={access.data.account.id + mode} account={access.data.account.id} />
+  ) : null;
 }
-
-function Library({ account }: { account: number }) {
+function Library({ account, mode }: { account: number; mode: Mode }) {
   const [params, setParams] = useSearchParams();
-  const [filter, setFilter] = useState('');
+  const navigate = useNavigate();
+  const client = useQueryClient();
   const [editing, edit] = useState<Item>();
   const [history, showHistory] = useState<Summary>();
   const [preview, view] = useState<{ blob: Blob; row: Summary }>();
   const [error, report] = useState('');
   const [busy, loading] = useState(false);
-  const tab = tabs.find(([id]) => id === params.get('aba'))?.[0] ?? 'meus';
+  const [initial, showInitial] = useState(false);
+  const [creating, setCreating] = useState(params.has('novo') || (params.has('variaveis') && !params.has('editar')));
+  const [page, setPage] = useState(0);
+  const [filters, setFilters] = useState<Record<string, string>>({});
   const profile = useCompanyProfile();
   const logo = useCompanyLogo(account);
   const people = useVaultPeople(true);
+  const grid = useQuery({
+    queryKey: ['studio', account, mode, filters, page],
+    queryFn: ({ signal }) =>
+      tendersSummaryRequest<Summary[]>(
+        path + '?' + new URLSearchParams({ ...filters, kind: mode, page: String(page) }),
+        signal,
+      ),
+  });
   const list = useQuery({
-    queryKey: ['studio', account],
-    queryFn: ({ signal }) => listItems(signal),
-    refetchOnWindowFocus: false,
+    queryKey: ['studio', account, 'library'],
+    queryFn: async ({ signal }) => {
+      const [settings, papers] = await Promise.all([
+        listItems(signal, undefined, 'settings'),
+        listItems(signal, undefined, 'letterhead'),
+      ]);
+      return [...settings, ...papers];
+    },
+  });
+  const templates = useQuery({
+    queryKey: ['studio', account, 'options'],
+    enabled: creating,
+    queryFn: ({ signal }) => listItems(signal, undefined, 'template'),
+  });
+  const notices = useQuery({
+    queryKey: ['documentNotices', account],
+    enabled: mode === 'document',
+    queryFn: ({ signal }) => fetchProposalNotices(signal),
   });
   const versions = useQuery({
     queryKey: ['studio-history', account, history?.id],
@@ -84,304 +98,318 @@ function Library({ account }: { account: number }) {
     queryFn: () => openItem(settingsId),
   });
   const settings = options.data?.payload.kind === 'settings' ? options.data.payload : emptySettings;
-  const failure = [profile, people, list, options, logo].find((q) => q.isError);
-  if (failure)
-    return (
-      <LoadError message={message(failure.error)} retrying={failure.isFetching} onRetry={() => void failure.refetch()} />
+  const notice = Number(params.get('edital'));
+  const back =
+    params.has('preparacao') && Number.isSafeInteger(notice) && notice > 0
+      ? '/editais/' +
+        notice +
+        '/preparacao' +
+        (params.has('exigencia') ? '?foco=' + encodeURIComponent(params.get('exigencia')!) : '')
+      : '';
+  const resume = params.get('editar');
+  useEffect(() => {
+    if (!resume) return;
+    let active = true;
+    openItem(resume).then(
+      (item) => {
+        if (active && item.kind === mode && !item.final && (!back || item.noticeId === notice)) edit(item);
+      },
+      (e) => {
+        if (active) report(message(e));
+      },
     );
-  if (!profile.data || !people.data || !list.data || logo.isLoading || options.isLoading)
-    return <LoadingBlock label="Carregando documentos…" />;
-  const company = profile.data.company;
-  const resources: Resources = { company, account, items, people: people.data.items, settings, logo: !!logo.data?.url };
-  const noticeParam = Number(params.get('edital'));
-  const selectedNotice = Number.isSafeInteger(noticeParam) && noticeParam > 0 ? noticeParam : null;
-  const proposalParam = params.get('proposta') ?? '';
-  const selectedProposal = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(proposalParam) ? proposalParam : null;
-  const name = company.tradeName || company.legalName || 'Empresa';
-  const documents = items.filter((i) => i.kind === 'document');
-  const matches = (s: string) => s.toLowerCase().includes(filter.trim().toLowerCase());
-  const visible = items.filter(
-    (i) => i.kind === (tab === 'meus' ? 'document' : tab === 'modelos' ? 'template' : 'letterhead') && matches(i.title),
-  );
-  const refresh = () => {
-    void list.refetch();
-  };
-  function switchTab(next: string) {
-    const query = new URLSearchParams(params);
-    query.set('aba', next);
-    setParams(query);
-    setFilter('');
-    report('');
-  }
-  function start(index?: number, template = false) {
-    const title = index === undefined ? (template ? 'Novo modelo' : 'Documento sem título') : models[index][0];
-    const writing = newWriting(
-      template ? 'template' : 'document',
-      settings.defaultId,
-      index === undefined ? undefined : modelBody(index),
-    );
-    edit(fresh(title, { ...writing, noticeId: selectedNotice, proposalId: selectedProposal }));
-  }
-  async function run(action: () => Promise<void>) {
-    loading(true);
-    report('');
-    try {
-      await action();
-    } catch (e) {
-      report(message(e));
-    } finally {
-      loading(false);
+    return () => {
+      active = false;
+    };
+  }, [resume, mode, notice, back]);
+  function leave() {
+    if (back) {
+      navigate(back, { replace: true });
+      return;
     }
+    setCreating(false);
+    if (params.size) setParams({}, { replace: true });
+  }
+  function refresh() {
+    void client.invalidateQueries({ queryKey: ['studio', account] });
+    void client.invalidateQueries({ queryKey: tendersQueryKeys.vault });
+    void client.invalidateQueries({ queryKey: ['preparations', account] });
   }
   async function updateSettings(payload: StudioSettings) {
     try {
       await saveItem({ ...fresh('Configurações', payload), id: settingsId, revision: config?.revision ?? 0 });
+      client.setQueryData(['studio-fields', account, (config?.revision ?? 0) + 1], { payload });
       await list.refetch();
     } catch (e) {
       report(message(e));
       throw e;
     }
   }
-  function open(row: Summary, mode: 'edit' | 'copy' | 'use' | 'history' = 'edit') {
-    void run(async () => {
-      if (row.final && mode === 'edit') {
+  async function open(row: Summary, action: 'edit' | 'copy' | 'history' = 'edit') {
+    loading(true);
+    report('');
+    try {
+      if (row.final && action === 'edit') {
         const { blob } = await fetchTenderDownload(path + '/' + row.id + '/pdf');
         view({ blob, row });
         return;
       }
-      const item = await openItem(row.id, mode === 'history' ? row.revision : undefined);
+      const item = await openItem(row.id, action === 'history' ? row.revision : undefined);
       showHistory(undefined);
-      if (mode === 'use' && item.payload.kind === 'template') {
+      if (action === 'edit') edit(item);
+      else
         edit(
-          fresh(item.title, {
-            ...item.payload,
-            kind: 'document',
-            noticeId: selectedNotice,
-            proposalId: selectedProposal,
-            representativeId: null,
-            partnerId: null,
-          }),
+          fresh(
+            item.title + ' (cópia)',
+            item.payload.kind === 'document'
+              ? { ...item.payload, requirementId: undefined, proposalRevision: undefined }
+              : item.payload,
+          ),
         );
-      } else if (mode === 'edit' && !item.final) edit(item);
-      else edit(fresh(item.title + ' (cópia)', item.payload));
-    });
+    } catch (e) {
+      report(message(e));
+    } finally {
+      loading(false);
+    }
   }
-  const newPaper = () => edit(fresh('Timbrado de ' + name, { kind: 'letterhead', paper: companyPaper(resources.logo) }));
-  function rowCard(row: Summary) {
+  const failure = [profile, people, list, grid, options, logo, templates].find((q) => q.isError);
+  if (failure)
     return (
-      <article key={row.id} className="ds-entry">
-        <button className="ds-entry-main" onClick={() => open(row)}>
-          <span className="ds-page-icon">
-            <FilePenLine size={20} />
-          </span>
-          <span>
-            <strong>{row.title}</strong>
-            <small>
-              {formatIsoDateTime(row.updatedAt)} · Versão {row.revision}
-            </small>
-          </span>
-        </button>
-        {row.noticeId && (
-          <Link className="text-xs font-medium underline" to={'/editais/' + row.noticeId}>
-            Ver edital
-          </Link>
-        )}
-        {row.kind === 'document' && (
-          <span className={'ds-badge' + (row.final ? ' done' : '')}>{row.final ? 'Finalizado' : 'Rascunho'}</span>
-        )}
-        {row.kind === 'template' && (
-          <button className="accent" onClick={() => open(row, 'use')}>
-            Usar modelo
-            <ArrowRight size={15} />
-          </button>
-        )}
-        {row.kind === 'letterhead' && (
-          <button onClick={() => void run(() => updateSettings({ ...settings, defaultId: row.id }))}>
-            {settings.defaultId === row.id ? (
-              <>
-                <Check size={15} />
-                Padrão
-              </>
-            ) : (
-              <>
-                <Star size={15} />
-                Usar como padrão
-              </>
-            )}
-          </button>
-        )}
-        <button title="Duplicar" aria-label={'Duplicar ' + row.title} onClick={() => open(row, 'copy')}>
-          <Copy size={16} />
-        </button>
-        <button title="Histórico" aria-label={'Histórico de ' + row.title} onClick={() => showHistory(row)}>
-          <History size={16} />
-        </button>
-        <button onClick={() => open(row)}>
-          {row.final ? 'Abrir PDF' : 'Editar'}
-          <ArrowRight size={15} />
-        </button>
-      </article>
+      <LoadError
+        message={message(failure.error)}
+        retrying={failure.isFetching}
+        onRetry={() => void failure.refetch()}
+      />
+    );
+  if (!profile.data || !people.data || !list.data || logo.isLoading || options.isLoading)
+    return <LoadingBlock label="Carregando documentos…" />;
+  const company = profile.data.company;
+  const resources: Resources = {
+    company,
+    account,
+    items,
+    people: people.data.items,
+    settings,
+    logo: !!logo.data?.url,
+    saveSettings: updateSettings,
+    showVariables: params.has('variaveis'),
+  };
+  const documents = mode === 'document',
+    templatesPage = mode === 'template';
+  const label = documents ? 'documento' : templatesPage ? 'modelo' : 'timbrado';
+  function filter(field: string, value: string) {
+    setPage(0);
+    const next = { ...filters };
+    if (value) next[field] = value;
+    else delete next[field];
+    setFilters(next);
+  }
+  function start(index?: number) {
+    showInitial(false);
+    if (documents) {
+      setCreating(true);
+      return;
+    }
+    if (!templatesPage) {
+      edit(
+        fresh('Timbrado de ' + (company.tradeName || company.legalName || 'Empresa'), {
+          kind: 'letterhead',
+          paper: companyPaper(resources.logo),
+        }),
+      );
+      return;
+    }
+    edit(
+      fresh(index === undefined ? 'Novo modelo' : models[index][0], {
+        ...newWriting('template', settings.defaultId, index === undefined ? undefined : modelBody(index)),
+        documentType: index === undefined ? undefined : modelTypes[index],
+      }),
     );
   }
-  const cards = (count: number) => (
-    <div className="ds-models">
-      {models.slice(0, count).map(
-        ([title, desc], i) =>
-          matches(title) && (
-            <article className="ds-model" key={title}>
-              <button className="ds-use" onClick={() => start(i)}>
-                <span className={'ds-mini type-' + i}>
-                  <span>{name}</span>
-                  <b>{title}</b>
-                  <i />
-                  <i />
-                  <i />
-                  {i === 1 ? <em /> : <i />}
-                  <i />
-                </span>
-                <span>
-                  <strong>{title}</strong>
-                  <small>{desc}</small>
-                </span>
-                <ArrowRight size={17} />
-              </button>
-              {tab === 'modelos' && (
-                <button className="ds-adapt" onClick={() => start(i, true)}>
-                  <Pencil size={13} />
-                  Personalizar modelo
-                </button>
-              )}
-            </article>
-          ),
-      )}
-    </div>
-  );
   return (
-    <div className="ds ds-library">
-      <nav className="ds-tabs" aria-label="Biblioteca">
-        {tabs.map(([id, label, Icon]) => (
-          <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => switchTab(id)}>
-            <Icon size={17} />
-            {label}
+    <div className="ds grid gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold">
+          {documents ? 'Documentos' : templatesPage ? 'Modelos de documentos' : 'Timbrados'}
+        </h1>
+        <div className="flex gap-2">
+          {templatesPage && <button onClick={() => showInitial(true)}>Modelos iniciais</button>}
+          <button className="primary" onClick={() => start()}>
+            <Plus size={16} />
+            Novo {label}
           </button>
-        ))}
-      </nav>
-      <div className="ds-heading">
-        <div>
-          <span className="ds-eyebrow">{name}</span>
-          <h2>{tabs.find(([id]) => id === tab)?.[1]}</h2>
         </div>
-        {tab !== 'variaveis' && (
-          <div className="ds-row">
-            <label className="ds-search">
-              <Search size={16} />
-              <input
-                aria-label="Buscar na biblioteca"
-                placeholder="Buscar pelo nome"
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-              />
+      </div>
+      {error && (
+        <p role="alert" className="ds-alert">
+          {error}
+        </p>
+      )}
+      <div className="grid gap-2 sm:grid-cols-2 lg:flex lg:items-end">
+        <label className="min-w-0 flex-1">
+          Buscar
+          <input type="search" placeholder={'Buscar ' + label} onChange={(e) => filter('q', e.target.value)} />
+        </label>
+        {mode !== 'letterhead' && (
+          <label className="min-w-0 lg:w-48">
+            Tipo
+            <select onChange={(e) => filter('type', e.target.value)}>
+              <option value="">Todos</option>
+              {types.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {documents && (
+          <>
+            <label>
+              Situação
+              <select onChange={(e) => filter('status', e.target.value)}>
+                <option value="">Todas</option>
+                <option value="draft">Rascunho</option>
+                <option value="final">Finalizado</option>
+              </select>
             </label>
-            <button
-              className="primary"
-              onClick={() => (tab === 'timbrados' ? newPaper() : start(undefined, tab === 'modelos'))}
-            >
-              <Plus size={17} />
-              {tab === 'timbrados' ? 'Novo timbrado' : tab === 'modelos' ? 'Novo modelo' : 'Novo documento'}
-            </button>
-          </div>
+            <label className="lg:w-40">
+              Edital
+              <select onChange={(e) => filter('notice', e.target.value)}>
+                <option value="">Todos</option>
+                {notices.data?.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.number ?? n.id} · {n.agency}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              De
+              <input type="date" onChange={(e) => filter('from', e.target.value)} />
+            </label>
+            <label>
+              Até
+              <input type="date" onChange={(e) => filter('to', e.target.value)} />
+            </label>
+          </>
         )}
       </div>
-      {busy && <p role="status">Carregando…</p>}
-      {error && (
-        <div className="ds-alert" role="alert">
-          {error}
-          <button onClick={() => report('')}>
-            <X size={15} />
+      <div className="overflow-auto rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+        <table className="ds-library w-full text-left text-sm [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-3">
+          <thead className="bg-slate-50 text-xs text-slate-500 dark:bg-slate-900 dark:text-slate-300">
+            <tr>
+              <th>Nome</th>
+              <th>{mode === 'letterhead' ? 'Padrão' : 'Tipo'}</th>
+              {documents && (
+                <>
+                  <th>Edital</th>
+                  <th>Situação</th>
+                </>
+              )}
+              <th>Atualizado</th>
+              <th className="text-right">Ações</th>
+            </tr>
+          </thead>
+          <tbody>
+            {grid.data?.map((row) => (
+              <tr key={row.id} className="border-t border-slate-100 dark:border-slate-700">
+                <td>
+                  <button className="max-w-full break-words text-left" onClick={() => void open(row)}>
+                    {row.title}
+                  </button>
+                </td>
+                <td>
+                  {mode === 'letterhead'
+                    ? row.id === settings.defaultId
+                      ? 'Padrão'
+                      : '—'
+                    : (row.customType ?? types.find((t) => t.id === row.documentType)?.name ?? 'A classificar')}
+                </td>
+                {documents && (
+                  <>
+                    <td>
+                      {row.noticeId ? (
+                        <Link to={'/editais/' + row.noticeId}>
+                          {notices.data?.find((n) => n.id === row.noticeId)?.number ?? row.noticeId}
+                        </Link>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td>
+                      <span className={'ds-badge ' + (row.final ? 'done' : '')}>
+                        {row.final ? 'Finalizado' : 'Rascunho'}
+                      </span>
+                    </td>
+                  </>
+                )}
+                <td>{formatIsoDateTime(row.updatedAt)}</td>
+                <td className="text-right whitespace-nowrap">
+                  {mode === 'letterhead' && (
+                    <button
+                      title="Definir como padrão"
+                      disabled={settings.defaultId === row.id}
+                      onClick={() => void updateSettings({ ...settings, defaultId: row.id }).catch(() => undefined)}
+                    >
+                      <Star size={16} />
+                    </button>
+                  )}
+                  <button disabled={busy} title={row.final ? 'Abrir PDF' : 'Editar'} onClick={() => void open(row)}>
+                    <FilePenLine size={16} />
+                  </button>
+                  <button title="Duplicar" onClick={() => void open(row, 'copy')}>
+                    <Copy size={16} />
+                  </button>
+                  <button title="Histórico" onClick={() => showHistory(row)}>
+                    <History size={16} />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!grid.data?.length && (
+          <p className="p-6 text-center text-sm">
+            {grid.isLoading ? 'Carregando…' : 'Nenhum ' + label + ' encontrado.'}
+          </p>
+        )}
+      </div>
+      {(page > 0 || grid.data?.length === 20) && (
+        <div className="flex items-center justify-end gap-3">
+          <button disabled={!page} onClick={() => setPage(page - 1)}>
+            Anterior
+          </button>
+          Página {page + 1}
+          <button disabled={grid.data?.length !== 20} onClick={() => setPage(page + 1)}>
+            Próxima
           </button>
         </div>
       )}
-      {tab === 'variaveis' ? (
-        <FieldLibrary settings={settings} save={updateSettings} />
-      ) : (
-        <div className="ds-stack" inert={busy}>
-          {selectedNotice && (
-            <div className="ds-row">
-              <span className="ds-badge done">Vinculado ao edital #{selectedNotice}</span>
-              <button onClick={() => setParams({ aba: tab })}>
-                Desvincular
-                <X size={14} />
+      {initial && (
+        <Dialog open portal title="Modelos iniciais" onClose={() => showInitial(false)}>
+          <div className="ds grid">
+            {models.map(([name], i) => (
+              <button key={name} onClick={() => start(i)}>
+                {name}
               </button>
-            </div>
-          )}
-          {tab === 'meus' && (
-            <>
-              <div className="ds-section">
-                <h3>Começar com um modelo</h3>
-                <button className="accent" onClick={() => switchTab('modelos')}>
-                  Ver todos os modelos
-                  <ArrowRight size={15} />
-                </button>
-              </div>
-              {cards(3)}
-              <div className="ds-section">
-                <h3>Documentos salvos · {documents.length}</h3>
-              </div>
-            </>
-          )}
-          {tab === 'timbrados' && (
-            <article className="ds-feature">
-              <div className="ds-example">
-                <div>
-                  {logo.data?.url && <img src={logo.data.url} alt="" />}
-                  <b>{company.legalName || name}</b>
-                </div>
-                <i />
-                <i />
-                <i />
-                <i />
-                <i />
-              </div>
-              <div>
-                <h3>Timbrado da empresa</h3>
-                <p>
-                  Usa o logotipo, o CNPJ e os contatos do cadastro. Personalize a folha A4 e escolha em quais páginas cada
-                  elemento aparece.
-                </p>
-                <div className="ds-row">
-                  <button className="primary" onClick={newPaper}>
-                    <Pencil size={15} />
-                    Personalizar
-                  </button>
-                  {settings.defaultId === 'company' ? (
-                    <span className="ds-badge done">Padrão</span>
-                  ) : (
-                    <button onClick={() => void run(() => updateSettings({ ...settings, defaultId: 'company' }))}>
-                      Usar como padrão
-                    </button>
-                  )}
-                </div>
-              </div>
-            </article>
-          )}
-          {visible.length > 0 ? (
-            <div className="ds-list">{visible.map(rowCard)}</div>
-          ) : (
-            (tab === 'meus' || (filter && !models.some(([title]) => matches(title)))) && (
-              <div className="ds-empty">
-                <Files size={28} />
-                <strong>{filter ? 'Nenhum resultado para a busca' : 'Seus documentos ficarão aqui'}</strong>
-                {!filter && <p>Escolha um modelo ou abra uma folha em branco. O rascunho é salvo durante a edição.</p>}
-              </div>
-            )
-          )}
-          {tab === 'modelos' && (
-            <>
-              <h3>Modelos iniciais</h3>
-              {cards(models.length)}
-            </>
-          )}
-        </div>
+            ))}
+          </div>
+        </Dialog>
+      )}
+      {creating && templates.data && (
+        <NewDocument
+          params={params}
+          modelsList={templates.data}
+          papers={items.filter((i) => i.kind === 'letterhead')}
+          defaultId={settings.defaultId}
+          notices={notices.data ?? []}
+          close={leave}
+          create={(item) => {
+            setCreating(false);
+            edit(item);
+          }}
+        />
       )}
       {history && (
         <Overlay label="Histórico de versões" close={() => showHistory(undefined)}>
@@ -418,11 +446,16 @@ function Library({ account }: { account: number }) {
           newSession={edit}
           onFinished={(row, blob) => {
             edit(undefined);
-            setParams({ aba: 'meus' });
-            setFilter('');
+            if (back) {
+              navigate(back, { replace: true });
+              return;
+            }
             view({ row, blob });
           }}
-          close={() => edit(undefined)}
+          close={() => {
+            edit(undefined);
+            leave();
+          }}
           refresh={refresh}
         />
       )}

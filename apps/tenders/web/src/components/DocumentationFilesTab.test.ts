@@ -71,7 +71,7 @@ test('grade acompanha revisão interna e vencimento conforme os campos retornado
   assert.doesNotMatch(updated, /18\/02\/2027|Revisar em breve/);
 });
 
-test('conta sem arquivos já pode anexar os tipos do catálogo pela grade de cada aba', () => {
+test('conta sem arquivos já pode anexar os tipos do catálogo nas grades do acervo', () => {
   const documents = render(false, []);
   assert.match(documents, /aria-label="Anexar Cartão CNPJ"/);
   assert.match(documents, /Sem arquivo/);
@@ -86,7 +86,9 @@ test('conta sem arquivos já pode anexar os tipos do catálogo pela grade de cad
   assert.match(declarations, /aria-label="Anexar Declaração Conjunta"/);
   assert.match(declarations, /aria-label="Anexar Declaração de Não Emprego de Menores"/);
   assert.match(declarations, /Declaração de Inclusão dos Custos Trabalhistas na Proposta/);
-  assert.equal([...declarations.matchAll(/>Sem arquivo<\/span>/g)].length, 9);
+  assert.match(declarations, /aria-label="Anexar Declaração de ME\/EPP"/);
+  assert.match(declarations, /aria-label="Anexar Declaração unificada"/);
+  assert.equal([...declarations.matchAll(/>Sem arquivo<\/span>/g)].length, 11);
 });
 
 test('a área de rolagem da grade fica abaixo da busca e mantém o cabeçalho das colunas', () => {

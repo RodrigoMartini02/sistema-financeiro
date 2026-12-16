@@ -32,7 +32,7 @@ test('assinatura vencida (402): papel e conta vêm em data; resposta incompleta 
 test('menu: as páginas do módulo; Configurações abre em modal e não é item de menu', () => {
   const titular = { manageTeam: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: true, manageEnabledAccounts: false };
   const colaborador = { manageTeam: false, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: false, manageEnabledAccounts: false };
-  const pages = ['dashboard', 'buscar', 'contratos', 'concorrentes', 'acompanhamento', 'documentacao', 'documentos'];
+  const pages = ['dashboard', 'buscar', 'contratos', 'concorrentes', 'acompanhamento', 'documentos'];
   assert.equal(routeForPath('/documentos')?.title, 'Documentos');
   assert.deepEqual(menuRoutes(titular).map((route) => route.key), pages);
   assert.deepEqual(menuRoutes(colaborador).map((route) => route.key), pages);
@@ -60,7 +60,7 @@ test('título da barra pela rota; rota desconhecida não tem título de menu', (
   assert.equal(routeForPath('/contratos/45')?.title, 'Contrato');
   assert.equal(routeForPath('/concorrentes')?.title, 'Concorrentes');
   assert.equal(routeForPath('/favoritos')?.title, 'Favoritos');
-  assert.equal(routeForPath('/documentacao')?.title, 'Documentação');
+  assert.equal(routeForPath('/editais/25/preparacao')?.title, 'Preparar licitação');
   assert.equal(routeForPath('/nao-existe'), null);
   assert.equal(NOT_FOUND_TITLE, 'Página não encontrada');
 });

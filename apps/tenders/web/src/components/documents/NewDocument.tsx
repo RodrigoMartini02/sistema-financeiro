@@ -1,0 +1,244 @@
+import { useState } from 'react';
+import { Dialog } from '@ui/components/dialog';
+import { downloadPreparationFile } from '../PreparationFiles';
+import { DOCUMENT_TYPES } from '../../../../api/src/domains';
+import { models, modelBody } from './models';
+import { fresh, newWriting, openItem, type Item, type Summary } from './studio';
+import type { ProposalNoticeOption } from '../../../../api/src/services/proposalAnalysisTypes';
+
+export const modelTypes = [
+  'FICHA_CADASTRAL_FORNECEDOR',
+  'PROPOSTA_COMERCIAL',
+  'DECLARACAO_UNIFICADA',
+  'DECLARACAO_ME_EPP',
+  'DECLARACAO_MENORES',
+  'CREDENCIAMENTO',
+  'PROCURACAO',
+  'RESPONSAVEL_TECNICO',
+];
+export const types = DOCUMENT_TYPES.filter((t) => !t.legacy);
+export function NewDocument({
+  params,
+  modelsList,
+  papers,
+  defaultId,
+  notices,
+  close,
+  create,
+}: {
+  params: URLSearchParams;
+  modelsList: Summary[];
+  papers: Summary[];
+  defaultId: string;
+  notices: ProposalNoticeOption[];
+  close: () => void;
+  create: (item: Item) => void;
+}) {
+  const expected = params.get('tipo') ?? '';
+  const requirementId = params.get('exigencia') ?? undefined;
+  const official = params.get('oficial');
+  const original = params.get('arquivo');
+  const anonymous = params.has('anonimo');
+  const [title, setTitle] = useState(params.get('nome') ?? '');
+  const [type, setType] = useState(expected);
+  const [notice, setNotice] = useState(params.get('edital') ?? '');
+  const [paper, setPaper] = useState(anonymous || official ? 'none' : '');
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('');
+  const [source, setSource] = useState(() => {
+    const matching = modelsList.filter((m) => m.documentType === expected);
+    return expected && !official && !anonymous && matching.length === 1 ? matching[0].id : '';
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const options =
+    official || anonymous
+      ? []
+      : [
+          ...modelsList.map((t) => ({ id: t.id, name: t.title, type: t.documentType })),
+          ...models.map(([name], i) => ({ id: 'base-' + i, name, type: modelTypes[i] })),
+        ].filter((o) => !expected || !o.type || expected === o.type);
+  function choose(id: string) {
+    setSource(id);
+    const model = options.find((m) => m.id === id);
+    setTitle(model?.name ?? params.get('nome') ?? '');
+    setType(expected || model?.type || '');
+  }
+  async function submit() {
+    setBusy(true);
+    try {
+      const custom = source && !source.startsWith('base-') ? await openItem(source) : undefined;
+      if (custom && custom.payload.kind !== 'template') throw Error('Modelo indisponível.');
+      const content =
+        custom?.payload.kind === 'template'
+          ? custom.payload
+          : newWriting(
+              'document',
+              defaultId,
+              source.startsWith('base-') ? modelBody(Number(source.slice(5))) : undefined,
+            );
+      const description = notices.find((n) => String(n.id) === notice)?.number;
+      create(
+        fresh(
+          (
+            (title.trim() || types.find((t) => t.id === type)?.name || 'Documento') +
+            (description && !title.includes(description) ? ' — ' + description : '')
+          ).slice(0, 150),
+          {
+            ...content,
+            kind: 'document',
+            anonymous,
+            officialModel: official ?? undefined,
+            documentType: type,
+            noticeId: Number(notice) || null,
+            proposalId: params.get('proposta') || null,
+            proposalRevision: undefined,
+            partnerId: null,
+            representativeId: null,
+            requirementId,
+            letterheadId: paper || content.letterheadId || defaultId,
+            templateId: custom?.id,
+            templateRevision: custom?.revision,
+          },
+        ),
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Não foi possível abrir o modelo.');
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog portal centered open title="Novo documento" size="sm" onClose={close}>
+      <form
+        className="ds grid gap-3 p-1"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        {anonymous && (
+          <p role="alert">O edital veda identificação. Comece sem timbrado e confira o texto antes de emitir.</p>
+        )}
+        {official && (
+          <div role="alert">
+            Modelo oficial obrigatório · {official}. Use o original como base. Arquivos Word podem ser importados no
+            editor. Confira a formatação e os campos antes da emissão. Se o formato for obrigatório, preencha o original
+            e anexe pelo checklist.
+            {original && /^[a-zA-Z0-9_-]+$/.test(original) && (
+              <button
+                type="button"
+                onClick={() =>
+                  void downloadPreparationFile('/notices/' + notice + '/files/' + original + '/download').catch(() =>
+                    setError('Consulte os arquivos oficiais no edital.'),
+                  )
+                }
+              >
+                Baixar fonte oficial
+              </button>
+            )}
+          </div>
+        )}
+        {!official && !anonymous && (
+          <label>
+            Modelo
+            <input
+              type="search"
+              placeholder="Pesquisar modelos"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <select aria-label="Modelo" value={source} onChange={(e) => choose(e.target.value)}>
+              <option value="">Documento em branco</option>
+              {options
+                .filter((o) => o.id === source || o.name.toLowerCase().includes(search.toLowerCase()))
+                .map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                    {o.id.startsWith('base-') ? ' · inicial' : ''}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
+        <label>
+          Tipo de documento
+          <select
+            required
+            disabled={!!expected && !!requirementId}
+            value={type}
+            onChange={(e) => setType(e.target.value)}
+          >
+            <option value="">Selecione</option>
+            {types.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Nome do documento
+          <input
+            maxLength={150}
+            value={title}
+            placeholder={types.find((t) => t.id === type)?.name}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </label>
+        <label>
+          Edital {requirementId ? '' : '(opcional)'}
+          {!requirementId && !params.has('proposta') && (
+            <input
+              type="search"
+              placeholder="Número ou órgão"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+          )}
+          <select
+            aria-label="Edital"
+            disabled={!!requirementId || params.has('proposta')}
+            value={notice}
+            onChange={(e) => setNotice(e.target.value)}
+          >
+            <option value="">Sem edital</option>
+            {notice && !notices.some((n) => String(n.id) === notice) && <option value={notice}>Edital {notice}</option>}
+            {notices
+              .filter(
+                (n) =>
+                  String(n.id) === notice ||
+                  [n.number, n.agency].join(' ').toLowerCase().includes(filter.toLowerCase()),
+              )
+              .map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.number ?? n.id} · {n.agency}
+                </option>
+              ))}
+          </select>
+        </label>
+        <label>
+          Timbrado
+          <select disabled={anonymous} value={paper} onChange={(e) => setPaper(e.target.value)}>
+            <option value="">Do modelo ou padrão da empresa</option>
+            {papers.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.title}
+              </option>
+            ))}
+            <option value="company">Identidade da empresa</option>
+            <option value="none">Sem timbrado</option>
+          </select>
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={close}>
+            Cancelar
+          </button>
+          <button className="primary" disabled={busy}>
+            Criar documento
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

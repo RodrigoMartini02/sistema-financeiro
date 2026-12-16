@@ -8,7 +8,7 @@ import { findDocumentType } from '../domains';
 const MAX_FILES = 12;
 const MAX_FILE_BYTES = 6 * 1024 * 1024;
 const MAX_VISUAL_PAGES = 24;
-const MAX_TEXT = 155_000;
+const MAX_TEXT = 420_000;
 const MAX_PAGES = 160;
 
 function compact(value: string) {
@@ -159,7 +159,7 @@ export function resolveProposalExtraction(
     if (!evidence) continue;
     const type = row.type && findDocumentType(row.type);
     const catalogType = type && !type.legacy ? type.id : null;
-    const key = JSON.stringify([catalogType, compact(row.label), row.maxAgeDays, row.condition && compact(row.condition)]);
+    const key = JSON.stringify([catalogType, compact(row.label), row.maxAgeDays, row.condition && compact(row.condition),row.lot,row.phase,row.due,row.officialModel,row.anonymous,row.signature]);
     const existing = requirements.get(key);
     if (!existing || (!existing.evidence.verified && evidence.verified)) {
       requirements.set(key, { ...row, type: catalogType, evidence });

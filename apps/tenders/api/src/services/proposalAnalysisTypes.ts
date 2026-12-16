@@ -24,6 +24,12 @@ export interface ProposalEvidence {
 }
 
 export interface AnalyzedRequirement {
+  phase?:string|null;
+  lot?:string|null;
+  due?:string|null;
+  signature?:boolean;
+  officialModel?:string|null;
+  anonymous?:boolean;
   label: string;
   type: string | null;
   maxAgeDays: number | null;
@@ -59,6 +65,7 @@ export interface ProposalAnalysisResult {
 export interface ProposalAnalysis {
   provider: ProposalProvider;
   status: 'idle' | 'running' | 'ready' | 'error';
+  stage?:'fetch'|'read'|'extract'|'compare';
   updatedAt?: string;
   error?: string;
   result?: ProposalAnalysisResult;

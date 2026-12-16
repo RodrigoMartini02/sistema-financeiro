@@ -12,7 +12,6 @@ interface TendersTopBarProps {
   userName: string;
   access: TenderAccess;
   sphereControl: ReactNode;
-  openSettings?: () => void;
   onToggleDesktopMenu: () => void;
   desktopMenuOpen: boolean;
   mobileMenuOpen: boolean;
@@ -30,7 +29,7 @@ function focusLocalSearch() {
   document.getElementById('tenders-local-search')?.focus();
 }
 
-export function TendersTopBar({ title, userName, access, sphereControl, openSettings, onToggleDesktopMenu, desktopMenuOpen,
+export function TendersTopBar({ title, userName, access, sphereControl, onToggleDesktopMenu, desktopMenuOpen,
   onToggleMobileMenu, mobileMenuOpen }: TendersTopBarProps) {
   const { theme, toggleTheme } = useAppContext();
   const location = useLocation();
@@ -81,7 +80,7 @@ export function TendersTopBar({ title, userName, access, sphereControl, openSett
 
         <NotificationsBell buttonClassName={iconButton} />
 
-        <TendersUserMenu userName={userName} access={access} openSettings={openSettings} />
+        <TendersUserMenu userName={userName} access={access} />
       </div>
     </header>
   );

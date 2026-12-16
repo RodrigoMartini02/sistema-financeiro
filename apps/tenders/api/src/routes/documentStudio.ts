@@ -2,7 +2,15 @@ import { Router } from 'express';
 import { tenderAccessOf } from '../middleware/tenderAccess';
 import { userRateLimiter } from '../middleware/userRateLimiter';
 import { studioId } from '../services/documentInput';
-import { addStudioImage, listStudio, openStudio, saveStudio, studioImage, studioPdf } from '../services/documentStudio';
+import {
+  addStudioImage,
+  studioFilters,
+  listStudio,
+  openStudio,
+  saveStudio,
+  studioImage,
+  studioPdf,
+} from '../services/documentStudio';
 import { RequestInputError } from '../utils/requestInput';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
@@ -28,11 +36,14 @@ export function documentStudioRoutes({ db, userFiles }: TendersApiDeps) {
   router.get(
     '/',
     route('list', async (req, res) => {
+      const filters = studioFilters.safeParse(req.query);
+      if (!filters.success) throw new RequestInputError('Filtros inválidos.');
       const data = await listStudio(
         db,
         tenderAccessOf(req).account.id,
         pageNumber(req.query['page']),
         req.query['history'] ? readId(req.query['history']) : undefined,
+        filters.data,
       );
       res.json({ success: true, data });
     }),
@@ -76,7 +87,14 @@ export function documentStudioRoutes({ db, userFiles }: TendersApiDeps) {
   router.put(
     '/:id',
     route('save', async (req, res) => {
-      const data = await saveStudio(db, userFiles, tenderAccessOf(req).account.id, readId(req.params['id']), req.body);
+      const data = await saveStudio(
+        db,
+        userFiles,
+        tenderAccessOf(req).account.id,
+        readId(req.params['id']),
+        req.body,
+        tenderAccessOf(req).userId,
+      );
       res.json({ success: true, data });
     }),
   );
