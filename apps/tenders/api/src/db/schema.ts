@@ -23,6 +23,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { accounts, users } from './identity';
+import type { ProposalAnalysisResult, ProposalProvider } from '../services/proposalAnalysisTypes';
 import type {
   BillingCancelOrigin,
   BillingEventStatus,
@@ -694,6 +695,7 @@ export const tenderProposalDrafts = tendersSchema.table(
     title: varchar('nome', { length: 120 }).notNull(),
     noticeId: bigint('edital_id', { mode: 'number' }).references(() => tenderNotices.id, { onDelete: 'set null' }),
     referenceDate: date('data_conferencia', { mode: 'string' }),
+    representativeId: bigint('representante_id', { mode: 'number' }),
     noticeDeadline: timestampWithZone('prazo_edital_conferido'),
     requirements: jsonb('exigencias').$type<Array<{ type: DocumentTypeId; maxAgeDays: number | null }>>().notNull().default([]),
     revision: integer('revisao').default(1).notNull(),
@@ -703,6 +705,9 @@ export const tenderProposalDrafts = tendersSchema.table(
     pk: primaryKey({ columns: [table.accountId, table.id] }),
     accountUpdatedIdx: index('ix_proposta_rascunho_conta_atualizado').on(table.accountId, table.updatedAt.desc(), table.id),
     accountNoticeIdx: index('ix_proposta_rascunho_conta_edital').on(table.accountId, table.noticeId),
+    // A migration define a FK composta e aplica SET NULL apenas a representante_id.
+    representativeIdx: index('ix_proposta_rascunho_representante').on(table.accountId, table.representativeId)
+      .where(sql`${table.representativeId} is not null`),
     originalFk: foreignKey({
       name: 'proposta_rascunho_original_fkey',
       columns: [table.accountId, table.originalId],
@@ -734,6 +739,30 @@ export const tenderProposalDocuments = tendersSchema.table(
     }),
     accountDocumentIdx: index('ix_proposta_rascunho_documento_conta_documento').on(table.accountId, table.documentId),
   }),
+);
+
+export const tenderProposalAiSettings = tendersSchema.table('proposta_integracao_ia', {
+  accountId: integer('conta_id').primaryKey().references(() => accounts.id, { onDelete: 'cascade' }),
+  openai: text('chave_openai'),
+  anthropic: text('chave_anthropic'),
+  preferred: varchar('provedor_preferido', { length: 12 }).$type<ProposalProvider>(),
+});
+
+export const tenderProposalAnalyses = tendersSchema.table(
+  'proposta_analise',
+  {
+    accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+    noticeId: bigint('edital_id', { mode: 'number' }).notNull().references(() => tenderNotices.id, { onDelete: 'cascade' }),
+    provider: varchar('provedor', { length: 12 }).$type<ProposalProvider>().notNull(),
+    executionId: uuid('execucao_id'),
+    expiresAt: timestampWithZone('execucao_expira_em'),
+    noticeVersion: text('versao_edital'),
+    sourceVersion: char('versao_fontes', { length: 64 }),
+    result: jsonb('resultado').$type<ProposalAnalysisResult>(),
+    error: varchar('erro', { length: 240 }),
+    updatedAt: timestampWithZone('atualizado_em').defaultNow().notNull(),
+  },
+  (table) => ({ pk: primaryKey({ columns: [table.accountId, table.noticeId, table.provider] }) }),
 );
 
 export const tenderProposalItems = tendersSchema.table(

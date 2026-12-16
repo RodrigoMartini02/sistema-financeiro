@@ -3,6 +3,7 @@ import { param } from 'express-validator';
 import { tenderAccessOf } from '../middleware/tenderAccess';
 import { validate } from '../middleware/validation';
 import { createProposalAdaptation, getProposalDraft, listProposalDrafts, readProposalDraftInput, saveProposalDraft } from '../services/proposalDrafts';
+import { listProposalNotices } from '../services/proposalAnalysis';
 import { RequestInputError, readRecord } from '../utils/requestInput';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
@@ -13,6 +14,9 @@ export function proposalDraftRoutes(deps: TendersApiDeps): Router {
   router.get('/', tenderRoute('Tender proposals list failed:', 'Não foi possível listar as propostas.', async (req, res) => {
     const data = await listProposalDrafts(deps.db, tenderAccessOf(req).account.id);
     res.json({ success: true, data });
+  }));
+  router.get('/notices', tenderRoute('Proposal notices list failed:', 'Não foi possível carregar os editais em Vou participar.', async (req, res) => {
+    res.json({ success: true, data: await listProposalNotices(deps.db, tenderAccessOf(req).account.id) });
   }));
   router.get('/:id', validateId, tenderRoute('Tender proposal read failed:', 'Não foi possível abrir a proposta.', async (req, res) => {
     const access = tenderAccessOf(req);

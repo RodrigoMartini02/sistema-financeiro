@@ -21,6 +21,8 @@ export interface TendersApiDeps {
   coverage?: TenderCoverage;
   pncpDetails: PncpDetailSource;
   pncpLiveFetch?: typeof fetch;
+  proposalOfficialFetch?: typeof fetch;
+  proposalProviderFetch?: typeof fetch;
   /** A consulta cadastral do CNPJ do perfil da empresa. */
   companyLookup: CompanyLookupSource;
   /** Os contratos, no R2 (contractStore): consulta e se há cópia pronta. */

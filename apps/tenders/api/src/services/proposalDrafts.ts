@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, arrayOverlaps, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { TendersDb } from '../collector/database';
 import { tenderDocuments as documents, tenderNotices as notices, tenderProposalDocuments as selections,
-  tenderProposalDrafts as drafts, tenderProposalItems as items, tenderTrackings as trackings } from '../db/schema';
+  tenderPeople as people, tenderProposalDrafts as drafts, tenderProposalItems as items, tenderTrackings as trackings } from '../db/schema';
 import { findDocumentType } from '../domains';
 import { RequestInputError } from '../utils/requestInput';
 import { toBrasiliaIso } from './dates';
@@ -25,6 +25,7 @@ const draftInput = z.object({
   revision: z.number().int().min(0).max(2_147_483_646),
   noticeId: z.number().int().positive().safe().nullable().optional(),
   referenceDate: z.string().max(10).nullable().optional(),
+  representativeId: z.number().int().positive().safe().nullable().optional(),
   noticeDeadline: z.string().datetime({ offset: true }).nullable().optional(),
   requirements: z.array(z.object({
     type: z.string().max(30), maxAgeDays: z.number().int().min(1).max(3650).nullable(),
@@ -89,6 +90,7 @@ async function readDraft(db: TendersDb, accountId: number, id: string) {
   const [head] = await db.select({
     id: draft.id, title: draft.title, revision: draft.revision, updatedAt: draft.updatedAt, noticeId: draft.noticeId,
     referenceDate: draft.referenceDate, noticeDeadline: draft.noticeDeadline, originalId: draft.originalId, adaptationId: adaptedDraft.id,
+    representativeId: draft.representativeId,
     requirements: draft.requirements, currentDeadline: notices.proposalClosesAt,
   }).from(draft).leftJoin(notices, eq(draft.noticeId, notices.id))
     .leftJoin(adaptedDraft, and(eq(adaptedDraft.accountId, draft.accountId), eq(adaptedDraft.originalId, draft.id)))
@@ -129,6 +131,7 @@ export function createProposalAdaptation(db: TendersDb, accountId: number, id: s
     await tx.insert(drafts).values({
       accountId, id: adaptationId, originalId: id, title: original.title, noticeId: original.noticeId,
       requirements: original.requirements, referenceDate: original.referenceDate, noticeDeadline: original.noticeDeadline,
+      representativeId: original.representativeId,
     });
     if (original.items.length) {
       await tx.insert(items).values(original.items.map((line, position) => ({ ...line, accountId, draftId: adaptationId, position })));
@@ -204,7 +207,15 @@ export async function saveProposalDraft(
       }
       noticeDeadline = input.noticeDeadline;
     }
-    const changes = { title: input.title, referenceDate: input.referenceDate, noticeDeadline, requirements: input.requirements };
+    if (input.representativeId) {
+      const [representative] = await tx.select({ id: people.id }).from(people).where(and(
+        eq(people.accountId, accountId), eq(people.id, input.representativeId),
+        arrayOverlaps(people.roles, ['REPRESENTANTE_LEGAL', 'PROCURADOR']),
+      )).for('share');
+      if (!representative) throw new RequestInputError('Escolha um representante da empresa.', 422);
+    }
+    const changes = { title: input.title, referenceDate: input.referenceDate, noticeDeadline,
+      requirements: input.requirements, representativeId: input.representativeId };
     const [draft] = input.revision === 0
       ? await tx.insert(drafts).values({ accountId, id, noticeId, ...changes }).onConflictDoNothing().returning(draftFields)
       : await tx.update(drafts).set({ ...changes, revision: sql`${drafts.revision} + 1`, updatedAt: sql`now()` })

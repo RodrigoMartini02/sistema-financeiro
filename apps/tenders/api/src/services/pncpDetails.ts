@@ -165,10 +165,13 @@ async function fetchFromPncp(
   source: PncpDetailSource,
   list: PncpDetailList,
   purchase: { agencyCnpj: string; year: number; sequence: number },
+  signal?: AbortSignal,
 ): Promise<CachedDetail | null> {
   const records: unknown[] = [];
   for (let page = 1; page <= MAX_DETAIL_PAGES; page += 1) {
+    signal?.throwIfAborted();
     const pageRecords = await source.fetchDetailList(list, purchase, page);
+    signal?.throwIfAborted();
     if (pageRecords === null) {
       return page === 1 ? null : { records, hasMore: false };
     }
@@ -185,6 +188,7 @@ async function readNoticeDetailList(
   source: PncpDetailSource,
   noticeId: number,
   type: DetailCacheType,
+  refresh?: AbortSignal,
 ): Promise<NoticeDetailList<unknown>> {
   const [notice] = await db
     .select({
@@ -288,7 +292,7 @@ async function readNoticeDetailList(
         }
       : null;
 
-  if (cached?.fresh) {
+  if (cached?.fresh && !refresh) {
     const fresh = fromCache(false);
     if (fresh) {
       return withMunicipalFiles(fresh);
@@ -297,7 +301,7 @@ async function readNoticeDetailList(
 
   let fetched: CachedDetail | null;
   try {
-    fetched = await fetchFromPncp(source, LIST_BY_CACHE_TYPE[type], purchase);
+    fetched = await fetchFromPncp(source, LIST_BY_CACHE_TYPE[type], purchase, refresh);
   } catch (error) {
     if (!(error instanceof PncpRequestError)) {
       throw error;
@@ -336,12 +340,12 @@ async function readNoticeDetailList(
   });
 }
 
-export async function getNoticeItems(db: TendersDb, source: PncpDetailSource, noticeId: number): Promise<NoticeDetailList<NoticeItem>> {
-  const detail = await readNoticeDetailList(db, source, noticeId, 'ITENS');
+export async function getNoticeItems(db: TendersDb, source: PncpDetailSource, noticeId: number, refresh?: AbortSignal): Promise<NoticeDetailList<NoticeItem>> {
+  const detail = await readNoticeDetailList(db, source, noticeId, 'ITENS', refresh);
   return { ...detail, records: mapItems(detail.records) };
 }
 
-export async function getNoticeFiles(db: TendersDb, source: PncpDetailSource, noticeId: number): Promise<NoticeDetailList<NoticeFile>> {
-  const detail = await readNoticeDetailList(db, source, noticeId, 'ARQUIVOS');
+export async function getNoticeFiles(db: TendersDb, source: PncpDetailSource, noticeId: number, refresh?: AbortSignal): Promise<NoticeDetailList<NoticeFile>> {
+  const detail = await readNoticeDetailList(db, source, noticeId, 'ARQUIVOS', refresh);
   return { ...detail, records: mapFiles(detail.records) };
 }

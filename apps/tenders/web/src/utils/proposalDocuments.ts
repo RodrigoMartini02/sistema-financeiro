@@ -1,5 +1,7 @@
-import { isDeclarationType } from '../../../api/src/domains';
+import { findDocumentType, isAccountingDocument, isDeclarationType, isPrivateDocumentType } from '../../../api/src/domains';
+import type { AnalyzedRequirement } from '../../../api/src/services/proposalAnalysisTypes';
 import type { ProposalDocument, ProposalRequirement } from '../services/proposalDraftService';
+import type { VaultDocument } from '../types';
 import { addDaysToIsoDate, isValidIsoDate } from './dates';
 
 export function proposalDocumentIssue(
@@ -24,4 +26,34 @@ export function proposalRequirementIssue(requirement: ProposalRequirement, selec
   if (!matching.length) return 'Selecione um documento deste tipo';
   const issues = matching.map((document) => proposalDocumentIssue(document, referenceDate, requirement.maxAgeDays));
   return issues.includes(null) ? null : issues[0];
+}
+
+export function matchProposalDocuments(
+  requirements: AnalyzedRequirement[], available: VaultDocument[], selected: ProposalDocument[],
+  referenceDate: string, representativeId: number | null,
+) {
+  const counts = new Map<string, number>();
+  for (const { type } of requirements) if (type) counts.set(type, (counts.get(type) ?? 0) + 1);
+  return requirements.map((requirement) => {
+    const { type, condition, evidence, maxAgeDays } = requirement;
+    const definition = type && findDocumentType(type);
+    const conference = { status: 'Conferir' } as const;
+    if (!definition || !type || !evidence.verified || condition || counts.get(type) !== 1
+      || isAccountingDocument(definition) || ['PROCURACAO', 'ATESTADO_CAPACIDADE', 'CONTRATO_ATESTADO'].includes(type)) return conference;
+    if (maxAgeDays !== null && !new RegExp(`(?:^|[^\\d])${maxAgeDays}(?:[^\\d]|$)`).test(evidence.excerpt)) return conference;
+    const personal = isPrivateDocumentType(type);
+    if (personal && !representativeId) return conference;
+    const valid = (document: ProposalDocument) => document.type === type
+      && document.personId === (personal ? representativeId : null)
+      && !proposalDocumentIssue(document, referenceDate, maxAgeDays);
+    const present = selected.filter((document) => document.type === type);
+    if (present.length) {
+      const document = present.length === 1 && present[0];
+      return document && valid(document) ? { status: 'Selecionado', document } as const : conference;
+    }
+    const candidates = available.filter((document) => document.current && !document.supersededAt && document.version && valid(document));
+    const [document] = candidates;
+    if (candidates.length > 1) return conference;
+    return document ? { status: 'Localizado', document } as const : { status: 'Pendente' } as const;
+  });
 }

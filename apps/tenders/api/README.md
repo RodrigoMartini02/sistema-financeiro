@@ -166,6 +166,8 @@ Nomes de ambiente por processo, sem copiar valores entre produtos:
 | `TENDERS_COLLECTOR_DATABASE_URL` | — (obrigatória) | Conexão do coletor. Em produção, o usuário restrito `licitacoes_coletor` (abaixo). |
 | `TENDERS_DATABASE_URL` | — (obrigatória) | Banco próprio da API de Licitações (pool de até 10 conexões), diferente do banco de Finanças. Sem ela, o servidor recusa iniciar. |
 | `TENDERS_JWT_SECRET` | — (obrigatória) | Segredo próprio, com pelo menos 32 caracteres. Os tokens usam o público `licitacoes`; tokens de outro produto são recusados. Nunca reutilizar `JWT_SECRET`. |
+| `TENDERS_PROPOSAL_AI_ENCRYPTION_KEY` | — (análise de editais desativada) | Segredo exclusivo de 32 bytes aleatórios em Base64, mantido fora do banco. Cifra as chaves de OpenAI e Anthropic cadastradas por conta. A integração usa a migration 0020. |
+| `TENDERS_PROPOSAL_AI_PREVIOUS_ENCRYPTION_KEY` | — | Chave de cifragem anterior, opcional durante a rotação. Regrave as credenciais nos provedores configurados antes de retirar o segredo anterior. |
 | `JWT_EXPIRES_IN` | `7d` | Validade do token; o segredo e a sessão continuam separados por produto. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | — | Credenciais do Google já utilizadas no servidor. Google entra somente em usuário existente; o retorno identifica o produto no `state`. |
 | `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`, `EMAILJS_USER_ID` | — | Serviço, template e chave pública já usados por Finanças para recuperação, com a marca do produto nos parâmetros do template. |

@@ -1,14 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { Field, Input, Select, Textarea } from '@ui/components/form';
 import { useConfirm } from '@ui/context/ConfirmContext';
 import { MAX_PROPOSAL_ITEMS, priceProposalLine, type ProposalLine } from '../../../api/src/services/proposalPricing';
-import { createProposalAdaptation, fetchProposalDraft, fetchProposalDrafts, saveProposalDraft, type ProposalDraft,
+import { createProposalAdaptation, fetchProposalDraft, fetchProposalDrafts, fetchProposalNotices, saveProposalDraft, type ProposalDraft,
   type ProposalDocument, type ProposalRequirement } from '../services/proposalDraftService';
-import { fetchNotice } from '../services/noticesService';
+import { fetchNotice, fetchProposalNoticeItems } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { TendersApiError } from '../services/tendersApiError';
 import type { NoticeItem } from '../types';
@@ -17,6 +17,10 @@ import { LoadError, LoadingBlock } from './LoadStates';
 import { ProposalDocumentsPanel } from './ProposalDocumentsPanel';
 import { ProposalNoticeItems } from './ProposalNoticeItems';
 import { SupplierRegistrationDialog } from './SupplierRegistrationDialog';
+import { ProposalAnalysisPanel } from './ProposalAnalysisPanel';
+import { useCompanyProfile } from '../hooks/useCompanyProfile';
+import { useVaultPeople } from '../hooks/useVault';
+import { formatCnpj } from '@ui/utils/brazilDocuments';
 
 type NumericField = 'quantity' | 'unitPrice' | 'discount' | 'total';
 type TextField = 'number' | 'description' | 'unit';
@@ -79,24 +83,32 @@ function formatCents(cents: bigint): string {
   return 'R$ ' + AMOUNT_FORMAT.format(cents / 100n) + ',' + (cents % 100n).toString().padStart(2, '0');
 }
 
-export function ProposalDraftsTab({ accountId, active, requestedNoticeId, onContinue }: {
+export function ProposalDraftsTab({ accountId, active, requestedNoticeId, canConfigureAi, onSelectNotice, onContinue }: {
   accountId: number;
   active: boolean;
   requestedNoticeId: number | null;
+  canConfigureAi: boolean;
+  onSelectNotice: (id: number | null) => void;
   onContinue: () => void;
 }) {
   const idPrefix = useId();
   const confirm = useConfirm();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const key = ['tenders', 'proposal-drafts', accountId] as const;
   const draftList = useQuery({ queryKey: key, queryFn: ({ signal }) => fetchProposalDrafts(signal), enabled: active });
+  const linkedNotices = useQuery({
+    queryKey: ['tenders', 'proposal-notices', accountId], queryFn: ({ signal }) => fetchProposalNotices(signal),
+    enabled: active, refetchOnMount: 'always',
+  });
+  const initialDraft = useRef(false);
+  const [ready, setReady] = useState(!requestedNoticeId);
   const [draftId, setDraftId] = useState<string>(() => crypto.randomUUID());
   const [revision, setRevision] = useState(0);
   const [versions, setVersions] = useState<Pick<ProposalDraft, 'originalId' | 'adaptationId'>>({});
   const [title, setTitle] = useState<string | null>(requestedNoticeId ? null : 'Nova proposta');
   const [noticeId, setNoticeId] = useState(requestedNoticeId);
   const [referenceDate, setReferenceDate] = useState('');
+  const [representativeId, setRepresentativeId] = useState<number | null>();
   const [savedDeadline, setSavedDeadline] = useState<string | null | undefined>(undefined);
   const [loadedDeadline, setLoadedDeadline] = useState<string | null>(null);
   const [hasSavedDocuments, setHasSavedDocuments] = useState(false);
@@ -111,6 +123,12 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, onCont
   const load = useMutation({ mutationFn: (id: string) => fetchProposalDraft(id) });
   const save = useMutation({ mutationFn: saveProposalDraft });
   const adapt = useMutation({ mutationFn: createProposalAdaptation });
+  const people = useVaultPeople(active && noticeId !== null);
+  const company = useCompanyProfile(active && noticeId !== null);
+  const representatives = people.data?.items.filter(({ roles }) => roles.includes('REPRESENTANTE_LEGAL') || roles.includes('PROCURADOR')) ?? [];
+  const effectiveRepresentativeId = representativeId === undefined
+    ? (representatives.length === 1 ? representatives[0]?.id ?? null : null) : representativeId;
+  const representative = representatives.find(({ id }) => id === effectiveRepresentativeId);
   const notice = useQuery({
     queryKey: tendersQueryKeys.notice(noticeId ?? 0),
     queryFn: () => fetchNotice(noticeId!),
@@ -125,7 +143,7 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, onCont
   const showDocuments = noticeId !== null || hasSavedDocuments;
   const visibleDrafts = (draftList.data ?? []).filter((draft) => !requestedNoticeId || draft.noticeId === requestedNoticeId);
   const cannotStart = noticeId !== null && revision === 0 && (!notice.data || notice.data.tracking?.status !== 'PARTICIPAR');
-  const busy = load.isPending || save.isPending || adapt.isPending;
+  const busy = load.isPending || save.isPending || adapt.isPending || (!ready && !draftList.isError);
   const originalId = versions.originalId ?? draftId;
   const adaptationId = versions.originalId ? draftId
     : versions.adaptationId ?? visibleDrafts.find((draft) => draft.id === originalId)?.adaptationId;
@@ -139,6 +157,7 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, onCont
     setTitle(draft.title || null);
     setNoticeId(draft.noticeId ?? null);
     setReferenceDate(draft.referenceDate ?? '');
+    setRepresentativeId(draft.representativeId ?? (draft.revision === 0 ? undefined : null));
     setSavedDeadline(draft.revision ? draft.noticeDeadline ?? null : undefined);
     setLoadedDeadline(draft.currentDeadline ?? null);
     setRequirements(draft.requirements ?? []);
@@ -150,6 +169,17 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, onCont
     setMessage('');
     setFormError('');
   }
+
+  useEffect(() => {
+    if (!requestedNoticeId || initialDraft.current || !draftList.data || draftList.isFetching) return;
+    initialDraft.current = true;
+    const latest = draftList.data.find((draft) => draft.noticeId === requestedNoticeId);
+    if (!latest) {
+      setReady(true);
+      return;
+    }
+    load.mutate(latest.id, { onSuccess: applyDraft, onSettled: () => setReady(true) });
+  }, [requestedNoticeId, draftList.data, draftList.isFetching, load.mutate]);
 
   async function canLeave(): Promise<boolean> {
     return !dirty || await confirm({
@@ -173,8 +203,8 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, onCont
     load.reset();
     save.reset();
     adapt.reset();
-    applyDraft({ id: crypto.randomUUID(), revision: 0, title: requestedNoticeId ? '' : 'Nova proposta',
-      noticeId: requestedNoticeId, updatedAt: '', items: [] });
+    applyDraft({ id: crypto.randomUUID(), revision: 0, title: noticeId ? '' : 'Nova proposta',
+      noticeId, updatedAt: '', items: [] });
   }
 
   function markChanged() {
@@ -213,10 +243,15 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, onCont
 
   const blank = lines.length === 1 && lines[0]?.number === '1'
     && !lines[0].description && !lines[0].unit && !lines[0].quantity && !lines[0].unitPrice && !lines[0].discount && !lines[0].total;
-  function importItems(published: NoticeItem[]) {
+  function importItems(published: NoticeItem[], initial = false) {
     const existing = blank ? [] : lines;
     const numbers = new Set(existing.map(({ number }) => number));
-    const additions = published.filter(({ number }) => !numbers.has(String(number)))
+    const additions = published.filter(({ number }) => {
+      const key = String(number);
+      if (numbers.has(key)) return false;
+      numbers.add(key);
+      return true;
+    })
       .slice(0, MAX_PROPOSAL_ITEMS - existing.length).map((item) => ({
         ...emptyLine(String(item.number)),
         description: (item.description ?? '').slice(0, TEXT_LIMITS.description),
@@ -226,8 +261,39 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, onCont
     if (additions.length) {
       setLines([...existing, ...additions]);
       setRemoved(null);
-      markChanged();
+      if (!initial) markChanged();
     }
+  }
+
+  const autoImported = useRef<string | null>(null);
+  const officialItems = useQuery({
+    queryKey: ['tenders', 'proposal-notice-items', noticeId],
+    queryFn: ({ signal }) => fetchProposalNoticeItems(noticeId!, signal),
+    enabled: active && ready && noticeId !== null && revision === 0 && !cannotStart && !dirty,
+  });
+  useEffect(() => {
+    if (busy || dirty || !blank || revision !== 0 || cannotStart || !officialItems.data || autoImported.current === draftId) return;
+    autoImported.current = draftId;
+    if (!officialItems.data.stale) importItems(officialItems.data.records, true);
+  }, [busy, dirty, blank, revision, cannotStart, officialItems.data, draftId]);
+
+  function applyAnalysis(suggested: ProposalRequirement[], documents: ProposalDocument[], items: NoticeItem[]) {
+    const byType = new Map(requirements.map((item) => [item.type, item]));
+    const next = [...requirements];
+    const allowed = new Set<string>();
+    for (const requirement of suggested) {
+      const existing = byType.get(requirement.type);
+      if (existing && existing.maxAgeDays !== requirement.maxAgeDays) continue;
+      if (!existing && next.length >= 30) continue;
+      if (!existing) next.push(requirement);
+      allowed.add(requirement.type);
+    }
+    setRequirements(next);
+    setSelected([...selected, ...documents.filter(({ type }) => allowed.has(type))].slice(0, 300));
+    if (!referenceDate && currentDeadline && noticeDeadline === currentDeadline) setReferenceDate(currentDeadline.slice(0, 10));
+    importItems(items);
+    markChanged();
+    setMessage('Sugestões aplicadas ao rascunho. Confira o conteúdo e salve a proposta.');
   }
 
   function saveDraft(event: FormEvent<HTMLFormElement>) {
@@ -245,6 +311,7 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, onCont
     save.mutate({ id: draftId, title: proposalTitle, revision, items, noticeId,
       ...(showDocuments ? {
         referenceDate: referenceDate || null,
+        representativeId: effectiveRepresentativeId,
         noticeDeadline,
         requirements,
         selectedDocuments: selected.flatMap(({ id, version }) => version ? [{ id, version }] : []),
@@ -263,6 +330,23 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, onCont
   return (
     <>
     <form onSubmit={saveDraft} className="grid min-w-0 gap-4">
+      <div className="max-w-2xl">
+        <Field label="Editais em Vou participar" htmlFor={idPrefix + '-notice'}>
+          <Select id={idPrefix + '-notice'} value={requestedNoticeId ?? ''} disabled={busy && ready}
+            onChange={(event) => {
+              const next = Number(event.target.value) || null;
+              void canLeave().then((leave) => { if (leave) onSelectNotice(next); });
+            }}>
+            <option value="">Todas as propostas</option>
+            {requestedNoticeId && !linkedNotices.data?.some(({ id }) => id === requestedNoticeId)
+              && <option value={requestedNoticeId}>{notice.data?.purchaseNumber || 'Edital ' + requestedNoticeId}</option>}
+            {linkedNotices.data?.map(({ id, number, agency, deadline }) => <option key={id} value={id}>
+              {[number || 'Edital ' + id, agency, deadline && formatIsoDateTime(deadline)].filter(Boolean).join(' · ')}
+            </option>)}
+          </Select>
+        </Field>
+      </div>
+      {linkedNotices.isError && <LoadError message={linkedNotices.error.message} onRetry={() => void linkedNotices.refetch()} retrying={linkedNotices.isFetching} />}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-48 flex-1">
           <Field label="Nome da proposta" htmlFor={idPrefix + '-title'}>
@@ -305,20 +389,34 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, onCont
         </Link>
         {notice.data?.agencyName && <span>{notice.data.agencyName}</span>}
         {currentDeadline && <span className="text-slate-500">Encerramento {formatIsoDateTime(currentDeadline)}</span>}
-        {requestedNoticeId && <Link to="/documentacao" className="ml-auto text-brand-700 hover:underline dark:text-brand-300"
-          onClick={(event) => {
-            if (dirty) {
-              event.preventDefault();
-              void canLeave().then((leave) => { if (leave) navigate('/documentacao'); });
-            }
-          }}>Ver todas as propostas</Link>}
       </div>}
       {noticeId !== null && notice.isError && <LoadError message={notice.error.message} onRetry={() => void notice.refetch()} retrying={notice.isFetching} />}
       {noticeId !== null && revision === 0 && notice.data && cannotStart && <p role="status" className="text-sm text-amber-800 dark:text-amber-300">
         Marque o edital em Vou participar para salvar uma proposta.
       </p>}
-      {load.isPending && <LoadingBlock label="Abrindo proposta…" />}
+      {busy && !ready && <LoadingBlock label="Abrindo proposta…" />}
+      {load.isPending && ready && <LoadingBlock label="Abrindo proposta…" />}
       {load.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{load.error.message}</p>}
+      {noticeId !== null && <div className="flex flex-wrap items-end gap-3 text-sm">
+        {company.data?.company && <div className="min-w-0 break-words">
+          <div className="text-xs text-slate-500">Empresa</div>
+          <div>{company.data.company.legalName}{company.data.company.document && ' · ' + formatCnpj(company.data.company.document)}</div>
+        </div>}
+        <Field label="Representante" htmlFor={idPrefix + '-representative'}>
+          <Select id={idPrefix + '-representative'} value={representative?.id ?? ''} disabled={busy || people.isPending}
+            onChange={(event) => { setRepresentativeId(Number(event.target.value) || null); markChanged(); }}>
+            <option value="">Selecione</option>
+            {representatives.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          </Select>
+        </Field>
+        {people.isError && <LoadError message={people.error.message} onRetry={() => void people.refetch()} retrying={people.isFetching} />}
+        {company.isError && <LoadError message={company.error.message} onRetry={() => void company.refetch()} retrying={company.isFetching} />}
+      </div>}
+      {active && ready && noticeId !== null && notice.data?.tracking?.status === 'PARTICIPAR'
+        && <ProposalAnalysisPanel key={draftId} accountId={accountId} noticeId={noticeId} disabled={busy}
+          canConfigureAi={canConfigureAi} representativeId={representative?.id ?? null}
+          referenceDate={noticeDeadline === currentDeadline ? referenceDate || currentDeadline?.slice(0, 10) || '' : ''}
+          selected={selected} onApply={applyAnalysis} />}
       <div className="min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
         <table aria-label="Itens da proposta" className="w-full min-w-[880px] border-collapse text-left">
           <thead className="bg-slate-50 text-xs text-slate-600 dark:bg-slate-900 dark:text-slate-300">

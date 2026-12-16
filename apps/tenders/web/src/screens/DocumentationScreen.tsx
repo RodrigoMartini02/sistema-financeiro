@@ -49,7 +49,14 @@ export function DocumentationScreen() {
       <div hidden={tab !== 'proposta'}>
         <TabPanel idPrefix={idPrefix} tabId="proposta">
           <ProposalDraftsTab key={accountId + ':' + requestedNoticeId} accountId={accountId} active={tab === 'proposta'}
-            requestedNoticeId={requestedNoticeId} onContinue={() => changeTab('habilitacao')} />
+            requestedNoticeId={requestedNoticeId} canConfigureAi={Boolean(access.data.permissions.manageProposalAi)}
+            onSelectNotice={(id) => setParams((current) => {
+              const next = new URLSearchParams(current);
+              if (id) next.set('edital', String(id));
+              else next.delete('edital');
+              return next;
+            })}
+            onContinue={() => changeTab('habilitacao')} />
         </TabPanel>
       </div>
       {filesTab && <TabPanel idPrefix={idPrefix} tabId={tab} className="flex min-h-0 flex-1 flex-col">

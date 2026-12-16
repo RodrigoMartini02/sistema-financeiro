@@ -5,7 +5,7 @@ import type { TendersPermissions } from './navigation';
 // navegador fecha o modal, e o endereço pode ser compartilhado. A rota antiga `/configuracoes` é a que o Mercado Pago
 // usa na volta da cobrança: ela redireciona para a página inicial com o modal aberto na Assinatura.
 
-export type SettingsItemId = 'perfil' | 'usuarios' | 'assinatura' | 'notificacoes' | 'contas' | 'coleta';
+export type SettingsItemId = 'perfil' | 'usuarios' | 'assinatura' | 'notificacoes' | 'integracoes-ia' | 'contas' | 'coleta';
 export type SettingsGroup = 'Empresa' | 'Conta' | 'Admin';
 
 export interface SettingsItem {
@@ -20,6 +20,7 @@ const SETTINGS_ITEMS: ReadonlyArray<SettingsItem & { permission?: keyof TendersP
   { id: 'usuarios', label: 'Dependentes', group: 'Empresa', permission: 'manageVaultPeople' },
   { id: 'assinatura', label: 'Assinatura', group: 'Conta', permission: 'manageBilling' },
   { id: 'notificacoes', label: 'Notificações', group: 'Conta' },
+  { id: 'integracoes-ia', label: 'Integrações de IA', group: 'Conta', permission: 'manageProposalAi' },
   { id: 'contas', label: 'Contas habilitadas', group: 'Admin', permission: 'manageEnabledAccounts' },
   { id: 'coleta', label: 'Coleta', group: 'Admin', permission: 'viewCollectionRuns' },
 ];

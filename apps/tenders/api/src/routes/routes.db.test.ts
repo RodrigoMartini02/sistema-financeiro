@@ -84,6 +84,7 @@ interface AccessData {
     viewCompany: boolean;
     manageCompany: boolean;
     manageBilling: boolean;
+    manageProposalAi: boolean;
     manageVaultPeople: boolean;
     viewCollectionRuns: boolean;
     manageEnabledAccounts: boolean;
@@ -421,7 +422,8 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         assert.equal(access.body.success, true);
         assert.equal(access.body.data.role, 'TITULAR');
         assert.deepEqual(access.body.data.permissions, {
-          manageTeam: true, viewCompany: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: false, manageEnabledAccounts: false,
+          manageTeam: true, viewCompany: true, manageCompany: true, manageBilling: true, manageProposalAi: true,
+          manageVaultPeople: true, viewCollectionRuns: false, manageEnabledAccounts: false,
         });
         assert.equal(access.body.data.subscription?.situation, 'cortesia');
         const compactAccess = await call<Omit<AccessData, 'subscription'>>('GET', '/api/tenders/access?compact=1', { as });
@@ -515,10 +517,13 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         const access = await call<AccessData>('GET', '/api/tenders/access', { as });
         assert.equal(access.body.data.role, 'COLABORADOR');
         assert.deepEqual(access.body.data.permissions, {
-          manageTeam: false, viewCompany: true, manageCompany: true, manageBilling: false, manageVaultPeople: true, viewCollectionRuns: false, manageEnabledAccounts: false,
+          manageTeam: false, viewCompany: true, manageCompany: true, manageBilling: false, manageProposalAi: false,
+          manageVaultPeople: true, viewCollectionRuns: false, manageEnabledAccounts: false,
         });
         assert.equal((await call('GET', '/api/tenders/notices', { as })).status, 200);
         assert.equal((await call('GET', '/api/tenders/team', { as })).status, 403);
+        assert.equal((await call('GET', '/api/tenders/proposal-ai/settings', { as })).status, 200);
+        assert.equal((await call('PUT', '/api/tenders/proposal-ai/settings/openai/key', { as, body: { apiKey: 'credencial-ficticia' } })).status, 403);
         const directory = await call<Array<{ userId: number; isOwner?: true }>>('GET', '/api/tenders/team/directory', { as });
         assert.equal(directory.status, 200);
         assert.deepEqual(directory.body.data.map(({ userId, isOwner }) => [userId, isOwner]), [[account.ownerId, true], [member, undefined]]);

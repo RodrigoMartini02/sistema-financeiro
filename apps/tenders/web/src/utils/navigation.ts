@@ -58,6 +58,7 @@ export interface TendersPermissions {
   manageCompany: boolean;
   /** Assinatura (pagar e cancelar): só o titular. */
   manageBilling: boolean;
+  manageProposalAi?: boolean;
   /** Gerenciar fichas e documentos das pessoas da própria empresa. */
   manageVaultPeople: boolean;
   viewCollectionRuns: boolean;

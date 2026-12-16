@@ -128,6 +128,7 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
             manageCompany: true,
             // Assinatura (pagar e cancelar): só o titular (as rotas de cobrança conferem de novo).
             manageBilling: access.role === 'TITULAR',
+            manageProposalAi: access.role === 'TITULAR',
             manageVaultPeople: true,
             viewCollectionRuns: access.isPlatformAdmin,
             // Tela "Contas habilitadas": só o admin da plataforma (as rotas de admin conferem de novo).

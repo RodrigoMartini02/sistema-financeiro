@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ProposalDocument } from '../services/proposalDraftService';
-import { proposalDocumentIssue, proposalRequirementIssue } from './proposalDocuments';
+import type { VaultDocument } from '../types';
+import { matchProposalDocuments, proposalDocumentIssue, proposalRequirementIssue } from './proposalDocuments';
 
 const certificate: ProposalDocument = {
   id: 1, type: 'CERTIDAO_FALENCIA', personId: null, fileName: 'certidao.pdf',
@@ -23,4 +24,22 @@ test('aponta arquivos faltantes e aceita a via selecionada que atende o prazo', 
     certificate, { ...certificate, id: 2, issuedOn: '2026-10-10' },
   ], '2026-12-01'), null);
   assert.equal(proposalDocumentIssue({ ...certificate, type: 'DECLARACAO' }, '2026-12-01'), 'Assinatura pendente');
+});
+
+test('sugere só a via inequívoca e preserva o arquivo selecionado na proposta', () => {
+  const newer = { ...certificate, id: 2, validUntil: '2027-03-15', version: 'nova', current: true } as VaultDocument;
+  const prior = { ...newer, id: 1, version: 'anterior', supersededAt: '2026-11-15' };
+  const requirement = {
+    label: 'Certidão negativa de falência', type: certificate.type, maxAgeDays: 90, condition: null,
+    evidence: { source: 1, page: 1, clause: '8.1', verified: true, excerpt: 'Certidão emitida em até 90 dias.' },
+  };
+  const match = (selected: ProposalDocument[], available: VaultDocument[], date = '2026-12-01') =>
+    matchProposalDocuments([requirement], available, selected, date, null)[0];
+  assert.deepEqual(match([], [prior, newer]), { status: 'Localizado', document: newer });
+  assert.deepEqual(match([prior], [prior, newer]), { status: 'Selecionado', document: prior });
+  assert.equal(match([], [newer, { ...newer, id: 3 }])?.status, 'Conferir');
+  assert.equal(match([], [newer], '2027-01-01')?.status, 'Pendente');
+  assert.equal(matchProposalDocuments([{ ...requirement, condition: 'Apenas lote 2' }], [newer], [], '2026-12-01', null)[0]?.status, 'Conferir');
+  assert.equal(matchProposalDocuments([{ ...requirement, evidence: { ...requirement.evidence, verified: false } }],
+    [newer], [], '2026-12-01', null)[0]?.status, 'Conferir');
 });

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Activity, Bell, Building2, Crown, Users, type LucideIcon } from 'lucide-react';
+import { Activity, Bell, Building2, Crown, Sparkles, Users, type LucideIcon } from 'lucide-react';
 import { Drawer } from '@ui/components/drawer';
 import { Button } from '@ui/components/button';
 import { CFG, CONFIG_SCOPE_CLASS, cfgNavGroupLabelStyle } from '@ui/components/configTokens';
@@ -13,6 +13,7 @@ import { CollectionPanel } from '../CollectionPanel';
 import { CompanyWorkspace } from './CompanyWorkspace';
 import { AdminAccountsScreen } from '../../screens/AdminAccountsScreen';
 import { NotificationPreferences } from './NotificationPreferences';
+import { ProposalAiSettingsPanel } from './ProposalAiSettingsPanel';
 
 // Configurações do módulo como modal (itens 1A e 1C), no método do modal de Configurações de Finanças: Drawer centrado,
 // menu lateral por grupo à esquerda e a seção à direita. Casco próprio de Licitações: não usa o de Finanças nem os
@@ -23,6 +24,7 @@ const ICONS: Record<SettingsItemId, LucideIcon> = {
   usuarios: Users,
   assinatura: Crown,
   notificacoes: Bell,
+  'integracoes-ia': Sparkles,
   contas: Building2,
   coleta: Activity,
 };
@@ -90,6 +92,7 @@ export function SettingsModal({ open, items, activeItem, accountId, canManageCom
           {current?.id === 'coleta' && <CollectionPanel scrollElement={scrollElement} />}
           {current?.id === 'contas' && <AdminAccountsScreen />}
           {current?.id === 'notificacoes' && <NotificationPreferences />}
+          {current?.id === 'integracoes-ia' && <ProposalAiSettingsPanel key={accountId} accountId={accountId} />}
         </div>
       </div>
     </Drawer>

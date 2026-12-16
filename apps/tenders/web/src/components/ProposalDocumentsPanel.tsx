@@ -3,6 +3,7 @@ import { Button } from '@ui/components/button';
 import { IsoDateField } from '@ui/components/DateField';
 import { Field, Input, Select } from '@ui/components/form';
 import { InfoBanner } from '@ui/components/InfoBanner';
+import { findDocumentType } from '../../../api/src/domains';
 import { useDomainLists } from '../hooks/useDomainLists';
 import { useOpenVaultDocument, useVaultDocuments } from '../hooks/useVault';
 import type { ProposalDocument, ProposalRequirement } from '../services/proposalDraftService';
@@ -104,6 +105,10 @@ export function ProposalDocumentsPanel({
           const older = document.supersededAt || recordsById.get(document.id)?.current === false;
           const requirement = requirements.find(({ type }) => type === document.type);
           const issue = proposalDocumentIssue(document, referenceDate, requirement?.maxAgeDays ?? null);
+          const canRenew = saved && older && findDocumentType(document.type)?.latestOnly;
+          const replacement = canRenew && available.find((candidate) => candidate.type === document.type
+            && candidate.personId === document.personId && !selectedIds.has(candidate.id)
+            && !proposalDocumentIssue(candidate, referenceDate, requirement?.maxAgeDays ?? null));
           return <li key={document.id} className="flex items-center gap-2 py-2 text-sm">
             <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
               <input type="checkbox" checked={selectedIds.has(document.id)} onChange={(event) =>
@@ -119,6 +124,10 @@ export function ProposalDocumentsPanel({
                 </span>
               </span>
             </label>
+            {replacement && <Button type="button" size="sm" variant="secondary" title={replacement.fileName}
+              onClick={() => onSelection(selected.map((item) => item.id === document.id ? replacement : item))}>
+              Usar via atual
+            </Button>}
             <FilePreviewButton filename={document.fileName} compact disabled={documents.data?.storageAvailable === false}
               onClick={() => opener.open(document)} />
           </li>;

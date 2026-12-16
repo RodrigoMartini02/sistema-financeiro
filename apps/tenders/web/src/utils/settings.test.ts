@@ -15,6 +15,13 @@ const titular: TendersPermissions = { manageTeam: true, viewCompany: true, manag
 const platformAdmin: TendersPermissions = { manageTeam: false, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: true, manageEnabledAccounts: true };
 const colaborador: TendersPermissions = { manageTeam: false, viewCompany: true, manageCompany: true, manageBilling: false, manageVaultPeople: true, viewCollectionRuns: false, manageEnabledAccounts: false };
 
+test('integrações aparecem para quem pode administrar as chaves da empresa', () => {
+  const items = visibleSettingsItems({ ...titular, manageProposalAi: true });
+  assert.ok(items.some(({ id }) => id === 'integracoes-ia'));
+  assert.equal(resolveSettingsItem('integracoes-ia', items), 'integracoes-ia');
+  assert.ok(!visibleSettingsItems(colaborador).some(({ id }) => id === 'integracoes-ia'));
+});
+
 test('seções: o grupo Admin é exclusivo do superadmin, e todos têm preferências de notificações', () => {
   assert.deepEqual(visibleSettingsItems(titular).map((item) => item.id), ['perfil', 'usuarios', 'assinatura', 'notificacoes']);
   assert.deepEqual(visibleSettingsItems(platformAdmin).map((item) => item.id), ['notificacoes', 'contas', 'coleta']);

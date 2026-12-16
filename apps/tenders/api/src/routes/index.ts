@@ -17,6 +17,7 @@ import { noticeRoutes } from './notices';
 import { notificationRoutes } from './notifications';
 import { overviewRoutes } from './overview';
 import { profileRoutes } from './profile';
+import { proposalAiRoutes } from './proposalAnalysis';
 import { proposalDraftRoutes } from './proposalDrafts';
 import { sanctionRoutes } from './sanctions';
 import { savedSearchRoutes } from './savedSearches';
@@ -59,6 +60,7 @@ export function createTendersRoutes(deps: TendersApiDeps, authConfig: TendersAut
   routes.use('/company', companyRoutes(deps, authConfig.jwtSecret));
   routes.use('/vault', vaultRoutes(deps, authConfig));
   routes.use('/proposal-drafts', proposalDraftRoutes(deps));
+  routes.use('/proposal-ai', proposalAiRoutes(deps));
   routes.use('/sanctions', sanctionRoutes(deps));
   routes.use(overviewRoutes(deps));
 
