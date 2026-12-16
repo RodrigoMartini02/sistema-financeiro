@@ -102,7 +102,7 @@ export function DependentsSection({ accountId, canManageTeam }: { accountId: num
       Nenhum dependente cadastrado.
     </p>}
     {target && <PersonFormDialog target={target} accountId={accountId} canManageTeam={canManageTeam}
-      roles={lists.data.personRoles} documentTypes={lists.data.documentTypes}
+      roles={lists.data.personRoles}
       onClose={() => setTarget(null)} onWarning={(message) => { if (message) setWarning(message); }} />}
   </section>;
 }

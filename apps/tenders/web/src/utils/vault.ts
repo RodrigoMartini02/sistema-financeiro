@@ -248,7 +248,7 @@ export function validateDocumentForm(
   values: DocumentFormValues,
   file: PickedFile | null,
   types: readonly DocumentTypeInfo[] | undefined,
-  mode: 'create' | 'edit',
+  mode: 'create' | 'edit' | 'draft',
 ): DocumentFormErrors {
   const errors: DocumentFormErrors = {};
   const type = findDocumentTypeInfo(types, values.type);
@@ -280,7 +280,7 @@ export function validateDocumentForm(
   if (file) {
     const fileError = validateDocumentFile(file);
     if (fileError) errors.file = fileError;
-  } else if (mode === 'create') {
+  } else if (mode !== 'edit') {
     errors.file = 'Escolha o arquivo do documento';
   }
   return errors;

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Paperclip, Pencil, Plus, Trash2, Users } from 'lucide-react';
+import { Plus, Trash2, Users } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
 import { Field, Input, Select } from '@ui/components/form';
@@ -10,10 +10,10 @@ import {
 } from '../../../../api/src/domains';
 import { useCreateVaultPerson, useUpdateVaultPerson, useVaultPeople } from '../../hooks/useVault';
 import type { VaultPerson } from '../../types';
+import { DocumentationFilesTab } from '../DocumentationFilesTab';
 import { CompactTable } from '../ListView';
 import { LoadError, LoadingBlock } from '../LoadStates';
 import { profileError } from './CompanyDetailsDialogs';
-import { ProfilePersonDocumentsDialog } from './ProfilePersonDocumentsDialog';
 import { UserAvatar } from './UserAvatar';
 
 const qualifications: Record<CompanyPartnerRole, string> = {
@@ -34,7 +34,6 @@ export function CompanyPartners() {
   const update = useUpdateVaultPerson();
   const confirm = useConfirm();
   const [editor, setEditor] = useState<VaultPerson | 'new' | null>(null);
-  const [documentPerson, setDocumentPerson] = useState<VaultPerson | null>(null);
   const all = people.data?.items ?? [];
   const partners = all.filter((person) => person.roles.some(isCompanyPartnerRole));
   const candidates = all.filter((person) => !person.roles.some(isCompanyPartnerRole));
@@ -63,7 +62,10 @@ export function CompanyPartners() {
     {people.data && partners.length === 0 && <p className="text-sm text-slate-500 dark:text-slate-400">Nenhum sócio cadastrado.</p>}
     {partners.length > 0 && <div className="tenders-profile-table tenders-profile-partners">
       <CompactTable label="Quadro societário" items={partners} getKey={(person) => person.id}
-        rowAction={{ label: (person) => 'Editar ' + person.name, run: setEditor }}
+        rowAction={{ label: (person) => 'Editar ' + person.name, run: (person, row) => {
+          row.focus({ preventScroll: true });
+          setEditor(person);
+        } }}
         columns={[
           { key: 'name', label: 'Sócio', render: (person) => <div className="flex min-w-0 items-center gap-2">
             <UserAvatar name={person.name} photoUrl={null} size={28} />
@@ -71,22 +73,14 @@ export function CompanyPartners() {
           </div> },
           { key: 'cpf', label: 'CPF', render: (person) => maskedCpf(person.cpf) },
           { key: 'role', label: 'Qualificação', render: (person) => qualifications[qualification(person)] },
-          { key: 'docs', label: 'Documentos', render: (person) => <Button type="button" size="sm" variant="ghost"
-            icon={<Paperclip size={14} aria-hidden="true" />} onClick={() => setDocumentPerson(person)}
-            aria-label={'Documentos de ' + person.name}>
-            {person.documentCount === 0 ? 'Anexar' : `${person.documentCount} ${person.documentCount === 1 ? 'arquivo' : 'arquivos'}`}
-          </Button> },
-          { key: 'actions', label: 'Ações', render: (person) => <div className="flex gap-1">
-            <Button type="button" size="sm" variant="ghost" aria-label={'Editar ' + person.name}
-              icon={<Pencil size={15} aria-hidden="true" />} onClick={() => setEditor(person)} />
+          { key: 'actions', label: 'Ações', render: (person) => (
             <Button type="button" size="sm" variant="ghost" aria-label={'Retirar ' + person.name + ' do quadro'}
               disabled={update.isPending} icon={<Trash2 size={15} aria-hidden="true" />} onClick={() => void remove(person)} />
-          </div> },
+          ) },
         ]} />
     </div>}
     {editor && <CompanyPartnerEditor person={editor === 'new' ? undefined : editor} candidates={candidates}
       canCreate={canCreate} onClose={() => setEditor(null)} />}
-    {documentPerson && <ProfilePersonDocumentsDialog person={documentPerson} onClose={() => setDocumentPerson(null)} />}
   </section>;
 }
 
@@ -129,7 +123,7 @@ function CompanyPartnerEditor({ person, candidates, canCreate, onClose }: {
     }
   }
 
-  return <Dialog portal open title={person ? 'Editar sócio' : 'Adicionar sócio'} onClose={onClose}>
+  return <Dialog portal open title={person ? 'Editar sócio' : 'Adicionar sócio'} onClose={onClose} size="lg">
     <form onSubmit={submit} className="grid gap-3">
       {!person && candidates.length > 0 && <Field label="Cadastro">
         <Select aria-label="Cadastro" data-dialog-autofocus value={selected} onChange={(event) => setSelected(event.target.value)}>
@@ -154,6 +148,10 @@ function CompanyPartnerEditor({ person, candidates, canCreate, onClose }: {
           {COMPANY_PARTNER_ROLES.map((id) => <option key={id} value={id}>{qualifications[id]}</option>)}
         </Select>
       </Field>
+      {person && <fieldset className="grid min-w-0 gap-2 border-t border-slate-200 pt-3 dark:border-slate-700">
+        <legend className="pr-2 text-sm">Documentos pessoais</legend>
+        <DocumentationFilesTab section="personal" person={{ id: person.id, disabled: pending }} />
+      </fieldset>}
       {(error || create.error || update.error) && <p role="alert" className={profileError}>
         {error || create.error?.message || update.error?.message}
       </p>}

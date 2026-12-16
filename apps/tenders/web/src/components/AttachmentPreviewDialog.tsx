@@ -4,6 +4,7 @@ import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
 import { fetchTenderDownload } from '../services/tendersApi';
 import { LoadingBlock } from './LoadStates';
+import { DocumentIconButton } from './DocumentIconButton';
 
 const PdfAttachmentPreview = lazy(() => import('./PdfAttachmentPreview'));
 
@@ -25,14 +26,18 @@ export function FilePreviewButton({ filename, onClick, disabled, compact }: {
   disabled?: boolean;
   compact?: boolean;
 }) {
-  return <Button type="button" variant="secondary" size={compact ? 'icon' : 'sm'} disabled={disabled}
+  if (compact) return <DocumentIconButton label="Pré-visualizar" ariaLabel={`Pré-visualizar ${filename}`} tone="preview"
+    icon={<Eye size={17} aria-hidden="true" />} disabled={disabled} onClick={onClick} />;
+  return <Button type="button" variant="secondary" size="sm" disabled={disabled}
     aria-label={`Pré-visualizar ${filename}`} title="Pré-visualizar"
-    icon={<Eye size={16} aria-hidden="true" />} onClick={onClick}>
-    {!compact && 'Pré-visualizar'}
+    icon={<Eye size={17} aria-hidden="true" />} onClick={onClick}>
+    Pré-visualizar
   </Button>;
 }
 
-export function AttachmentPreviewDialog({ path, title, onClose }: { path: string; title: string; onClose: () => void }) {
+export function AttachmentPreviewDialog({ path, file, title, onClose }: ({ path: string; file?: never } | {
+  path?: never; file: File;
+}) & { title: string; onClose: () => void }) {
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [imageError, setImageError] = useState(false);
@@ -44,7 +49,8 @@ export function AttachmentPreviewDialog({ path, title, onClose }: { path: string
     setAttachment(null);
     setError(null);
     setImageError(false);
-    void fetchTenderDownload(path, controller.signal).then(async ({ blob, filename }) => {
+    const source = file ? Promise.resolve({ blob: file, filename: file.name }) : fetchTenderDownload(path, controller.signal);
+    void source.then(async ({ blob, filename }) => {
       const type = await previewType(blob);
       if (controller.signal.aborted) return;
       const file = type ? blob.slice(0, blob.size, type) : blob;
@@ -57,7 +63,7 @@ export function AttachmentPreviewDialog({ path, title, onClose }: { path: string
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [path, attempt]);
+  }, [path, file, attempt]);
 
   function download() {
     if (!attachment) return;

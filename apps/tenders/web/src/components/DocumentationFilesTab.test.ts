@@ -18,7 +18,10 @@ const declaracao: VaultDocument = {
   ...atestado, id: 2, type: 'DECLARACAO_CONJUNTA', fileName: 'declaracao.pdf', validUntil: '2026-12-28',
 };
 
-function render(declarations: boolean, items = [atestado, declaracao], section?: React.ComponentProps<typeof DocumentationFilesTab>['section']) {
+type TabProps = React.ComponentProps<typeof DocumentationFilesTab>;
+
+function render(declarations: boolean, items = [atestado, declaracao], section?: TabProps['section'],
+  options?: Pick<TabProps, 'year' | 'person'>) {
   const client = new QueryClient();
   const previousReact = Object.getOwnPropertyDescriptor(globalThis, 'React');
   Object.defineProperty(globalThis, 'React', { configurable: true, value: React });
@@ -27,7 +30,7 @@ function render(declarations: boolean, items = [atestado, declaracao], section?:
   client.setQueryData(tendersQueryKeys.vaultDocuments, { items, storageAvailable: true });
   try {
     return renderToStaticMarkup(createElement(QueryClientProvider, { client },
-      createElement(ConfirmProvider, { children: createElement(DocumentationFilesTab, { declarations, section }) })));
+      createElement(ConfirmProvider, { children: createElement(DocumentationFilesTab, { declarations, section, ...options }) })));
   } finally {
     if (previousReact) Object.defineProperty(globalThis, 'React', previousReact);
     else Reflect.deleteProperty(globalThis, 'React');
@@ -84,4 +87,33 @@ test('a área de rolagem da grade fica abaixo da busca e mantém o cabeçalho da
     assert.match(html.slice(region), /^role="region"[^>]*tabindex="0"[^>]*overflow-auto/);
     assert.match(html.slice(region), /<thead class="[^"]*sticky top-0/);
   }
+});
+
+test('somente arquivos existentes ganham uma ação na grade e a linha de tipo vazio continua acessível', () => {
+  const html = render(false, [atestado], 'qualification');
+  assert.match(html, /<tr[^>]*tabindex="0" aria-label="Anexar Cartão CNPJ"/);
+  assert.doesNotMatch(html, /<button[^>]*aria-label="Anexar Cartão CNPJ"/);
+  assert.match(html, /aria-label="Pré-visualizar atestado.pdf"/);
+});
+
+test('perfil usa a mesma grade de documentos e exibe somente anexos da pessoa', () => {
+  const personal = { ...atestado, type: 'PROCURACAO', fileName: 'procuracao.pdf', personId: 7 };
+  const html = render(false, [atestado, personal, { ...personal, id: 10, personId: 10, fileName: 'outra-pessoa.pdf' }],
+    'personal', { person: { id: 7 } });
+  assert.match(html, /<table aria-label="Documentos pessoais"/);
+  assert.match(html, /Pré-visualizar procuracao.pdf/);
+  assert.match(html, /aria-label="Anexar Documento Pessoal"/);
+  assert.doesNotMatch(html, /Pré-visualizar outra-pessoa.pdf|Atestado de Capacidade Técnica|Todas as categorias|Adicionar documento/);
+});
+
+test('exercício novo tem todos os tipos contábeis em uma grade com a certidão independente do ano', () => {
+  const legacy = { ...atestado, type: 'BALANCO_PATRIMONIAL', fileName: 'balanco-legado.pdf' };
+  const html = render(false, [legacy], 'accounting', { year: 2026 });
+  assert.equal([...html.matchAll(/<table /g)].length, 1);
+  assert.match(html, /aria-label="Anexar Balanço Patrimonial"/);
+  assert.match(html, /aria-label="Anexar Demonstração do Resultado do Exercício"/);
+  assert.match(html, /aria-label="Anexar Certidão Negativa de Falência"/);
+  assert.equal([...html.matchAll(/>Sem arquivo<\/span>/g)].length, 8);
+  assert.doesNotMatch(html, /balanco-legado.pdf|Buscar documento|Todas as categorias|Adicionar documento/);
+  assert.match(render(false, [legacy], 'accounting'), /Pré-visualizar balanco-legado.pdf/);
 });

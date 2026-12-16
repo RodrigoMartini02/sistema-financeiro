@@ -30,7 +30,8 @@ function CompanyAccountingDocuments() {
     const type = findDocumentType(document.type);
     return document.accountingYear == null && type && isAccountingDocument(type);
   });
-  const active = selectedYear ?? (years[0]?.toString() ?? '');
+  const latestYear = years[0]?.toString() ?? '';
+  const active = selectedYear === '' && hasUnassigned ? '' : selectedYear || latestYear;
 
   function saveYear(event: FormEvent) {
     event.preventDefault();
@@ -69,9 +70,8 @@ function CompanyAccountingDocuments() {
         <Button type="submit" disabled={addYear.isPending}>Salvar ano</Button>
         <Button type="button" variant="ghost" disabled={addYear.isPending} onClick={() => setAdding(false)}>Cancelar</Button>
       </form>}
-      {(active || hasUnassigned) && <DocumentationFilesTab key={active} section="accounting" year={active ? Number(active) : undefined} />}
     </section>
-    <DocumentationFilesTab section="bankruptcy" />
+    <DocumentationFilesTab key={active} section="accounting" year={active ? Number(active) : undefined} />
   </div>;
 }
 
@@ -103,7 +103,7 @@ export function CompanyProfileSection({ company, canManageCompany, canManageTeam
   const lists = useDomainLists();
   const ownerQuery = useOwnerProfile(canManageTeam);
   const owner = ownerQuery.data?.profile;
-  const [dialog, setDialog] = useState<'edit' | 'lookup' | 'corporate' | 'accounting' | 'owner' | null>(null);
+  const [dialog, setDialog] = useState<'edit' | 'lookup' | 'accounting' | 'owner' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const size = lists.data?.companySizes.find(({ id }) => id === company.size)?.name ?? company.size;
   const nature = legalNatureLabel(company.legalNature)
@@ -169,9 +169,9 @@ export function CompanyProfileSection({ company, canManageCompany, canManageTeam
         </dl>
       </ProfileBlock>
       {canManageCompany && <CompanyPartners />}
-      <ProfileBlock icon={Files} label="Dados societários" action={
-        <Button type="button" size="sm" variant="secondary" onClick={() => open('corporate')}>Ver documentos</Button>
-      } />
+      <ProfileBlock icon={Files} label="Dados societários">
+        <DocumentationFilesTab section="corporate" />
+      </ProfileBlock>
       <ProfileBlock icon={Files} label="Habilitação econômico-financeira" action={
         <Button type="button" size="sm" variant="secondary" onClick={() => open('accounting')}>Ver exercícios e certidão</Button>
       } />
@@ -181,10 +181,7 @@ export function CompanyProfileSection({ company, canManageCompany, canManageTeam
     {canManageCompany && dialog === 'lookup' && <CompanyLookupDialog company={company} lists={lists.data} onClose={close}
       onSaved={() => saved('Dados da Receita Federal atualizados.')} />}
     {canManageTeam && dialog === 'owner' && <OwnerProfileDialog profile={owner ?? null} onClose={close} focusPassword />}
-    {dialog === 'corporate' && <Dialog portal open title="Dados societários" size="xl" fullHeight scrollBody={false} onClose={close}>
-      <div className="flex min-h-0 flex-1 flex-col p-4 sm:p-5"><DocumentationFilesTab section="corporate" /></div>
-    </Dialog>}
-    {dialog === 'accounting' && <Dialog portal open title="Habilitação econômico-financeira" size="xl" fullHeight onClose={close}>
+    {dialog === 'accounting' && <Dialog portal open centered title="Habilitação econômico-financeira" size="xl" onClose={close}>
       <CompanyAccountingDocuments />
     </Dialog>}
   </div>;

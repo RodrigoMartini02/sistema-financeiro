@@ -51,6 +51,14 @@
 }
 
 @media (max-width: 639px) {
+  .tenders-documents-grid :is(th, td):nth-last-child(2) {
+    display: none;
+  }
+
+  .tenders-documents-grid :is(th, td) {
+    padding-inline: 0.5rem;
+  }
+
   .tenders-controls select.tenders-sphere {
     padding-inline: 8px 28px;
   }
@@ -345,12 +353,6 @@
   .tenders-profile-table tbody td:nth-child(2),
   .tenders-profile-partners tbody td:nth-child(3) {
     grid-column: 1;
-  }
-
-  .tenders-profile-partners tbody td:nth-child(4) {
-    grid-column: 2;
-    grid-row: 2 / span 2;
-    justify-self: end;
   }
 
   .tenders-profile-table tbody td:last-child {
