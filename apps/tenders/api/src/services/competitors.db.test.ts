@@ -192,8 +192,8 @@ describe('concorrentes monitorados (banco local)', { skip: databaseTestsSkipReas
       try {
         const summary = await readCompetitorSummaries({ db: tx, contractStore: store.reader, now: () => NOW }, requester);
         assert.deepEqual(summary.items, [
-          { cnpj: ALFA, name: 'Alfa Ltda', total: 3, active: 1, last30Days: 2, lastPublishedAt: '2026-10-12T09:30:00-03:00' },
-          { cnpj: GAMA, name: null, total: 0, active: 0, last30Days: 0, lastPublishedAt: null },
+          { cnpj: ALFA, name: 'Alfa Ltda', total: 3, active: 1, last30Days: 2, expiring90Days: 1, activeValue: 1000, lastPublishedAt: '2026-10-12T09:30:00-03:00' },
+          { cnpj: GAMA, name: null, total: 0, active: 0, last30Days: 0, expiring90Days: 0, activeValue: 0, lastPublishedAt: null },
         ]);
       } finally {
         await store.close();

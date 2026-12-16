@@ -57,6 +57,7 @@ const command = z
     id: z.string().uuid().optional(),
     fields: edit.optional(),
     files: z.array(positive).max(300).optional(),
+    category: z.string().trim().min(1).max(100).optional(),
     versions: z.array(z.string().max(100)).max(300).optional(),
   })
   .strict();
@@ -68,7 +69,7 @@ const scope = (accountId: number, noticeId: number) =>
 // Um conjunto de consultas por página do quadro. O navegador recebe apenas os totais.
 async function loadResources(db: TendersDb, actor: VaultActor, ids: number[]) {
   const { accountId } = actor;
-  const documents = await listDocuments({ db, storage: null, now: () => new Date() }, actor);
+  const documents = await listDocuments({ db, storage: null, now: () => new Date() }, actor, ids);
   const writings = await db
     .select({
       noticeId: studio.noticeId,
@@ -115,6 +116,41 @@ async function loadResources(db: TendersDb, actor: VaultActor, ids: number[]) {
     return { files: files.filter((f) => !f.originNoticeId || f.originNoticeId === noticeId), drafts };
   };
 }
+
+// O quadro precisa saber se há resultado sem transferir os anexos e as exigências da análise.
+const analysisFields = {
+  provider: analyses.provider,
+  version: analyses.sourceVersion,
+  noticeVersion: analyses.noticeVersion,
+  running: sql<boolean>`coalesce(${analyses.expiresAt} > now(), false)`,
+  interrupted: sql<boolean>`${analyses.error} is not null or (${analyses.executionId} is not null and not coalesce(${analyses.expiresAt} > now(), false))`,
+  hasResult: sql<boolean>`${analyses.result} is not null`,
+};
+
+function reviewStatus(
+  state: Preparation,
+  noticeVersion: string,
+  analysis?: {
+    provider: string;
+    version: string | null;
+    noticeVersion: string | null;
+    running: boolean;
+    interrupted: boolean;
+    hasResult: boolean;
+  },
+) {
+  const token = analysis ? analysis.provider + ':' + analysis.version : undefined;
+  const pending = !!(
+    analysis?.hasResult && !analysis.interrupted && !analysis.running &&
+    analysis.noticeVersion === noticeVersion && state.analysis !== token
+  );
+  const outdated =
+    state.noticeVersion !== noticeVersion ||
+    (!state.validated && !state.analysis && !!analysis?.hasResult && analysis.noticeVersion !== noticeVersion);
+  const needsValidation = outdated || (!state.validated && (!state.complete || !!analysis?.interrupted));
+  return { pending, outdated, token, needsValidation, covered: !needsValidation && !pending && !analysis?.running };
+}
+
 export async function preparationSummaries(db: TendersDb, actor: VaultActor, ids: number[]) {
   const tenant = actor.accountId;
   const saved = await db
@@ -129,31 +165,24 @@ export async function preparationSummaries(db: TendersDb, actor: VaultActor, ids
     .where(and(eq(history.accountId, tenant), inArray(history.noticeId, ids)))
     .orderBy(history.noticeId, desc(history.revision));
   if (!saved.length) return [];
-  const assets = await loadResources(db, actor, ids);
+  const savedIds = saved.map((entry) => entry.id);
+  const assets = await loadResources(db, actor, savedIds);
   const analysesById = await db
     .selectDistinctOn([analyses.noticeId], {
       id: analyses.noticeId,
-      provider: analyses.provider,
-      version: analyses.sourceVersion,
-      error: analyses.error,
-      execution: analyses.executionId,
+      ...analysisFields,
     })
     .from(analyses)
-    .where(and(eq(analyses.accountId, tenant), inArray(analyses.noticeId, ids)))
+    .where(and(eq(analyses.accountId, tenant), inArray(analyses.noticeId, savedIds)))
     .orderBy(analyses.noticeId, desc(analyses.updatedAt));
+  const byNotice = new Map(analysesById.map((entry) => [entry.id, entry]));
   return saved.map(({ id, state, hash, deadline }) => {
     const { files, drafts } = assets(id);
     const due = toBrasiliaIso(deadline)?.slice(0, 10) ?? brasiliaDate(new Date());
-    const analysis = analysesById.find((a) => a.id === id);
-    const changed =
-      state.noticeVersion !== [hash, deadline].join('|') ||
-      (!!analysis &&
-        (analysis.error || analysis.execution
-          ? !state.validated
-          : state.analysis !== analysis.provider + ':' + analysis.version));
+    const { covered } = reviewStatus(state, [hash, deadline].join('|'), byNotice.get(id));
     const { total, done, canFinish } = progress(
       state.items.map((item) => evaluate(item, files, drafts, due)),
-      !changed && !!(state.complete || state.validated),
+      covered,
     );
     return { id, total, done, ready: !!state.ready && canFinish };
   });
@@ -178,38 +207,20 @@ async function context(db: TendersDb, actor: VaultActor, noticeId: number, write
   const state: Preparation = saved?.state ?? { items: [], sources: [], complete: false, noticeVersion };
   const [analysis] = await db
     .select({
-      provider: analyses.provider,
-      version: analyses.sourceVersion,
-      noticeVersion: analyses.noticeVersion,
+      ...analysisFields,
       result: analyses.result,
-      error: analyses.error,
-      execution: sql<boolean>`coalesce(${analyses.expiresAt} > now(),false)`,
     })
     .from(analyses)
     .where(and(eq(analyses.accountId, accountId), eq(analyses.noticeId, noticeId)))
     .orderBy(desc(analyses.updatedAt))
     .limit(1);
-  const token = analysis?.provider + ':' + analysis?.version;
-  const pending = !!(
-    analysis?.result &&
-    !analysis.error &&
-    !analysis.execution &&
-    analysis.noticeVersion === noticeVersion &&
-    state.analysis !== token
-  );
-  const outdated =
-    state.noticeVersion !== noticeVersion ||
-    (!state.validated && !state.analysis && !!analysis?.result && analysis.noticeVersion !== noticeVersion);
+  const status = reviewStatus(state, noticeVersion, analysis);
   const deadline = toBrasiliaIso(notice.deadline)?.slice(0, 10) ?? brasiliaDate(new Date());
   const assets = await loadResources(db, actor, [noticeId]);
   const { files, drafts } = assets(noticeId);
   function summary() {
     const rows = state.items.map((item) => evaluate(item, files, drafts, deadline));
-    const changed = outdated || (!!analysis?.error && !state.validated);
-    const counts = progress(
-      rows,
-      !!(state.validated || state.complete) && !changed && !pending && !analysis?.execution,
-    );
+    const counts = progress(rows, status.covered);
     return { rows, counts };
   }
   return {
@@ -217,9 +228,7 @@ async function context(db: TendersDb, actor: VaultActor, noticeId: number, write
     revision: saved?.revision ?? 0,
     noticeVersion,
     analysis,
-    pending,
-    token,
-    outdated,
+    ...status,
     deadline,
     files,
     drafts,
@@ -227,7 +236,7 @@ async function context(db: TendersDb, actor: VaultActor, noticeId: number, write
   };
 }
 
-export async function readPreparation(db: TendersDb, actor: VaultActor, noticeId: number) {
+export async function readPreparation(db: TendersDb, actor: VaultActor, noticeId: number, storageAvailable = false) {
   const data = await context(db, actor, noticeId, false);
   const { state, revision, pending, outdated, deadline, files } = data;
   const { rows, counts } = data.summary();
@@ -236,6 +245,8 @@ export async function readPreparation(db: TendersDb, actor: VaultActor, noticeId
     state,
     pending,
     outdated,
+    needsValidation: data.needsValidation,
+    storageAvailable,
     deadline,
     files,
     counts,
@@ -273,7 +284,7 @@ export async function changePreparation(db: TendersDb, actor: VaultActor, notice
         break;
       }
       case 'validate':
-        if (data.pending || analysis?.execution) throw conflict();
+        if (data.pending || analysis?.running) throw conflict();
         if (state.noticeVersion !== noticeVersion) for (const item of state.items) delete item.review;
         state.validated = true;
         state.noticeVersion = noticeVersion;
@@ -288,6 +299,7 @@ export async function changePreparation(db: TendersDb, actor: VaultActor, notice
         const manifest = new Map<number, { id: number; name: string; version: string }>();
         for (const result of rows) {
           if (
+            (input.category !== undefined && result.item.category !== input.category) ||
             result.item.removed ||
             result.item.scope !== 'current' ||
             ['Revisão necessária', 'Fora do prazo de emissão', 'Proposta desatualizada', 'Vencido'].includes(

@@ -403,7 +403,12 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         assert.deepEqual(updated.body.data.terms, [phrase]);
         assert.notEqual(updated.body.data.updatedAt, prior.body.data.updatedAt);
         assert.deepEqual((await replace([` ${phrase} `])).body.data, updated.body.data);
-        assert.deepEqual((await call<SearchData>('GET', interestList, { as })).body.data.items.map(({ id }) => id), [second]);
+        const savedTerms = await call<InterestData>('GET', path, { as });
+        assert.equal(savedTerms.status, 200);
+        assert.deepEqual(savedTerms.body.data.terms, [phrase]);
+        const refreshed = await call<SearchData>('POST', interestList, { as, body: { terms: savedTerms.body.data.terms } });
+        assert.equal(refreshed.status, 200);
+        assert.deepEqual(refreshed.body.data.items.map(({ id }) => id), [second]);
         assert.deepEqual((await replace([])).body.data.terms, []);
       });
     });
@@ -876,11 +881,15 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         const access = await call<AccessData>('GET', '/api/tenders/access', { as });
         assert.equal(access.body.data.account.name, 'Alfa Licitações', 'o nome da conta, que o app mostra, acompanha o fantasia');
 
-        // A consulta usa o CNPJ da conta, nunca um que venha no pedido, e grava na hora.
-        const looked = await call<CompanyData>('POST', `/api/tenders/company/lookup?cnpj=${AGENCY_CNPJ}`, {
+        // A seleção inválida é rejeitada antes da consulta. O CNPJ vem sempre da conta.
+        const lookup = '/api/tenders/company/lookup?cnpj=' + AGENCY_CNPJ;
+        const invalidLookup = await call('POST', lookup, {
           as,
           body: { cnpj: AGENCY_CNPJ, document: AGENCY_CNPJ, accountId: 999 },
         });
+        assert.equal(invalidLookup.status, 400);
+        assert.deepEqual(requested, []);
+        const looked = await call<CompanyData>('POST', lookup, { as });
         assert.equal(looked.status, 200);
         assert.deepEqual(requested, [cnpj]);
         const filled = looked.body.data.company;
@@ -1239,8 +1248,8 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
             const summary = await call<{ items: CompetitorSummaryView[] }>('GET', '/api/tenders/competitors/summary', { as: owner });
             assert.equal(summary.status, 200);
             assert.deepEqual(summary.body.data.items, [
-              { cnpj: alfa, name: 'Alfa Ltda', total: 2, active: 1, last30Days: 0, lastPublishedAt: '2026-01-12T10:00:00-03:00' },
-              { cnpj: beta, name: null, total: 0, active: 0, last30Days: 0, lastPublishedAt: null },
+              { cnpj: alfa, name: 'Alfa Ltda', total: 2, active: 1, last30Days: 0, expiring90Days: 0, activeValue: 1000, lastPublishedAt: '2026-01-12T10:00:00-03:00' },
+              { cnpj: beta, name: null, total: 0, active: 0, last30Days: 0, expiring90Days: 0, activeValue: 0, lastPublishedAt: null },
             ]);
 
             // Isolamento: a colega e a outra conta não veem, não alteram e não apagam os meus.
@@ -1670,13 +1679,19 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         assert.equal((await call('PUT', linkPath, { as, body: { ...body, contractKey: sampleContract(92).pncpControlNumber } })).status, 404);
         assert.equal((await call('PUT', linkPath, { as: outsider, body })).status, 404);
         assert.equal((await call('PUT', linkPath, { as, body })).status, 200);
-        type CatalogList = { accountingYears: number[]; publicTechnicalEvidence: Array<{ certificateId: number; contractKey: string }> };
+        type FormData = { companyCnpj: string | null; accountingYears: number[] };
+        type CatalogList = FormData & { publicTechnicalEvidence: Array<{ certificateId: number; contractKey: string }> };
         const own = (await call<CatalogList>('GET', path, { as })).body.data;
         const foreign = (await call<CatalogList>('GET', path, { as: outsider })).body.data;
         assert.deepEqual(own.accountingYears, [2025]);
         assert.deepEqual(own.publicTechnicalEvidence, [{ certificateId, contractKey: contract.pncpControlNumber }]);
         assert.deepEqual(foreign.accountingYears, []);
         assert.deepEqual(foreign.publicTechnicalEvidence, []);
+        for (const [user, catalog] of [[as, own], [outsider, foreign]] as const) {
+          const form = await call<FormData>('GET', '/api/tenders/vault/document-form', { as: user });
+          assert.equal(form.status, 200);
+          assert.deepEqual(form.body.data, { companyCnpj: catalog.companyCnpj, accountingYears: catalog.accountingYears });
+        }
       }, store.reader, storage);
     } finally {
       await store.close();

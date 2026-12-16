@@ -7,7 +7,7 @@ import { Select } from '@ui/components/form';
 import { InfoBanner } from '@ui/components/InfoBanner';
 import { PROPOSAL_PROVIDER_NAMES, type AnalyzedProposalItem, type ProposalEvidence, type ProposalProvider,
   type ProposalSource } from '../../../api/src/services/proposalAnalysisTypes';
-import { useVaultDocuments } from '../hooks/useVault';
+import type { VaultDocument } from '../types';
 import { fetchProposalAiSettings, fetchProposalAnalysis, proposalAiSettingsKey, startProposalAnalysis,
   type ProposalDocument, type ProposalRequirement } from '../services/proposalDraftService';
 import { formatIsoDateTime } from '../utils/dates';
@@ -17,6 +17,7 @@ import { AttachmentPreviewDialog, FilePreviewButton } from './AttachmentPreviewD
 import { LoadError } from './LoadStates';
 
 interface Props {
+  documents: VaultDocument[];
   accountId: number;
   noticeId: number;
   disabled: boolean;
@@ -40,14 +41,13 @@ function Evidence({ evidence, sources, onOpen }: { evidence: ProposalEvidence; s
 }
 
 export function ProposalAnalysisPanel({
-  accountId, noticeId, disabled, canConfigureAi, representativeId, referenceDate, selected, onApply,
+  documents, accountId, noticeId, disabled, canConfigureAi, representativeId, referenceDate, selected, onApply,
 }: Props) {
   const id = useId();
 
   const queryClient = useQueryClient();
   const [chosen, setChosen] = useState<ProposalProvider>();
   const [preview, setPreview] = useState<ProposalSource | null>(null);
-  const documents = useVaultDocuments();
   const settings = useQuery({ queryKey: proposalAiSettingsKey(accountId), queryFn: ({ signal }) => fetchProposalAiSettings(signal) });
   const provider = chosen && settings.data?.configured.includes(chosen) ? chosen : settings.data?.preferred;
   const queryKey = ['tenders', 'proposal-analysis', accountId, noticeId, provider] as const;
@@ -61,7 +61,7 @@ export function ProposalAnalysisPanel({
     onSuccess: (data) => queryClient.setQueryData(['tenders', 'proposal-analysis', accountId, noticeId, data.provider], data),
   });
   const result = analysis.data?.result;
-  const matches = result ? matchProposalDocuments(result.requirements, documents.data?.items.filter(d=>!d.originNoticeId||d.originNoticeId===noticeId) ?? [], selected, referenceDate, representativeId) : [];
+  const matches = result ? matchProposalDocuments(result.requirements, documents, selected, referenceDate, representativeId) : [];
   const running = start.isPending || analysis.data?.status === 'running';
   const items = result?.items.filter((item) => !item.differsFromStructured && (!item.evidence || item.evidence.verified)) ?? [];
   const evidenceItems = result?.items.filter((item) => item.evidence) ?? [];

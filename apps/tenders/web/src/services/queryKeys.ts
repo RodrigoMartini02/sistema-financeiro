@@ -61,7 +61,6 @@ export const tendersQueryKeys = {
   /** A lista curta do painel do sino. */
   notificationList: (apiQuery: string) => ['tenders', 'notifications', 'list', apiQuery] as const,
   notificationGroup: (id: number | null) => ['tenders', 'notifications', 'group', id] as const,
-  notificationPreferences: ['tenders', 'notifications', 'preferences'] as const,
   team: ['tenders', 'team'] as const,
   companyLogo: (accountId: number) => ['tenders', 'company-logo', accountId] as const,
   /** Perfil do titular (nome, telefone e foto): só ele o lê e o edita. */

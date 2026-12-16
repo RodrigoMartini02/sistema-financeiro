@@ -476,7 +476,6 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
           title={title}
           close={() => setPdf(undefined)}
           finish={template ? undefined : finish}
-          noticeId={w.noticeId}
         />
       )}
     </>

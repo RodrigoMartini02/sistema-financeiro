@@ -26,7 +26,7 @@ export function PreparationFiles({
 }: {
   data: PreparationView;
   close: () => void;
-  save: (ids: number[]) => void;
+  save: (ids: number[], category?: string) => void;
   row?: PreparationView['rows'][number];
   busy: boolean;
   error?: string;
@@ -119,7 +119,10 @@ export function PreparationFiles({
           <Button variant="secondary" onClick={close}>
             Cancelar
           </Button>
-          <Button disabled={busy || (!row && !selected.length)} onClick={() => save(selected.map((f) => f.id))}>
+          <Button
+            disabled={busy || (!row && !selected.length)}
+            onClick={() => save(selected.map((f) => f.id), category || undefined)}
+          >
             {row ? (selected.length ? 'Vincular seleção' : 'Desvincular') : 'Baixar ZIP'} ({selected.length})
           </Button>
         </div>

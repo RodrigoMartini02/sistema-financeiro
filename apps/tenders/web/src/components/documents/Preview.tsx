@@ -17,9 +17,7 @@ export function Preview({
   title: string;
   close: () => void;
   finish?: (data: string, blob: Blob) => Promise<void>;
-  noticeId?: number | null;
   final?: boolean;
-  issuedAt?: string;
 }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);

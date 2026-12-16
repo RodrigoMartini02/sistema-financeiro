@@ -463,8 +463,6 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
         <Preview
           blob={preview.blob}
           title={preview.row.title}
-          noticeId={preview.row.noticeId}
-          issuedAt={preview.row.updatedAt}
           final
           close={() => view(undefined)}
         />

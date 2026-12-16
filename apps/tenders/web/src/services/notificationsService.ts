@@ -19,21 +19,6 @@ export function markNotificationRead(id: number, grouped = false): Promise<{ id:
 export const NOTIFICATION_CATEGORY_LABELS = {
   notices: 'Editais', competitors: 'Concorrentes', deadlines: 'Prazos', documents: 'Documentos',
 } as const;
-export type NotificationCategory = keyof typeof NOTIFICATION_CATEGORY_LABELS;
-export interface NotificationPreference {
-  category: NotificationCategory;
-  bell: boolean;
-  email: boolean;
-  digest: boolean;
-}
-
-export function fetchNotificationPreferences() {
-  return tendersRequest<NotificationPreference[]>('/notifications/preferences');
-}
-
-export function saveNotificationPreference(preference: NotificationPreference) {
-  return tendersRequest<NotificationPreference>('/notifications/preferences', { method: 'PUT', body: JSON.stringify(preference) });
-}
 
 export function markAllNotificationsRead(): Promise<{ updated: number }> {
   return tendersRequest<{ updated: number }>('/notifications/mark-all-read', { method: 'POST' });

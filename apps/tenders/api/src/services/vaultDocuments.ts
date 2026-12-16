@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
 import { accounts } from '../db/identity';
@@ -127,12 +127,19 @@ function toView(row: DocumentViewRow, current: boolean, today: string): Document
 }
 
 /** Os documentos que a pessoa pode ver, agrupados por tipo e pessoa, o mais recente de cada grupo primeiro. */
-export async function listDocuments(deps: VaultDeps, actor: VaultActor): Promise<DocumentList> {
+export async function listDocuments(
+  deps: VaultDeps,
+  actor: VaultActor,
+  noticeIds?: number[],
+): Promise<DocumentList> {
   const today = brasiliaDate(deps.now());
   const rows = await deps.db
     .select(viewColumns)
     .from(tenderDocuments)
-    .where(eq(tenderDocuments.accountId, actor.accountId))
+    .where(and(
+      eq(tenderDocuments.accountId, actor.accountId),
+      noticeIds ? or(isNull(tenderDocuments.originNoticeId), inArray(tenderDocuments.originNoticeId, noticeIds)) : undefined,
+    ))
     .orderBy(asc(tenderDocuments.type), asc(tenderDocuments.personId), ...documentRecencyOrder);
 
   const seenGroups = new Set<string>();

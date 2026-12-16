@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import { usePreparationProgress, preparationLabel, type Progress } from '../hooks/usePreparationProgress';
 import { useState, type DragEvent } from 'react';
 import { useNow } from '../hooks/useNow';
 import { TRACKING_STATUSES, type NoticeListItem, type TrackingStatus } from '../types';
@@ -46,7 +45,7 @@ const DEADLINE_BORDERS = {
 } as const;
 
 interface BoardCardProps {
-  progress?: Progress;
+  preparationText: string;
   notice: NoticeListItem;
   status: TrackingStatus;
   moving: boolean;
@@ -58,7 +57,7 @@ interface BoardCardProps {
 }
 
 function BoardCard({
-  progress,
+  preparationText,
   notice,
   status,
   moving,
@@ -115,12 +114,7 @@ function BoardCard({
           className="relative z-10 mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-xs font-semibold text-teal-700 dark:border-slate-700 dark:text-teal-300"
           to={'/editais/' + notice.id + '/preparacao'}
         >
-          {preparationLabel(progress)}
-          {!!progress?.total && (
-            <span>
-              {progress.done}/{progress.total}
-            </span>
-          )}
+          {preparationText}
         </Link>
       )}
       <ListCardAction
@@ -133,6 +127,7 @@ function BoardCard({
 
 interface TrackingBoardProps {
   columns: BoardColumns;
+  preparationFor: (id: number) => string;
   /** Total da coluna na API; maior que o mostrado quando passa do limite de uma página. */
   totals: Record<TrackingStatus, number | null>;
   movingIds: ReadonlySet<number>;
@@ -144,6 +139,7 @@ interface TrackingBoardProps {
 
 export function TrackingBoard({
   columns,
+  preparationFor,
   totals,
   movingIds,
   onMove,
@@ -151,7 +147,6 @@ export function TrackingBoard({
   detailState,
   empty = false,
 }: TrackingBoardProps) {
-  const progress = usePreparationProgress(columns.PARTICIPAR.map((n) => n.id));
   const [draggedId, setDraggedId] = useState<number | null>(null);
   const [dropTarget, setDropTarget] = useState<TrackingStatus | null>(null);
 
@@ -218,7 +213,7 @@ export function TrackingBoard({
                 {notices.map((notice) => (
                   <li key={notice.id}>
                     <BoardCard
-                      progress={progress.data?.find((p) => p.id === notice.id)}
+                      preparationText={preparationFor(notice.id)}
                       notice={notice}
                       detailLink={detailLink(notice.id)}
                       detailState={detailState}

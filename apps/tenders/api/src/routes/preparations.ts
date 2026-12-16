@@ -41,7 +41,7 @@ export function preparationRoutes(deps: TendersApiDeps) {
   router.get(
     '/:id',
     route(async (req, res) => {
-      res.json({ success: true, data: await readPreparation(deps.db, actorOf(req), positive(req.params['id'])) });
+      res.json({ success: true, data: await readPreparation(deps.db, actorOf(req), positive(req.params['id']), !!deps.userFiles) });
     }),
   );
   router.post(
@@ -50,7 +50,7 @@ export function preparationRoutes(deps: TendersApiDeps) {
       const actor = actorOf(req),
         id = positive(req.params['id']);
       await changePreparation(deps.db, actor, id, req.body);
-      res.json({ success: true, data: await readPreparation(deps.db, actor, id) });
+      res.json({ success: true, data: await readPreparation(deps.db, actor, id, !!deps.userFiles) });
     }),
   );
   router.get(

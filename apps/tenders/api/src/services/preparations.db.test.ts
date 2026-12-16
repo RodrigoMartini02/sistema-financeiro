@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, describe, test } from 'node:test';
+import { sql } from 'drizzle-orm';
+import { tenderProposalAnalyses } from '../db/schema';
 import {
   closeLocalTestDatabase,
   createTestAccount,
@@ -107,5 +109,50 @@ describe('Preparação de licitação por conta', { skip: databaseTestsSkipReaso
       assert.equal(zip.readUInt32LE(zip.length - 22), 0x06054b50);
       await change({ action: 'reopen', revision: 6, id });
       assert.equal((await read()).state.ready, false);
+
+      // Mesmo PDF em duas exigências. O filtro define a pasta antes de eliminar duplicatas.
+      const category = 'Outra categoria';
+      await change({ revision: 7, action: 'add', fields: { ...fields, category, label: 'Outra declaração' } });
+      const secondId = (await read()).state.items[1]!.id;
+      await change({ revision: 8, action: 'link', id: secondId, files: [file] });
+      await assert.rejects(change({ revision: 9, action: 'package', files: [file], category: 'Ausente' }), { status: 409 });
+      await change({ revision: 9, action: 'package', files: [file], category });
+      const manifest = (await read()).state.package!;
+      assert.equal(manifest.length, 1);
+      assert.equal(manifest[0]!.name, category + '/' + signed.files[0]!.fileName);
+      await change({ revision: 10, action: 'package', files: [file] });
+      assert.equal((await read()).state.package?.length, 1);
+    }));
+
+  test('reanálise em curso suspende a conclusão manual no quadro e no checklist', () =>
+    withRollback(async (db) => {
+      const { accountId, ownerId: userId } = await createTestAccount(db, 'prep-reanalise');
+      const actor = { accountId, userId, role: 'TITULAR' as const };
+      const noticeId = await insertTestNotice(db);
+      await trackNotice(db, { accountId, noticeId, status: 'PARTICIPAR', userId });
+      const read = () => readPreparation(db, actor, noticeId);
+      const change = (body: unknown) => changePreparation(db, actor, noticeId, body);
+      const { id: unused, files, ...fields } = newRequirement('Conferência manual', null);
+      await change({ revision: 0, action: 'add', fields: { ...fields, notes: 'Conferido no edital' } });
+      const row = (await read()).rows[0]!;
+      await change({ revision: 1, action: 'review', id: row.item.id, versions: row.versions });
+      await change({ revision: 2, action: 'validate' });
+      await change({ revision: 3, action: 'finish' });
+      assert.equal((await read()).counts.percent, 100);
+
+      await db.insert(tenderProposalAnalyses).values({
+        accountId,
+        noticeId,
+        provider: 'openai',
+        executionId: randomUUID(),
+        expiresAt: sql`now() + interval '2 minutes'`,
+      });
+      const during = await read();
+      assert.equal(during.counts.canFinish, false);
+      assert.equal(during.counts.percent, 99);
+      assert.deepEqual(await preparationSummaries(db, actor, [noticeId]), [
+        { id: noticeId, total: 1, done: 1, ready: false },
+      ]);
+      await assert.rejects(change({ revision: 4, action: 'finish' }), { status: 409 });
     }));
 });

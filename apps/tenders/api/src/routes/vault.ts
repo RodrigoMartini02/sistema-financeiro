@@ -47,23 +47,38 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
     return { accountId: access.account.id, userId: access.userId, role: access.role };
   };
 
+  async function documentFormData(accountId: number) {
+    const [[account], accountingYears] = await Promise.all([
+      deps.db.select({ document: accounts.document }).from(accounts).where(eq(accounts.id, accountId)).limit(1),
+      listAccountingYears(deps.db, accountId),
+    ]);
+    return { companyCnpj: account?.document ?? null, accountingYears };
+  }
+
+  router.get(
+    '/document-form',
+    tenderRoute('Tender document form failed:', 'Não foi possível carregar os dados do formulário.', async (req, res) => {
+      const data = await documentFormData(actorOf(req).accountId);
+      res.set('Cache-Control', 'private, no-store').json({ success: true, data });
+    }),
+  );
+
   // GET /api/tenders/vault/documents → { items, limit, storageAvailable }.
   router.get(
     '/documents',
     tenderRoute('Tender vault documents list failed:', 'Não foi possível carregar os documentos agora.', async (req, res) => {
       const actor = actorOf(req);
-      const [documents, [account], evidence, publicEvidence, accountingYears] = await Promise.all([
+      const [documents, formData, evidence, publicEvidence] = await Promise.all([
         listDocuments(vaultDeps(), actor),
-        deps.db.select({ document: accounts.document }).from(accounts).where(eq(accounts.id, actor.accountId)).limit(1),
+        documentFormData(actor.accountId),
         listTechnicalEvidence(deps.db, actor.accountId),
         listPublicTechnicalEvidence(deps.db, actor.accountId),
-        listAccountingYears(deps.db, actor.accountId),
       ]);
       const visible = new Set(documents.items.map(({ id }) => id));
       const technicalEvidence = evidence.filter(({ certificateId, contractId }) => visible.has(certificateId) && visible.has(contractId));
       const publicTechnicalEvidence = publicEvidence.filter(({ certificateId }) => visible.has(certificateId));
       res.set('Cache-Control', 'private, no-store').json({
-        success: true, data: { ...documents, technicalEvidence, publicTechnicalEvidence, accountingYears, companyCnpj: account?.document ?? null },
+        success: true, data: { ...documents, technicalEvidence, publicTechnicalEvidence, ...formData },
       });
     }),
   );

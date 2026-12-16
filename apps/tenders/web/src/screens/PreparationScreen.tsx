@@ -9,8 +9,9 @@ import type { PreparationView, PreparationCommand } from '../../../api/src/servi
 import type { ProposalSource } from '../../../api/src/services/proposalAnalysisTypes';
 import { useTenderAccess } from '../hooks/useTenderAccess';
 import { useDomainLists } from '../hooks/useDomainLists';
-import { useVaultDocuments, useVaultPeople } from '../hooks/useVault';
-import { tendersRequest } from '../services/tendersApi';
+import { useVaultPeople } from '../hooks/useVault';
+import { tendersRequest, tendersSummaryRequest } from '../services/tendersApi';
+import { tenderForegroundRetry, type TendersApiError } from '../services/tendersApiError';
 import { fetchNotice } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import {
@@ -32,6 +33,7 @@ import { Sanctions } from '../components/Sanctions';
 import { LoadError, LoadingBlock } from '../components/LoadStates';
 
 type Row = PreparationView['rows'][number];
+type DocumentFormData = { companyCnpj: string | null; accountingYears: number[] };
 const link = 'font-medium text-teal-700 hover:underline dark:text-teal-300';
 const panel = 'rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800';
 const sources = { text: 'Lido', visual: 'Leitura visual', partial: 'Leitura parcial', unavailable: 'Indisponível' };
@@ -58,8 +60,13 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
   const [downloadError, report] = useState('');
   const [collapsed, fold] = useState<string[]>([]);
   const [confirm, setConfirm] = useState(false);
-  const people = useVaultPeople(true);
-  const vault = useVaultDocuments();
+  const people = useVaultPeople(!!form);
+  const formData = useQuery<DocumentFormData, TendersApiError>({
+    queryKey: [...tendersQueryKeys.vault, 'document-form', account],
+    enabled: !!form,
+    ...tenderForegroundRetry,
+    queryFn: ({ signal }) => tendersSummaryRequest<DocumentFormData>('/vault/document-form', signal),
+  });
   const lists = useDomainLists();
   const path = '/preparations/' + id;
   const key = ['preparations', account, id];
@@ -86,7 +93,6 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
     mutationFn: () => startProposalAnalysis(id, provider!),
     onSuccess: (data) => {
       client.setQueryData(aiKey, data);
-      void client.invalidateQueries({ queryKey: key });
     },
   });
   const data = query.data;
@@ -116,7 +122,10 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
   const timestamp = analysis.data?.updatedAt;
   const status = analysis.data?.status;
   useEffect(() => {
-    if (status === 'ready') void client.invalidateQueries({ queryKey: ['preparations', account, id] });
+    if (status === 'ready' || status === 'running' || status === 'error') {
+      void client.invalidateQueries({ queryKey: ['preparations', account, id] });
+      void client.invalidateQueries({ queryKey: ['preparations', account, 'board'] });
+    }
   }, [status, timestamp, account, id, client]);
   useEffect(() => {
     if (data?.pending && !modify.isPending && !modify.isError) modify.mutate({ action: 'sync' });
@@ -147,7 +156,8 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
     );
   if (!data || !notice.data) return <LoadingBlock label="Conferindo documentos…" />;
   const n = notice.data;
-  const { state, counts, rows } = data;
+  const { state, counts, rows, files: availableFiles } = data;
+  const formError = formData.error ?? people.error ?? lists.error;
   const busy = modify.isPending;
   const stages = {
     fetch: 'Obtendo arquivos oficiais…',
@@ -197,7 +207,7 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
   function upload(r: Row) {
     focus(r.item.id);
     const type = r.item.type && findDocumentType(r.item.type);
-    const previous = vault.data?.items.find((f) => r.ids.includes(f.id) && !f.supersededAt);
+    const previous = availableFiles.find((f) => r.ids.includes(f.id) && !f.supersededAt);
     if (previous && (r.status === 'Vencido' || r.status === 'Fora do prazo de emissão'))
       setForm({ mode: 'edit', document: previous });
     else
@@ -229,7 +239,7 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
     const { item, status } = r;
     const reference = item.source?.evidence;
     const origin = state.sources.find((s) => s.id === reference?.source);
-    const files = data.files.filter((f) => r.ids.includes(f.id));
+    const files = availableFiles.filter((f) => r.ids.includes(f.id));
     const needsReview = item.scope === 'evaluate' || !!item.change;
     const enabled = !item.removed && item.scope === 'current';
     const canWrite = r.draft || !item.type || isDeclarationType(item.type) ||
@@ -449,21 +459,18 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
         </p>
       )}
       {area === 'proposta' ? (
-        <>
-          <ProposalDraftsTab
-            active
-            contextual
-            accountId={account}
-            requestedNoticeId={id}
-            canConfigureAi={canConfigure}
-            requirementId={selectedProposal}
-            anonymous={proposalItem?.anonymous}
-            officialModel={proposalItem?.officialModel}
-            officialFile={state.sources.find((s) => s.id === proposalItem?.source?.evidence.source)?.downloadId}
-            onSelectNotice={() => undefined}
-            onContinue={back}
-          />
-        </>
+        <ProposalDraftsTab
+          documents={availableFiles}
+          storageAvailable={data.storageAvailable}
+          accountId={account}
+          noticeId={id}
+          canConfigureAi={canConfigure}
+          requirementId={selectedProposal}
+          anonymous={proposalItem?.anonymous}
+          officialModel={proposalItem?.officialModel}
+          officialFile={state.sources.find((s) => s.id === proposalItem?.source?.evidence.source)?.downloadId}
+          onContinue={back}
+        />
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">
@@ -608,7 +615,9 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
           busy={busy}
           error={error}
           close={() => show(undefined)}
-          save={(files) => modify.mutate({ action: dialog === 'files' ? 'link' : 'package', files, id: row?.item.id })}
+          save={(files, category) => modify.mutate(
+            dialog === 'files' ? { action: 'link', id: row?.item.id, files } : { action: 'package', files, category },
+          )}
         />
       )}
       {dialog === 'review' && (
@@ -618,10 +627,10 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
             {counts.pending.map((label, i) => (
               <p key={i}>{label}</p>
             ))}
-            {(((!state.complete || analysis.data?.error) && !state.validated) || data.outdated) && (
+            {data.needsValidation && (
               <Button
                 variant="secondary"
-                disabled={busy}
+                disabled={busy || running || data.pending}
                 onClick={() => {
                   if (
                     window.confirm(
@@ -641,7 +650,7 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
               </label>
             )}
             <Button
-              disabled={!confirm || busy || !counts.canFinish}
+              disabled={!confirm || busy || running || !counts.canFinish}
               onClick={() => modify.mutate({ action: 'finish' })}
             >
               Confirmar preparação
@@ -650,23 +659,44 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
           </div>
         </Dialog>
       )}
-      <DocumentFormDialog
-        target={form}
-        types={lists.data?.documentTypes}
-        people={people.data?.items ?? []}
-        storageAvailable={!!vault.data?.storageAvailable}
-        companyCnpj={vault.data?.companyCnpj}
-        accountingYears={vault.data?.accountingYears}
-        onClose={() => setForm(null)}
-        onSaved={(file) => {
-          if (row)
-            modify.mutate({
-              action: 'link',
-              id: row.item.id,
-              files: [...row.ids.filter((i) => form?.mode !== 'edit' || i !== form.document.id), file.id],
-            });
-        }}
-      />
+      {form && formError && (
+        <Dialog portal open centered title="Anexar documento" onClose={() => setForm(null)}>
+          <LoadError
+            message={formError.message}
+            retrying={formData.isFetching || people.isFetching || lists.isFetching}
+            onRetry={() => {
+              if (formData.error) void formData.refetch();
+              if (people.error) void people.refetch();
+              if (lists.error) void lists.refetch();
+            }}
+          />
+        </Dialog>
+      )}
+      {form && !formError && (
+        !formData.data || !people.data || !lists.data ? (
+          <Dialog portal open centered title="Anexar documento" onClose={() => setForm(null)}>
+            <LoadingBlock label="Carregando dados do formulário…" />
+          </Dialog>
+        ) : (
+          <DocumentFormDialog
+            target={form}
+            types={lists.data.documentTypes}
+            people={people.data.items}
+            storageAvailable={data.storageAvailable}
+            companyCnpj={formData.data.companyCnpj}
+            accountingYears={formData.data.accountingYears}
+            onClose={() => setForm(null)}
+            onSaved={(file) => {
+              if (row)
+                modify.mutate({
+                  action: 'link',
+                  id: row.item.id,
+                  files: [...row.ids.filter((i) => form.mode !== 'edit' || i !== form.document.id), file.id],
+                });
+            }}
+          />
+        )
+      )}
       {preview && <AttachmentPreviewDialog path={preview.path} title={preview.title} onClose={() => view(undefined)} />}
     </section>
   );

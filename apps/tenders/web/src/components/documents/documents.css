@@ -60,8 +60,7 @@
   opacity: 0.55;
   cursor: default;
 }
-.ds button.primary,
-.ds .ds-feature button.primary {
+.ds button.primary {
   background: #087481;
   color: white;
   padding: 10px 15px;
@@ -117,10 +116,7 @@
 }
 .ds .ds-check,
 .ds-row,
-.ds-section,
-.ds-heading,
 .ds-entry,
-.ds-tabs,
 .ds-bar,
 .ds-tools,
 .ds-alert,
@@ -179,171 +175,29 @@
   max-width: 1460px;
   margin: 0 auto;
 }
-.ds-tabs {
-  border-bottom: 1px solid var(--rule);
-  gap: 20px;
-}
-.ds-tabs button {
-  font-size: 14px;
-  padding: 9px 6px 14px;
-  border-bottom: 3px solid transparent;
-  color: var(--muted);
-  border-radius: 0;
-}
-.ds-tabs button[aria-current] {
-  border-color: var(--highlight);
-  color: var(--highlight);
-}
-.ds-heading,
-.ds-section {
-  justify-content: space-between;
-}
-.ds-heading {
-  margin: 26px 0;
-}
-.ds-models,
 .ds-field-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
   gap: 15px;
 }
-.ds-models {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
 .ds-list,
-.ds-card,
-.ds-model,
-.ds-empty,
-.ds-feature {
+.ds-card {
   background: var(--paper);
   border: 1px solid var(--rule);
   border-radius: 15px;
   overflow: hidden;
 }
-.ds-model {
-  display: flex;
-  flex-direction: column;
-}
-.ds-model button.ds-use {
-  width: 100%;
-  text-align: left;
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 16px;
-  padding: 19px;
-  flex: 1;
-}
-.ds-model button.ds-adapt {
-  border-top: 1px solid var(--rule);
-  border-radius: 0;
-  color: var(--highlight);
-  font-size: 12px;
-}
-.ds-use strong,
 .ds-entry strong {
   font-size: 15px;
   letter-spacing: -0.015em;
   font-weight: 650;
   overflow-wrap: anywhere;
 }
-.ds-use small {
-  margin-top: 6px;
-  font-size: 12px;
-}
-.ds-mini {
-  --theme: #176976;
-  display: block;
-  width: 72px;
-  height: 101px;
-  border: 1px solid #d0dde3;
-  box-shadow: 2px 4px 0 #91aeb432;
-  padding: 8px 7px;
-  background: white;
-  overflow: hidden;
-  transform: rotate(-3deg);
-  transition: transform 0.2s;
-}
-.ds-mini.type-1,
-.ds-mini.type-5 {
-  --theme: #455394;
-}
-.ds-mini.type-2,
-.ds-mini.type-6 {
-  --theme: #936233;
-}
-.ds-use:hover .ds-mini {
-  transform: rotate(0) translateY(-3px);
-}
-.ds-mini span,
-.ds-mini b {
-  display: block;
-  font-size: 5px;
-  color: var(--theme);
-  max-height: 14px;
-  overflow: hidden;
-}
-.ds-mini span {
-  border-bottom: 2px solid var(--theme);
-  padding-bottom: 3px;
-  margin-bottom: 7px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.ds-mini b {
-  font-family: 'Noto Serif', serif;
-  text-align: center;
-  margin-bottom: 6px;
-}
-.ds-mini i,
-.ds-example i {
-  display: block;
-  height: 2px;
-  background: #dfe7eb;
-  margin: 4px 0;
-}
-.ds-mini i:last-child,
-.ds-example i:last-child {
-  width: 50%;
-}
-.ds-mini em {
-  display: block;
-  height: 18px;
-  background:
-    repeating-linear-gradient(#c1cbd7 0 1px, transparent 1px 5px),
-    repeating-linear-gradient(90deg, #c1cbd7 0 1px, transparent 1px 14px);
-}
-.ds-section {
-  margin-top: 8px;
-}
-.ds-empty {
-  text-align: center;
-  padding: 44px 20px;
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  border-style: dashed;
-}
-.ds-empty svg {
-  color: var(--highlight);
-}
 .ds-entry {
   padding: 10px 15px;
 }
 .ds-entry + .ds-entry {
   border-top: 1px solid var(--rule);
-}
-.ds-entry button.ds-entry-main {
-  flex: 1;
-  justify-content: flex-start;
-  text-align: left;
-  min-width: 180px;
-  gap: 14px;
-}
-.ds-page-icon {
-  padding: 10px;
-  border-radius: 10px;
-  background: var(--tint);
-  color: var(--highlight);
 }
 .ds-badge {
   background: var(--desk);
@@ -359,43 +213,6 @@
 .ds-entry small {
   font-size: 12px;
   margin-top: 4px;
-}
-.ds-feature {
-  display: flex;
-  gap: 32px;
-  align-items: center;
-  padding: 24px;
-  background: linear-gradient(110deg, var(--tint), var(--paper) 56%);
-}
-.ds-feature p {
-  max-width: 530px;
-  margin: 6px 0 14px;
-}
-.ds-example {
-  width: 142px;
-  height: 194px;
-  padding: 15px;
-  flex: none;
-  box-shadow: 2px 6px 18px #1b49591c;
-  background: white;
-}
-.ds-example div {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  border-bottom: 2px solid #087987;
-  padding-bottom: 8px;
-  margin-bottom: 18px;
-  color: #15374b;
-  font-size: 7px;
-}
-.ds-example img {
-  width: 29px;
-  height: 29px;
-  object-fit: contain;
-}
-.ds-example i {
-  margin: 8px 0;
 }
 .ds-fields,
 .ds-card {
@@ -764,9 +581,6 @@
   outline: 2px solid #0c8495;
 }
 @media (max-width: 1150px) {
-  .ds-models {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .ds-tools {
     max-height: 118px;
     overflow: auto;
@@ -798,9 +612,6 @@
   .ds-more {
     width: max-content;
   }
-  .ds-tabs {
-    gap: 8px;
-  }
   .ds-bar {
     padding: 7px;
     gap: 4px;
@@ -818,50 +629,8 @@
   }
 }
 @media (max-width: 720px) {
-  .ds-models {
-    grid-template-columns: 1fr;
-  }
-  .ds-tabs {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 3px;
-  }
-  .ds-tabs button {
-    justify-content: start;
-    font-size: 13px;
-    padding: 9px 4px;
-  }
-  .ds-heading {
-    margin: 18px 0;
-  }
-  .ds-heading .ds-row {
-    width: 100%;
-  }
-  .ds-heading .ds-search {
-    flex: 1;
-    min-width: 135px;
-  }
-  .ds-section {
-    gap: 2px;
-  }
-  .ds-model button.ds-use {
-    padding: 15px;
-  }
   .ds-entry {
     gap: 4px;
-    padding: 8px;
-  }
-  .ds-entry button.ds-entry-main {
-    width: 100%;
-    flex-basis: 100%;
-  }
-  .ds-feature {
-    gap: 14px;
-    padding: 14px;
-  }
-  .ds-example {
-    width: 92px;
-    height: 140px;
     padding: 8px;
   }
   .ds-proof {

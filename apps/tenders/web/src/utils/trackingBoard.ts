@@ -5,6 +5,21 @@ import { TRACKING_STATUSES, type NoticeListItem, type TrackingStatus } from '../
 
 export type BoardColumns = Record<TrackingStatus, NoticeListItem[]>;
 
+export interface PreparationProgress {
+  id: number;
+  total: number;
+  done: number;
+  ready: boolean;
+}
+
+export function preparationLabel(status: 'pending' | 'error' | 'success', progress?: PreparationProgress) {
+  if (status === 'error') return 'Abrir preparação · Progresso indisponível';
+  if (status === 'pending') return 'Abrir preparação · Consultando progresso…';
+  if (!progress) return 'Preparar licitação';
+  const label = progress.ready ? 'Ver preparação' : 'Continuar preparação';
+  return progress.total ? label + ' · ' + progress.done + '/' + progress.total : label;
+}
+
 function closesAtMs(notice: NoticeListItem): number | null {
   const time = notice.proposalClosesAt ? new Date(notice.proposalClosesAt).getTime() : Number.NaN;
   return Number.isNaN(time) ? null : time;

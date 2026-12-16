@@ -356,7 +356,7 @@ test('busca que passa do limite de tempo é interrompida com ContractStoreTimeou
   });
 });
 
-test('fila: com uma conexão, a segunda busca espera a primeira; espera longa demais vira ContractStoreTimeoutError', async () => {
+test('fila: com uma conexão, a segunda busca espera a primeira; espera longa demais vira ContractStoreTimeoutError', async (t) => {
   await withTempDirectory(async (directory) => {
     const { storage } = createMemoryStorage();
     await withReader(
@@ -364,6 +364,7 @@ test('fila: com uma conexão, a segunda busca espera a primeira; espera longa de
       directory,
       async (reader) => {
         await reader.refresh();
+        t.mock.timers.enable({ apis: ['setTimeout'] });
         const order: string[] = [];
         let releaseFirst = () => {};
         const first = reader.query(async () => {
@@ -376,12 +377,13 @@ test('fila: com uma conexão, a segunda busca espera a primeira; espera longa de
         const second = reader.query(async () => {
           order.push('segunda começou');
         });
-        await new Promise((resolve) => setTimeout(resolve, 30));
+        await new Promise((resolve) => setImmediate(resolve));
         assert.deepEqual(order, ['primeira começou'], 'a segunda está na fila');
         releaseFirst();
         await Promise.all([first, second]);
         assert.deepEqual(order, ['primeira começou', 'primeira terminou', 'segunda começou']);
 
+        // Quem ocupa a conexão também tem prazo. Avance o relógio só após a primeira consulta começar.
         let releaseHolder = () => {};
         const holder = reader.query(
           () =>
@@ -389,9 +391,14 @@ test('fila: com uma conexão, a segunda busca espera a primeira; espera longa de
               releaseHolder = resolve;
             }),
         );
-        await assert.rejects(reader.query(async () => 'nunca'), ContractStoreTimeoutError);
+        await new Promise((resolve) => setImmediate(resolve));
+        const holderTimeout = assert.rejects(holder, ContractStoreTimeoutError);
+        const queueTimeout = assert.rejects(reader.query(async () => assert.fail('não deve sair da fila')), ContractStoreTimeoutError);
+        t.mock.timers.tick(201);
         releaseHolder();
-        await holder;
+        await Promise.all([holderTimeout, queueTimeout]);
+        t.mock.timers.reset();
+        assert.equal(await count(reader, 'contratos'), 0, 'a conexão continua utilizável');
       },
       { queryTimeoutMs: 200, maxConcurrentQueries: 1 },
     );

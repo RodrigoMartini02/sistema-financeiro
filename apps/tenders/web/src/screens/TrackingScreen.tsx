@@ -1,4 +1,5 @@
-import {LegacyProposals} from '../components/LegacyProposals';
+import { usePreparationProgress } from '../hooks/usePreparationProgress';
+import { LegacyProposals } from '../components/LegacyProposals';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { LoadError, LoadingBlock, RetainedListNotice, useFirstContentMark } from '../components/LoadStates';
@@ -63,7 +64,9 @@ export function TrackingScreen() {
   ])) as Record<TrackingStatus, number | null>;
   const allNotices = TRACKING_STATUSES.flatMap((status) => columns[status]);
   const resultKey = `${accountKey}:${sphere}:${byDeadline}`;
-  const board = <TrackingBoard columns={columns} totals={totals} movingIds={movingIds} onMove={move}
+  const participating = new Set(columns.PARTICIPAR.map((notice) => notice.id));
+  const preparationFor = usePreparationProgress([...participating]);
+  const board = <TrackingBoard columns={columns} preparationFor={preparationFor} totals={totals} movingIds={movingIds} onMove={move}
     detailLink={detailLink} detailState={detailState} empty={allNotices.length === 0} />;
 
   let content;
@@ -89,7 +92,17 @@ export function TrackingScreen() {
         { key: 'agency', label: 'Órgão / UF', render: (notice) => [notice.agencyName, notice.state].filter(Boolean).join(' · ') },
         { key: 'deadline', label: 'Prazo', render: (notice) => formatIsoDateTime(notice.proposalClosesAt) },
         { key: 'value', label: 'Valor', render: (notice) => formatMoneyValue(notice.estimatedTotalValue) },
-        { key: 'status', label: 'Etapa', render: (notice) => <div className="grid gap-1"><TrackAction notice={notice} />{columns.PARTICIPAR.includes(notice)&&<Link className="text-xs font-semibold text-teal-700 dark:text-teal-300" onClick={event=>event.stopPropagation()} to={'/editais/'+notice.id+'/preparacao'}>Preparar licitação</Link>}</div> },
+        { key: 'status', label: 'Etapa', render: (notice) => (
+          <div className="grid gap-1">
+            <TrackAction notice={notice} />
+            {participating.has(notice.id) && (
+              <Link className="text-xs font-semibold text-teal-700 dark:text-teal-300"
+                onClick={(event) => event.stopPropagation()} to={'/editais/' + notice.id + '/preparacao'}>
+                {preparationFor(notice.id)}
+              </Link>
+            )}
+          </div>
+        ) },
       ]}
       cards={board} />;
   }
