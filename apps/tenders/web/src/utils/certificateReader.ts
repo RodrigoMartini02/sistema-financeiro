@@ -27,6 +27,7 @@ function limitPages(pages: number[], limit: number): number[] {
 function partialReading(dates: CertificateDates): CertificateDates {
   return {
     ...dates,
+    validityNotInformed: undefined,
     noExplicitValidity: undefined,
     requiresConfirmation: true,
     warning: ['A leitura foi parcial. Confira as datas no arquivo.', dates.warning].filter(Boolean).join(' '),

@@ -254,23 +254,29 @@ export function applyDocumentDateReading(
 ): { values: DocumentFormValues; needsReview: boolean } {
   const issued = reading.issuedOn?.date;
   const validity = reading.validUntil?.date;
-  if (reading.requiresConfirmation) return { values, needsReview: true };
+  const previous = values.confirmNoValidity ? { ...values, confirmNoValidity: undefined } : values;
+  if (reading.requiresConfirmation) {
+    return { values: previous, needsReview: true };
+  }
   const issuedOn = !values.issuedOn && !edited.issuedOn && issued ? issued : values.issuedOn;
   const validUntil = !values.validUntil && !edited.validUntil && validity ? validity : values.validUntil;
-  if (issuedOn && validUntil && issuedOn > validUntil) return { values, needsReview: true };
+  if (issuedOn && validUntil && issuedOn > validUntil) {
+    return { values: previous, needsReview: true };
+  }
 
-  const confirmed = !validUntil && !reading.warning && reading.noExplicitValidity;
-  const next: DocumentFormValues = { ...values, issuedOn, validUntil };
+  const confirmedIssue = Boolean(issuedOn && (issued === issuedOn || edited.issuedOn || (!issued && reading.noExplicitValidity)));
+  const canReview = reading.validityNotInformed && (confirmedIssue || (reading.noExplicitValidity && !issuedOn));
+  const next: DocumentFormValues = { ...previous, issuedOn, validUntil };
   if (validUntil) {
     next.reviewOn = undefined;
     next.confirmNoValidity = undefined;
-  } else if (confirmed && !values.reviewOn) {
+  } else if (canReview && !values.reviewOn) {
     next.confirmNoValidity = true;
   }
   return {
     values: next,
-    needsReview: Boolean(reading.warning || (issued && issued !== issuedOn) || (validity && validity !== validUntil)
-      || (reading.noExplicitValidity && validUntil)),
+    needsReview: Boolean((reading.warning && !next.confirmNoValidity) || (issued && issued !== issuedOn) || (validity && validity !== validUntil)
+      || (reading.validityNotInformed && validUntil && !edited.validUntil)),
   };
 }
 

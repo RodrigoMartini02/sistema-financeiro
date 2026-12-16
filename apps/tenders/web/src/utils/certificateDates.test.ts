@@ -11,6 +11,7 @@ test('emissão futura sugerida na imagem exige conferência antes da revisão au
   const rejected = readDocumentDates('CERTIDAO_MUNICIPAL', [image], null, '2026-12-16');
   assert.equal(rejected.issuedOn, undefined);
   assert.equal(rejected.noExplicitValidity, undefined);
+  assert.equal(rejected.validityNotInformed, undefined);
   assert.match(rejected.warning ?? '', /emissão futura/);
   assert.deepEqual(rejected.conflicts, [{ page: 2, excerpt: 'Data de emissão: 20/12/2076' }]);
 
@@ -56,11 +57,15 @@ test('FGTS extrai o fim da vigência sem usar a consulta ou seu início como emi
 
 test('recusa datas inventadas, prazos conflitantes, datas inválidas e CNPJ divergente', () => {
   const prefix = labor + ' CNPJ: ' + cnpj + ' Expedição: 01/07/2026. ';
-  for (const suffix of ['Código 28/12/2026', 'Validade: 31/11/2026.', 'Validade: 02/06/2026.', 'Validade: 28/12/2026. Validade: 29/12/2026.']) {
+  for (const suffix of ['Validade: 31/11/2026.', 'Validade: 02/06/2026.', 'Validade: 28/12/2026. Validade: 29/12/2026.']) {
     const result = readCertificateDates('CERTIDAO_TRABALHISTA', [page(prefix + suffix)]);
     assert.equal(result.validUntil, undefined, suffix);
+    assert.equal(result.validityNotInformed, undefined, suffix);
     assert.ok(result.warning, suffix);
   }
+  const unrelatedDate = readCertificateDates('CERTIDAO_TRABALHISTA', [page(prefix + 'Código 28/12/2026')]);
+  assert.equal(unrelatedDate.validUntil, undefined);
+  assert.equal(unrelatedDate.validityNotInformed, true);
   const mismatch = readCertificateDates('CERTIDAO_TRABALHISTA', [page(prefix + 'Validade: 28/12/2026.')], '12345678000270');
   assert.equal(mismatch.issuedOn, undefined);
   assert.match(mismatch.warning ?? '', /CNPJ/);
@@ -134,12 +139,33 @@ test('distingue ausência expressa, texto sem data final e indicações conflita
   const read = (suffix: string) => readDocumentDates('CERTIDAO_MUNICIPAL', [page(issue + suffix)]);
   const absent = read(withoutValidity);
   assert.equal(absent.noExplicitValidity?.page, 2);
+  assert.equal(absent.validityNotInformed, true);
   assert.equal(absent.issuedOn?.date, '2026-12-20');
   assert.equal(absent.warning, undefined);
   assert.equal(read('Certidão válida por 30 (trinta) dias.').noExplicitValidity, undefined);
   assert.equal(read('').noExplicitValidity, undefined);
+  assert.equal(read('').validityNotInformed, true);
   const contradictory = read(withoutValidity + ' Válida até 03/03/2027.');
   assert.equal(contradictory.noExplicitValidity, undefined);
   assert.equal(contradictory.validUntil, undefined);
   assert.equal(contradictory.conflicts?.length, 2);
+});
+
+test('a emissão do cartão CNPJ habilita a revisão sem confundir a abertura com o vencimento', () => {
+  const card = readDocumentDates('CARTAO_CNPJ', [
+    page('Comprovante de inscrição. Data de abertura 18/05/2026. Emitido no dia 17/11/2026 às 11:32:00.'),
+  ]);
+  assert.equal(card.issuedOn?.date, '2026-11-17');
+  assert.equal(card.validUntil, undefined);
+  assert.equal(card.validityNotInformed, true);
+  assert.equal(card.warning, undefined);
+});
+
+test('campo de validade ilegível, prazo relativo e intervalo incompleto pedem conferência', () => {
+  for (const deadline of ['Válida até XX/XX/2027.', 'Prazo de vigência: 30 dias.', 'Validade: 01/01/2027 a ilegível.']) {
+    const result = readDocumentDates('OUTRO_EMPRESA', [page('Emitido em 17/11/2026. ' + deadline)]);
+    assert.equal(result.validityNotInformed, undefined, deadline);
+    assert.equal(result.validUntil, undefined, deadline);
+    assert.match(result.warning ?? '', /Confira o vencimento/, deadline);
+  }
 });

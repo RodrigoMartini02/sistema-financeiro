@@ -11,17 +11,18 @@ const months = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julh
 const numericDate = String.raw`\d{1,2}\s*[/.\-]\s*\d{1,2}\s*[/.\-]\s*\d{4}`;
 const printedDate = String.raw`(?:${numericDate}|\d{4}-\d{2}-\d{2}|\d{1,2}\s+de\s+(?:${months.join('|')})(?:\s+de)?\s+\d{4})(?!\d)`;
 const issueLabel = String.raw`(?:data\s+(?:(?:de|da)\s+)?(?:emissao|expedicao)|emissao|expedicao|expedid[oa]\s+em|emitid[oa](?:\s+(?:em|no\s+dia|as\s+\d{2}:\d{2}(?::\d{2})?\s+do\s+dia))?)`;
-const endLabel = String.raw`(?:valid[oa][ \t]+ate|validade\s+ate|(?:data\s+de\s+)?vencimento|vigencia\s+ate|fim\s+da\s+vigencia|termino\s+da\s+vigencia|expira\s+em)(?:\s+(?:o\s+)?dia)?`;
+const endLabel = String.raw`(?:valid[oa][ \t]+ate|validade\s+ate|(?:data\s+de\s+)?vencimento|vigencia\s+ate|fim\s+da\s+vigencia|termino\s+da\s+vigencia|(?:vence|expira)\s+em)(?:\s+(?:o\s+)?dia)?`;
 const labelSeparator = String.raw`\s*[:\-–]?\s*`;
-const intervalSeparator = String.raw`(?:\s+(?:a|ate)\s+|\s*[-–]\s*)`;
+const intervalSeparator = String.raw`(?:\s+(?:a|ate)(?:\s+|$)|\s*[-–]\s*)`;
 const dateLabel = String.raw`(?:data\s+(?:de\s+)?)?validade`;
 const genericIssue = new RegExp(String.raw`\b${issueLabel}${labelSeparator}(${printedDate})`, 'g');
 const genericEnd = new RegExp(String.raw`\b${endLabel}${labelSeparator}(${printedDate})`, 'g');
 const validityPeriod = new RegExp(String.raw`\b(?:${dateLabel}|(?:periodo\s+de\s+)?vigencia)${labelSeparator}(?:de\s+)?(${printedDate})${intervalSeparator}(${printedDate})`, 'g');
-const singleValidity = new RegExp(String.raw`\b${dateLabel}${labelSeparator}(${printedDate})(?!${intervalSeparator}${printedDate})`, 'g');
+const singleValidity = new RegExp(String.raw`\b${dateLabel}${labelSeparator}(${printedDate})(?!${intervalSeparator})`, 'g');
 const documentSubject = String.raw`(?:est[ae]|[oa]\s+presente)\s+(?:certidao|certificado|documento|declaracao|procuracao|contrato|alvara)`;
 const noValidityPattern = new RegExp(String.raw`\b(?:${documentSubject}\s+nao\s+(?:possui|tem|informa)\s+(?:(?:data|prazo)\s+de\s+)?validade(?:\s+expressa)?|validade\s*:\s*(?:indeterminada|sem\s+prazo|nao\s+se\s+aplica))\s*(?=[.;]|$)`);
-const validityDuration = /\b(?:valid[oa]\s+por|(?:prazo\s+de\s+)?validade\s*(?::|de))\s*\d+(?:\s+\([^)]{1,36}\))?\s+(?:dia|mes|ano)(?:s|es)?\b/;
+const validityDuration = /\b(?:valid[oa]\s+por|(?:prazo\s+de\s+)?(?:validade|vigencia)\s*(?::|de))\s*\d+(?:\s+\([^)]{1,36}\))?\s+(?:dia|mes|ano)(?:s|es)?\b/;
+const validityHint = new RegExp(String.raw`\b(?:${endLabel}|(?:${dateLabel}|vigencia)\s*[:–-]|data\s+(?:de\s+)?validade|prazo\s+de\s+(?:validade|vigencia)|valid[oa]\s+por)`);
 
 export interface DocumentExcerpt {
   page: number;
@@ -35,6 +36,7 @@ export interface CertificateDateEvidence extends DocumentExcerpt {
 export interface CertificateDates {
   issuedOn?: CertificateDateEvidence;
   validUntil?: CertificateDateEvidence;
+  validityNotInformed?: true;
   noExplicitValidity?: DocumentExcerpt;
   conflicts?: DocumentExcerpt[];
   requiresConfirmation?: boolean;
@@ -73,12 +75,15 @@ export function readDocumentDates(
   const unreadable: DocumentExcerpt[] = [];
   const futureIssues: DocumentExcerpt[] = [];
   let recognized = !specific;
+  let hasText = false;
   let noExplicitValidity: DocumentExcerpt | undefined;
   let duration: DocumentExcerpt | undefined;
+  let unresolvedValidity: DocumentExcerpt | undefined;
 
   for (const { page, text, fromOcr } of pages) {
     const original = text.normalize('NFC').replace(/\s+/g, ' ').trim();
     const plain = original.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+    hasText ||= Boolean(plain);
     if (specific && titles[type]?.test(plain)) recognized = true;
 
     for (const match of checkCnpj ? plain.matchAll(cnpjPattern) : []) {
@@ -93,6 +98,8 @@ export function readDocumentDates(
     if (absent) noExplicitValidity ??= evidence(absent);
     const printedDuration = validityDuration.exec(plain);
     if (printedDuration) duration ??= evidence(printedDuration);
+    const hint = validityHint.exec(plain.replace(noValidityPattern, (clause) => ' '.repeat(clause.length)));
+    if (hint) unresolvedValidity ??= evidence(hint);
 
     for (const [pattern, destination, position] of [
       [genericIssue, issued, 1], [genericEnd, validity, 1],
@@ -144,11 +151,12 @@ export function readDocumentDates(
       conflicts: futureIssues.slice(0, 4),
     };
   }
-  if (duration && !validUntil) {
+  const validityWithoutDate = duration ?? unresolvedValidity;
+  if (!validUntil && validityWithoutDate) {
     return {
       issuedOn,
-      warning: 'O documento informa um prazo de validade. Confira a data de vencimento antes de salvar.',
-      conflicts: [duration],
+      warning: 'Confira o vencimento no arquivo. A leitura encontrou uma indicação de validade, mas não conseguiu determinar a data.',
+      conflicts: [validityWithoutDate],
     };
   }
   if (expected && specific && identifiers.size === 0) {
@@ -160,9 +168,10 @@ export function readDocumentDates(
   }
   return {
     issuedOn, validUntil, noExplicitValidity,
+    validityNotInformed: hasText && !validUntil ? true : undefined,
     warning: !issuedOn && !validUntil && !noExplicitValidity
       ? 'A leitura não identificou datas de emissão ou validade. Confira o arquivo.'
-      : !validUntil && !noExplicitValidity ? 'Confira a validade no documento. A leitura não conseguiu identificá-la.' : undefined,
+      : undefined,
   };
 }
 

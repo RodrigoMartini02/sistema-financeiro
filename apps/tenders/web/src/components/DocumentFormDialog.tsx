@@ -150,6 +150,10 @@ function DocumentForm({
       lastRead.current = { source, type: documentType };
       setCertificateDates(dates);
       setValues(result.values);
+      if (result.values.validUntil || documentReviewOn(result.values)) {
+        setErrors((current) => current.validUntil || current.reviewOn
+          ? { ...current, validUntil: undefined, reviewOn: undefined } : current);
+      }
       return result;
     } catch {
       if (controller.signal.aborted) return;
@@ -204,6 +208,9 @@ function DocumentForm({
       }
       if (field === 'issuedOn' && current.reviewOn && current.reviewOn === suggestedReviewOn(current.issuedOn)) {
         return { ...next, reviewOn: undefined, confirmNoValidity: true };
+      }
+      if ((field === 'issuedOn' || field === 'validUntil') && certificateDates?.validityNotInformed && !next.validUntil) {
+        return applyDocumentDateReading(next, certificateDates, manualDates.current).values;
       }
       return next;
     });
@@ -305,16 +312,21 @@ function DocumentForm({
   const personalWithoutPeople = owner === 'PESSOA' && people.length === 0 && !fixedPerson && !onSaveDraft;
   const fileBlocked = !storageAvailable && (mode === 'create' || file !== null);
   const reviewOn = documentReviewOn(values);
-  const canConfirmNoValidity = canReadFile &&
-    (!values.validUntil || certificateDates?.noExplicitValidity) &&
-    !values.confirmNoValidity && (!reviewOn || errors.reviewOn) && (certificateDates || errors.validUntil || errors.reviewOn);
+  let readingWarning = certificateDates?.warning;
+  if (certificateDates?.validityNotInformed) {
+    if (values.validUntil && !manualDates.current.validUntil) {
+      readingWarning = 'A leitura não encontrou vencimento no arquivo. Confira a data preenchida.';
+    } else if (reviewOn || (values.issuedOn && values.validUntil)) {
+      readingWarning = undefined;
+    }
+  }
   const dateSuggestions = [
     { field: 'issuedOn', label: 'emissão', evidence: certificateDates?.issuedOn },
     { field: 'validUntil', label: 'vencimento', evidence: certificateDates?.validUntil },
   ] as const;
 
   return <>
-    <form className="grid gap-3.5" onSubmit={(event) => void handleSubmit(event)} noValidate>
+    <form className="tenders-controls tenders-document-editor grid gap-3.5" onSubmit={(event) => void handleSubmit(event)} noValidate>
       {!storageAvailable && (
         <InfoBanner variant="warn">O envio de arquivos está indisponível agora. Tente de novo mais tarde.</InfoBanner>
       )}
@@ -380,7 +392,7 @@ function DocumentForm({
               <Field
                 label="Válido até"
                 required={type.validityRequired && !reviewOn && !values.confirmNoValidity}
-                error={errors.validUntil}
+                error={reviewOn ? undefined : errors.validUntil}
                 hint="Use a data que consta no documento."
               >
                 <DocumentDateField
@@ -396,14 +408,8 @@ function DocumentForm({
               Informe a emissão para calcular a revisão em {DEFAULT_DOCUMENT_REVIEW_DAYS} dias.
             </p>}
             {errors.reviewOn && <p role="alert" className="text-sm text-red-600 dark:text-red-300">{errors.reviewOn}</p>}
-            {canConfirmNoValidity && <Button type="button" variant="secondary" size="sm" className="w-fit"
-              disabled={busy || scanning} onClick={() => {
-                manualDates.current.validUntil = true;
-                setErrors((current) => ({ ...current, validUntil: undefined, reviewOn: undefined }));
-                setValues((current) => ({ ...current, validUntil: '', reviewOn: undefined, confirmNoValidity: true }));
-              }}>Confirmar ausência de validade</Button>}
             {scanning && <p role="status" className="text-sm">Lendo as datas do documento…</p>}
-            {certificateDates?.warning && <InfoBanner variant="warn">{certificateDates.warning}</InfoBanner>}
+            {readingWarning && <InfoBanner variant="warn">{readingWarning}</InfoBanner>}
             {dateSuggestions.map(({ field, label, evidence }) => evidence &&
               <div key={field} className="flex flex-wrap items-center gap-2">
                 <p className="min-w-0 text-xs text-slate-500">Página {evidence.page} · {evidence.excerpt}</p>

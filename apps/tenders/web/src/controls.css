@@ -46,6 +46,10 @@
   padding-inline-end: 40px;
 }
 
+.tenders-document-editor select.ui-field + svg {
+  stroke-width: 1.5;
+}
+
 .tenders-controls input.ui-field-with-prefix {
   padding-inline-start: 32px;
 }

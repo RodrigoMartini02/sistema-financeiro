@@ -79,13 +79,13 @@ test('leitura sugere novas datas sem substituir datas gravadas ou alteradas', ()
   assert.deepEqual(partial, { values: empty, needsReview: true });
 });
 
-test('revisão automática exige confirmação e uma data de emissão e deixa o cálculo à API', () => {
+test('revisão automática usa a leitura completa e deixa o cálculo à API', () => {
   const values = { ...EMPTY_DOCUMENT_FORM, type: 'CERTIDAO_FGTS', issuedOn: '2026-12-20' };
   const evidence = { page: 1, excerpt: 'Esta certidão não possui validade expressa.' };
   const manual = { issuedOn: false, validUntil: false };
-  const partial = applyDocumentDateReading(values, { noExplicitValidity: evidence, warning: 'Leitura parcial' }, manual);
+  const partial = applyDocumentDateReading(values, { requiresConfirmation: true, warning: 'Leitura parcial' }, manual);
   assert.equal(documentReviewOn(partial.values), undefined);
-  const confirmed = applyDocumentDateReading(values, { noExplicitValidity: evidence }, manual).values;
+  const confirmed = applyDocumentDateReading(values, { validityNotInformed: true, noExplicitValidity: evidence }, manual).values;
   assert.equal(documentReviewOn(confirmed), '2027-02-18');
   assert.equal(buildDocumentChanges(confirmed, null).confirmNoValidity, true);
   assert.equal(buildDocumentChanges(confirmed, null).reviewOn, undefined);
@@ -100,13 +100,29 @@ test('revisão automática exige confirmação e uma data de emissão e deixa o 
 test('a mesma leitura aplica a revisão a anexos pessoais, da empresa e declarações antigas', () => {
   const reading = {
     issuedOn: { date: '2026-12-20', page: 1, excerpt: 'Emitido em 20/12/2026' },
-    noExplicitValidity: { page: 1, excerpt: 'Validade: sem prazo' },
+    validityNotInformed: true as const,
   };
   for (const type of ['PROCURACAO', 'CARTAO_CNPJ', 'DECLARACAO']) {
     const { values } = applyDocumentDateReading({ ...EMPTY_DOCUMENT_FORM, type }, reading, { issuedOn: false, validUntil: false });
     assert.equal(documentReviewOn(values), '2027-02-18', type);
     assert.equal(buildDocumentChanges(values, null).confirmNoValidity, true);
   }
+});
+
+test('uma emissão antiga divergente aguarda conferência antes de criar a revisão', () => {
+  const reading = {
+    issuedOn: { date: '2026-11-17', page: 1, excerpt: 'Emitido no dia 17/11/2026' },
+    validityNotInformed: true as const,
+  };
+  const values = { ...EMPTY_DOCUMENT_FORM, type: 'CARTAO_CNPJ', issuedOn: '2026-11-01' };
+  const { values: saved, needsReview } = applyDocumentDateReading(values, reading, { issuedOn: false, validUntil: false });
+  assert.equal(needsReview, true);
+  assert.equal(saved.issuedOn, '2026-11-01');
+  assert.equal(documentReviewOn(saved), undefined);
+  const { values: confirmed } = applyDocumentDateReading(
+    { ...saved, issuedOn: '2026-11-17' }, reading, { issuedOn: true, validUntil: false },
+  );
+  assert.equal(documentReviewOn(confirmed), '2027-01-16');
 });
 
 let nextId = 1;
