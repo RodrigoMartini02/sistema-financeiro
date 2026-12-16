@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { FileText, Plus, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { Field, Input, Select, Textarea } from '@ui/components/form';
@@ -27,8 +27,9 @@ type TextField = 'number' | 'description' | 'unit';
 type EditorLine = Omit<ProposalLine, NumericField> & Record<NumericField, string> & { key: string };
 
 const COLUMNS = [
-  ['number', 'Item'], ['description', 'Descrição'], ['unit', 'Unidade'], ['quantity', 'Quantidade'],
-  ['unitPrice', 'Valor unitário'], ['discount', 'Desconto (%)'], ['total', 'Valor total'],
+  ['number', 'Item', 'w-14'], ['description', 'Descrição', ''], ['unit', 'Unidade', 'w-20'],
+  ['quantity', 'Quantidade', 'w-24'], ['unitPrice', 'Valor unitário', 'w-28'],
+  ['discount', 'Desconto (%)', 'w-24'], ['total', 'Valor total', 'w-28'],
 ] as const;
 const TEXT_LIMITS = { number: 20, description: 1200, unit: 32 };
 const DECIMALS = { quantity: [12, 6], unitPrice: [12, 6], discount: [3, 6], total: [12, 2] } as const;
@@ -326,70 +327,88 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, canCon
     });
   }
 
-  const rowFieldClass = 'h-10 w-full rounded-md border border-transparent bg-transparent px-2 text-sm outline-none hover:border-slate-200 focus:border-brand-600 dark:hover:border-slate-600';
+  const rowFieldClass = 'h-9 w-full rounded-lg border border-slate-200 bg-transparent px-2 text-sm outline-none focus:border-brand-600 dark:border-slate-600';
+  const supplierButton = <Button type="button" variant="secondary" size="sm" disabled={busy}
+    icon={<FileText size={16} aria-hidden="true" />} onClick={() => setSupplierRegistrationOpen(true)}>
+    Ficha Cadastral do Fornecedor
+  </Button>;
   return (
     <>
-    <form onSubmit={saveDraft} className="grid min-w-0 gap-4">
-      <div className="max-w-2xl">
-        <Field label="Editais em Vou participar" htmlFor={idPrefix + '-notice'}>
-          <Select id={idPrefix + '-notice'} value={requestedNoticeId ?? ''} disabled={busy && ready}
-            onChange={(event) => {
-              const next = Number(event.target.value) || null;
-              void canLeave().then((leave) => { if (leave) onSelectNotice(next); });
-            }}>
-            <option value="">Todas as propostas</option>
-            {requestedNoticeId && !linkedNotices.data?.some(({ id }) => id === requestedNoticeId)
-              && <option value={requestedNoticeId}>{notice.data?.purchaseNumber || 'Edital ' + requestedNoticeId}</option>}
-            {linkedNotices.data?.map(({ id, number, agency, deadline }) => <option key={id} value={id}>
-              {[number || 'Edital ' + id, agency, deadline && formatIsoDateTime(deadline)].filter(Boolean).join(' · ')}
-            </option>)}
-          </Select>
-        </Field>
-      </div>
-      {linkedNotices.isError && <LoadError message={linkedNotices.error.message} onRetry={() => void linkedNotices.refetch()} retrying={linkedNotices.isFetching} />}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-48 flex-1">
-          <Field label="Nome da proposta" htmlFor={idPrefix + '-title'}>
-            <Input id={idPrefix + '-title'} value={proposalTitle} maxLength={120} required disabled={busy}
-            onChange={(event) => { setTitle(event.target.value); markChanged(); }} />
-          </Field>
-        </div>
-        <div className="flex flex-wrap items-end gap-2">
-          <Field label="Minhas propostas" htmlFor={idPrefix + '-saved'}>
-            <Select id={idPrefix + '-saved'} value={revision ? originalId : ''} disabled={busy || !visibleDrafts.length}
-              onChange={(event) => void openDraft(event.target.value)}>
-              <option value="">Escolher um rascunho</option>
-              {visibleDrafts.map((proposal) => <option key={proposal.id} value={proposal.id}>{proposal.title}</option>)}
+    <form onSubmit={saveDraft} className="grid min-w-0 gap-3">
+      <section aria-label="Dados da proposta" className="grid min-w-0 gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:p-4 dark:border-slate-700 dark:bg-slate-800">
+        <div className="grid min-w-0 items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)_minmax(0,1fr)]">
+          <Field label="Editais em Vou participar" htmlFor={idPrefix + '-notice'}>
+            <Select id={idPrefix + '-notice'} className="min-w-0 text-ellipsis" value={requestedNoticeId ?? ''} disabled={busy && ready}
+              onChange={(event) => {
+                const next = Number(event.target.value) || null;
+                void canLeave().then((leave) => { if (leave) onSelectNotice(next); });
+              }}>
+              <option value="">Todas as propostas</option>
+              {requestedNoticeId && !linkedNotices.data?.some(({ id }) => id === requestedNoticeId)
+                && <option value={requestedNoticeId}>{notice.data?.purchaseNumber || 'Edital ' + requestedNoticeId}</option>}
+              {linkedNotices.data?.map(({ id, number, agency, deadline }) => <option key={id} value={id}>
+                {[number || 'Edital ' + id, agency, deadline && formatIsoDateTime(deadline)].filter(Boolean).join(' · ')}
+              </option>)}
             </Select>
           </Field>
-          <Button type="button" variant="secondary" disabled={busy} icon={<Plus size={16} aria-hidden="true" />} onClick={() => void newDraft()}>
-            Nova proposta
-          </Button>
+          <Field label="Nome da proposta" htmlFor={idPrefix + '-title'}>
+            <Input id={idPrefix + '-title'} className="min-w-0" value={proposalTitle} maxLength={120} required disabled={busy}
+              onChange={(event) => { setTitle(event.target.value); markChanged(); }} />
+          </Field>
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:col-span-2 xl:col-span-1">
+            <Field label="Minhas propostas" htmlFor={idPrefix + '-saved'}>
+              <Select id={idPrefix + '-saved'} className="min-w-0 text-ellipsis" value={revision ? originalId : ''} disabled={busy || !visibleDrafts.length}
+                onChange={(event) => void openDraft(event.target.value)}>
+                <option value="">Escolher um rascunho</option>
+                {visibleDrafts.map((proposal) => <option key={proposal.id} value={proposal.id}>{proposal.title}</option>)}
+              </Select>
+            </Field>
+            <Button type="button" variant="secondary" size="sm" className="whitespace-nowrap" disabled={busy}
+              icon={<Plus size={16} aria-hidden="true" />} onClick={() => void newDraft()}>Nova proposta</Button>
+          </div>
         </div>
-      </div>
-      <div>
-        <Button type="button" variant="secondary" size="sm" disabled={busy}
-          onClick={() => setSupplierRegistrationOpen(true)}>Ficha Cadastral do Fornecedor</Button>
-      </div>
-      {draftList.isError && <LoadError message={draftList.error.message} onRetry={() => void draftList.refetch()} retrying={draftList.isFetching} />}
-      {revision > 0 && <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Versões da proposta">
-        <Button type="button" size="sm" variant={versions.originalId ? 'secondary' : 'primary'} disabled={busy}
-          aria-pressed={!versions.originalId} onClick={() => void openDraft(originalId)}>Original</Button>
-        {adaptationId ? <Button type="button" size="sm" variant={versions.originalId ? 'primary' : 'secondary'} disabled={busy}
-          aria-pressed={Boolean(versions.originalId)} onClick={() => void openDraft(adaptationId)}>Readequada</Button>
-          : <Button type="button" size="sm" variant="secondary" disabled={busy || dirty} onClick={makeAdaptation}>
-            {adapt.isPending ? 'Criando readequada…' : 'Criar readequada'}
-          </Button>}
-        {!adaptationId && dirty && <span className="text-xs text-slate-500">Salve as alterações para criar a readequada.</span>}
-      </div>}
-      {adapt.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{adapt.error.message}</p>}
-      {noticeId !== null && <div className="flex flex-wrap items-center gap-3 text-sm">
-        <Link to={'/acompanhamento?edital=' + noticeId} className="text-brand-700 hover:underline dark:text-brand-300">
-          Edital {notice.data?.purchaseNumber || notice.data?.processNumber || noticeId}
-        </Link>
-        {notice.data?.agencyName && <span>{notice.data.agencyName}</span>}
-        {currentDeadline && <span className="text-slate-500">Encerramento {formatIsoDateTime(currentDeadline)}</span>}
-      </div>}
+        {linkedNotices.isError && <LoadError message={linkedNotices.error.message} onRetry={() => void linkedNotices.refetch()} retrying={linkedNotices.isFetching} />}
+        {draftList.isError && <LoadError message={draftList.error.message} onRetry={() => void draftList.refetch()} retrying={draftList.isFetching} />}
+        <div className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-2 border-t border-slate-100 pt-2.5 text-sm dark:border-slate-700">
+          {noticeId !== null && <>
+            <div className="min-w-0 flex-[1_1_210px] break-words self-center">
+              <Link to={'/acompanhamento?edital=' + noticeId} className="text-brand-700 hover:underline dark:text-brand-300">
+                Edital {notice.data?.purchaseNumber || notice.data?.processNumber || noticeId}
+              </Link>
+              {notice.data?.agencyName && <p className="text-xs text-slate-600 dark:text-slate-400">{notice.data.agencyName}</p>}
+              {currentDeadline && <p className="text-xs text-slate-500">Encerramento {formatIsoDateTime(currentDeadline)}</p>}
+            </div>
+            {company.data?.company && <div className="min-w-0 flex-[1_1_245px] break-words self-center">
+              <div className="text-xs text-slate-500">Empresa</div>
+              <div>{company.data.company.legalName}</div>
+              {company.data.company.document && <div className="text-xs text-slate-500">{formatCnpj(company.data.company.document)}</div>}
+            </div>}
+            <div className="min-w-0 flex-[0_1_13rem]">
+              <Field label="Representante" htmlFor={idPrefix + '-representative'}>
+                <Select id={idPrefix + '-representative'} className="min-w-0 text-ellipsis" value={representative?.id ?? ''} disabled={busy || people.isPending}
+                  onChange={(event) => { setRepresentativeId(Number(event.target.value) || null); markChanged(); }}>
+                  <option value="">Selecione</option>
+                  {representatives.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                </Select>
+              </Field>
+            </div>
+          </>}
+          {supplierButton}
+          {revision > 0 && <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Versões da proposta">
+            <Button type="button" size="sm" variant={versions.originalId ? 'secondary' : 'primary'} disabled={busy}
+              aria-pressed={!versions.originalId} onClick={() => void openDraft(originalId)}>Original</Button>
+            {adaptationId ? <Button type="button" size="sm" variant={versions.originalId ? 'primary' : 'secondary'} disabled={busy}
+              aria-pressed={Boolean(versions.originalId)} onClick={() => void openDraft(adaptationId)}>Readequada</Button>
+              : <Button type="button" size="sm" variant="secondary" disabled={busy || dirty} onClick={makeAdaptation}>
+                {adapt.isPending ? 'Criando readequada…' : 'Criar readequada'}
+              </Button>}
+            {!adaptationId && dirty && <span className="text-xs text-slate-500">Salve as alterações para criar a readequada.</span>}
+          </div>}
+          {people.isError && <LoadError message={people.error.message} onRetry={() => void people.refetch()} retrying={people.isFetching} />}
+          {company.isError && <LoadError message={company.error.message} onRetry={() => void company.refetch()} retrying={company.isFetching} />}
+        </div>
+        {adapt.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{adapt.error.message}</p>}
+      </section>
       {noticeId !== null && notice.isError && <LoadError message={notice.error.message} onRetry={() => void notice.refetch()} retrying={notice.isFetching} />}
       {noticeId !== null && revision === 0 && notice.data && cannotStart && <p role="status" className="text-sm text-amber-800 dark:text-amber-300">
         Marque o edital em Vou participar para salvar uma proposta.
@@ -397,106 +416,105 @@ export function ProposalDraftsTab({ accountId, active, requestedNoticeId, canCon
       {busy && !ready && <LoadingBlock label="Abrindo proposta…" />}
       {load.isPending && ready && <LoadingBlock label="Abrindo proposta…" />}
       {load.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{load.error.message}</p>}
-      {noticeId !== null && <div className="flex flex-wrap items-end gap-3 text-sm">
-        {company.data?.company && <div className="min-w-0 break-words">
-          <div className="text-xs text-slate-500">Empresa</div>
-          <div>{company.data.company.legalName}{company.data.company.document && ' · ' + formatCnpj(company.data.company.document)}</div>
-        </div>}
-        <Field label="Representante" htmlFor={idPrefix + '-representative'}>
-          <Select id={idPrefix + '-representative'} value={representative?.id ?? ''} disabled={busy || people.isPending}
-            onChange={(event) => { setRepresentativeId(Number(event.target.value) || null); markChanged(); }}>
-            <option value="">Selecione</option>
-            {representatives.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-          </Select>
-        </Field>
-        {people.isError && <LoadError message={people.error.message} onRetry={() => void people.refetch()} retrying={people.isFetching} />}
-        {company.isError && <LoadError message={company.error.message} onRetry={() => void company.refetch()} retrying={company.isFetching} />}
-      </div>}
       {active && ready && noticeId !== null && notice.data?.tracking?.status === 'PARTICIPAR'
         && <ProposalAnalysisPanel key={draftId} accountId={accountId} noticeId={noticeId} disabled={busy}
           canConfigureAi={canConfigureAi} representativeId={representative?.id ?? null}
           referenceDate={noticeDeadline === currentDeadline ? referenceDate || currentDeadline?.slice(0, 10) || '' : ''}
           selected={selected} onApply={applyAnalysis} />}
-      <div className="min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
-        <table aria-label="Itens da proposta" className="w-full min-w-[880px] border-collapse text-left">
-          <thead className="bg-slate-50 text-xs text-slate-600 dark:bg-slate-900 dark:text-slate-300">
-            <tr>{COLUMNS.map(([field, label]) => <th key={field} scope="col" className={field === 'description' ? 'w-[35%] px-3 py-3 font-medium' : 'whitespace-nowrap px-3 py-3 font-medium'}>{label}</th>)}
-              <th scope="col" className="w-12"><span className="sr-only">Ações</span></th></tr>
-          </thead>
-          <tbody>
-            {lines.map((item, index) => {
-              const result = calculations[index];
-              const resolved = result && 'line' in result ? result.line : undefined;
-              return (
-                <tr key={item.key} className="border-t border-slate-200 dark:border-slate-700">
-                  {COLUMNS.map(([field, label], column) => {
-                    const value = field === 'unitPrice' && item.basis === 'total' && resolved?.unitPrice !== null && resolved?.unitPrice !== undefined
-                      ? localized(resolved.unitPrice) : field === 'total' && item.basis === 'price' ? localized(resolved?.total ?? null) : item[field];
-                    const input = {
-                      id: idPrefix + item.key + '-' + field,
-                      'aria-label': label + ', linha ' + (index + 1),
-                      disabled: busy,
-                      value,
-                      onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
-                        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-                        event.preventDefault();
-                        const next = COLUMNS[column + 1];
-                        const nextRow = lines[index + 1];
-                        if (next) document.getElementById(idPrefix + item.key + '-' + next[0])?.focus();
-                        else if (nextRow) document.getElementById(idPrefix + nextRow.key + '-number')?.focus();
-                        else addLine();
-                      },
-                    };
-                    return <td key={field} className="px-1 py-1 align-top">
-                      {field === 'description'
-                        ? <Textarea {...input} rows={1} maxLength={1200} className={rowFieldClass + ' min-h-10 resize-y'} onChange={(event) => editLine(item.key, field, event.target.value)} />
-                        : <input {...input} inputMode={field in DECIMALS ? 'decimal' : undefined}
-                          maxLength={field in TEXT_LIMITS ? TEXT_LIMITS[field as TextField] : 28} className={rowFieldClass}
-                          onChange={(event) => editLine(item.key, field, event.target.value)} />}
-                    </td>;
-                  })}
-                  <td className="px-1 py-1">
-                    <Button type="button" size="sm" variant="ghost" aria-label={'Remover item ' + (index + 1)} disabled={busy}
-                      onClick={() => {
-                        markChanged();
-                        setRemoved({ line: item, position: index });
-                        setLines((rows) => rows.filter((row) => row.key !== item.key));
-                      }} icon={<Trash2 size={15} aria-hidden="true" />} />
-                  </td>
-                </tr>
-              );
-            })}
-            {!lines.length && <tr><td colSpan={8} className="px-4 py-6 text-center text-sm text-slate-500">Adicione um item para montar a proposta.</td></tr>}
-          </tbody>
-        </table>
+      <div className={`grid min-w-0 items-start gap-3${showDocuments ? ' 2xl:grid-cols-[minmax(0,1fr)_minmax(22rem,28%)]' : ''}`}>
+        <section aria-labelledby={idPrefix + '-items'} className="min-w-0 rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
+            <h2 id={idPrefix + '-items'} className="text-sm font-medium">Itens da proposta</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="secondary" size="sm" disabled={busy || lines.length >= MAX_PROPOSAL_ITEMS}
+                onClick={addLine} icon={<Plus size={16} aria-hidden="true" />}>Adicionar item</Button>
+              {noticeId !== null && <ProposalNoticeItems key={noticeId} noticeId={noticeId} disabled={busy}
+                available={MAX_PROPOSAL_ITEMS - (blank ? 0 : lines.length)}
+                existing={blank ? [] : lines.map(({ number }) => number)} onImport={importItems} />}
+              {removed && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {
+                setLines((rows) => [...rows.slice(0, removed.position), removed.line, ...rows.slice(removed.position)]);
+                setRemoved(null);
+                markChanged();
+              }}>Desfazer remoção</Button>}
+            </div>
+          </div>
+          <div role="region" aria-label="Grade de itens editáveis" tabIndex={0}
+            className="max-h-[min(60vh,34rem)] min-w-0 overflow-auto border-y border-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600 dark:border-slate-700">
+            <table aria-label="Itens da proposta" className="w-full min-w-[740px] table-fixed border-collapse text-left">
+              <colgroup>
+                {COLUMNS.map(([field, , width]) => <col key={field} className={width} />)}
+                <col className="w-10" />
+              </colgroup>
+              <thead className="sticky top-0 z-[1] bg-slate-50 text-xs text-slate-600 dark:bg-slate-900 dark:text-slate-300">
+                <tr>{COLUMNS.map(([field, label]) => <th key={field} scope="col"
+                  className={`whitespace-nowrap px-2.5 py-2.5 font-medium${field in DECIMALS ? ' text-right' : ''}`}>{label}</th>)}
+                  <th scope="col"><span className="sr-only">Ações</span></th></tr>
+              </thead>
+              <tbody>
+                {lines.map((item, index) => {
+                  const result = calculations[index];
+                  const resolved = result && 'line' in result ? result.line : undefined;
+                  return (
+                    <tr key={item.key} className="border-t border-slate-200 dark:border-slate-700">
+                      {COLUMNS.map(([field, label], column) => {
+                        const value = field === 'unitPrice' && item.basis === 'total' && resolved?.unitPrice !== null && resolved?.unitPrice !== undefined
+                          ? localized(resolved.unitPrice) : field === 'total' && item.basis === 'price' ? localized(resolved?.total ?? null) : item[field];
+                        const input = {
+                          id: idPrefix + item.key + '-' + field,
+                          'aria-label': label + ', linha ' + (index + 1),
+                          disabled: busy,
+                          value,
+                          onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
+                            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+                            event.preventDefault();
+                            const next = COLUMNS[column + 1];
+                            const nextRow = lines[index + 1];
+                            if (next) document.getElementById(idPrefix + item.key + '-' + next[0])?.focus();
+                            else if (nextRow) document.getElementById(idPrefix + nextRow.key + '-number')?.focus();
+                            else addLine();
+                          },
+                        };
+                        return <td key={field} className="px-1 py-1 align-top">
+                          {field === 'description'
+                            ? <Textarea {...input} rows={1} maxLength={1200} className={rowFieldClass + ' min-h-9 resize-y align-middle !py-1.5'} onChange={(event) => editLine(item.key, field, event.target.value)} />
+                            : <input {...input} inputMode={field in DECIMALS ? 'decimal' : undefined}
+                              maxLength={field in TEXT_LIMITS ? TEXT_LIMITS[field as TextField] : 28}
+                              className={rowFieldClass + (field in DECIMALS ? ' text-right tabular-nums' : '')}
+                              onChange={(event) => editLine(item.key, field, event.target.value)} />}
+                        </td>;
+                      })}
+                      <td className="px-1 py-1">
+                        <Button type="button" size="icon" variant="ghost" aria-label={'Remover item ' + (index + 1)} disabled={busy}
+                          onClick={() => {
+                            markChanged();
+                            setRemoved({ line: item, position: index });
+                            setLines((rows) => rows.filter((row) => row.key !== item.key));
+                          }} icon={<Trash2 size={15} aria-hidden="true" />} />
+                      </td>
+                    </tr>
+                  );
+                })}
+                {!lines.length && <tr><td colSpan={8} className="px-4 py-6 text-center text-sm text-slate-500">Adicione um item para montar a proposta.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex items-center justify-end gap-3 px-3 py-2.5 sm:px-4">
+            <span className="text-xs text-slate-500">Total da proposta</span>
+            <output className="text-sm tabular-nums" aria-label="Total da proposta">{formatCents(total)}</output>
+          </div>
+        </section>
+        {showDocuments && <ProposalDocumentsPanel disabled={busy} referenceDate={referenceDate}
+          noticeDeadline={noticeDeadline} currentDeadline={currentDeadline} requirements={requirements} selected={selected}
+          onReferenceDate={(value) => { setReferenceDate(value); setSavedDeadline(currentDeadline); markChanged(); }}
+          onConfirmDeadline={() => { setReferenceDate(currentDeadline?.slice(0, 10) ?? referenceDate); setSavedDeadline(currentDeadline); markChanged(); }}
+          onRequirements={(value) => { setRequirements(value); markChanged(); }}
+          onSelection={(value) => { setSelected(value); markChanged(); }} />}
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" disabled={busy || lines.length >= MAX_PROPOSAL_ITEMS} onClick={addLine} icon={<Plus size={16} aria-hidden="true" />}>
-            Adicionar item
-          </Button>
-          {noticeId !== null && <ProposalNoticeItems key={noticeId} noticeId={noticeId} disabled={busy}
-            available={MAX_PROPOSAL_ITEMS - (blank ? 0 : lines.length)}
-            existing={blank ? [] : lines.map(({ number }) => number)} onImport={importItems} />}
-          {removed && <Button type="button" variant="ghost" disabled={busy} onClick={() => {
-            setLines((rows) => [...rows.slice(0, removed.position), removed.line, ...rows.slice(removed.position)]);
-            setRemoved(null);
-            markChanged();
-          }}>Desfazer remoção</Button>}
-        </div>
-        <output className="text-sm tabular-nums" aria-label="Total da proposta">Total da proposta {formatCents(total)}</output>
-      </div>
-      {showDocuments && <ProposalDocumentsPanel disabled={busy} referenceDate={referenceDate}
-        noticeDeadline={noticeDeadline} currentDeadline={currentDeadline} requirements={requirements} selected={selected}
-        onReferenceDate={(value) => { setReferenceDate(value); setSavedDeadline(currentDeadline); markChanged(); }}
-        onConfirmDeadline={() => { setReferenceDate(currentDeadline?.slice(0, 10) ?? referenceDate); setSavedDeadline(currentDeadline); markChanged(); }}
-        onRequirements={(value) => { setRequirements(value); markChanged(); }}
-        onSelection={(value) => { setSelected(value); markChanged(); }} />}
       {(formError || save.error) && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{formError || save.error?.message}</p>}
       {save.error instanceof TendersApiError && save.error.status === 409 && <div><Button type="button" size="sm" variant="secondary" disabled={busy}
         onClick={() => void openDraft(draftId)}>Abrir versão salva</Button></div>}
       {message && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{message}</p>}
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="sticky bottom-0 z-10 flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-slate-50 py-2.5 dark:border-slate-700 dark:bg-slate-900">
         <Button type="submit" variant="secondary" disabled={busy || cannotStart}>Salvar proposta</Button>
         {noticeId === null && <Button type="submit" value="continue" disabled={busy}>{save.isPending ? 'Salvando…' : 'Salvar e continuar'}</Button>}
       </div>
