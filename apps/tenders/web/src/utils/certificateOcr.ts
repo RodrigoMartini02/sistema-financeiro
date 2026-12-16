@@ -2,6 +2,7 @@ import { createWorker, OEM } from 'tesseract.js';
 import workerPath from 'tesseract.js/dist/worker.min.js?url';
 import corePath from 'tesseract.js-core/tesseract-core-lstm.wasm.js?url';
 import portugueseModel from '@tesseract.js-data/por/4.0.0_best_int/por.traineddata.gz?url';
+import type { DocumentTextPage } from './certificateDates';
 
 export async function recognizeCertificatePages(
   pages: number[], signal: AbortSignal, render: (page: number) => Promise<HTMLCanvasElement>,
@@ -18,17 +19,23 @@ export async function recognizeCertificatePages(
   });
   try {
     const worker = await Promise.race([starting, interrupted]);
-    const results: { page: number; text: string }[] = [];
+    const results: DocumentTextPage[] = [];
     for (const page of pages) {
-      signal.throwIfAborted();
-      const canvas = await Promise.race([render(page), interrupted]);
+      if (signal.aborted) break;
+      let canvas: HTMLCanvasElement | undefined;
       try {
+        canvas = await Promise.race([render(page), interrupted]);
         const result = await Promise.race([worker.recognize(canvas), interrupted]);
-        const text = result.data.confidence >= 75 ? result.data.text : '';
-        results.push({ page, text });
+        if (result.data.confidence >= 75 && result.data.text.trim()) {
+          results.push({ page, text: result.data.text, fromOcr: true });
+        }
+      } catch {
+        if (signal.aborted) break;
       } finally {
-        canvas.width = 0;
-        canvas.height = 0;
+        if (canvas) {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
       }
     }
     return results;

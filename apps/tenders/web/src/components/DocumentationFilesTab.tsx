@@ -16,7 +16,7 @@ import { CONSTITUTION_DOCUMENT_TYPES, DOCUMENT_CATEGORIES, isAccountingDocument,
 import { formatIsoDate, formatIsoDateTime } from '../utils/dates';
 import {
   DOCUMENT_STATUS_LABELS, DOCUMENT_STATUS_TONES, buildDocumentEntries,
-  companyDocuments, documentTitle, findDocumentTypeInfo,
+  companyDocuments, documentReviewOn, documentTitle, findDocumentTypeInfo,
 } from '../utils/vault';
 import { DocumentFormDialog, type DocumentDraft, type DocumentFormTarget } from './DocumentFormDialog';
 import { AttachmentPreviewDialog, FilePreviewButton } from './AttachmentPreviewDialog';
@@ -389,8 +389,10 @@ export function DocumentationFilesTab({ declarations = false, section = 'registr
               const state = standing(document, declarations);
               return <Pill tone={state.tone}>{state.label}</Pill>;
             } },
-            { key: 'validUntil', label: 'Prazo', render: ({ document, draft }) => document?.reviewOn
-              ? 'Revisar em ' + formatIsoDate(document.reviewOn) : formatIsoDate(document?.validUntil ?? draft?.values.validUntil) },
+            { key: 'validUntil', label: 'Prazo', render: ({ document, draft }) => {
+              const review = document?.reviewOn ?? (draft && documentReviewOn(draft.values));
+              return review ? 'Revisar em ' + formatIsoDate(review) : formatIsoDate(document?.validUntil ?? draft?.values.validUntil);
+            } },
             ...(declarations ? [{ key: 'signedAt', label: 'Registro de assinatura',
               render: ({ document }: DocumentationRow) => formatIsoDateTime(document?.signatureConfirmedAt) }] : []),
             { key: 'updatedAt', label: 'Atualizado em', render: ({ document }) => formatIsoDateTime(document?.updatedAt) },
@@ -405,7 +407,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'registr
       {!inProfile && totalFiles > 0 && <p aria-live="polite" className="shrink-0 text-xs text-slate-500 dark:text-slate-400">
         {visibleFiles} de {totalFiles} {declarations ? 'declarações anexadas' : 'documentos anexados'}
       </p>}
-      <DocumentFormDialog target={form}
+      <DocumentFormDialog target={selected ? { mode: 'edit', document: selected } : form}
         types={qualification && form?.mode === 'create' && !form.type
           ? types?.filter(({ category, id }) => category === DOCUMENT_CATEGORIES.company || id === 'OUTRO_EMPRESA') : types}
         people={people.data?.items ?? []} storageAvailable={storageAvailable} readOnly={readOnly} removing={remove.isPending}

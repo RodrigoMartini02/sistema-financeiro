@@ -1073,6 +1073,7 @@ export interface NewVaultDocument {
   issuedOn?: string;
   validUntil?: string;
   reviewOn?: string;
+  confirmNoValidity?: true;
   accountingYear?: number;
   file: { name: string; data: string };
 }
@@ -1083,6 +1084,7 @@ export interface VaultDocumentChanges {
   issuedOn?: string | null;
   validUntil?: string | null;
   reviewOn?: string | null;
+  confirmNoValidity?: true;
   accountingYear?: number | null;
   file?: { name: string; data: string };
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 import { ExternalLink, Paperclip, ScanText, Square, Trash2 } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
@@ -6,10 +6,11 @@ import { Field, Input, Select } from '@ui/components/form';
 import { InfoBanner } from '@ui/components/InfoBanner';
 import { useCreateVaultDocument, useUpdateVaultDocument } from '../hooks/useVault';
 import type { DocumentOwner, DocumentTypeInfo, VaultDocument, VaultPerson } from '../types';
-import { DEFAULT_DOCUMENT_REVIEW_DAYS, isAccountingDocument, supportsDocumentReview } from '../../../api/src/domains';
+import { DEFAULT_DOCUMENT_REVIEW_DAYS, isAccountingDocument } from '../../../api/src/domains';
 import type { CertificateDates } from '../utils/certificateDates';
 import { readAttachmentDates } from '../utils/readAttachmentDates';
 import { fetchVaultDocumentFile } from '../services/vaultService';
+import { formatIsoDate } from '../utils/dates';
 import { AttachmentPreviewDialog, FilePreviewButton } from './AttachmentPreviewDialog';
 import { DocumentDateField } from './DocumentDateField';
 import { DocumentIconButton } from './DocumentIconButton';
@@ -17,9 +18,11 @@ import {
   DOCUMENT_FILE_ACCEPT,
   EMPTY_DOCUMENT_FORM,
   MAX_DOCUMENT_DESCRIPTION_LENGTH,
+  applyDocumentDateReading,
   buildDocumentChanges,
   buildNewDocument,
   documentFormFrom,
+  documentReviewOn,
   fileSizeText,
   findDocumentTypeInfo,
   readFileAsDataUrl,
@@ -85,7 +88,7 @@ interface DocumentFormProps extends Omit<DocumentFormDialogProps, 'target'> {
   target: DocumentFormTarget;
 }
 
-type DocumentDates = Pick<DocumentFormValues, 'issuedOn' | 'validUntil' | 'reviewOn'>;
+type DocumentDates = Pick<DocumentFormValues, 'issuedOn' | 'validUntil' | 'reviewOn' | 'confirmNoValidity'>;
 type ManualDates = Record<'issuedOn' | 'validUntil', boolean>;
 
 function DocumentForm({
@@ -97,6 +100,7 @@ function DocumentForm({
   const owner: DocumentOwner = target.mode === 'edit' ? (findDocumentTypeInfo(types, target.document.type)?.owner ?? 'EMPRESA') : target.owner;
   const fileInput = useRef<HTMLInputElement>(null);
   const [values, setValues] = useState<DocumentFormValues>(() => initialValues(target));
+  const latestValues = useRef(values);
   const draft = target.mode === 'create' ? target.draft : undefined;
   const [file, setFile] = useState<File | null>(() => draft?.file ?? null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -104,77 +108,104 @@ function DocumentForm({
   const [reading, setReading] = useState(false);
   const [certificateDates, setCertificateDates] = useState<CertificateDates | null>(null);
   const [scanning, setScanning] = useState(false);
-  const [readAttempt, setReadAttempt] = useState(0);
   const scan = useRef<AbortController | null>(null);
+  const lastRead = useRef<{ source: File | string; type: string } | null>(null);
   const manualDates = useRef<ManualDates>({ issuedOn: Boolean(draft?.values.issuedOn), validUntil: Boolean(draft?.values.validUntil) });
   const datesBeforeFileChange = useRef<{ values: DocumentDates; manual: ManualDates } | null>(null);
 
-  const type = findDocumentTypeInfo(types, values.type);
+  const documentType = values.type;
+  const type = findDocumentTypeInfo(types, documentType);
   const saving = reading || create.isPending || update.isPending;
   const busy = saving || removing;
   const submitError = (create.error ?? update.error)?.message ?? null;
   const fixedPerson = target.mode === 'create' && target.personId !== undefined;
   const fixedType = target.mode === 'edit' || Boolean(target.type);
   const storedId = target.mode === 'edit' ? target.document.id : undefined;
+  const source = file ?? (target.mode === 'edit' ? `${target.document.id}:${target.document.updatedAt}` : null);
   const pickedFile = file !== draft?.file ? file : null;
-  const canReadFile = !readOnly && Boolean(type) && (file !== null || (storedId !== undefined && storageAvailable));
+  const canReadFile = !readOnly && Boolean(type) &&
+    (file !== null || (storedId !== undefined && storageAvailable));
 
-  useEffect(() => {
-    if (!canReadFile || (file === draft?.file && !readAttempt) || (!file && !readAttempt)) return;
+  useLayoutEffect(() => { latestValues.current = values; }, [values]);
+
+  const readDates = useCallback(async () => {
+    if (!canReadFile || !source) return;
+    scan.current?.abort();
     const controller = new AbortController();
     const timeout = AbortSignal.timeout(45_000);
     const signal = AbortSignal.any([controller.signal, timeout]);
     scan.current = controller;
     setScanning(true);
-    const input = file ? Promise.resolve(file) : fetchVaultDocumentFile(storedId!, signal)
-      .then(({ blob, filename }) => new File([blob], filename, { type: blob.type }));
-    void input.then((selected) => readAttachmentDates(selected, values.type, companyCnpj, signal)).then((dates) => {
-      signal.throwIfAborted();
+    setCertificateDates(null);
+    try {
+      let selected = file;
+      if (!selected) {
+        if (storedId === undefined) return;
+        const { blob, filename } = await fetchVaultDocumentFile(storedId, signal);
+        selected = new File([blob], filename, { type: blob.type });
+      }
+      const dates = await readAttachmentDates(selected, documentType, companyCnpj, signal);
+      if (controller.signal.aborted) return;
+      const result = applyDocumentDateReading(latestValues.current, dates, manualDates.current);
+      lastRead.current = { source, type: documentType };
       setCertificateDates(dates);
-      if (values.type === 'DECLARACAO') return;
-      setValues((current) => {
-        const issuedOn = manualDates.current.issuedOn ? current.issuedOn : dates.issuedOn?.date ?? current.issuedOn;
-        const detectedValidity = manualDates.current.validUntil ? undefined : dates.validUntil?.date;
-        return {
-          ...current, issuedOn,
-          validUntil: detectedValidity ?? current.validUntil,
-          reviewOn: detectedValidity ? undefined : current.reviewOn === '' ? suggestedReviewOn(issuedOn) : current.reviewOn,
-        };
-      });
-    }).catch(() => {
-      if (!controller.signal.aborted) setCertificateDates({ warning: timeout.aborted
-        ? 'A leitura demorou demais. Tente ler as datas novamente ou preencha os campos manualmente.'
-        : 'Não foi possível ler o arquivo. Preencha as datas manualmente.' });
-    }).finally(() => {
-      if (!controller.signal.aborted) setScanning(false);
-    });
-    return () => controller.abort();
-  }, [file, values.type, companyCnpj, readAttempt, storedId, canReadFile, draft?.file]);
+      setValues(result.values);
+      return result;
+    } catch {
+      if (controller.signal.aborted) return;
+      lastRead.current = { source, type: documentType };
+      setCertificateDates({ warning: timeout.aborted
+        ? 'A leitura demorou demais. Tente novamente ou confira as datas no documento.'
+        : 'Não foi possível ler o arquivo. Confira as datas no documento.' });
+      return { values: latestValues.current, needsReview: true };
+    } finally {
+      if (scan.current === controller) {
+        scan.current = null;
+        setScanning(false);
+      }
+    }
+  }, [canReadFile, companyCnpj, documentType, file, source, storedId]);
+
+  useEffect(() => {
+    if (file && file !== draft?.file) void readDates();
+    return () => { scan.current?.abort(); };
+  }, [draft?.file, file, readDates]);
 
   function stopReadingDates() {
     scan.current?.abort();
+    scan.current = null;
     setScanning(false);
+  }
+
+  function cancelReadingDates() {
+    stopReadingDates();
+    if (source) lastRead.current = { source, type: documentType };
+    setCertificateDates({ warning: 'Leitura cancelada. Confira as datas no documento ou tente ler novamente.' });
   }
 
   const setField = <K extends keyof DocumentFormValues>(field: K, value: DocumentFormValues[K]) => {
     if (field === 'type') {
       stopReadingDates();
       setCertificateDates(null);
+      lastRead.current = null;
       manualDates.current = { issuedOn: false, validUntil: false };
       if (datesBeforeFileChange.current) {
         datesBeforeFileChange.current = { values: { issuedOn: '', validUntil: '' }, manual: { ...manualDates.current } };
       }
-      setValues((current) => ({ ...current, [field]: value, issuedOn: '', validUntil: '', reviewOn: undefined }));
+      setValues((current) => ({ ...current, [field]: value, issuedOn: '', validUntil: '', reviewOn: undefined, confirmNoValidity: undefined }));
       return;
     }
     if (field === 'issuedOn') manualDates.current.issuedOn = true;
     if (field === 'validUntil') manualDates.current.validUntil = true;
     setValues((current) => {
       const next = { ...current, [field]: value };
-      return field === 'issuedOn' && current.reviewOn !== undefined
-        && (!current.reviewOn || current.reviewOn === suggestedReviewOn(current.issuedOn))
-        ? { ...next, reviewOn: suggestedReviewOn(next.issuedOn) }
-        : next;
+      if (field === 'validUntil' && next.validUntil) {
+        return { ...next, reviewOn: undefined, confirmNoValidity: undefined };
+      }
+      if (field === 'issuedOn' && current.reviewOn && current.reviewOn === suggestedReviewOn(current.issuedOn)) {
+        return { ...next, reviewOn: undefined, confirmNoValidity: true };
+      }
+      return next;
     });
   };
 
@@ -187,14 +218,21 @@ function DocumentForm({
     if (error) return;
     stopReadingDates();
     setCertificateDates(null);
-    setReadAttempt(0);
+    lastRead.current = null;
     if (!datesBeforeFileChange.current) {
-      const { issuedOn, validUntil, reviewOn } = values;
-      datesBeforeFileChange.current = { values: { issuedOn, validUntil, reviewOn }, manual: { ...manualDates.current } };
+      const { issuedOn, validUntil, reviewOn, confirmNoValidity } = values;
+      datesBeforeFileChange.current = { values: { issuedOn, validUntil, reviewOn, confirmNoValidity }, manual: { ...manualDates.current } };
     }
     if (file || mode === 'edit') {
-      manualDates.current = { issuedOn: false, validUntil: false };
-      setValues((current) => ({ ...current, issuedOn: '', validUntil: '', reviewOn: undefined }));
+      const previous = datesBeforeFileChange.current.values;
+      const manual = manualDates.current;
+      setValues((current) => ({
+        ...current,
+        issuedOn: file && !manual.issuedOn ? previous.issuedOn : current.issuedOn,
+        validUntil: file && !manual.validUntil ? previous.validUntil : current.validUntil,
+        reviewOn: undefined,
+        confirmNoValidity: undefined,
+      }));
     }
     setFile(picked);
   };
@@ -202,7 +240,7 @@ function DocumentForm({
   function discardPickedFile() {
     stopReadingDates();
     setCertificateDates(null);
-    setReadAttempt(0);
+    lastRead.current = null;
     setFile(draft?.file ?? null);
     setErrors((current) => ({ ...current, file: undefined }));
     const previous = datesBeforeFileChange.current;
@@ -216,13 +254,17 @@ function DocumentForm({
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     event.stopPropagation();
-    if (busy || scanning || readOnly || (!storageAvailable && (mode === 'create' || file))) return;
-    const formValues = type?.descriptionRequired ? values : { ...values, description: '' };
+    if (busy || scanning || scan.current || readOnly || (!storageAvailable && (mode === 'create' || file))) return;
+    let current = values;
+    if (canReadFile && (lastRead.current?.source !== source || lastRead.current?.type !== documentType)) {
+      const result = await readDates();
+      if (!result || result.needsReview) return;
+      current = result.values;
+    }
+    const formValues = type?.descriptionRequired ? current : { ...current, description: '' };
     const found = validateDocumentForm(formValues, file, types, onSaveDraft ? 'draft' : mode);
     setErrors(found);
     if (Object.keys(found).length > 0) return;
-    stopReadingDates();
-
     if (onSaveDraft && file) {
       onSaveDraft({ id: draft?.id ?? crypto.randomUUID(), values: formValues, file });
       onClose();
@@ -262,6 +304,14 @@ function DocumentForm({
   }
   const personalWithoutPeople = owner === 'PESSOA' && people.length === 0 && !fixedPerson && !onSaveDraft;
   const fileBlocked = !storageAvailable && (mode === 'create' || file !== null);
+  const reviewOn = documentReviewOn(values);
+  const canConfirmNoValidity = canReadFile &&
+    (!values.validUntil || certificateDates?.noExplicitValidity) &&
+    !values.confirmNoValidity && (!reviewOn || errors.reviewOn) && (certificateDates || errors.validUntil || errors.reviewOn);
+  const dateSuggestions = [
+    { field: 'issuedOn', label: 'emissão', evidence: certificateDates?.issuedOn },
+    { field: 'validUntil', label: 'vencimento', evidence: certificateDates?.validUntil },
+  ] as const;
 
   return <>
     <form className="grid gap-3.5" onSubmit={(event) => void handleSubmit(event)} noValidate>
@@ -323,13 +373,13 @@ function DocumentForm({
               />
             </Field>}
 
-            {type.id !== 'DECLARACAO' && <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
-              <Field label="Emitido em" error={errors.issuedOn}>
+            <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
+              <Field label="Emitido em" required={values.confirmNoValidity} error={errors.issuedOn}>
                 <DocumentDateField label="Emitido em" value={values.issuedOn} onChange={(iso) => setField('issuedOn', iso)} />
               </Field>
               <Field
                 label="Válido até"
-                required={type.validityRequired && values.reviewOn === undefined}
+                required={type.validityRequired && !reviewOn && !values.confirmNoValidity}
                 error={errors.validUntil}
                 hint="Use a data que consta no documento."
               >
@@ -337,36 +387,36 @@ function DocumentForm({
                   label="Válido até"
                   value={values.validUntil}
                   onChange={(iso) => setField('validUntil', iso)}
-                  disabled={values.reviewOn !== undefined}
                 />
               </Field>
-            </div>}
+            </div>
 
-            {supportsDocumentReview(type.id) && (
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={values.reviewOn !== undefined}
-                  onChange={(event) => {
-                    const enabled = event.target.checked;
-                    manualDates.current.validUntil = true;
-                    setValues((current) => ({
-                      ...current,
-                      validUntil: enabled ? '' : current.validUntil,
-                      reviewOn: enabled ? suggestedReviewOn(current.issuedOn) : undefined,
-                    }));
-                  }} />
-                A certidão não informa validade
-              </label>
-            )}
-            {values.reviewOn !== undefined && (
-              <Field label="Revisar em" required error={errors.reviewOn} hint={`Revisão interna em ${DEFAULT_DOCUMENT_REVIEW_DAYS} dias após a emissão.`}>
-                <DocumentDateField label="Revisar em" value={values.reviewOn} onChange={(iso) => setField('reviewOn', iso)} />
-              </Field>
-            )}
+            {reviewOn && <p className="text-sm">Revisar em {formatIsoDate(reviewOn)}</p>}
+            {values.confirmNoValidity && !reviewOn && <p className="text-sm text-slate-600 dark:text-slate-300">
+              Informe a emissão para calcular a revisão em {DEFAULT_DOCUMENT_REVIEW_DAYS} dias.
+            </p>}
+            {errors.reviewOn && <p role="alert" className="text-sm text-red-600 dark:text-red-300">{errors.reviewOn}</p>}
+            {canConfirmNoValidity && <Button type="button" variant="secondary" size="sm" className="w-fit"
+              disabled={busy || scanning} onClick={() => {
+                manualDates.current.validUntil = true;
+                setErrors((current) => ({ ...current, validUntil: undefined, reviewOn: undefined }));
+                setValues((current) => ({ ...current, validUntil: '', reviewOn: undefined, confirmNoValidity: true }));
+              }}>Confirmar ausência de validade</Button>}
             {scanning && <p role="status" className="text-sm">Lendo as datas do documento…</p>}
             {certificateDates?.warning && <InfoBanner variant="warn">{certificateDates.warning}</InfoBanner>}
-            {certificateDates && [certificateDates.issuedOn, certificateDates.validUntil].map((evidence, index) =>
-              evidence && <p key={index} className="text-xs text-slate-500">Página {evidence.page} · {evidence.excerpt}</p>,
-            )}
+            {dateSuggestions.map(({ field, label, evidence }) => evidence &&
+              <div key={field} className="flex flex-wrap items-center gap-2">
+                <p className="min-w-0 text-xs text-slate-500">Página {evidence.page} · {evidence.excerpt}</p>
+                {evidence.date !== values[field] && <Button type="button" variant="secondary" size="sm"
+                  disabled={busy || scanning} onClick={() => setField(field, evidence.date)}>
+                  Usar {label} de {formatIsoDate(evidence.date)}
+                </Button>}
+              </div>)}
+            {certificateDates?.noExplicitValidity && <p className="text-xs text-slate-500">
+              Página {certificateDates.noExplicitValidity.page} · {certificateDates.noExplicitValidity.excerpt}
+            </p>}
+            {certificateDates?.conflicts?.map(({ page, excerpt }, index) =>
+              <p key={index} className="text-xs text-slate-500">Página {page} · {excerpt}</p>)}
 
             {type.issuerUrl && (
               <a
@@ -409,10 +459,7 @@ function DocumentForm({
               onClick={() => fileInput.current?.click()} icon={Paperclip} />}
             {canReadFile && (
               <DocumentIconButton label={scanning ? 'Cancelar leitura' : 'Ler datas'} tone="edit"
-                icon={scanning ? Square : ScanText} onClick={scanning ? stopReadingDates : () => {
-                  setCertificateDates(null);
-                  setReadAttempt((attempt) => attempt + 1);
-                }} />
+                icon={scanning ? Square : ScanText} onClick={scanning ? cancelReadingDates : () => void readDates()} />
             )}
             {pickedFile ? <>
               <FilePreviewButton filename={pickedFile.name} compact onClick={() => setPreviewOpen(true)} />

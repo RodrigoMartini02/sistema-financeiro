@@ -1,5 +1,5 @@
 import { isValidCpf, onlyDigits } from '@ui/utils/brazilDocuments';
-import { DEFAULT_DOCUMENT_REVIEW_DAYS, isAccountingDocument, supportsDocumentReview } from '../../../api/src/domains';
+import { DEFAULT_DOCUMENT_REVIEW_DAYS, isAccountingDocument } from '../../../api/src/domains';
 import type {
   DocumentStatus,
   DocumentTypeInfo,
@@ -10,6 +10,7 @@ import type {
   VaultPerson,
 } from '../types';
 import { addDaysToIsoDate, formatIsoDate, isValidIsoDate } from './dates';
+import type { CertificateDates } from './certificateDates';
 
 // Cofre de documentos (plano .plans/licitacoes-5-cofre-de-documentos.md): as abas da página, os textos de situação e de
 // validade, o agrupamento dos documentos (o vigente de cada tipo e o histórico), o resumo, os formulários de documento e de
@@ -216,6 +217,7 @@ export interface DocumentFormValues {
   issuedOn: string;
   validUntil: string;
   reviewOn?: string;
+  confirmNoValidity?: true;
   accountingYear?: number | null;
 }
 
@@ -238,6 +240,38 @@ export type DocumentFormErrors = Partial<Record<DocumentFormField, string>>;
 
 export function suggestedReviewOn(issuedOn: string): string {
   return isValidIsoDate(issuedOn) ? addDaysToIsoDate(issuedOn, DEFAULT_DOCUMENT_REVIEW_DAYS) : '';
+}
+
+export function documentReviewOn(values: DocumentFormValues): string | undefined {
+  if (values.validUntil) return undefined;
+  return values.confirmNoValidity ? suggestedReviewOn(values.issuedOn) || undefined : values.reviewOn;
+}
+
+export function applyDocumentDateReading(
+  values: DocumentFormValues,
+  reading: CertificateDates,
+  edited: Readonly<Record<'issuedOn' | 'validUntil', boolean>>,
+): { values: DocumentFormValues; needsReview: boolean } {
+  const issued = reading.issuedOn?.date;
+  const validity = reading.validUntil?.date;
+  if (reading.requiresConfirmation) return { values, needsReview: true };
+  const issuedOn = !values.issuedOn && !edited.issuedOn && issued ? issued : values.issuedOn;
+  const validUntil = !values.validUntil && !edited.validUntil && validity ? validity : values.validUntil;
+  if (issuedOn && validUntil && issuedOn > validUntil) return { values, needsReview: true };
+
+  const confirmed = !validUntil && !reading.warning && reading.noExplicitValidity;
+  const next: DocumentFormValues = { ...values, issuedOn, validUntil };
+  if (validUntil) {
+    next.reviewOn = undefined;
+    next.confirmNoValidity = undefined;
+  } else if (confirmed && !values.reviewOn) {
+    next.confirmNoValidity = true;
+  }
+  return {
+    values: next,
+    needsReview: Boolean(reading.warning || (issued && issued !== issuedOn) || (validity && validity !== validUntil)
+      || (reading.noExplicitValidity && validUntil)),
+  };
 }
 
 /**
@@ -268,10 +302,13 @@ export function validateDocumentForm(
   } else if (description.length > MAX_DOCUMENT_DESCRIPTION_LENGTH) {
     errors.description = `Até ${MAX_DOCUMENT_DESCRIPTION_LENGTH} caracteres`;
   }
-  if (type.validityRequired && values.validUntil === '' && values.reviewOn === undefined) {
+  const review = documentReviewOn(values);
+  if (values.confirmNoValidity && !values.validUntil && !review) {
+    errors.issuedOn = 'Informe a emissão para calcular a revisão.';
+  } else if (type.validityRequired && !values.validUntil && !review) {
     errors.validUntil = 'Informe a validade do documento';
   }
-  if (values.reviewOn !== undefined && (!values.issuedOn || !isValidIsoDate(values.reviewOn) || values.reviewOn < values.issuedOn)) {
+  if (review && (!values.issuedOn || !isValidIsoDate(review) || review < values.issuedOn)) {
     errors.reviewOn = 'Informe a emissão e uma data de revisão a partir dela.';
   }
   if (values.issuedOn !== '' && values.validUntil !== '' && values.issuedOn > values.validUntil) {
@@ -298,13 +335,14 @@ export function buildNewDocument(
   types: readonly DocumentTypeInfo[] | undefined,
 ): NewVaultDocument {
   const type = findDocumentTypeInfo(types, values.type);
+  const reviewOn = documentReviewOn(values);
   return {
     type: values.type,
     ...(type?.owner === 'PESSOA' && values.personId !== '' ? { personId: Number(values.personId) } : {}),
     description: optionalText(values.description),
     issuedOn: optionalText(values.issuedOn),
     validUntil: optionalText(values.validUntil),
-    ...(values.reviewOn ? { reviewOn: values.reviewOn } : {}),
+    ...(values.confirmNoValidity && !values.validUntil ? { confirmNoValidity: true } : reviewOn ? { reviewOn } : {}),
     ...(values.accountingYear != null ? { accountingYear: values.accountingYear } : {}),
     file,
   };
@@ -316,7 +354,8 @@ export function buildDocumentChanges(values: DocumentFormValues, file: { name: s
     description: values.description.trim(),
     issuedOn: values.issuedOn,
     validUntil: values.validUntil,
-    ...(supportsDocumentReview(values.type) ? { reviewOn: values.reviewOn || null } : {}),
+    ...(values.confirmNoValidity && !values.validUntil ? { confirmNoValidity: true }
+      : { reviewOn: documentReviewOn(values) ?? null }),
     ...(values.accountingYear !== undefined ? { accountingYear: values.accountingYear } : {}),
     ...(file ? { file } : {}),
   };

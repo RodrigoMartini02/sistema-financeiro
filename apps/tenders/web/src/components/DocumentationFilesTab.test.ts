@@ -60,6 +60,17 @@ test('declarações mostram situação e prazo na grade, sem filtros por situaç
   assert.doesNotMatch(html, /Filtrar por situação|Atestado de Capacidade Técnica/);
 });
 
+test('grade acompanha revisão interna e vencimento conforme os campos retornados pela API', () => {
+  const certidao: VaultDocument = { ...atestado, type: 'CERTIDAO_MUNICIPAL', issuedOn: '2026-12-20',
+    reviewOn: '2027-02-18', status: 'EXPIRING' };
+  assert.match(render(false, [certidao]), /Revisar em 18\/02\/2027/);
+  assert.match(render(false, [certidao]), /Revisar em breve/);
+  const updated = render(false, [{ ...certidao, reviewOn: null, validUntil: '2027-01-07' }]);
+  assert.match(updated, /07\/01\/2027/);
+  assert.match(updated, />Vencendo</);
+  assert.doesNotMatch(updated, /18\/02\/2027|Revisar em breve/);
+});
+
 test('conta sem arquivos já pode anexar os tipos do catálogo pela grade de cada aba', () => {
   const documents = render(false, []);
   assert.match(documents, /aria-label="Anexar Cartão CNPJ"/);

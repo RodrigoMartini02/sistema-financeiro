@@ -9,6 +9,7 @@ import {
   FILE_SIZE_MESSAGE,
   FILE_TYPE_MESSAGE,
   MAX_DOCUMENT_BYTES,
+  applyDocumentDateReading,
   buildDocumentChanges,
   buildDocumentEntries,
   buildNewDocument,
@@ -18,6 +19,7 @@ import {
   documentFileMimeType,
   documentFormFrom,
   documentLimitText,
+  documentReviewOn,
   documentTitle,
   documentTypeName,
   documentsOfPerson,
@@ -57,6 +59,55 @@ const TYPES: DocumentTypeInfo[] = [
   type('DOCUMENTO_IDENTIDADE', { name: 'Documento de identificação', owner: 'PESSOA', latestOnly: true }),
   type('PROCURACAO', { name: 'Procuração', owner: 'PESSOA' }),
 ];
+
+test('leitura sugere novas datas sem substituir datas gravadas ou alteradas', () => {
+  const dates = {
+    issuedOn: { date: '2026-12-20', page: 1, excerpt: 'Emissão 20/12/2026' },
+    validUntil: { date: '2027-03-03', page: 2, excerpt: 'Validade 03/03/2027' },
+  };
+  const values = { ...EMPTY_DOCUMENT_FORM, type: 'CERTIDAO_FGTS', issuedOn: '2026-12-19' };
+  const manual = { issuedOn: false, validUntil: true };
+  const edited = applyDocumentDateReading(values, dates, manual);
+  assert.equal(edited.needsReview, true);
+  assert.deepEqual(edited.values, values);
+  const read = applyDocumentDateReading({ ...values, issuedOn: '' }, dates, { ...manual, validUntil: false });
+  assert.equal(read.needsReview, false);
+  assert.equal(read.values.issuedOn, '2026-12-20');
+  assert.equal(read.values.validUntil, '2027-03-03');
+  const empty = { ...EMPTY_DOCUMENT_FORM, type: 'CERTIDAO_FGTS' };
+  const partial = applyDocumentDateReading(empty, { ...dates, requiresConfirmation: true }, { issuedOn: false, validUntil: false });
+  assert.deepEqual(partial, { values: empty, needsReview: true });
+});
+
+test('revisão automática exige confirmação e uma data de emissão e deixa o cálculo à API', () => {
+  const values = { ...EMPTY_DOCUMENT_FORM, type: 'CERTIDAO_FGTS', issuedOn: '2026-12-20' };
+  const evidence = { page: 1, excerpt: 'Esta certidão não possui validade expressa.' };
+  const manual = { issuedOn: false, validUntil: false };
+  const partial = applyDocumentDateReading(values, { noExplicitValidity: evidence, warning: 'Leitura parcial' }, manual);
+  assert.equal(documentReviewOn(partial.values), undefined);
+  const confirmed = applyDocumentDateReading(values, { noExplicitValidity: evidence }, manual).values;
+  assert.equal(documentReviewOn(confirmed), '2027-02-18');
+  assert.equal(buildDocumentChanges(confirmed, null).confirmNoValidity, true);
+  assert.equal(buildDocumentChanges(confirmed, null).reviewOn, undefined);
+  assert.match(validateDocumentForm({ ...confirmed, issuedOn: '' }, null, TYPES, 'edit').issuedOn ?? '', /Informe a emissão/);
+  const official = applyDocumentDateReading(confirmed, {
+    validUntil: { date: '2027-01-07', page: 1, excerpt: 'Válido até 07/01/2027' },
+  }, manual).values;
+  assert.equal(official.confirmNoValidity, undefined);
+  assert.equal(buildDocumentChanges(official, null).reviewOn, null);
+});
+
+test('a mesma leitura aplica a revisão a anexos pessoais, da empresa e declarações antigas', () => {
+  const reading = {
+    issuedOn: { date: '2026-12-20', page: 1, excerpt: 'Emitido em 20/12/2026' },
+    noExplicitValidity: { page: 1, excerpt: 'Validade: sem prazo' },
+  };
+  for (const type of ['PROCURACAO', 'CARTAO_CNPJ', 'DECLARACAO']) {
+    const { values } = applyDocumentDateReading({ ...EMPTY_DOCUMENT_FORM, type }, reading, { issuedOn: false, validUntil: false });
+    assert.equal(documentReviewOn(values), '2027-02-18', type);
+    assert.equal(buildDocumentChanges(values, null).confirmNoValidity, true);
+  }
+});
 
 let nextId = 1;
 const document = (overrides: Partial<VaultDocument> = {}): VaultDocument => ({

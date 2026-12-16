@@ -2,6 +2,25 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readCertificateDates, readDocumentDates, supportsCertificateReading } from './certificateDates';
 
+test('emissão futura sugerida na imagem exige conferência antes da revisão automática', () => {
+  const image = {
+    page: 2,
+    text: 'Data de emissão: 20/12/2076. Esta certidão não possui validade expressa.',
+    fromOcr: true,
+  };
+  const rejected = readDocumentDates('CERTIDAO_MUNICIPAL', [image], null, '2026-12-16');
+  assert.equal(rejected.issuedOn, undefined);
+  assert.equal(rejected.noExplicitValidity, undefined);
+  assert.match(rejected.warning ?? '', /emissão futura/);
+  assert.deepEqual(rejected.conflicts, [{ page: 2, excerpt: 'Data de emissão: 20/12/2076' }]);
+
+  const withText = readDocumentDates('CERTIDAO_MUNICIPAL', [
+    { page: 1, text: 'Data de emissão: 20/11/2026.' }, image,
+  ], null, '2026-12-16');
+  assert.equal(withText.issuedOn?.date, '2026-11-20');
+  assert.equal(withText.noExplicitValidity, undefined);
+});
+
 const cnpj = '12.345.678/0001-90';
 const federal = 'CERTIDÃO NEGATIVA DE DÉBITOS RELATIVOS A CRÉDITOS TRIBUTÁRIOS FEDERAIS E À DÍVIDA ATIVA DA UNIÃO';
 const labor = 'CERTIDÃO NEGATIVA DE DÉBITOS TRABALHISTAS';
@@ -60,6 +79,14 @@ test('reconhece emissão e validade em documentos pessoais e procurações', () 
   assert.equal(power.validUntil?.date, '2027-03-31');
 });
 
+test('lê ausência expressa de validade em uma declaração antiga', () => {
+  const result = readDocumentDates('DECLARACAO', [
+    page('Emitida em 05 de julho de 2026. Esta declaração não informa validade expressa.'),
+  ]);
+  assert.equal(result.issuedOn?.date, '2026-07-05');
+  assert.match(result.noExplicitValidity?.excerpt ?? '', /declaração não informa validade/);
+});
+
 test('usa o fim de uma faixa de vigência e deixa a emissão independente', () => {
   const result = readDocumentDates('ALVARA_FUNCIONAMENTO', [
     page('Validade: 02/01/2026 a 31/12/2026. Data de consulta: 14/09/2026.'),
@@ -78,10 +105,41 @@ test('mantém campos ambíguos, inválidos ou sem rótulo para conferência', ()
   assert.equal(result.issuedOn?.date, '2026-04-27');
   assert.equal(result.validUntil, undefined);
   assert.ok(result.warning);
+  assert.deepEqual(result.conflicts?.map(({ page }) => page), [2, 7]);
   for (const text of ['Data de assinatura 05/04/2026', 'Válida até 31/02/2026', 'Emissão 25/12/2026. Válida até 02/03/2026']) {
     const dates = readDocumentDates('OUTRO_EMPRESA', [page(text)]);
     assert.equal(dates.issuedOn, undefined, text);
     assert.equal(dates.validUntil, undefined, text);
     assert.ok(dates.warning, text);
   }
+});
+
+test('lê vencimento separado do cabeçalho e entende rótulos de certidões locais', () => {
+  const federalDates = readDocumentDates('CERTIDAO_FEDERAL', [
+    { page: 1, text: federal + ' CNPJ: ' + cnpj + '. Emitida em 03/12/2026.' },
+    { page: 2, text: 'Válida até o dia 01/06/2027.' },
+  ], cnpj);
+  assert.equal(federalDates.validUntil?.page, 2);
+  assert.equal(federalDates.validUntil?.date, '2027-06-01');
+  const municipal = readDocumentDates('CERTIDAO_MUNICIPAL', [
+    page('Expedida em 17 / 11 / 2026. Data de validade: 3 de março de 2027. Consulta em 08/01/2027.'),
+  ]);
+  assert.equal(municipal.issuedOn?.date, '2026-11-17');
+  assert.equal(municipal.validUntil?.date, '2027-03-03');
+});
+
+test('distingue ausência expressa, texto sem data final e indicações conflitantes', () => {
+  const issue = 'Data de emissão: 20/12/2026. ';
+  const withoutValidity = 'Esta certidão não possui validade expressa.';
+  const read = (suffix: string) => readDocumentDates('CERTIDAO_MUNICIPAL', [page(issue + suffix)]);
+  const absent = read(withoutValidity);
+  assert.equal(absent.noExplicitValidity?.page, 2);
+  assert.equal(absent.issuedOn?.date, '2026-12-20');
+  assert.equal(absent.warning, undefined);
+  assert.equal(read('Certidão válida por 30 (trinta) dias.').noExplicitValidity, undefined);
+  assert.equal(read('').noExplicitValidity, undefined);
+  const contradictory = read(withoutValidity + ' Válida até 03/03/2027.');
+  assert.equal(contradictory.noExplicitValidity, undefined);
+  assert.equal(contradictory.validUntil, undefined);
+  assert.equal(contradictory.conflicts?.length, 2);
 });
