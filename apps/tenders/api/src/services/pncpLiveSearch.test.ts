@@ -4,7 +4,7 @@ import type { TendersDb } from '../collector/database';
 import { readContractSearchRequest, readNoticeSearchRequest } from '../routes/requestReaders';
 import { RequestInputError } from '../utils/requestInput';
 import { readPncpLiveContract } from './pncpLiveClient';
-import { resolvePncpNotice, searchPncpLiveContracts, searchPncpLiveNotices } from './pncpLiveSearch';
+import { contractOfficialRequirements, noticeOfficialRequirements, resolvePncpNotice, searchPncpLiveContracts, searchPncpLiveNotices } from './pncpLiveSearch';
 
 const requester = { accountId: 11, userId: 12 };
 const now = new Date('2026-12-15T12:00:00Z');
@@ -35,6 +35,36 @@ const emptyDb = {
     }),
   }),
 } as unknown as TendersDb;
+
+test('busca oficial de edital exige recorte geográfico e publicação, salvo pelo controle completo', () => {
+  const requirements = (query: Record<string, string>) => noticeOfficialRequirements(readNoticeSearchRequest(query).filters);
+  assert.deepEqual(requirements({ number: '90030/2024' }), ['location']);
+  assert.deepEqual(requirements({ number: '90030/2024', municipalityCode: unit.codigoIbge }), []);
+  assert.deepEqual(requirements({ number: 'PE 90030/2024', municipalityCode: unit.codigoIbge }), []);
+  assert.deepEqual(requirements({ state: 'SC', publishedFrom: '2024-01-01', publishedTo: '2024-04-01' }), []);
+  assert.deepEqual(requirements({ agencyCnpj: agency.cnpj }), ['publication']);
+  assert.deepEqual(requirements({ state: 'SC', publishedFrom: '2024-01-01', publishedTo: '2025-12-31' }), ['publication']);
+  assert.deepEqual(requirements({ number: control }), []);
+});
+
+test('busca oficial de contrato exige o órgão e a janela de publicação, salvo pelo controle próprio', () => {
+  const requirements = (query: Record<string, string>) => contractOfficialRequirements(readContractSearchRequest(query).filters);
+  assert.deepEqual(requirements({ number: '254/2025', state: 'SC', supplierCnpj: '09599021000140' }), ['agency']);
+  assert.deepEqual(requirements({ agencyCnpj: agency.cnpj, number: 'Processo 181/2025' }), []);
+  assert.deepEqual(requirements({ agencyCnpj: agency.cnpj, number: 'Processo SEI 154.00015971/2026-66' }), []);
+  assert.deepEqual(requirements({ number: control, agencyCnpj: agency.cnpj }), ['publication']);
+  assert.deepEqual(requirements({ number: contract.numeroControlePNCP }), []);
+});
+
+test('uma consulta delimitada de contrato indisponível não recorre a uma busca ampla no portal', async () => {
+  const filters = readContractSearchRequest({ agencyCnpj: agency.cnpj, contractYear: '2025' }).filters;
+  const paths: string[] = [];
+  await assert.rejects(() => searchPncpLiveContracts(emptyDb, requester, filters, 'M', now, async (input) => {
+    paths.push(new URL(String(input)).pathname);
+    return new Response('', { status: 503 });
+  }, true), { code: 'PNCP_LIVE_UNAVAILABLE' });
+  assert.deepEqual(paths, ['/api/consulta/v1/contratos']);
+});
 
 test('edital remoto aplica cidade, ano e etiquetas sem depender do ID local', async () => {
   const filters = readNoticeSearchRequest({

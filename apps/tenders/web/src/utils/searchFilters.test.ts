@@ -3,10 +3,8 @@ import test from 'node:test';
 import { formatCurrency } from '@ui/utils/formatters';
 import {
   DEFAULT_SEARCH_STATE,
-  activeClosingShortcut,
   appliesMinimumDeadline,
   clearAllFilters,
-  closingWithinDays,
   favoritesApiQuery,
   filterChips,
   isValidNumberSearch,
@@ -294,13 +292,6 @@ test('limpar tudo: filtros saem; a ordenação fica', () => {
   assert.deepEqual(filterChips(cleared), []);
 });
 
-test('encerramento: atalhos de 7, 15 e 30 dias a partir de hoje', () => {
-  assert.deepEqual(closingWithinDays(7, '2026-10-28'), { closingFrom: '2026-10-28', closingTo: '2026-11-04' });
-  const state = withFilters(DEFAULT_SEARCH_STATE, closingWithinDays(15, '2026-10-05'));
-  assert.equal(activeClosingShortcut(state, '2026-10-05'), 15);
-  assert.equal(activeClosingShortcut(state, '2026-10-06'), null, 'no dia seguinte o período já não é o atalho');
-});
-
 const TODAY = '2026-10-06';
 const apiParams = (state: SearchState) => new URLSearchParams(toApiQuery(state));
 
@@ -314,7 +305,7 @@ test('prazo mínimo: nos abertos, só os que encerram a partir de hoje + 3 dias'
 });
 
 test('prazo mínimo: período escolhido só tem o início elevado, nunca invertido', () => {
-  const nextWeek = withFilters(OPEN_SEARCH_STATE, closingWithinDays(7, TODAY));
+  const nextWeek = withFilters(OPEN_SEARCH_STATE, { closingFrom: TODAY, closingTo: '2026-10-13' });
   const effective = withMinimumDeadline(nextWeek, TODAY);
   assert.deepEqual([effective.closingFrom, effective.closingTo], ['2026-10-09', '2026-10-13']);
   const later = withFilters(OPEN_SEARCH_STATE, { closingFrom: '2026-10-20' });

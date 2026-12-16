@@ -3,11 +3,6 @@ import { NavLink } from 'react-router-dom';
 import { Fragment } from 'react';
 import type { TendersRoute, TendersRouteKey } from '../utils/navigation';
 
-// Menu lateral do módulo, no estilo do app de finanças (AppShell). No modo
-// `responsive`, os rótulos só aparecem a partir de 1280 px (menu recolhido em
-// ícones de 768 a 1279 px); na gaveta do celular, sempre. "Configurações" não é
-// uma página: é um botão no pé do menu que abre o modal (só para quem tem alguma seção).
-
 const ICONS: Record<TendersRouteKey, LucideIcon> = {
   dashboard: LayoutDashboard,
   buscar: Search,
@@ -26,14 +21,14 @@ const ICONS: Record<TendersRouteKey, LucideIcon> = {
 
 interface TendersSidebarProps {
   routes: TendersRoute[];
-  labels: 'responsive' | 'always';
+  expanded: boolean;
   onNavigate?: () => void;
   /** Abre as Configurações em modal; sem ela (pessoa sem nenhuma seção), o botão não aparece. */
   onOpenSettings?: () => void;
 }
 
-export function TendersSidebar({ routes, labels, onNavigate, onOpenSettings }: TendersSidebarProps) {
-  const labelClass = labels === 'always' ? '' : 'hidden group-hover/sidebar:inline group-focus-within/sidebar:inline';
+export function TendersSidebar({ routes, expanded, onNavigate, onOpenSettings }: TendersSidebarProps) {
+  const labelClass = expanded ? '' : 'hidden';
   return (
     <div className="flex h-full flex-col bg-[#0D2E3C]">
       <div className="border-b border-[rgba(14,196,216,0.15)] bg-[#0A2530] px-3 py-5 xl:px-5">
@@ -63,7 +58,7 @@ export function TendersSidebar({ routes, labels, onNavigate, onOpenSettings }: T
                 end={route.path === '/'}
                 onClick={onNavigate}
                 title={route.title}
-                aria-label={labels === 'always' ? undefined : route.title}
+                aria-label={expanded ? undefined : route.title}
                 className={({ isActive }) =>
                   [
                     'relative flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0EC4D8]',
@@ -96,7 +91,7 @@ export function TendersSidebar({ routes, labels, onNavigate, onOpenSettings }: T
               onOpenSettings();
             }}
             title="Configurações"
-            aria-label={labels === 'always' ? undefined : 'Configurações'}
+            aria-label={expanded ? undefined : 'Configurações'}
             aria-haspopup="dialog"
             className={[
               'flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-[#E8F4F5] transition hover:bg-[rgba(14,196,216,0.06)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0EC4D8]',

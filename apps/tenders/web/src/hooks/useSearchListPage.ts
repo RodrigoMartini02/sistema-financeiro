@@ -29,7 +29,7 @@ export function useSearchListPage<Page extends ApiPaging & { items: unknown[]; t
     queryKey: [...key, account, userId],
     queryFn: ({ signal }) => fetchPage(query, signal, 'page'),
     enabled,
-    ...(new URLSearchParams(query).get('source') === 'pncp' ? { retry: false } : tenderForegroundRetry),
+    ...(new URLSearchParams(query).has('source') ? { retry: false } : tenderForegroundRetry),
     staleTime: 30_000,
     placeholderData: (previous, previousQuery) => {
       const previousKey = previousQuery?.queryKey;

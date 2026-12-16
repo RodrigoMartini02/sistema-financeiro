@@ -97,10 +97,13 @@ export interface NoticeSearchResult extends Paginated<NoticeListItem> {
 
 export type SearchNoticeItem = Omit<NoticeListItem, 'id'> & { id: number | null };
 
+export type OfficialSearchRequirement = 'location' | 'agency' | 'publication';
+
 export interface InteractiveNoticeSearchResult extends Paginated<SearchNoticeItem> {
   parsedQuery: ParsedQuery;
   source?: 'pncp';
   partial?: boolean;
+  officialRequirements?: OfficialSearchRequirement[];
 }
 
 export interface NoticeInterests {
@@ -292,6 +295,7 @@ export interface ContractSearchResult extends Paginated<ContractListItem> {
   parsedQuery: ParsedQuery;
   source?: 'pncp';
   partial?: boolean;
+  officialRequirements?: OfficialSearchRequirement[];
   termDates?: 'original';
   expiryCounts?: Array<{ days: number; count: number }>;
 }

@@ -20,6 +20,18 @@ const QUOTED_TEXT = /"(?:[^"]|"")*"/g;
 const EXCLUSION = /(?:^|[\s,])-(?=\S)/;
 const MAX_KEYWORDS = 30;
 
+export function searchNumberInput(text: string): string | null {
+  const value = text.trim();
+  if (value.length > 60 || !/\d/.test(value)) return null;
+  const explicit = /^(?:(?:n[uú]mero|controle(?: pncp)?)\s*:\s*|n[.º°]+\s*)(.+)$/iu.exec(value);
+  if (explicit?.[1] && /\d/.test(explicit[1])) return explicit[1];
+  const normalized = normalizeSearchText(value);
+  const numeric = /^\d[\d./\s-]*$/.test(normalized);
+  const lettered = /^[a-z]{1,8}\d{1,16}\s*\/\s*\d{4}$/.test(normalized);
+  const labeled = /^(?:edital|pregao(?: eletronico)?|contrato|processo(?: administrativo)?|pe|sei)\s*:?\s+(?:n(?:[.º°o]+ *| +))?(?:[a-z]{1,8}\s*)?\d[\d./\s-]*$/.test(normalized);
+  return numeric || lettered || labeled ? value : null;
+}
+
 export function uniqueSearchKeywords(values: readonly string[]): string[] {
   const terms = new Map<string, string>();
   for (const value of values) {

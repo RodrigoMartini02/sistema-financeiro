@@ -68,6 +68,32 @@ function contractPublicationQuery(filters: ContractSearchFilters, year: number |
     params: { ...range, ...(agency ? { cnpjOrgao: agency } : {}), tamanhoPagina: '20' } } : null;
 }
 
+export type OfficialSearchRequirement = 'location' | 'agency' | 'publication';
+
+export function noticeOfficialRequirements(filters: NoticeSearchFilters): OfficialSearchRequirement[] {
+  if (PNCP_NOTICE_CONTROL.test(filters.numberReference?.value ?? '')) return [];
+  const { criteria } = filters;
+  const year = filters.purchaseYear ?? filters.numberReference?.year ?? null;
+  const requirements: OfficialSearchRequirement[] = [];
+  if (![criteria.states, criteria.cityIbgeCodes, criteria.agencyCnpjs].some((values) => values.length === 1)) requirements.push('location');
+  if (!dateParams(year, filters.publishedFrom, filters.publishedTo)) requirements.push('publication');
+  return requirements;
+}
+
+function contractPublicationYear(filters: ContractSearchFilters) {
+  // O ano do edital de origem pode ser diferente do ano do contrato.
+  const control = filters.numberReference?.value ?? '';
+  return filters.contractYear ?? (PNCP_NOTICE_CONTROL.test(control) ? null : filters.numberReference?.year ?? null);
+}
+
+export function contractOfficialRequirements(filters: ContractSearchFilters): OfficialSearchRequirement[] {
+  if (PNCP_CONTRACT_KEY_PATTERN.test(filters.numberReference?.value ?? '')) return [];
+  const requirements: OfficialSearchRequirement[] = [];
+  if (filters.criteria.agencyCnpjs.length !== 1) requirements.push('agency');
+  if (!contractPublicationQuery(filters, contractPublicationYear(filters))) requirements.push('publication');
+  return requirements;
+}
+
 async function readQueries<T>(queries: Query[], normalize: (data: unknown, indexed: boolean) => T | null, fetcher: typeof fetch,
   signal = AbortSignal.timeout(10_000)) {
   const rows: T[] = [];
@@ -289,12 +315,10 @@ export async function resolvePncpNotice(db: TendersDb, control: string, scope: T
   return id;
 }
 
-async function readLiveContractRows(filters: ContractSearchFilters, today: string, fetcher: typeof fetch) {
+async function readLiveContractRows(filters: ContractSearchFilters, today: string, fetcher: typeof fetch, bounded: boolean) {
   const control = filters.numberReference?.value ?? '';
   if (PNCP_CONTRACT_KEY_PATTERN.test(control)) return readExact(() => readPncpLiveContract(control, fetcher));
-  // O ano do edital de origem pode ser diferente do ano do contrato.
-  const inferredYear = PNCP_NOTICE_CONTROL.test(control) ? null : filters.numberReference?.year ?? null;
-  const year = filters.contractYear ?? inferredYear;
+  const year = contractPublicationYear(filters);
   const publication = contractPublicationQuery(filters, year);
   const portal = portalQueries('contrato', filters.criteria, year, filters.numberGroups, filters.numberReference);
   if (!publication) return readQueries(portal, contractRecord, fetcher);
@@ -303,6 +327,7 @@ async function readLiveContractRows(filters: ContractSearchFilters, today: strin
     filters.publishedFrom === null && filters.publishedTo === null && year !== null && year < Number(today.slice(0, 4))
     ? contractPublicationQuery(filters, year + 1) : null;
   const primary = preferPublication ? [publication, ...(followingYear ? [followingYear] : [])] : portal;
+  if (bounded) return readQueries(primary, contractRecord, fetcher);
   const fallback = preferPublication ? portal : [publication];
   try {
     return await readQueries(primary, contractRecord, fetcher, AbortSignal.timeout(preferPublication ? 7_000 : 3_500));
@@ -314,9 +339,9 @@ async function readLiveContractRows(filters: ContractSearchFilters, today: strin
 }
 
 export async function searchPncpLiveContracts(db: TendersDb, requester: SearchRequester, filters: ContractSearchFilters,
-  scope: TenderReadScope | undefined, now: Date, fetcher: typeof fetch = fetch) {
+  scope: TenderReadScope | undefined, now: Date, fetcher: typeof fetch = fetch, bounded = false) {
   const today = brasiliaDate(now);
-  const { rows, partial } = await readLiveContractRows(filters, today, fetcher);
+  const { rows, partial } = await readLiveContractRows(filters, today, fetcher, bounded);
   const { criteria } = filters;
   const found = new Map<string, TenderContractRow>();
   for (const row of rows) {

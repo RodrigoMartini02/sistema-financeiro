@@ -33,6 +33,10 @@ export function isContractStoreUpdating(error: unknown): boolean {
   return error instanceof TendersApiError && error.code === CONTRACT_STORE_UPDATING_CODE;
 }
 
+export function isPncpLiveUnavailable(error: unknown): boolean {
+  return error instanceof TendersApiError && error.code === 'PNCP_LIVE_UNAVAILABLE';
+}
+
 export function isTransientTenderReadError(error: unknown): boolean {
   return error instanceof TendersApiError && (error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500);
 }

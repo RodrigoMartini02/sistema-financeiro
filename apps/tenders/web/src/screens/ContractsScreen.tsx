@@ -24,10 +24,11 @@ import { ContractsUpdating, LoadError, LoadingBlock, RetainedListNotice, useFirs
 import { SearchCoverageDetails } from '../components/SearchCoverageDetails';
 import { useDomainLists, useDomainLookups } from '../hooks/useDomainLists';
 import { useSearchListPage } from '../hooks/useSearchListPage';
+import { useSearchFilterDraft } from '../hooks/useSearchFilterDraft';
 import { fetchContracts } from '../services/contractsService';
 import { fetchContractSavedSearches } from '../services/contractSearchesService';
 import { tendersQueryKeys } from '../services/queryKeys';
-import { isContractStoreUpdating } from '../services/tendersApiError';
+import { isContractStoreUpdating, isPncpLiveUnavailable } from '../services/tendersApiError';
 import { CONTRACT_SORTS, type ContractListItem } from '../types';
 import {
   CONTRACT_URL_PARAM,
@@ -72,6 +73,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     const parsed = parseContractSearchParams(new URLSearchParams(paramsText));
     return { ...parsed, spheres: [], supplierCnpjs: supplierCnpj ? [supplierCnpj] : parsed.supplierCnpjs };
   }, [paramsText, supplierCnpj]);
+  const { filters, editFilters, resetFilters } = useSearchFilterDraft<ContractSearchState>(state);
   const legacyKeywords = supplierCnpj && state.terms.length === 0 ? readQuotedKeywords(state.q, state.termsMode) : undefined;
   const todayIso = getBrasiliaTodayIso();
   const dates = contractVigencyDates(state, todayIso);
@@ -79,8 +81,8 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   const searchQuery = new URLSearchParams(apiQuery);
   const source = params.get('fonte');
   const canUseLive = !supplierCnpj && state.savedSearchId === null && !state.favoritesOnly;
-  const live = canUseLive && source !== 'acervo' && (source === 'pncp' || toContractSearchParams(state).size > 0);
-  if (live) searchQuery.set('source', 'pncp');
+  const tryOfficial = canUseLive && source !== 'acervo' && (source !== null || toContractSearchParams(state).size > 0);
+  if (tryOfficial) searchQuery.set('source', 'auto');
   if (!state.contractTypes.length && !state.favoritesOnly) searchQuery.set('excludeCommitments', 'true');
   const contractKey = contractKeyFromParam(params.get(CONTRACT_URL_PARAM));
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -106,8 +108,9 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     if (supplierCnpj) nextParams.set('aba', 'contratos');
     setParams(nextParams);
   }, [setParams, source, sphere, supplierCnpj, perPage]);
-  const sourceButton = canUseLive && (live || source === 'acervo') && <Button type="button" variant="secondary" size="sm"
-    onClick={() => applyState(state, live ? 'acervo' : 'pncp')}>{live ? 'Buscar no acervo' : 'Consultar fonte oficial'}</Button>;
+  const officialRequirements = data?.officialRequirements ?? [];
+  const sourceButton = tryOfficial && (data?.partial || isPncpLiveUnavailable(results.error)) && <Button type="button" variant="secondary"
+    size="sm" onClick={() => applyState(state, 'acervo')}>Buscar no acervo</Button>;
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const closeContract = useCallback(() => {
     if ((location.state as ContractDrawerNavigation | null)?.contractDrawer) {
@@ -119,10 +122,12 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     setParams(next, { replace: true });
   }, [location.state, navigate, params, setParams]);
 
-  const chips = contractFilterChips(supplierCnpj ? { ...state, supplierCnpjs: [] } : state, {
+  const appliedChips = contractFilterChips(supplierCnpj ? { ...state, supplierCnpjs: [] } : state, {
     ...lookups,
     savedSearchName: (id) => savedSearches.data?.find((search) => search.id === id)?.name,
   });
+  const chips = appliedChips.filter(({ key }) => key !== 'number' && (key !== 'q' || state.terms.length === 0));
+  const canClear = appliedChips.length > 0;
   const items = data?.items ?? [];
   const sortOptions = CONTRACT_SORTS.filter((sort) => sort !== 'relevance' || hasSearchText(state));
   const resultKey = `${searchQuery}:${page}:${perPage}`;
@@ -135,9 +140,10 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
 
   const filtersPanel = (
     <ContractFiltersPanel
-      state={state}
+      state={filters}
       supplierLocked={Boolean(supplierCnpj)}
-      onChange={applyState}
+      onChange={editFilters}
+      officialRequirements={officialRequirements}
       domains={{
         data: domains.data,
         errorMessage: domains.isError ? domains.error.message : null,
@@ -173,7 +179,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
         action={(
           <>
             {page > 1 && <Button type="button" variant="secondary" size="sm" onClick={() => changePaging({ page: 1, perPage })}>Primeira página</Button>}
-            {chips.length > 0 && (
+            {canClear && (
               <Button type="button" variant="secondary" size="sm" onClick={() => applyState(clearAllContractFilters(state))}>
                 Limpar filtros
               </Button>
@@ -216,15 +222,28 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
         {!supplierCnpj && <PageHeader title="Contratos" subtitle="Consulte vigências e monitore os contratos de interesse."
           action={<Button type="button" variant="secondary" onClick={() => setEvidenceOpen(true)}>Contratos próprios e atestados</Button>} />}
         <TenderSearchForm
-          key={JSON.stringify([account, supplierCnpj, state.q, state.terms, state.termsMode, state.savedSearchId])}
-          label="Buscar contratos por palavras-chave ou abrir um CNPJ"
+          key={JSON.stringify([account, supplierCnpj, state.q, state.terms, state.termsMode, state.number, state.savedSearchId])}
+          label="Buscar contratos por objeto, número, processo ou número de controle"
           order={{
             value: sortOptions.includes(state.sort) ? state.sort : defaultContractSort(state.vigency),
             options: sortOptions.map((value) => ({ value, label: CONTRACT_SORT_LABELS[value] })),
             onChange: (sort) => applyState({ ...state, sort }),
           }}
           applied={legacyKeywords ? { q: '', terms: legacyKeywords, termsMode: state.termsMode } : state}
-          onSearch={(search) => applyState(withContractFilters(state, { ...search, savedSearchId: null }), source ?? 'pncp')}
+          appliedNumber={state.number}
+          onSearch={(search, number) => {
+            const next = withContractFilters(filters, { ...search, number, savedSearchId: null });
+            if ((next.publishedFrom && next.publishedTo && next.publishedFrom > next.publishedTo) ||
+                contractVigencyDates(next, todayIso) === null) return false;
+            resetFilters();
+            closeFilters();
+            if ((source === 'auto' || supplierCnpj) && page === 1 &&
+                toContractSearchParams(next).toString() === toContractSearchParams(state).toString()) {
+              void results.refetch();
+            } else {
+              applyState(next, 'auto');
+            }
+          }}
         />
 
         <div className="mt-2 flex justify-end lg:hidden">
@@ -235,32 +254,35 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
         </div>
       </div>
 
-      <div className="mt-5 flex min-h-0 flex-1 items-start gap-6">
-        <ResponsiveSearchFilters open={filtersOpen} onClose={closeFilters} action="Ver os contratos">
+      <div className="mt-3 flex min-h-0 flex-1 items-start gap-4">
+        <ResponsiveSearchFilters open={filtersOpen} onClose={closeFilters}>
           {filtersPanel}
         </ResponsiveSearchFilters>
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 self-stretch">
-          {(state.vigency === 'vigentes' || chips.length > 0) && <div className="scrollbar-thin grid max-h-28 shrink-0 gap-3 overflow-y-auto">
-            {state.vigency === 'vigentes' && <QuickFilterChips label="Prazo de vencimento"
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 self-stretch">
+          {(filters.vigency === 'vigentes' || canClear) && <div className="scrollbar-thin grid max-h-28 shrink-0 gap-2 overflow-y-auto">
+            {filters.vigency === 'vigentes' && <QuickFilterChips label="Prazo de vencimento"
               choices={EXPIRY_SHORTCUT_DAYS.map((days) => {
                 const range = expiryWithinDays(days, todayIso);
-                return { id: days, label: `${days} dias`, active: state.expiryFrom === range.expiryFrom && state.expiryTo === range.expiryTo };
+                return { id: days, label: `${days} dias`, active: filters.expiryFrom === range.expiryFrom && filters.expiryTo === range.expiryTo };
               })}
               onChange={(days) => {
                 const range = expiryWithinDays(days, todayIso);
-                applyState(withContractFilters(state, range.expiryFrom === state.expiryFrom && range.expiryTo === state.expiryTo
+                editFilters(withContractFilters(filters, range.expiryFrom === filters.expiryFrom && range.expiryTo === filters.expiryTo
                   ? { expiryFrom: null, expiryTo: null } : range));
               }} />}
             <FilterChips chips={chips.map((chip) =>
               chip.key === 'favoritesOnly' ? { ...chip, label: 'Monitorados' } : chip)}
-              onRemove={applyState} onClearAll={() => applyState(clearAllContractFilters(state))} />
+              canClear={canClear} onRemove={applyState} onClearAll={() => {
+                resetFilters();
+                applyState(clearAllContractFilters(state), null);
+              }} />
           </div>}
 
           <div ref={resultsHeader} tabIndex={supplierCnpj ? undefined : -1}
             className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
-              {data?.source === 'pncp' ? 'Contratos da fonte oficial' : 'Contratos'}
+              {data?.source === 'pncp' ? 'Contratos da fonte oficial' : data && (officialRequirements.length > 0 || source === 'acervo') ? 'Contratos do acervo' : 'Contratos'}
               {results.isFetching && !results.isPending && <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />}
             </p>
             {sourceButton}

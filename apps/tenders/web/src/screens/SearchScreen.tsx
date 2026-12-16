@@ -19,9 +19,11 @@ import { SearchFiltersPanel } from '../components/SearchFiltersPanel';
 import { TenderSearchForm } from '../components/TenderSearchForm';
 import { useDomainLists, useDomainLookups } from '../hooks/useDomainLists';
 import { useSearchListPage } from '../hooks/useSearchListPage';
+import { useSearchFilterDraft } from '../hooks/useSearchFilterDraft';
 import { fetchInteractiveNotices, resolvePncpNotice } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { fetchSavedSearches } from '../services/savedSearchesService';
+import { isPncpLiveUnavailable } from '../services/tendersApiError';
 import { useTenderAccountKey } from '../hooks/useTenderAccess';
 import { NOTICE_SORTS, type SearchNoticeItem } from '../types';
 import { queryWithCatalogSphere, type CatalogSphere } from '../utils/catalogSphere';
@@ -68,22 +70,23 @@ export function SearchScreen() {
   const account = useTenderAccountKey();
   const paramsText = params.toString();
   const state = useMemo(() => ({ ...parseSearchParams(new URLSearchParams(paramsText)), spheres: [] }), [paramsText]);
+  const { filters, editFilters, resetFilters } = useSearchFilterDraft<SearchState>(state);
   const todayIso = getLocalTodayIso();
   const newInMySearches = params.get('minhasBuscas') === '1';
   const source = params.get('fonte');
   const canUseLive = !newInMySearches && state.savedSearchId === null && !state.favoritesOnly && state.trackingStatuses.length === 0;
-  const live = canUseLive && source !== 'acervo' && (source === 'pncp' || toSearchParams(state).size > 0);
+  const tryOfficial = canUseLive && source !== 'acervo' && (source !== null || toSearchParams(state).size > 0);
   // A API recebe o estado com o prazo mínimo (hoje + 3 dias), salvo as exceções da regra.
   const { apiQuery, minimumFilterApplied } = useMemo(() => {
     const effective = newInMySearches ? { ...state, openOnly: true, hideDiscarded: false, includeClosingSoon: true } : withMinimumDeadline(state, todayIso);
     const query = new URLSearchParams(queryWithCatalogSphere(toApiQuery(effective), sphere));
     if (newInMySearches) query.set('newInMySearches', 'true');
-    if (live) query.set('source', 'pncp');
+    if (tryOfficial) query.set('source', 'auto');
     return {
       apiQuery: query.toString(),
       minimumFilterApplied: !newInMySearches && effective !== state,
     };
-  }, [state, todayIso, sphere, newInMySearches, live]);
+  }, [state, todayIso, sphere, newInMySearches, tryOfficial]);
   const localId = positiveId(params.get(NOTICE_URL_PARAM));
   const pncpControl = params.get(PNCP_NOTICE_PARAM);
   const resolved = useQuery({
@@ -111,12 +114,14 @@ export function SearchScreen() {
   const applyState = useCallback((next: SearchState, selectedSource = source) => {
     const nextParams = toSearchParams(next);
     nextParams.set('sphere', sphere);
+    if (newInMySearches) nextParams.set('minhasBuscas', '1');
     if (selectedSource) nextParams.set('fonte', selectedSource);
     setListPaging(nextParams, { page: 1, perPage });
     setParams(nextParams);
-  }, [setParams, source, sphere, perPage]);
-  const sourceButton = canUseLive && (live || source === 'acervo') && <Button type="button" variant="secondary" size="sm"
-    onClick={() => applyState(state, live ? 'acervo' : 'pncp')}>{live ? 'Buscar no acervo' : 'Consultar fonte oficial'}</Button>;
+  }, [setParams, source, sphere, perPage, newInMySearches]);
+  const officialRequirements = data?.officialRequirements ?? [];
+  const sourceButton = tryOfficial && (data?.partial || isPncpLiveUnavailable(results.error)) && <Button type="button" variant="secondary"
+    size="sm" onClick={() => applyState(state, 'acervo')}>Buscar no acervo</Button>;
 
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const closeNotice = useCallback(() => {
@@ -130,10 +135,12 @@ export function SearchScreen() {
     setParams(next, { replace: true });
   }, [location.state, navigate, params, setParams]);
 
-  const chips = filterChips(state, {
+  const appliedChips = filterChips(state, {
     ...lookups,
     savedSearchName: (id) => savedSearches.data?.find((search) => search.id === id)?.name,
   });
+  const chips = appliedChips.filter(({ key }) => key !== 'number' && (key !== 'q' || state.terms.length === 0));
+  const canClear = appliedChips.length > 0;
   const items = data?.items ?? [];
   const sortOptions = NOTICE_SORTS.filter((sort) => sort !== 'relevance' || hasSearchText(state));
 
@@ -148,8 +155,9 @@ export function SearchScreen() {
 
   const filtersPanel = (
     <SearchFiltersPanel
-      state={state}
-      onChange={applyState}
+      state={filters}
+      onChange={editFilters}
+      officialRequirements={officialRequirements}
       domains={{
         data: domains.data,
         errorMessage: domains.isError ? domains.error.message : null,
@@ -195,7 +203,7 @@ export function SearchScreen() {
           <>
             <div className="flex flex-wrap items-center justify-center gap-2">
               {page > 1 && <Button type="button" variant="secondary" size="sm" onClick={() => changePaging({ page: 1, perPage })}>Primeira página</Button>}
-              {chips.length > 0 && (
+              {canClear && (
                 <Button type="button" variant="secondary" size="sm" onClick={() => applyState(clearAllFilters(state))}>
                   Limpar filtros
                 </Button>
@@ -234,15 +242,27 @@ export function SearchScreen() {
         <PageHeader title="Editais" subtitle={newInMySearches ? 'Editais novos nas suas buscas salvas.' : 'Encontre oportunidades e acompanhe as etapas em Meus editais.'}
           action={newInMySearches ? <Link to={`/buscar?sphere=${sphere}`} className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver todos os editais</Link> : undefined} />
         <TenderSearchForm
-          key={JSON.stringify([account, state.q, state.terms, state.termsMode, state.savedSearchId, newInMySearches])}
-          label="Buscar editais por palavras-chave ou abrir um CNPJ"
+          key={JSON.stringify([account, state.q, state.terms, state.termsMode, state.number, state.savedSearchId, newInMySearches])}
+          label="Buscar editais por objeto, número, processo ou número de controle"
           order={{
             value: sortOptions.includes(state.sort) ? state.sort : state.openOnly ? 'closingAsc' : 'publishedDesc',
             options: sortOptions.map((value) => ({ value, label: NOTICE_SORT_LABELS[value] })),
             onChange: (sort) => applyState({ ...state, sort }),
           }}
           applied={state}
-          onSearch={(search) => applyState(withFilters(state, { ...search, savedSearchId: null }), source ?? 'pncp')}
+          appliedNumber={state.number}
+          onSearch={(search, number) => {
+            const next = withFilters(filters, { ...search, number, savedSearchId: null });
+            if ((next.publishedFrom && next.publishedTo && next.publishedFrom > next.publishedTo) ||
+                (next.closingFrom && next.closingTo && next.closingFrom > next.closingTo)) return false;
+            resetFilters();
+            closeFilters();
+            if (source === 'auto' && page === 1 && toSearchParams(next).toString() === toSearchParams(state).toString()) {
+              void results.refetch();
+            } else {
+              applyState(next, 'auto');
+            }
+          }}
         />
 
         <div className="mt-2 flex justify-end lg:hidden">
@@ -253,19 +273,22 @@ export function SearchScreen() {
         </div>
       </div>
 
-      <div className="mt-5 flex min-h-0 flex-1 items-start gap-6">
-        <ResponsiveSearchFilters open={filtersOpen} onClose={closeFilters} action="Ver os editais">
+      <div className="mt-3 flex min-h-0 flex-1 items-start gap-4">
+        <ResponsiveSearchFilters open={filtersOpen} onClose={closeFilters}>
           {filtersPanel}
         </ResponsiveSearchFilters>
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 self-stretch">
-          {chips.length > 0 && <div className="scrollbar-thin max-h-24 shrink-0 overflow-y-auto">
-            <FilterChips chips={chips} onRemove={applyState} onClearAll={() => applyState(clearAllFilters(state))} />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 self-stretch">
+          {canClear && <div className="scrollbar-thin max-h-24 shrink-0 overflow-y-auto">
+            <FilterChips chips={chips} canClear={canClear} onRemove={applyState} onClearAll={() => {
+              resetFilters();
+              applyState(clearAllFilters(state), null);
+            }} />
           </div>}
 
           <div ref={resultsHeader} tabIndex={-1} className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
-              {data?.source === 'pncp' ? 'Editais da fonte oficial' : 'Editais'}
+              {data?.source === 'pncp' ? 'Editais da fonte oficial' : data && (officialRequirements.length > 0 || source === 'acervo') ? 'Editais do acervo' : 'Editais'}
               {results.isFetching && !results.isPending && (
                 <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />
               )}
@@ -273,7 +296,7 @@ export function SearchScreen() {
             {sourceButton}
           </div>
 
-          <ListScrollArea label="Editais" resetKey={`${apiQuery}:${page}:${perPage}`} className="flex flex-col gap-3">
+          <ListScrollArea label="Editais" resetKey={`${apiQuery}:${page}:${perPage}`} className="flex flex-col gap-2">
             {data?.partial && <p className="text-sm text-slate-600 dark:text-slate-300">
               Consulta parcial à fonte oficial. Um período menor pode ajudar a consultar todos os registros do recorte.
             </p>}

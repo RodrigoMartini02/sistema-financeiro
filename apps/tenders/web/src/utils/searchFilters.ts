@@ -26,8 +26,6 @@ import { hasSearchText, uniqueSearchKeywords, type SearchText } from './searchKe
 // A página não fica no estado nem na URL: a lista tem rolagem infinita, e quem
 // pede cada página acrescenta `page` e `perPage` à query (`withPaging`).
 
-export const CLOSING_SHORTCUT_DAYS = [7, 15, 30] as const;
-
 /**
  * Prazo mínimo padrão de Editais: só os editais que encerram a partir de hoje +
  * 3 dias, porque com menos não dá tempo de preparar a proposta. O filtro
@@ -399,21 +397,6 @@ export function purchaseYearOptions(todayIso: string, selected: number | null = 
   const yearsBack = history ? Math.max(PURCHASE_YEARS_BACK, currentYear - MIN_PURCHASE_YEAR) : PURCHASE_YEARS_BACK;
   const years = Array.from({ length: yearsBack + 2 }, (_, index) => currentYear + 1 - index);
   return selected !== null && !years.includes(selected) ? [...years, selected].sort((a, b) => b - a) : years;
-}
-
-/** Atalho "próximos N dias" do encerramento: de hoje até hoje + N. */
-export function closingWithinDays(days: number, todayIso: string): Pick<SearchState, 'closingFrom' | 'closingTo'> {
-  return { closingFrom: todayIso, closingTo: addDaysToIsoDate(todayIso, days) };
-}
-
-/** Atalho em uso no encerramento, para destacar o botão; nenhum, null. */
-export function activeClosingShortcut(state: SearchState, todayIso: string): number | null {
-  return (
-    CLOSING_SHORTCUT_DAYS.find((days) => {
-      const range = closingWithinDays(days, todayIso);
-      return state.closingFrom === range.closingFrom && state.closingTo === range.closingTo;
-    }) ?? null
-  );
 }
 
 export interface FilterChip {

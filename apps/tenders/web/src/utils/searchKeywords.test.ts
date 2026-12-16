@@ -2,7 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseContractSearchParams, toContractApiQuery, toContractSearchParams, withContractFilters } from './contractFilters';
 import { parseSearchParams, toApiQuery, toSearchParams, withFilters } from './searchFilters';
-import { parseSearchSubmission, readQuotedKeywords, uniqueSearchKeywords } from './searchKeywords';
+import { parseSearchSubmission, readQuotedKeywords, searchNumberInput, uniqueSearchKeywords } from './searchKeywords';
+
+test('a barra distingue identificadores de objetos em Editais e Contratos', () => {
+  for (const reference of ['1', '0001', '90030/2024', 'Processo administrativo 181/2025',
+    '154.00015971/2026-66', 'AF018413/2025', 'Contrato Nº 254/2025', '82892373000189-1-000015/2024']) {
+    assert.equal(searchNumberInput(reference), reference);
+  }
+  assert.equal(searchNumberInput('Controle PNCP: 82892373000189-1-000015/2024'), '82892373000189-1-000015/2024');
+  assert.equal(searchNumberInput('Nº 254'), '254');
+  assert.equal(searchNumberInput('Número: Referência especial 18 B'), 'Referência especial 18 B');
+  for (const object of ['sistemas 2025', 'software, edital 237/2025', '-2025', 'pregão para comprar 14 impressoras']) {
+    assert.equal(searchNumberInput(object), null);
+  }
+});
 
 test('a busca aplica a lista de termos e mantém frases e acentos', () => {
   assert.deepEqual(parseSearchSubmission('software, Sistemas, tributário, escolar, SOFTWARE'), {

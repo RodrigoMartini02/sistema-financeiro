@@ -11,7 +11,7 @@ import { officialDocumentDownloadId, officialDocumentOrThrow, parseOfficialDocum
 import { contractSavedSearchCriteria, findOwnContractSavedSearch, listDefaultContractTerms } from '../services/contractSavedSearches';
 import { protectNoticeTerms } from '../services/noticeInterests';
 import { searchContracts } from '../services/contractSearch';
-import { searchPncpLiveContracts } from '../services/pncpLiveSearch';
+import { contractOfficialRequirements, searchPncpLiveContracts } from '../services/pncpLiveSearch';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 import { readCatalogSphere, readContractSearchRequest } from './requestReaders';
@@ -59,11 +59,15 @@ export function contractRoutes(deps: TendersApiDeps): Router {
     if (filters.supplierSearch && criteria.supplierCnpjs.length !== 1) {
       throw new RequestInputError('Informe um único CNPJ de fornecedor para buscar nos seus contratos.');
     }
-    const live = req.query['source'] === 'pncp' && savedSearchId === null && !useSavedTerms &&
+    const source = req.query['source'];
+    const canUseLive = savedSearchId === null && !useSavedTerms &&
       !filters.favoritesOnly && !filters.supplierSearch && req.query['expiryCountsOnly'] !== 'true';
+    const officialRequirements = canUseLive && source === 'auto' ? contractOfficialRequirements(filters) : [];
+    const live = canUseLive && (source === 'pncp' || (source === 'auto' && officialRequirements.length === 0));
     const search = live
       ? timing.measure('pncp', () => searchPncpLiveContracts(deps.db, requester,
-        { ...filters, criteria, excludeCommitments: req.query['excludeCommitments'] === 'true' }, coverage, deps.now(), deps.pncpLiveFetch))
+        { ...filters, criteria, excludeCommitments: req.query['excludeCommitments'] === 'true' },
+        coverage, deps.now(), deps.pncpLiveFetch, source === 'auto'))
       : searchContracts({ ...deps, coverage }, requester, {
       ...filters, criteria, excludeCommitments: req.query['excludeCommitments'] === 'true',
       expiryCountsOnly: req.query['expiryCountsOnly'] === 'true',
@@ -75,6 +79,7 @@ export function contractRoutes(deps: TendersApiDeps): Router {
       success: true,
       data: {
         ...result,
+        ...(officialRequirements.length && { officialRequirements }),
         parsedQuery: { terms: criteria.terms, excludedTerms: criteria.excludedTerms, termsMode: criteria.termsMode },
       },
     });

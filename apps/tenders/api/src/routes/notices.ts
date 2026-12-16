@@ -21,7 +21,7 @@ import { readTrackingBoard, searchNotices } from '../services/noticeSearch';
 import { getNoticeFiles, getNoticeItems } from '../services/pncpDetails';
 import { officialDocumentDownloadId, officialDocumentOrThrow, parseOfficialDocumentId, sendOfficialDocument } from '../services/officialDocuments';
 import { findOwnSavedSearch, savedSearchCriteria } from '../services/savedSearches';
-import { resolvePncpNotice, searchPncpLiveNotices } from '../services/pncpLiveSearch';
+import { noticeOfficialRequirements, resolvePncpNotice, searchPncpLiveNotices } from '../services/pncpLiveSearch';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 import { readCatalogSphere, readNoticeSearchRequest } from './requestReaders';
@@ -54,8 +54,11 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
     if (filters.sort === 'relevance' && criteria.terms.length === 0) {
       throw new RequestInputError('Ordenar por relevância exige termos de busca.');
     }
-    const live = req.query['source'] === 'pncp' && savedSearchId === null && !newInMySearches &&
+    const source = req.query['source'];
+    const canUseLive = savedSearchId === null && !newInMySearches &&
       !filters.favoritesOnly && filters.trackingStatuses.length === 0;
+    const officialRequirements = canUseLive && source === 'auto' ? noticeOfficialRequirements(filters) : [];
+    const live = canUseLive && (source === 'pncp' || (source === 'auto' && officialRequirements.length === 0));
     const search = live
       ? timing.measure('pncp', () => searchPncpLiveNotices(deps.db, requester, { ...filters, criteria }, scope, deps.now(), deps.pncpLiveFetch))
       : searchNotices(deps.db, requester, {
@@ -67,6 +70,7 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
       success: true,
       data: {
         ...result,
+        ...(officialRequirements.length && { officialRequirements }),
         parsedQuery: { terms: criteria.terms, excludedTerms: criteria.excludedTerms, termsMode: criteria.termsMode },
       },
     });

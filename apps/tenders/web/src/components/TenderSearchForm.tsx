@@ -10,7 +10,7 @@ import { tendersQueryKeys } from '../services/queryKeys';
 import { getToken, getUser } from '../services/session';
 import { useTenderAccountKey, type TenderAccess } from '../hooks/useTenderAccess';
 import { cnpjFromSearchText, cnpjPagePath } from '../utils/cnpj';
-import { parseSearchSubmission, type SearchText } from '../utils/searchKeywords';
+import { parseSearchSubmission, searchNumberInput, type SearchText } from '../utils/searchKeywords';
 import { TagInput } from './TagInput';
 
 interface SearchOrder<Value extends string> {
@@ -63,16 +63,20 @@ function SearchOrderControl<Value extends string>({ value, options, onChange }: 
 interface TenderSearchFormProps<Value extends string> {
   label: string;
   applied: SearchText;
-  onSearch: (search: SearchText) => void;
+  appliedNumber: string;
+  onSearch: (search: SearchText, number: string) => boolean | void;
   order: SearchOrder<Value>;
 }
 
 interface SearchDraft {
   terms: string[];
   text: string;
+  number: string;
 }
 
-export function TenderSearchForm<Value extends string>({ label, applied, onSearch, order }: TenderSearchFormProps<Value>) {
+export const TENDERS_SEARCH_FORM_ID = 'tenders-search-form';
+
+export function TenderSearchForm<Value extends string>({ label, applied, appliedNumber, onSearch, order }: TenderSearchFormProps<Value>) {
   const account = useTenderAccountKey();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -106,10 +110,12 @@ export function TenderSearchForm<Value extends string>({ label, applied, onSearc
 
   const terms = draft?.terms ?? applied.terms;
   const text = draft?.text ?? applied.q;
+  const number = draft?.number ?? appliedNumber;
+  const tags = number && !terms.includes(number) ? [number, ...terms] : terms;
   const selectedKeys = new Set(terms.map(normalizeSearchText));
 
-  function updateDraft(next: SearchDraft) {
-    setDraft(next);
+  function updateDraft(next: Partial<SearchDraft>) {
+    setDraft({ terms, text, number, ...next });
     setValidationError(undefined);
     setStatus(undefined);
   }
@@ -123,6 +129,11 @@ export function TenderSearchForm<Value extends string>({ label, applied, onSearc
 
   function addKeywords() {
     if (!text.trim() || openCnpj()) return;
+    const reference = searchNumberInput(text);
+    if (reference) {
+      updateDraft({ number: reference, text: '', terms: terms.filter((term) => term !== reference) });
+      return;
+    }
     const submission = parseSearchSubmission(text, terms);
     if (submission.kind === 'keywords') updateDraft({ terms: submission.terms, text: '' });
     else if (submission.kind === 'invalid') setValidationError(submission.message);
@@ -145,8 +156,15 @@ export function TenderSearchForm<Value extends string>({ label, applied, onSearc
     setValidationError(undefined);
     setStatus(undefined);
     if (openCnpj()) return;
+    const termsMode = applied.terms.length > 0 ? applied.termsMode : 'OU';
+    const reference = searchNumberInput(text);
+    if (reference) {
+      const remaining = terms.filter((term) => term !== reference);
+      if (onSearch({ q: '', terms: remaining, termsMode: remaining.length ? termsMode : 'E' }, reference) !== false) setDraft(undefined);
+      return;
+    }
     if (text === applied.q && text.trim()) {
-      onSearch({ q: text, terms, termsMode: applied.termsMode });
+      if (onSearch({ q: text, terms, termsMode: applied.termsMode }, number) !== false) setDraft(undefined);
       return;
     }
     const submission = parseSearchSubmission(text, terms);
@@ -154,14 +172,12 @@ export function TenderSearchForm<Value extends string>({ label, applied, onSearc
       setValidationError(submission.message);
       return;
     }
-    setDraft(undefined);
     if (submission.kind === 'query') {
       const { q, terms, termsMode } = submission;
-      onSearch({ q, terms, termsMode });
+      if (onSearch({ q, terms, termsMode }, number) !== false) setDraft(undefined);
       return;
     }
-    const termsMode = applied.terms.length > 0 ? applied.termsMode : 'OU';
-    onSearch({ q: '', terms: submission.terms, termsMode: submission.terms.length ? termsMode : 'E' });
+    if (onSearch({ q: '', terms: submission.terms, termsMode: submission.terms.length ? termsMode : 'E' }, number) !== false) setDraft(undefined);
   }
 
   const savedTerms = saved.data?.terms ?? [];
@@ -169,15 +185,18 @@ export function TenderSearchForm<Value extends string>({ label, applied, onSearc
   const newTerms = terms.filter((term) => !savedKeys.has(normalizeSearchText(term)));
 
   return (
-    <form role="search" onSubmit={submitSearch}>
+    <form id={TENDERS_SEARCH_FORM_ID} role="search" onSubmit={submitSearch}>
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-0 basis-full sm:flex-1">
           <TagInput
             id="tenders-local-search"
             label={label}
-            values={terms}
-            onChange={(values) => updateDraft({ terms: values, text })}
-            placeholder="Digite um termo e pressione Enter"
+            values={tags}
+            onChange={(values) => updateDraft({
+              number: values.includes(number) ? number : '',
+              terms: values.filter((value) => value !== number || terms.includes(value)),
+            })}
+            placeholder="Objeto, número, processo ou número de controle"
             search={{
               text, error: validationError, onEnter: addKeywords,
               onChange: (value) => updateDraft({ terms, text: value }),

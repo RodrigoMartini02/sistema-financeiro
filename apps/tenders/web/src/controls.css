@@ -152,10 +152,6 @@
   font-size: var(--control-font-chip);
 }
 
-.tenders-date-range {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
-}
-
 .tenders-profile-table tbody td {
   vertical-align: middle;
 }

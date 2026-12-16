@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
-import { Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun } from 'lucide-react';
+import { Menu, Moon, Search, Sun } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { useAppContext } from '@ui/context/AppContext';
 import { NotificationsBell } from './NotificationsBell';
@@ -12,9 +12,10 @@ interface TendersTopBarProps {
   access: TenderAccess;
   sphereControl: ReactNode;
   openSettings?: () => void;
-  onTogglePin: () => void;
-  pinned: boolean;
-  onOpenMenu: () => void;
+  onToggleDesktopMenu: () => void;
+  desktopMenuOpen: boolean;
+  mobileMenuOpen: boolean;
+  onToggleMobileMenu: () => void;
 }
 
 const iconButton =
@@ -29,7 +30,8 @@ function focusLocalSearch() {
   document.getElementById('tenders-local-search')?.focus();
 }
 
-export function TendersTopBar({ title, userName, access, sphereControl, openSettings, onTogglePin, pinned, onOpenMenu }: TendersTopBarProps) {
+export function TendersTopBar({ title, userName, access, sphereControl, openSettings, onToggleDesktopMenu, desktopMenuOpen,
+  onToggleMobileMenu, mobileMenuOpen }: TendersTopBarProps) {
   const { theme, toggleTheme } = useAppContext();
   const location = useLocation();
   const path = location.pathname.replace(/\/$/, '');
@@ -49,13 +51,15 @@ export function TendersTopBar({ title, userName, access, sphereControl, openSett
 
   return (
     <header className="sticky top-0 z-30 border-b border-[rgba(14,196,216,0.18)] bg-[#0D2E3C]/95 backdrop-blur">
-      <div className="flex h-16 items-center gap-1 pl-2 sm:gap-3 sm:pl-6">
-        <button type="button" onClick={onOpenMenu} aria-label="Abrir menu" className={`${iconButton} md:hidden`}>
-          <Menu size={18} aria-hidden="true" />
+      <div className="flex h-16 items-center gap-1 pl-2 sm:gap-3 sm:pl-3">
+        <button type="button" onClick={onToggleMobileMenu} aria-label={mobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
+          aria-expanded={mobileMenuOpen} aria-controls={mobileMenuOpen ? 'tenders-mobile-menu' : undefined}
+          className={`${iconButton} !text-[#0EC4D8] md:hidden`}>
+          <Menu size={22} aria-hidden="true" />
         </button>
-        <button type="button" onClick={onTogglePin} onMouseDown={(event) => event.preventDefault()}
-          aria-label={pinned ? 'Recolher menu' : 'Fixar menu aberto'} aria-pressed={pinned} className={`${iconButton} hidden md:flex`}>
-          {pinned ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
+        <button type="button" onClick={onToggleDesktopMenu} aria-label={desktopMenuOpen ? 'Recolher menu' : 'Expandir menu'}
+          aria-expanded={desktopMenuOpen} aria-controls="tenders-desktop-menu" className={`${iconButton} hidden !text-[#0EC4D8] md:flex`}>
+          <Menu size={22} aria-hidden="true" />
         </button>
 
         <p className="hidden min-w-0 truncate text-sm font-semibold text-[#E8F4F5] lg:block">Fin-Gerence <span className="font-normal text-slate-300">· {title}</span></p>

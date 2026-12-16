@@ -11,11 +11,12 @@ interface FilterChipsProps<State> {
   chips: Array<Chip<State>>;
   onRemove: (next: State) => void;
   onClearAll: () => void;
+  canClear?: boolean;
 }
 
 /** Filtros ativos acima dos resultados, cada um removível, e "Limpar tudo". */
-export function FilterChips<State>({ chips, onRemove, onClearAll }: FilterChipsProps<State>) {
-  if (chips.length === 0) return null;
+export function FilterChips<State>({ chips, onRemove, onClearAll, canClear = chips.length > 0 }: FilterChipsProps<State>) {
+  if (!canClear) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       <ul aria-label="Filtros ativos" className="contents">

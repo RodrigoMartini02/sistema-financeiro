@@ -25,10 +25,7 @@ const pendingPermissions: TendersPermissions = {
   manageEnabledAccounts: false,
 };
 
-// Moldura do módulo (escopo, seção 9.3). Responsivo: a partir de 1280 px o
-// menu completo; de 768 a 1279 px, recolhido em ícones; abaixo de 768 px,
-// gaveta aberta pela barra superior. As Configurações abrem em modal sobre a
-// página atual (parâmetro `?config=`), pelo botão do menu lateral.
+// O botão da barra superior alterna a navegação em ícones no desktop e a gaveta no celular.
 
 export function TendersShell({ access }: { access?: TenderAccess }) {
   const location = useLocation();
@@ -67,7 +64,6 @@ export function TendersShell({ access }: { access?: TenderAccess }) {
   }
 
   function navigateFromMenu() {
-    setDrawerOpen(false);
     window.scrollTo(0, 0);
   }
 
@@ -79,26 +75,17 @@ export function TendersShell({ access }: { access?: TenderAccess }) {
     if (performance.getEntriesByName('tenders-shell').length === 0) performance.mark('tenders-shell');
   }, []);
 
-  useEffect(() => {
-    if (!drawerOpen) return;
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setDrawerOpen(false);
-    };
-    document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
-  }, [drawerOpen]);
-
   return (
     <div className={`tenders-controls bg-slate-50 dark:bg-slate-900 md:flex ${scrollList ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}>
-      <aside className={`group/sidebar sticky top-0 z-40 hidden h-dvh shrink-0 self-start border-r border-[rgba(14,196,216,0.18)] shadow-sm md:flex md:flex-col ${pinned ? 'w-60' : 'w-16 hover:w-60 focus-within:w-60'}`}>
-        <TendersSidebar routes={routes} labels={pinned ? 'always' : 'responsive'} onOpenSettings={openSettings} onNavigate={navigateFromMenu} />
+      <aside id="tenders-desktop-menu" className={`sticky top-0 z-40 hidden h-dvh shrink-0 self-start border-r border-[rgba(14,196,216,0.18)] shadow-sm md:flex md:flex-col ${pinned ? 'w-60' : 'w-16'}`}>
+        <TendersSidebar routes={routes} expanded={pinned} onOpenSettings={openSettings} onNavigate={navigateFromMenu} />
       </aside>
 
       {access && drawerOpen && (
-        <div className={`fixed inset-0 md:hidden ${Z_MOBILE_NAV_OVERLAY}`}>
-          <div className="absolute inset-0 bg-[#040E12]/60 backdrop-blur-sm" onClick={() => setDrawerOpen(false)} aria-hidden="true" />
-          <aside aria-label="Menu" className="absolute inset-y-0 left-0 flex w-64 flex-col shadow-2xl">
-            <TendersSidebar routes={routes} labels="always" onNavigate={navigateFromMenu} onOpenSettings={openSettings} />
+        <div className={`fixed inset-x-0 bottom-0 top-16 md:hidden ${Z_MOBILE_NAV_OVERLAY}`}>
+          <div className="absolute inset-0 bg-[#040E12]/60 backdrop-blur-sm" aria-hidden="true" />
+          <aside id="tenders-mobile-menu" aria-label="Menu" className="absolute inset-y-0 left-0 flex w-64 max-w-full flex-col shadow-2xl">
+            <TendersSidebar routes={routes} expanded onNavigate={navigateFromMenu} onOpenSettings={openSettings} />
           </aside>
         </div>
       )}
@@ -109,11 +96,11 @@ export function TendersShell({ access }: { access?: TenderAccess }) {
           userName={userName}
           access={access}
           openSettings={openSettings}
-          onTogglePin={() => {
+          onToggleDesktopMenu={() => {
             writeMenuPinned(!pinned);
             setPinned(!pinned);
           }}
-          pinned={pinned}
+          desktopMenuOpen={pinned}
           sphereControl={
             <Select aria-label="Esfera" value={sphere} onChange={(event) => {
               const next = parseCatalogSphere(event.target.value);
@@ -122,7 +109,8 @@ export function TendersShell({ access }: { access?: TenderAccess }) {
               {CATALOG_SPHERES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
             </Select>
           }
-          onOpenMenu={() => setDrawerOpen(true)}
+          mobileMenuOpen={drawerOpen}
+          onToggleMobileMenu={() => setDrawerOpen((open) => !open)}
         /> : (
           <header className="sticky top-0 z-30 flex h-16 items-center border-b border-white/10 bg-[#0D2E3C] px-4 text-sm font-semibold text-white lg:px-8">
             {title}

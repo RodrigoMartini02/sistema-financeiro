@@ -25,6 +25,10 @@ test('Editais e Contratos exibem as etiquetas explícitas e abrem sem aplicar pa
   client.setQueryData(tendersQueryKeys.noticeInterests(null, null), {
     terms: ['software', 'gestão escolar', 'GESTAO ESCOLAR'], updatedAt: '2026-12-10T12:00:00Z',
   });
+  client.setQueryData(tendersQueryKeys.domains, {
+    states: ['SC'], municipalities: [{ code: '4206009', name: 'Governador Celso Ramos', state: 'SC' }],
+    modalities: [], situations: [], contractCategories: [], contractTypes: [], spheres: [],
+  });
 
   const { createElement } = React;
   for (const [path, screen] of [['/buscar', createElement(SearchScreen)], ['/contratos', createElement(ContractsScreen)]] as const) {
@@ -41,18 +45,22 @@ test('Editais e Contratos exibem as etiquetas explícitas e abrem sem aplicar pa
     const filters = initial.indexOf('>Filtros</button>');
     assert.ok(search >= 0 && resultsArea > search, path);
     assert.ok(filters >= 0 && resultsArea > filters, path);
+    assert.ok(initial.indexOf('Buscar UF ou município') > filters && initial.indexOf('Buscar UF ou município') < resultsArea, path);
+    assert.ok(initial.indexOf('Publicação: de') < initial.indexOf('Mais filtros'), path);
     assert.ok(initial.indexOf('aria-label="Paginação"') > resultsArea, path);
     assert.match(initial, /Palavras salvas/);
     assert.doesNotMatch(initial, /aria-label="Remover |meu ramo/i);
     const explicit = render(`${path}?termo=gest%C3%A3o+escolar&modo=ou`);
     assert.match(explicit, /aria-label="Remover gestão escolar"/);
     assert.doesNotMatch(explicit, /Remover software|Remover GESTAO ESCOLAR/);
+    assert.doesNotMatch(explicit, /Busca por palavras-chave|Consultar fonte oficial/);
+    assert.match(render(path + '?numero=1'), /aria-label="Remover 1"/);
 
     if (path === '/buscar') {
       const params = new URLSearchParams('q=software&termo=gest%C3%A3o+tribut%C3%A1ria&modo=ou&uf=SC&municipio=4206009&modalidade=6&ano=2024');
       const query = queryWithCatalogSphere(toApiQuery(parseSearchParams(params)), 'M');
       const liveQuery = new URLSearchParams(query);
-      liveQuery.set('source', 'pncp');
+      liveQuery.set('source', 'auto');
       const liveKey = tendersQueryKeys.noticeList(withPaging(liveQuery.toString(), { page: 1, perPage: 30 }));
       client.setQueryData([...liveKey, null, null], {
         source: 'pncp', partial: true, page: 1, perPage: 30, hasNext: false,
@@ -62,6 +70,15 @@ test('Editais e Contratos exibem as etiquetas explícitas e abrem sem aplicar pa
       assert.match(live, /Consulta parcial à fonte oficial/);
       assert.match(live, /Buscar no acervo/);
       assert.match(live, /editalPncp=82892373000189-1-000015%2F2024/);
+
+      const broad = new URLSearchParams('numero=90030%2F2024');
+      const broadApi = new URLSearchParams(queryWithCatalogSphere(toApiQuery(parseSearchParams(broad)), 'M'));
+      broadApi.set('source', 'auto');
+      const broadKey = tendersQueryKeys.noticeList(withPaging(broadApi.toString(), { page: 1, perPage: 30 }));
+      client.setQueryData([...broadKey, null, null], { items: [], page: 1, perPage: 30, officialRequirements: ['location'] });
+      const broadResult = render(`${path}?${broad}`);
+      assert.match(broadResult, /Para consultar a fonte oficial, selecione uma UF ou um município/);
+      assert.match(broadResult, /Nenhum resultado no acervo/);
 
       params.set('fonte', 'acervo');
       for (const page of [1, 2]) {
