@@ -9,11 +9,13 @@ import {
   COMPANY_PARTNER_ROLES, isCompanyPartnerRole, type CompanyPartnerRole,
 } from '../../../../api/src/domains';
 import { useCreateVaultPerson, useUpdateVaultPerson, useVaultPeople } from '../../hooks/useVault';
-import type { VaultPerson } from '../../types';
+import type { VaultPerson, VaultPersonDetails } from '../../types';
 import { DocumentationFilesTab } from '../DocumentationFilesTab';
 import { CompactTable } from '../ListView';
 import { LoadError, LoadingBlock } from '../LoadStates';
 import { profileError } from './CompanyDetailsDialogs';
+import { PartnerFields } from './PartnerFields';
+import { PartnerSuggestions } from './PartnerSuggestions';
 import { UserAvatar } from './UserAvatar';
 
 const qualifications: Record<CompanyPartnerRole, string> = {
@@ -29,7 +31,8 @@ function maskedCpf(cpf: string): string {
   return digits.length === 11 ? `***.${digits.slice(3, 6)}.${digits.slice(6, 9)}-**` : '—';
 }
 
-export function CompanyPartners() {
+export function CompanyPartners({ cnpj, legalName }: { cnpj: string | null; legalName: string | null }) {
+  const [notice, setNotice] = useState('');
   const people = useVaultPeople(true);
   const update = useUpdateVaultPerson();
   const confirm = useConfirm();
@@ -50,16 +53,20 @@ export function CompanyPartners() {
 
   return <section aria-label="Quadro societário" className="grid min-w-0 gap-3 p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="flex items-center gap-2 text-sm font-medium">
+      <h2 className="flex items-center gap-2 text-sm font-semibold">
         <Users size={17} className="text-brand-700 dark:text-brand-300" aria-hidden="true" /> Quadro societário
       </h2>
-      <Button type="button" size="sm" variant="secondary" disabled={!canCreate && candidates.length === 0}
-        icon={<Plus size={15} aria-hidden="true" />} onClick={() => setEditor('new')}>Adicionar sócio</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" variant="secondary" disabled={!canCreate && candidates.length === 0}
+          icon={<Plus size={15} aria-hidden="true" />} onClick={() => setEditor('new')}>Adicionar sócio</Button>
+      </div>
     </div>
+    {notice && <p role="status" className="text-sm">{notice}</p>}
+    {cnpj && people.data && <PartnerSuggestions cnpj={cnpj} legalName={legalName} people={people.data} onSaved={setNotice} />}
     {people.isPending && <LoadingBlock label="Carregando o quadro societário…" />}
     {people.isError && <LoadError message={people.error.message} retrying={people.isFetching} onRetry={() => void people.refetch()} />}
     {update.error && <p role="alert" className={profileError}>{update.error.message}</p>}
-    {people.data && partners.length === 0 && <p className="text-sm text-slate-500 dark:text-slate-400">Nenhum sócio cadastrado.</p>}
+    {!cnpj && people.data && partners.length === 0 && <p className="text-sm text-slate-500 dark:text-slate-400">Nenhum sócio cadastrado.</p>}
     {partners.length > 0 && <div className="tenders-profile-table tenders-profile-partners">
       <CompactTable label="Quadro societário" items={partners} getKey={(person) => person.id}
         rowAction={{ label: (person) => 'Editar ' + person.name, run: (person, row) => {
@@ -96,6 +103,7 @@ function CompanyPartnerEditor({ person, candidates, canCreate, onClose }: {
   const [role, setRole] = useState<CompanyPartnerRole>(() => person ? qualification(person) : 'SOCIO');
   const [name, setName] = useState(person?.name ?? '');
   const [cpf, setCpf] = useState(formatCpf(person?.cpf ?? ''));
+  const [changes, setChanges] = useState<VaultPersonDetails>({});
   const [error, setError] = useState('');
   const linked = candidates.find(({ id }) => String(id) === selected);
   const pending = create.isPending || update.isPending;
@@ -116,10 +124,10 @@ function CompanyPartnerEditor({ person, candidates, canCreate, onClose }: {
     }
     if (person) {
       update.mutate({ id: person.id, changes: {
-        name: cleanedName, cpf: onlyDigits(cpf), partnerRole: role,
+        ...changes, name: cleanedName, cpf: onlyDigits(cpf), partnerRole: role,
       } }, closeAfterSave);
     } else if (canCreate) {
-      create.mutate({ name: cleanedName, cpf: onlyDigits(cpf), roles: [role] }, closeAfterSave);
+      create.mutate({ ...changes, name: cleanedName, cpf: onlyDigits(cpf), roles: [role] }, closeAfterSave);
     }
   }
 
@@ -148,6 +156,10 @@ function CompanyPartnerEditor({ person, candidates, canCreate, onClose }: {
           {COMPANY_PARTNER_ROLES.map((id) => <option key={id} value={id}>{qualifications[id]}</option>)}
         </Select>
       </Field>
+      {(person || canCreate) && !linked && <details className="text-xs">
+        <summary className="cursor-pointer font-medium">Dados pessoais e endereço</summary>
+        <PartnerFields value={{ ...person, ...changes }} disabled={pending} onChange={patch => setChanges(current => ({ ...current, ...patch }))} />
+      </details>}
       {person && <fieldset className="grid min-w-0 gap-2 border-t border-slate-200 pt-3 dark:border-slate-700">
         <legend className="pr-2 text-sm">Documentos pessoais</legend>
         <DocumentationFilesTab section="personal" person={{ id: person.id, disabled: pending }} />

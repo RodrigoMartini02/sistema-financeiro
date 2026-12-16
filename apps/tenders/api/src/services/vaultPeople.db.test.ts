@@ -4,7 +4,7 @@ import { after, describe, test } from 'node:test';
 import { and, eq } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import { closeLocalTestDatabase, createTestAccount, databaseTestsSkipReason, withRollback } from '../collector/dbTestSupport';
-import { users } from '../db/identity';
+import { accounts, users } from '../db/identity';
 import { tenderDocuments, tenderNotifications, tenderPeople } from '../db/schema';
 import { createMemoryStorage } from '../objectStorageTestSupport';
 import { RequestInputError } from '../utils/requestInput';
@@ -12,7 +12,7 @@ import { requesterOf, testCpf } from './apiTestSupport';
 import { DependentPasswordReauthenticationRequired, saveDependent } from './dependents';
 import { createTeamMember, readTeamMember, setTeamMemberAccess } from './team';
 import { readPersonInput } from './vaultInput';
-import { MAX_PEOPLE_PER_ACCOUNT, createPerson, deletePerson, listPeople, updatePerson } from './vaultPeople';
+import { MAX_PEOPLE_PER_ACCOUNT, createPerson, deletePerson, importPartners, listPeople, updatePerson } from './vaultPeople';
 
 // Pessoas do cofre (item 5, migration 0006): cadastro com CPF único na conta, papéis, limite de 50, edição, exclusão com a
 // cascata dos documentos e dos avisos e, só depois, a dos arquivos no R2, e o isolamento entre contas. O banco é o local,
@@ -53,6 +53,31 @@ async function insertDocument(tx: TendersDb, accountId: number, personId: number
 
 describe('pessoas do cofre (banco local)', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
+
+  test('importar sócios respeita a conta, acrescenta só o papel e é idempotente', async () => {
+    await withRollback(async tx => {
+      const mine = await createTestAccount(tx, 'partner-import');
+      const other = await createTestAccount(tx, 'partner-control');
+      const cnpj = '11222333000181';
+      await tx.update(accounts).set({ document: cnpj }).where(eq(accounts.id, mine.accountId));
+      const actor = { accountId: mine.accountId, userId: mine.ownerId };
+      const input = readPersonInput(personBody(3201, { roles: ['PROCURADOR'] }));
+      const current = await createPerson(tx, actor, input);
+      await createPerson(tx, { accountId: other.accountId, userId: other.ownerId }, input);
+      await insertDocument(tx, mine.accountId, current.id, 'partner-test.pdf');
+      const partners = [3201, 3202].map(seed => ({ ...personBody(seed), role: 'SOCIO_ADMINISTRADOR' }));
+      const run = () => importPartners(tx, actor, { cnpj, accountId: other.accountId, partners });
+      await assert.rejects(importPartners(tx, actor, { cnpj: '00000000000000', partners }), /Empresa alterada/);
+      assert.deepEqual(await run(), { created: 1, linked: 1, skipped: 0 });
+      assert.deepEqual(await run(), { created: 0, linked: 0, skipped: 2 });
+      const linked = (await listPeople(tx, mine.accountId)).items.find(person => person.id === current.id);
+      assert.deepEqual(linked?.roles, ['PROCURADOR', 'SOCIO_ADMINISTRADOR']);
+      assert.equal(linked?.documentCount, 1);
+      const untouched = await listPeople(tx, other.accountId);
+      assert.equal(untouched.items.length, 1);
+      assert.deepEqual(untouched.items[0]?.roles, ['PROCURADOR']);
+    });
+  });
 
   test('cadastro do dependente grava ficha e login juntos e mantém a senha em uma edição comum', async () => {
     await withRollback(async (tx) => {

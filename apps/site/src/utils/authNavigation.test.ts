@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { consumeGoogleAttempt, destinationAfterAuth, googleOAuthUrl, googleReturnSolution, solutionFromGoogleState } from './authNavigation';
+import { consumeGoogleAttempt, destinationAfterAuth, companyProfileDestination, googleOAuthUrl, googleReturnSolution, solutionFromGoogleState } from './authNavigation';
+
+test('revisão societária abre no perfil preservando a página de destino', () => {
+  assert.equal(companyProfileDestination('/licitacoes/app/buscar?uf=SC#inicio'),
+    '/licitacoes/app/buscar?uf=SC&config=perfil#inicio');
+});
 
 function memoryStorage(): Storage {
   const data = new Map<string, string>();

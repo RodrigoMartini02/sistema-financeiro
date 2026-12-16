@@ -356,6 +356,32 @@ export const PERSON_ROLE_IDS: readonly string[] = PERSON_ROLES.map((role) => rol
 export const COMPANY_PARTNER_ROLES = ['SOCIO', 'SOCIO_ADMINISTRADOR'] as const;
 export type CompanyPartnerRole = (typeof COMPANY_PARTNER_ROLES)[number];
 
+export interface PartnerSuggestion {
+  name: string;
+  role: CompanyPartnerRole;
+  /** Seis dígitos centrais para conferência. Nunca os dígitos ocultos pela fonte. */
+  cpfMiddle: string | null;
+}
+
+export interface CompanyRegistry {
+  partners: PartnerSuggestion[];
+  capital: number | null;
+  simples: boolean | null;
+  mei: boolean | null;
+}
+
+export interface PartnerImportItem {
+  details?: Partial<Record<'rg' | 'rgIssuer' | 'rgState' | 'nationality' | 'maritalStatus' | 'occupation'
+    | 'zipCode' | 'street' | 'number' | 'complement' | 'district' | 'city' | 'state', string | null>>;
+  name: string;
+  role: CompanyPartnerRole;
+  cpf: string;
+}
+
+export function partnerNameKey(name: string): string {
+  return name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+}
+
 export function isCompanyPartnerRole(role: unknown): role is CompanyPartnerRole {
   return COMPANY_PARTNER_ROLES.some((partnerRole) => partnerRole === role);
 }

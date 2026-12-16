@@ -204,7 +204,7 @@ const editableLookupColumns = {
   contact: ['phone', 'contactEmail'],
 } as const satisfies Record<LookupGroup, readonly (keyof AccountColumns)[]>;
 
-function lookupColumns(lookup: CompanyLookup, groups: readonly LookupGroup[] = COMPANY_LOOKUP_GROUPS) {
+export function lookupColumns(lookup: CompanyLookup, groups: readonly LookupGroup[] = COMPANY_LOOKUP_GROUPS) {
   const columns: Partial<ProfileRow> = { legalName: lookup.legalName };
   if (lookup.tradeName !== null) columns.tradeName = lookup.tradeName;
   if (lookup.openingDate !== null) columns.openingDate = lookup.openingDate;

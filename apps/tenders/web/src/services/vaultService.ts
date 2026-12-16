@@ -1,3 +1,4 @@
+import type { PartnerImportItem, CompanyRegistry } from '../../../api/src/domains';
 import type {
   NewVaultDocument,
   NewVaultPerson,
@@ -64,6 +65,20 @@ export function vaultDocumentFilePath(id: number) {
 
 export function fetchVaultDocumentFile(id: number, signal?: AbortSignal) {
   return fetchTenderDownload(vaultDocumentFilePath(id), signal);
+}
+
+export async function fetchPartnerSuggestions(cnpj: string, signal: AbortSignal) {
+  const result = await tendersRequest<CompanyRegistry & { cnpj: string }>('/company/partners/preview', {
+    method: 'POST', signal,
+  });
+  if (result.cnpj !== cnpj) throw new Error('Empresa alterada. Abra novamente o cadastro.');
+  return result;
+}
+
+export function savePartners(cnpj: string, partners: PartnerImportItem[]) {
+  return tendersRequest<{ created: number; linked: number; skipped: number }>('/company/partners/import', {
+    method: 'POST', body: JSON.stringify({ cnpj, partners }),
+  });
 }
 
 export function fetchVaultPeople(): Promise<VaultPersonList> {

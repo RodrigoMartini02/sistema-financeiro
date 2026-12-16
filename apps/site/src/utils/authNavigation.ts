@@ -81,6 +81,13 @@ export function googleOAuthUrl(solution: SiteSolution, redirectUri: string, clie
   return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
 }
 
+/** Só a primeira entrada de uma empresa nova abre o cadastro da empresa. */
+export function companyProfileDestination(destination: string): string {
+  const url = new URL(destination, 'https://internal.invalid');
+  url.searchParams.set('config', 'perfil');
+  return url.pathname + url.search + url.hash;
+}
+
 export function destinationAfterAuth(solution: SiteSolution, loginOrigin: string | null): string {
   if (solution === 'finance') return loginOrigin === 'assistant' ? '/assistant.html' : '/app.html';
 

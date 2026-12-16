@@ -7,16 +7,20 @@ import { DOCUMENT_WARNING_DAYS, calendarDaysBetween, expiryNoticeType } from '..
 import type { TendersDb } from './database';
 import { addCalendarDays } from './dates';
 
-// Avisos de vencimento dos documentos do cofre (plano .plans/licitacoes-5-cofre-de-documentos.md): DOCUMENTO_VENCE_30D (de 8
-// a 30 dias para vencer) e DOCUMENTO_VENCE_7D (de 0 a 7), um por documento e por pessoa, na etapa de lembretes de prazo da
-// rotina diária. A referência é a validade (AAAA-MM-DD): o índice único (conta, pessoa, tipo, documento, referência) com ON
-// CONFLICT DO NOTHING impede repetir numa segunda execução, e uma validade nova (a data foi editada) avisa de novo. Só os
-// documentos vigentes avisam: nos tipos em que o novo substitui o anterior, o documento antigo não avisa que venceu depois
-// da renovação. Documento vencido não gera aviso novo.
+// Avisos em quatro faixas, com uma chave única por conta, pessoa, tipo, documento e prazo.
+// Uma nova validade reinicia os avisos. Vias antigas e documentos vencidos ficam de fora.
 //
 // Os destinatários saem da view licitacoes.usuario_com_acesso (o coletor roda com um usuário restrito, que não lê a identidade
 // em `public`): o titular e os colaboradores ativos com acesso, para documento da empresa; só o titular, para documento de
 // pessoa (dado pessoal de terceiros). Só contas com acesso valendo recebem (licitacoes.fn_conta_com_acesso).
+
+// Reutiliza as duas categorias de aviso e suas preferências. Cada faixa tem uma única chave,
+// mesmo com reprocessamento ou quando o coletor retoma depois de uma interrupção.
+export function expiryReference(date: string, remaining: number): string {
+  if (remaining <= 1) return date + '|1';
+  if (remaining <= 15 && remaining > 7) return date + '|15';
+  return date;
+}
 
 const INSERT_BATCH_SIZE = 500;
 const COMPANY_DOCUMENTS_LINK = '/documentacao?aba=habilitacao';
@@ -152,7 +156,8 @@ export async function notifyExpiringDocuments(db: TendersDb, today: string): Pro
   const usersByAccount = await readAccountUsers(db, [...new Set(documents.map((document) => document.accountId))]);
 
   const notifications: Array<typeof tenderNotifications.$inferInsert> = documents.flatMap((document) => {
-    const type: TenderNotificationType | null = expiryNoticeType(calendarDaysBetween(today, document.validUntil));
+    const remaining = calendarDaysBetween(today, document.validUntil);
+    const type: TenderNotificationType | null = expiryNoticeType(remaining);
     if (type === null) {
       return [];
     }
@@ -168,7 +173,7 @@ export async function notifyExpiringDocuments(db: TendersDb, today: string): Pro
       message: content.message,
       link: content.link,
       documentId: document.id,
-      reference: document.validUntil,
+      reference: expiryReference(document.validUntil, remaining),
     }));
   });
 

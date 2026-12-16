@@ -247,6 +247,17 @@ const json = (body: unknown, status = 200) => Response.json(body, { status });
 const sourceWith = (fetchImpl: typeof fetch, maxAttempts = 2) =>
   createBrasilApiCompanySource({ fetchImpl, retryDelayMs: 0, maxAttempts, timeoutMs: 5_000 });
 
+test('cliente: só a consulta de sócios devolve uma prévia do QSA', async () => {
+  const { fetchImpl, calls } = fakeFetch(json(response()));
+  const source = sourceWith(fetchImpl);
+  assert.ok(source.lookupPartners);
+  assert.deepEqual(await source.lookupPartners(CNPJ), [
+    { name: 'PESSOA DE EXEMPLO', role: 'SOCIO_ADMINISTRADOR', cpfMiddle: '123456' },
+  ]);
+  assert.equal(calls[0]?.url, `${BRASILAPI_CNPJ_URL}/${CNPJ}`);
+  assert.doesNotMatch(JSON.stringify(await source.lookup(CNPJ)), /cpfMiddle|PESSOA DE EXEMPLO/);
+});
+
 test('cliente: busca o CNPJ na fonte, com tempo limite e só os cabeçalhos accept e o User-Agent genérico', async () => {
   const { fetchImpl, calls } = fakeFetch(json(response()));
   const lookup = await sourceWith(fetchImpl).lookup(CNPJ);

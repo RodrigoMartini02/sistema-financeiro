@@ -7,6 +7,8 @@ import {
   applyCompanyLookup, applyCompanyLookupPreview, previewCompanyLookup, readCompanyLookupSelection, readCompanyProfile, updateCompanyProfile,
 } from '../services/companyProfile';
 import type { TendersApiDeps } from './deps';
+import { importPartners } from '../services/vaultPeople';
+import { RequestInputError } from '../utils/requestInput';
 import { tenderRoute } from './handler';
 
 // Os membros autorizados gerenciam o perfil e a logo da própria conta.
@@ -34,6 +36,30 @@ export function companyRoutes(deps: TendersApiDeps, previewSecret: string): Rout
     ...COMPANY_LOOKUP_RATE_LIMIT,
     message: 'Muitas consultas seguidas. Espere alguns minutos e tente de novo.',
   });
+
+  router.post('/partners/preview', lookupLimiter,
+    tenderRoute('Partner lookup failed:', 'Não foi possível consultar os sócios agora.', async (req, res) => {
+      const { account } = tenderAccessOf(req);
+      const { document } = await readCompanyProfile(deps.db, account.id);
+      if (!document) throw new RequestInputError('Esta conta não tem CNPJ cadastrado.');
+      const source = deps.companyLookup;
+      const lookup = source.lookupRegistry?.(document) ?? source.lookupPartners?.(document)
+        .then(partners => ({ partners, capital: null, simples: null, mei: null }));
+      if (!lookup) throw new RequestInputError('Consulta de sócios indisponível.', 503);
+      const registry = await lookup.catch(() => {
+        throw new RequestInputError('Não foi possível consultar o quadro societário. Tente novamente.', 503);
+      });
+      res.set('Cache-Control', 'private, no-store').json({ success: true, data: { cnpj: document, ...registry } });
+    }),
+  );
+
+  router.post('/partners/import',
+    tenderRoute('Partner import failed:', 'Não foi possível importar os sócios.', async (req, res) => {
+      const { account, userId } = tenderAccessOf(req);
+      const data = await importPartners(deps.db, { accountId: account.id, userId }, req.body);
+      res.set('Cache-Control', 'private, no-store').json({ success: true, data });
+    }),
+  );
 
   // PATCH /api/tenders/company: campo ausente mantém; vazio limpa o que pode ficar vazio.
   router.patch(

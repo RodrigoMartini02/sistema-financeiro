@@ -1,13 +1,14 @@
-import { and, asc, count, eq, exists, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, exists, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import { accountMembers, accounts, users } from '../db/identity';
 import { tenderDocuments, tenderPeople, tenderSanctionChecks } from '../db/schema';
-import { isCompanyPartnerRole, type CompanyPartnerRole, type PersonRole } from '../domains';
+import { COMPANY_PARTNER_ROLES, isCompanyPartnerRole, type CompanyPartnerRole, type PersonRole } from '../domains';
 import type { ObjectStorage } from '../objectStorage';
 import { isValidCpf } from '../middleware/validation';
 import { isUniqueViolation } from '../utils/dbErrors';
 import { RequestInputError } from '../utils/requestInput';
 import { toBrasiliaIso } from './dates';
+import { planPartnerImport, readPartnerBatch } from './partnerImport';
 import { documentRecencyOrder } from './documentRecency';
 import type { PersonChanges, PersonDetails, PersonInput } from './vaultInput';
 import { removeDocumentFiles } from './vaultFiles';
@@ -223,6 +224,33 @@ export async function listPeople(db: TendersDb, accountId: number): Promise<Pers
     items: rows.map((row) => toView(row, documentCounts.get(row.id) ?? 0, validity.get(row.id))),
     limit: MAX_PEOPLE_PER_ACCOUNT,
   };
+}
+
+/** Uma transação por lote. Atribuir um papel não altera o login ou os documentos da ficha. */
+export function importPartners(db: TendersDb, actor: { accountId: number; userId: number }, body: unknown) {
+  const { accountId, userId } = actor;
+  const { cnpj, items } = readPartnerBatch(body, MAX_PEOPLE_PER_ACCOUNT);
+  return writingPerson('import-partners', () => db.transaction(async tx => {
+    await lockPeopleForAccount(tx, accountId);
+    const [company] = await tx.select({ document: accounts.document }).from(accounts).where(eq(accounts.id, accountId));
+    if (company?.document !== cnpj) throw new RequestInputError('Empresa alterada. Abra novamente o cadastro.', 409);
+    const { id, name, cpf, roles } = tenderPeople;
+    const people = await tx.select({ id, name, cpf, roles }).from(tenderPeople).where(eq(tenderPeople.accountId, accountId));
+    const { create, link, skipped } = planPartnerImport(items, people, MAX_PEOPLE_PER_ACCOUNT);
+    if (create.length) {
+      await tx.insert(tenderPeople).values(create.map(item => ({
+        ...item.details, accountId, createdBy: userId, name: item.name, cpf: item.cpf, roles: [item.role],
+      })));
+    }
+    for (const role of COMPANY_PARTNER_ROLES) {
+      const ids = link.filter(item => item.role === role).map(item => item.id);
+      if (!ids.length) continue;
+      await tx.update(tenderPeople)
+        .set({ roles: sql`array_append(${roles}, ${role}::text)`, updatedAt: sql`now()` })
+        .where(and(eq(tenderPeople.accountId, accountId), inArray(id, ids)));
+    }
+    return { created: create.length, linked: link.length, skipped };
+  }));
 }
 
 /** Cadastra a pessoa na conta (o limite é de 50 e o CPF é único na conta). */

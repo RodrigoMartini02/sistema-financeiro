@@ -362,6 +362,52 @@
   font-size: var(--control-font-chip);
 }
 
+.company-banner {
+  background:
+    linear-gradient(105deg, #102e40 6%, #103a49 52%, transparent 90%),
+    repeating-linear-gradient(123deg, transparent 0 12px, #b0fff412 12px 13px),
+    #10565e;
+}
+
+.company-space [role="tablist"] {
+  scrollbar-width: thin;
+}
+
+@media (max-width: 639px) {
+  .company-space [role="tablist"] {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0;
+  }
+
+  .company-space [role="tab"] {
+    grid-column: span 2;
+    font-size: 12px;
+    padding: 6px 2px;
+  }
+
+  .company-space [role="tab"]:nth-child(n+4) {
+    grid-column: span 3;
+  }
+
+  .company-space [role="tab"][aria-selected="true"] {
+    background: #0d948813;
+  }
+}
+
+.company-space [role="tab"][aria-selected="true"] {
+  color: #08756a;
+  border-color: #0d9488;
+}
+
+.dark .company-space [role="tab"][aria-selected="true"] {
+  color: #5eead4;
+}
+
+.company-space input[type="checkbox"] {
+  accent-color: #0f766e;
+}
+
 .tenders-profile-table tbody td {
   vertical-align: middle;
 }

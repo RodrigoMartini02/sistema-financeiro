@@ -39,7 +39,7 @@ const personDetailFields = {
 
 export type PersonDetails = Record<keyof typeof personDetailFields, string | null>;
 
-function readPersonDetails(record: Record<string, unknown>): Partial<PersonDetails> {
+export function readPersonDetails(record: Record<string, unknown>): Partial<PersonDetails> {
   const details: Partial<PersonDetails> = {};
   for (const field of Object.keys(personDetailFields) as Array<keyof PersonDetails>) {
     if (record[field] === undefined) continue;
@@ -75,7 +75,7 @@ export interface PersonInput extends Partial<PersonDetails> {
 /** Na edição, campo ausente mantém o que está gravado; o que pode ficar vazio, vazio limpa. */
 export type PersonChanges = Partial<PersonInput> & { partnerRole?: CompanyPartnerRole | null };
 
-function readPersonName(value: unknown): string {
+export function readPersonName(value: unknown): string {
   const name = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
   if (name === '') {
     throw new RequestInputError('Informe o nome da pessoa');
@@ -86,7 +86,7 @@ function readPersonName(value: unknown): string {
   return name;
 }
 
-function readPersonCpf(value: unknown): string {
+export function readPersonCpf(value: unknown): string {
   const digits = typeof value === 'string' ? value.replace(/\D/g, '') : '';
   if (!isValidCpf(digits)) {
     throw new RequestInputError('CPF inválido: confira os 11 dígitos');

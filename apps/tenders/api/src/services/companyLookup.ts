@@ -3,14 +3,17 @@ import type { CnaeEntry } from '../db/identity';
 import {
   BRAZILIAN_STATES,
   REGISTRATION_STATUSES,
+  type CompanyRegistry,
   type CompanySize,
   type LegalType,
+  type PartnerSuggestion,
+  partnerNameKey,
   type RegistrationStatus,
 } from '../domains';
 import { isValidIsoDate } from '../utils/requestInput';
 
 // Consulta os dados públicos da Receita na BrasilAPI para o Perfil e o cadastro de empresa. A fonte recebe apenas
-// o CNPJ validado. Campos fora do contrato, como o quadro societário, são descartados na leitura da resposta.
+// o CNPJ validado. O quadro societário só é exibido no perfil autenticado.
 
 /** Endereço da fonte, sem chave. O servidor não precisa de variável de ambiente para usá-la. */
 export const BRASILAPI_CNPJ_URL = 'https://brasilapi.com.br/api/cnpj/v1';
@@ -73,6 +76,8 @@ export interface CompanyLookup {
 export interface CompanyLookupSource {
   /** `cnpj`: os 14 dígitos, sem pontuação. */
   lookup(cnpj: string): Promise<CompanyLookup>;
+  lookupRegistry?(cnpj: string): Promise<CompanyRegistry>;
+  lookupPartners?(cnpj: string): Promise<PartnerSuggestion[]>;
 }
 
 // A resposta é lida por um esquema tolerante: campo ausente ou nulo é "não informado", e o que não está aqui (o quadro
@@ -228,6 +233,7 @@ function stateOf(value: unknown): string | null {
 /** "(11) 2395-8400" ou "(11) 98765-4321"; número sem 10 ou 11 dígitos não vale. */
 function formatPhone(value: unknown): string | null {
   const digits = digitsOf(value);
+  if (/^(\d)\1+$/.test(digits.slice(2)) || digits.startsWith('00')) return null;
   if (digits.length === 10) {
     return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
   }
@@ -239,7 +245,7 @@ function formatPhone(value: unknown): string | null {
 
 function emailOf(value: unknown): string | null {
   const email = cleanText(value, 255)?.toLowerCase();
-  return email !== undefined && email !== null && EMAIL_PATTERN.test(email) ? email : null;
+  return email !== undefined && email !== null && EMAIL_PATTERN.test(email) && !/^(?:x+|naotem|sememail|naoinformado)@/.test(email) ? email : null;
 }
 
 /**
@@ -281,6 +287,56 @@ export function normalizeCompanyLookup(payload: unknown): CompanyLookup {
   };
 }
 
+/** Reduz o QSA aos campos necessários para a conferência no perfil autenticado. */
+export function normalizePartners(payload: unknown, cnpj: string): PartnerSuggestion[] {
+  const source = z.object({ cnpj: z.string(), qsa: z.array(z.unknown()).nullish() }).safeParse(payload);
+  if (!source.success || source.data.cnpj.replace(/\D/g, '') !== cnpj) {
+    throw new CompanyLookupUnavailableError('Unexpected partner response');
+  }
+  const partners: PartnerSuggestion[] = [];
+  const seen = new Set<string>();
+  for (const item of source.data.qsa ?? []) {
+    const parsed = partnerEntry.safeParse(item);
+    if (!parsed.success) continue;
+    const data = parsed.data;
+    const name = data.nome_socio.replace(/\s+/g, ' ').trim();
+    const qualification = partnerNameKey(data.qualificacao_socio ?? '').replace(/\s*-\s*/g, ' ');
+    const code = String(data.codigo_qualificacao_socio ?? '');
+    const role = code === '49' || (!code && qualification === 'SOCIO ADMINISTRADOR') ? 'SOCIO_ADMINISTRADOR'
+      : code === '22' || (!code && qualification === 'SOCIO') ? 'SOCIO' : null;
+    const document = (data.cnpj_cpf_do_socio ?? '').replace(/[.\s-]/g, '');
+    if (!role || !name || name.length > 120 || document.includes('/') || document.length === 14) continue;
+    if (data.identificador_de_socio != null && Number(data.identificador_de_socio) !== 2) continue;
+    const cpfMiddle = /^(?:\*{3}|\d{3})(\d{6})(?:\*{2}|\d{2})$/.exec(document)?.[1] ?? null;
+    const key = [partnerNameKey(name), cpfMiddle, role].join('|');
+    if (!seen.has(key)) partners.push({ name, role, cpfMiddle });
+    seen.add(key);
+  }
+  return partners;
+}
+
+const partnerEntry = z.object({
+  nome_socio: z.string(),
+  identificador_de_socio: textOrNumber,
+  codigo_qualificacao_socio: textOrNumber,
+  qualificacao_socio: optionalText,
+  cnpj_cpf_do_socio: optionalText,
+});
+
+export function normalizeRegistry(payload: unknown, cnpj: string): CompanyRegistry {
+  const partners = normalizePartners(payload, cnpj);
+  const raw = payload as Record<string, unknown>;
+  const amount = raw.capital_social;
+  const capital = typeof amount === 'string' && /^\d+(?:[.,]\d{1,2})?$/.test(amount)
+    ? Number(amount.replace(',', '.')) : amount;
+  return {
+    partners,
+    capital: typeof capital === 'number' && Number.isFinite(capital) && capital >= 0 ? capital : null,
+    simples: typeof raw.opcao_pelo_simples === 'boolean' ? raw.opcao_pelo_simples : null,
+    mei: typeof raw.opcao_pelo_mei === 'boolean' ? raw.opcao_pelo_mei && !raw.data_exclusao_do_mei : null,
+  };
+}
+
 export interface BrasilApiSourceOptions {
   baseUrl?: string;
   /** Para os testes; o servidor usa o `fetch` do Node. */
@@ -304,51 +360,80 @@ export function createBrasilApiCompanySource(options: BrasilApiSourceOptions = {
   const maxAttempts = options.maxAttempts ?? LOOKUP_MAX_ATTEMPTS;
   const retryDelayMs = options.retryDelayMs ?? LOOKUP_RETRY_DELAY_MS;
 
+  async function fetchCompany(cnpj: string): Promise<unknown> {
+    // O endereço só é montado com 14 dígitos: nada que o cliente escreva chega à URL da fonte.
+    if (!/^\d{14}$/.test(cnpj)) {
+      throw new Error('The lookup needs the CNPJ as 14 digits');
+    }
+
+    let reason = 'No attempt was made';
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      if (attempt > 1 && retryDelayMs > 0) {
+        await delay(retryDelayMs);
+      }
+
+      let response: Response;
+      try {
+        response = await fetchImpl(`${baseUrl}/${cnpj}`, {
+          headers: { accept: 'application/json', 'user-agent': LOOKUP_USER_AGENT },
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch (error) {
+        reason = `Request failed (${error instanceof Error ? error.name : 'unknown'})`;
+        continue;
+      }
+
+      if (response.status === 404 || response.status === 400) {
+        throw new CompanyNotFoundError();
+      }
+      if (response.status === 429 || response.status >= 500) {
+        reason = `HTTP ${response.status}`;
+        continue;
+      }
+      if (!response.ok) {
+        throw new CompanyLookupUnavailableError(`HTTP ${response.status}`);
+      }
+
+      let payload: unknown;
+      try {
+        payload = await response.json();
+      } catch {
+        reason = 'Response was not valid JSON';
+        continue;
+      }
+      if (payload && typeof payload === 'object' && 'cnpj' in payload && digitsOf(payload.cnpj) !== cnpj) {
+        throw new CompanyLookupUnavailableError('Unexpected company document');
+      }
+      return payload;
+    }
+    throw new CompanyLookupUnavailableError(reason);
+  }
+
+  // Reutiliza a consulta do formulário no cadastro e na abertura do perfil. Nunca guarda o corpo bruto.
+  const recent = new Map<string, { until: number; profile: CompanyLookup; registry: CompanyRegistry | null }>();
+  async function read(cnpj: string) {
+    const cached = recent.get(cnpj);
+    if (cached && cached.until > Date.now()) return cached;
+    for (const [key, entry] of recent) {
+      if (entry.until <= Date.now()) recent.delete(key);
+    }
+    const payload = await fetchCompany(cnpj);
+    const profile = normalizeCompanyLookup(payload);
+    let registry: CompanyRegistry | null = null;
+    try { registry = normalizeRegistry(payload, cnpj); } catch { /* QSA ausente não impede o cadastro. */ }
+    const result = { profile, registry, until: Date.now() + 180_000 };
+    if (recent.size >= 128) recent.delete(recent.keys().next().value!);
+    recent.set(cnpj, result);
+    return result;
+  }
+  async function lookupRegistry(cnpj: string) {
+    const { registry } = await read(cnpj);
+    if (!registry) throw new CompanyLookupUnavailableError('Invalid registry response');
+    return registry;
+  }
   return {
-    async lookup(cnpj) {
-      // O endereço só é montado com 14 dígitos: nada que o cliente escreva chega à URL da fonte.
-      if (!/^\d{14}$/.test(cnpj)) {
-        throw new Error('The lookup needs the CNPJ as 14 digits');
-      }
-
-      let reason = 'No attempt was made';
-      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-        if (attempt > 1 && retryDelayMs > 0) {
-          await delay(retryDelayMs);
-        }
-
-        let response: Response;
-        try {
-          response = await fetchImpl(`${baseUrl}/${cnpj}`, {
-            headers: { accept: 'application/json', 'user-agent': LOOKUP_USER_AGENT },
-            signal: AbortSignal.timeout(timeoutMs),
-          });
-        } catch (error) {
-          reason = `Request failed (${error instanceof Error ? error.name : 'unknown'})`;
-          continue;
-        }
-
-        if (response.status === 404 || response.status === 400) {
-          throw new CompanyNotFoundError();
-        }
-        if (response.status === 429 || response.status >= 500) {
-          reason = `HTTP ${response.status}`;
-          continue;
-        }
-        if (!response.ok) {
-          throw new CompanyLookupUnavailableError(`HTTP ${response.status}`);
-        }
-
-        let payload: unknown;
-        try {
-          payload = await response.json();
-        } catch {
-          reason = 'Response was not valid JSON';
-          continue;
-        }
-        return normalizeCompanyLookup(payload);
-      }
-      throw new CompanyLookupUnavailableError(reason);
-    },
+    async lookup(cnpj) { return (await read(cnpj)).profile; },
+    lookupRegistry,
+    async lookupPartners(cnpj) { return (await lookupRegistry(cnpj)).partners; },
   };
 }

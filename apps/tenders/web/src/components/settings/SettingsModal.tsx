@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Activity, Bell, Building2, Crown, Sparkles, Users, type LucideIcon } from 'lucide-react';
 import { Drawer } from '@ui/components/drawer';
+import { Select } from '@ui/components/form';
 import { Button } from '@ui/components/button';
 import { CFG, CONFIG_SCOPE_CLASS, cfgNavGroupLabelStyle } from '@ui/components/configTokens';
 import {
@@ -51,12 +52,22 @@ export function SettingsModal({ open, items, activeItem, accountId, canManageCom
   const hasDependents = items.some(({ id }) => id === 'usuarios');
 
   return (
-    <Drawer open={open && current !== undefined} title="Configurações" subtitle={current?.label} onClose={onClose}
-      variant="centered" size={companyTab === 'usuarios' ? 'lg' : 'md'} scrollBody={false}>
-      <div className={[CONFIG_SCOPE_CLASS, 'flex h-full min-h-0 flex-col gap-4 sm:flex-row sm:gap-6'].join(' ')}>
+    <Drawer open={open && current !== undefined} title="Configurações" subtitle={companyTab ? 'Empresa e dependentes' : current?.label} onClose={onClose}
+      variant="centered" size={companyTab ? 'lg' : 'md'} scrollBody={false}>
+      <div className={[CONFIG_SCOPE_CLASS, 'flex h-full min-h-0 flex-col gap-3 lg:flex-row lg:gap-6'].join(' ')}>
+        <div className="shrink-0 lg:hidden">
+          <Select aria-label="Seção das configurações" className="w-full" value={companyTab ? companyEntry?.id : current?.id}
+            onChange={event => {
+              const chosen = items.find(item => item.id === event.target.value);
+              if (chosen) onSelect(chosen.id);
+            }}>
+            {items.filter(item => item.group !== 'Empresa' || item === companyEntry).map(item =>
+              <option key={item.id} value={item.id}>{item === companyEntry && hasDependents ? 'Empresa e dependentes' : item.label}</option>)}
+          </Select>
+        </div>
         <nav
           aria-label="Seções das configurações"
-          className="scrollbar-thin flex shrink-0 gap-1 overflow-x-auto pb-2 sm:w-[228px] sm:flex-col sm:gap-0 sm:overflow-y-auto sm:overflow-x-visible sm:border-r sm:pb-0 sm:pr-4"
+          className="scrollbar-thin hidden w-[208px] shrink-0 flex-col overflow-y-auto border-r pr-4 lg:flex"
           style={{ borderColor: CFG.borderSoft }}
         >
           {groups.map(({ group, items: groupItems }) => (
@@ -76,7 +87,7 @@ export function SettingsModal({ open, items, activeItem, accountId, canManageCom
                     className="tenders-settings-action shrink-0 !justify-start whitespace-nowrap text-left sm:w-full"
                     icon={<Icon size={15} className="shrink-0" aria-hidden="true" />}
                   >
-                    <span className="truncate">{group === 'Empresa' && hasDependents ? 'Empresa e dependentes' : item.label}</span>
+                    <span className="truncate">{group === 'Empresa' && hasDependents ? 'Perfil e equipe' : item.label}</span>
                   </Button>
                 );
               })}

@@ -1,6 +1,6 @@
 import { createSession, type StoredSessionUser } from '@ui/auth/session';
 import type { SiteSolution } from '../brand';
-import { destinationAfterAuth } from '../utils/authNavigation';
+import { destinationAfterAuth, companyProfileDestination } from '../utils/authNavigation';
 
 const sessions = {
   finance: createSession('finance'),
@@ -18,8 +18,9 @@ export function saveProductSession(solution: SiteSolution, token: string, user: 
   return destinationAfterAuth(solution, session.consumeLoginOrigin());
 }
 
-export function openProductSession(solution: SiteSolution, token: string, user: StoredSessionUser, replace = false): void {
-  const destination = saveProductSession(solution, token, user);
+export function openProductSession(solution: SiteSolution, token: string, user: StoredSessionUser, replace = false, newCompany = false): void {
+  const target = saveProductSession(solution, token, user);
+  const destination = newCompany && solution === 'tenders' ? companyProfileDestination(target) : target;
   performance.mark('site-session-ready');
   if (replace) window.location.replace(destination);
   else window.location.assign(destination);

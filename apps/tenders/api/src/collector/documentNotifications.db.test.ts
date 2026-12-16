@@ -80,7 +80,7 @@ async function noticesOf(tx: TendersDb, accountIds: number[]) {
 describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
 
-  test('faixas: de 8 a 30 dias o primeiro aviso, de 0 a 7 o urgente; a 31 dias, vencido e sem validade, nenhum; sem repetir', async () => {
+  test('avisos por faixa de vencimento, sem repetir nem incluir vencidos ou sem validade', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'aviso-faixas');
       // Atestados convivem: todos vigentes, cada um com a sua validade.
@@ -97,9 +97,9 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
         notices.map((notice) => [notice.documentId, notice.type, notice.reference]),
         [
           [byDays.get(30), 'DOCUMENTO_VENCE_30D', inDays(30)],
-          [byDays.get(8), 'DOCUMENTO_VENCE_30D', inDays(8)],
+          [byDays.get(8), 'DOCUMENTO_VENCE_30D', inDays(8) + '|15'],
           [byDays.get(7), 'DOCUMENTO_VENCE_7D', inDays(7)],
-          [byDays.get(0), 'DOCUMENTO_VENCE_7D', inDays(0)],
+          [byDays.get(0), 'DOCUMENTO_VENCE_7D', inDays(0) + '|1'],
         ].sort((a, b) => (a[0] as number) - (b[0] as number)),
         'só 0 a 30 dias, na faixa certa; 31 dias, vencido e sem validade não avisam',
       );
@@ -111,7 +111,7 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
     });
   });
 
-  test('o dia seguinte: o documento que já tinha o aviso de 30 dias recebe o urgente quando chega a 7 dias; não antes', async () => {
+  test('o mesmo documento passa pelas quatro faixas, mesmo se o coletor pular dias', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'aviso-dias');
       const documentId = await insertDocument(tx, account, { type: 'ATESTADO_CAPACIDADE', validUntil: inDays(20), description: 'Atestado' });
@@ -120,13 +120,18 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
       assert.deepEqual((await noticesOf(tx, [account.accountId])).map((notice) => notice.type), ['DOCUMENTO_VENCE_30D']);
 
       await notifyExpiringDocuments(tx, inDays(12));
-      assert.equal((await noticesOf(tx, [account.accountId])).length, 1, 'a 8 dias ainda é a mesma faixa, sem aviso novo');
+      assert.equal((await noticesOf(tx, [account.accountId])).length, 2, 'a 8 dias recupera o aviso de 15 dias uma única vez');
       await notifyExpiringDocuments(tx, inDays(13));
       assert.deepEqual(
         (await noticesOf(tx, [account.accountId])).map((notice) => [notice.documentId, notice.type]),
-        [[documentId, 'DOCUMENTO_VENCE_30D'], [documentId, 'DOCUMENTO_VENCE_7D']],
+        [[documentId, 'DOCUMENTO_VENCE_30D'], [documentId, 'DOCUMENTO_VENCE_30D'], [documentId, 'DOCUMENTO_VENCE_7D']],
         'a 7 dias, o urgente',
       );
+      await notifyExpiringDocuments(tx, inDays(19));
+      await notifyExpiringDocuments(tx, inDays(20));
+      const final = await noticesOf(tx, [account.accountId]);
+      assert.equal(final.length, 4);
+      assert.ok(final.some(notice => notice.reference === inDays(20) + '|1'));
     });
   });
 

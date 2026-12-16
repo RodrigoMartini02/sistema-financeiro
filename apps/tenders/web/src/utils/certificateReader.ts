@@ -76,6 +76,11 @@ export async function readDocumentFile(
     const dates = readDocumentDates(type, pages, companyCnpj);
     return pages.length === 1 ? dates : partialReading(dates);
   }
+  return withPdf(file, signal, pdf => readCertificatePdf(pdf, file, type, companyCnpj, signal));
+}
+
+async function withPdf<T>(file: File, signal: AbortSignal, read: (pdf: PDFDocumentProxy) => Promise<T>): Promise<T> {
+  signal.throwIfAborted();
   const bytes = await file.arrayBuffer();
   signal.throwIfAborted();
   const loading = getDocument({ data: bytes, isEvalSupported: false, useSystemFonts: true });
@@ -84,50 +89,79 @@ export async function readDocumentFile(
   const cancel = () => { void dispose().catch(() => undefined); };
   signal.addEventListener('abort', cancel, { once: true });
   try {
-    const pdf = await loading.promise;
+    return await read(await loading.promise);
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    if (signal.aborted) await dispose().catch(() => undefined);
+    else await dispose();
+  }
+}
+
+async function pageText(pdf: PDFDocumentProxy, page: number) {
+  const content = await (await pdf.getPage(page)).getTextContent();
+  return content.items.map(item => 'str' in item ? item.str + (item.hasEOL ? '\n' : '') : '').join(' ').trim();
+}
+
+/** Extração local. Páginas escaneadas sem texto usam o mesmo OCR das certidões. */
+export async function readContractPages(file: File, signal: AbortSignal): Promise<DocumentTextPage[]> {
+  if (file.size > 10 * 1024 * 1024) throw new Error('Escolha um contrato de até 10 MB.');
+  if (/^image\/(jpeg|png)$/.test(file.type)) return ocrPages(null, file, [1], signal);
+  return withPdf(file, signal, async pdf => {
     const pages: DocumentTextPage[] = [];
-    const pageNumbers = limitPages(Array.from({ length: pdf.numPages }, (_, index) => index + 1), MAX_PDF_TEXT_PAGES);
-    const imagePages = new Set<number>();
-    let incomplete = pageNumbers.length < pdf.numPages;
+    const scanned: number[] = [];
+    const numbers = limitPages(Array.from({ length: pdf.numPages }, (_, i) => i + 1), MAX_PDF_TEXT_PAGES);
+    for (const page of numbers) {
+      signal.throwIfAborted();
+      const text = await pageText(pdf, page);
+      if (text) pages.push({ page, text });
+      if (text.length < 80) scanned.push(page);
+    }
+    if (scanned.length) {
+      pages.push(...await ocrPages(pdf, file, limitPages(scanned, MAX_PDF_OCR_PAGES), signal));
+    }
+    return pages.sort((a, b) => a.page - b.page);
+  });
+}
+
+async function readCertificatePdf(pdf: PDFDocumentProxy, file: File, type: string,
+  companyCnpj: string | null | undefined, signal: AbortSignal): Promise<CertificateDates> {
+  const pages: DocumentTextPage[] = [];
+  const pageNumbers = limitPages(Array.from({ length: pdf.numPages }, (_, index) => index + 1), MAX_PDF_TEXT_PAGES);
+  const imagePages = new Set<number>();
+  let incomplete = pageNumbers.length < pdf.numPages;
+  for (const page of pageNumbers) {
+    if (signal.aborted) return partialReading(readDocumentDates(type, pages, companyCnpj));
+    try {
+      const text = await pageText(pdf, page);
+      if (!text) imagePages.add(page);
+      if (text) pages.push({ page, text });
+    } catch {
+      incomplete = true;
+      imagePages.add(page);
+    }
+  }
+  const detected = readDocumentDates(type, pages, companyCnpj);
+  if (!detected.issuedOn || !detected.validUntil) {
     for (const page of pageNumbers) {
-      if (signal.aborted) return partialReading(readDocumentDates(type, pages, companyCnpj));
+      if (signal.aborted) return partialReading(detected);
+      if (imagePages.has(page)) continue;
       try {
-        const content = await (await pdf.getPage(page)).getTextContent();
-        const text = content.items.map((item) => 'str' in item ? item.str + (item.hasEOL ? '\n' : '') : '').join(' ').trim();
-        if (!text) imagePages.add(page);
-        if (text) pages.push({ page, text });
+        const operators = await (await pdf.getPage(page)).getOperatorList();
+        if (operators.fnArray.some((operation) => imageOperators.has(operation))) imagePages.add(page);
       } catch {
         incomplete = true;
         imagePages.add(page);
       }
     }
-    const detected = readDocumentDates(type, pages, companyCnpj);
-    if (!detected.issuedOn || !detected.validUntil) {
-      for (const page of pageNumbers) {
-        if (signal.aborted) return partialReading(detected);
-        if (imagePages.has(page)) continue;
-        try {
-          const operators = await (await pdf.getPage(page)).getOperatorList();
-          if (operators.fnArray.some((operation) => imageOperators.has(operation))) imagePages.add(page);
-        } catch {
-          incomplete = true;
-          imagePages.add(page);
-        }
-      }
-    }
-    if (imagePages.size === 0) return incomplete ? partialReading(detected) : detected;
+  }
+  if (imagePages.size === 0) return incomplete ? partialReading(detected) : detected;
 
-    const candidates = limitPages(pageNumbers.filter((page) => imagePages.has(page)), MAX_PDF_OCR_PAGES);
-    try {
-      const recognized = await ocrPages(pdf, file, candidates, signal);
-      const dates = readDocumentDates(type, [...pages, ...recognized], companyCnpj);
-      return incomplete || recognized.length < imagePages.size ? partialReading(dates) : dates;
-    } catch {
-      return partialReading(detected);
-    }
-  } finally {
-    signal.removeEventListener('abort', cancel);
-    if (signal.aborted) await dispose().catch(() => undefined);
-    else await dispose();
+  const candidates = limitPages(pageNumbers.filter((page) => imagePages.has(page)), MAX_PDF_OCR_PAGES);
+  try {
+    const recognized = await ocrPages(pdf, file, candidates, signal);
+    const dates = readDocumentDates(type, [...pages, ...recognized], companyCnpj);
+    return incomplete || recognized.length < imagePages.size ? partialReading(dates) : dates;
+  } catch {
+    return partialReading(detected);
   }
 }

@@ -136,6 +136,11 @@ export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, 
           {lookup.isFetching ? 'Consultando dados públicos do CNPJ…' : 'Não foi possível consultar o CNPJ. Você pode preencher os dados manualmente.'}
         </p>
       )}
+      {lookup.data && !cnpjTaken && (
+        <p role="status" className="tenders-auth-feedback">
+          Conferimos o CNPJ. Ao abrir a empresa, você verá também o endereço, as atividades e os sócios disponíveis na Receita.
+        </p>
+      )}
       {cnpjTaken && (
         <button type="button" onClick={() => onLogin(documento)} className="tenders-auth-link justify-self-start">
           Entrar?

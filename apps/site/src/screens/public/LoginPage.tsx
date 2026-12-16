@@ -352,7 +352,7 @@ export function LoginPage({ initialMode = 'login', initialError = '', googleComp
             submitClassName={submitButtonClass}
             onRegister={async (input) => {
               const { token, usuario } = await auth.registerCompany(input);
-              saveSession(token, usuario);
+              if (isMounted.current) openProductSession('tenders', token, usuario, false, true);
             }}
             onLogin={(documento) => {
               setLoginDocument(documento ?? '');

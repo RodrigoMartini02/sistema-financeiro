@@ -8,6 +8,8 @@ import { accounts, users } from '../db/identity';
 import { isUniqueViolation } from '../utils/dbErrors';
 import { RequestInputError } from '../utils/requestInput';
 import { companyAccountColumns, type CompanyAccountInput } from './companyAccountInput';
+import type { CompanyLookupSource } from './companyLookup';
+import { lookupColumns } from './companyProfile';
 import { findOwnLoginWithDocument } from './documentConflicts';
 import type { SignedInUser } from './login';
 import { startTenderTrial } from './subscription';
@@ -32,8 +34,34 @@ export interface CreatedCompanyOwner {
 
 interface NewCompanyOwner extends CompanyOwnerInput {
   type: 'titular' | 'admin';
+  lookupSource?: CompanyLookupSource;
   /** Como o módulo começa na conta: teste de 15 dias ou cortesia. */
   moduleAccess: 'trial' | 'courtesy';
+}
+
+/** Só o servidor fornece dados complementares. A edição explícita no formulário prevalece. */
+export async function registrationColumns(company: CompanyAccountInput, now: Date, source?: CompanyLookupSource) {
+  const submitted = companyAccountColumns(company);
+  if (!source) return submitted;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const lookup = await Promise.race([
+      source.lookup(company.document),
+      new Promise<null>(resolve => { timeout = setTimeout(() => resolve(null), 4500); }),
+    ]);
+    if (!lookup) return submitted;
+    return {
+      ...lookupColumns(lookup), ...submitted,
+      tradeName: company.tradeName ?? lookup.tradeName,
+      openingDate: company.openingDate ?? lookup.openingDate,
+      name: (company.tradeName ?? lookup.tradeName ?? company.legalName).slice(0, 100),
+      lookedUpAt: now.toISOString(),
+    };
+  } catch {
+    return submitted;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 async function createCompanyOwner(db: TendersDb, input: NewCompanyOwner, now: Date): Promise<CreatedCompanyOwner> {
@@ -48,7 +76,10 @@ async function createCompanyOwner(db: TendersDb, input: NewCompanyOwner, now: Da
     throw new RequestInputError(DOCUMENT_IN_USE);
   }
 
-  const passwordHash = await bcrypt.hash(input.password, PASSWORD_HASH_ROUNDS);
+  const [passwordHash, columns] = await Promise.all([
+    bcrypt.hash(input.password, PASSWORD_HASH_ROUNDS),
+    registrationColumns(input.company, now, input.lookupSource),
+  ]);
 
   try {
     return await db.transaction(async (transaction) => {
@@ -79,7 +110,7 @@ async function createCompanyOwner(db: TendersDb, input: NewCompanyOwner, now: Da
 
       const [account] = await transaction
         .insert(accounts)
-        .values({ userId: user.id, ...companyAccountColumns(input.company), active: true, isDefault: true })
+        .values({ userId: user.id, ...columns, active: true, isDefault: true })
         .returning({ id: accounts.id });
       if (!account) {
         throw new Error('Insert of the company account returned no row');
@@ -103,8 +134,8 @@ async function createCompanyOwner(db: TendersDb, input: NewCompanyOwner, now: Da
 }
 
 /** Cadastro pelo site: titular da empresa, com o teste de 15 dias do módulo. O tipo nunca vem do pedido. */
-export function registerCompany(db: TendersDb, input: CompanyOwnerInput, now: Date): Promise<CreatedCompanyOwner> {
-  return createCompanyOwner(db, { ...input, type: 'titular', moduleAccess: 'trial' }, now);
+export function registerCompany(db: TendersDb, input: CompanyOwnerInput, now: Date, lookupSource?: CompanyLookupSource): Promise<CreatedCompanyOwner> {
+  return createCompanyOwner(db, { ...input, lookupSource, type: 'titular', moduleAccess: 'trial' }, now);
 }
 
 /** Admin da plataforma (primeiro acesso, pelo terminal): a empresa dele entra com cortesia, sem prazo. */

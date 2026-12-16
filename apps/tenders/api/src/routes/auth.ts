@@ -101,7 +101,7 @@ export function createTendersAuth(deps: TendersAuthDeps, companyLookup: CompanyL
       const company = readCompanyAccountInput(req.body);
       const { user } = await registerCompany(deps.db, {
         email: req.body.email, password: req.body.senha, company, ownerName: req.body.nome_responsavel,
-      }, deps.now());
+      }, deps.now(), companyLookup);
       const token = signTendersToken(user, deps.config);
       res.status(201).json({ success: true, message: 'User registered successfully', data: sessionBody(user, token) });
     }),
