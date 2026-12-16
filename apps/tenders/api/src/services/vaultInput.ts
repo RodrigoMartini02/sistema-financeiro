@@ -1,5 +1,6 @@
+import { addCalendarDays } from '../collector/dates';
 import {
-  findDocumentType, isAccountingDocument, isCompanyPartnerRole, PERSON_ROLE_IDS, supportsDocumentReview,
+  DEFAULT_DOCUMENT_REVIEW_DAYS, findDocumentType, isAccountingDocument, isCompanyPartnerRole, PERSON_ROLE_IDS,
   type CompanyPartnerRole, type DocumentCatalogEntry, type DocumentTypeDefinition, type PersonRole,
 } from '../domains';
 import { isValidCpf } from '../middleware/validation';
@@ -185,7 +186,7 @@ export interface NewDocumentInput extends DocumentFields {
 }
 
 /** Na edição, campo ausente mantém; vazio limpa. O tipo e a pessoa não mudam. */
-export type DocumentChanges = Partial<DocumentFields>;
+export type DocumentChanges = Partial<DocumentFields> & { confirmNoValidity?: true };
 
 function readDocumentTypeCode(value: unknown): DocumentCatalogEntry {
   const type = typeof value === 'string' ? findDocumentType(value) : undefined;
@@ -235,6 +236,20 @@ export function readAccountingYear(value: unknown): number {
   return value;
 }
 
+function readNoValidityConfirmation(value: unknown): boolean {
+  if (value === undefined) return false;
+  if (typeof value === 'boolean') return value;
+  throw new RequestInputError('A confirmação de ausência de validade é inválida.');
+}
+
+export function reviewDateWithoutValidity(fields: Pick<DocumentFields, 'issuedOn' | 'validUntil'>): string | null {
+  if (fields.validUntil) return null;
+  if (!fields.issuedOn) {
+    throw new RequestInputError('Informe a data de emissão para calcular a revisão.');
+  }
+  return readDocumentDate(addCalendarDays(fields.issuedOn, DEFAULT_DOCUMENT_REVIEW_DAYS), 'Data de revisão');
+}
+
 /**
  * As regras do tipo sobre os campos (na criação e, com os campos já mesclados, na edição): a validade é obrigatória nos
  * tipos que vencem, a descrição nos tipos genéricos, e a emissão não pode ser depois da validade.
@@ -243,15 +258,11 @@ export function assertDocumentFields(type: DocumentTypeDefinition, fields: Docum
   if (fields.accountingYear != null && !isAccountingDocument(type)) {
     throw new RequestInputError('O exercício só pode ser informado em documentos contábeis.');
   }
-  if (type.id === 'DECLARACAO' && (fields.issuedOn !== null || fields.validUntil !== null)) {
-    throw new RequestInputError('A declaração usa apenas o registro de assinatura.');
-  }
   if (type.descriptionRequired && fields.description === null) {
     throw new RequestInputError('Descreva o documento');
   }
-  if (fields.reviewOn && (!supportsDocumentReview(type.id) || fields.validUntil !== null
-    || !fields.issuedOn || fields.reviewOn < fields.issuedOn)) {
-    throw new RequestInputError('A revisão exige uma certidão sem validade expressa e uma data de revisão a partir da emissão.');
+  if (fields.reviewOn && (fields.validUntil !== null || !fields.issuedOn || fields.reviewOn < fields.issuedOn)) {
+    throw new RequestInputError('A revisão exige um documento sem validade expressa e uma data de revisão a partir da emissão.');
   }
   if (type.validityRequired && fields.validUntil === null && !fields.reviewOn) {
     throw new RequestInputError('Informe a validade do documento');
@@ -274,6 +285,9 @@ export function readNewDocumentInput(body: unknown): NewDocumentInput {
     ...(record['reviewOn'] !== undefined ? { reviewOn: readDocumentDate(record['reviewOn'], 'Data de revisão') } : {}),
     ...(record['accountingYear'] != null ? { accountingYear: readAccountingYear(record['accountingYear']) } : {}),
   };
+  if (readNoValidityConfirmation(record['confirmNoValidity'])) {
+    input.reviewOn = reviewDateWithoutValidity(input);
+  }
   assertDocumentFields(type, input);
   return input;
 }
@@ -297,6 +311,7 @@ export function readDocumentChanges(body: unknown): { changes: DocumentChanges; 
   if (record['reviewOn'] !== undefined) {
     changes.reviewOn = readDocumentDate(record['reviewOn'], 'Data de revisão');
   }
+  if (readNoValidityConfirmation(record['confirmNoValidity'])) changes.confirmNoValidity = true;
   if (record['accountingYear'] !== undefined) {
     changes.accountingYear = record['accountingYear'] === null ? null : readAccountingYear(record['accountingYear']);
   }

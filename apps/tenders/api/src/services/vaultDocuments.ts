@@ -11,7 +11,7 @@ import { toBrasiliaIso } from './dates';
 import { documentRecencyOrder } from './documentRecency';
 import { MAX_DOCUMENT_BYTES, type DocumentUpload } from './documentUpload';
 import { documentStatusOn } from './documentStatus';
-import { assertDocumentFields, type DocumentChanges, type DocumentFields, type NewDocumentInput } from './vaultInput';
+import { assertDocumentFields, reviewDateWithoutValidity, type DocumentChanges, type DocumentFields, type NewDocumentInput } from './vaultInput';
 import { documentFileKey, removeDocumentFiles, requireDocumentStorage, signDocumentFileLink, storeDocumentFile } from './vaultFiles';
 import { lockPeopleForAccount } from './vaultPeople';
 
@@ -397,6 +397,9 @@ export async function updateDocument(
     accountingYear: changes.accountingYear === undefined ? current.accountingYear : changes.accountingYear,
   };
   const type = findDocumentType(current.type);
+  if (changes.confirmNoValidity) {
+    merged.reviewOn = reviewDateWithoutValidity(merged);
+  }
   if (type) {
     assertDocumentFields(type, merged);
   }

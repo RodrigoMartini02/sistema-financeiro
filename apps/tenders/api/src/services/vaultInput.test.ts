@@ -10,6 +10,7 @@ import {
   readNewDocumentInput,
   readPersonChanges,
   readPersonInput,
+  reviewDateWithoutValidity,
 } from './vaultInput';
 
 // Pedidos do cofre (item 5): pessoas (nome, CPF válido, papéis da lista) e documentos (o tipo do catálogo, a pessoa só nos
@@ -34,6 +35,35 @@ test('prazo interno de certidão exige emissão e fica separado da validade expr
   assertRejects(() => readNewDocumentInput({ ...input, issuedOn: '' }), /revisão exige/);
   assertRejects(() => readNewDocumentInput({ ...input, reviewOn: '2026-09-30' }), /revisão exige/);
   assertRejects(() => readNewDocumentInput({ ...input, validUntil: '2026-12-15' }), /revisão exige/);
+});
+
+test('a API calcula os 60 dias só após confirmação e prioriza a validade expressa', () => {
+  const input = { type: 'CERTIDAO_MUNICIPAL', issuedOn: '2026-12-20', confirmNoValidity: true };
+  const saved = readNewDocumentInput(input);
+  assert.equal(saved.reviewOn, '2027-02-18');
+  assert.equal(saved.validUntil, null);
+  assert.equal(readNewDocumentInput({ ...input, validUntil: '2027-01-15' }).reviewOn, null);
+  assertRejects(() => readNewDocumentInput({ ...input, confirmNoValidity: false }), /Informe a validade/);
+  assertRejects(() => readNewDocumentInput({ ...input, issuedOn: '' }), /data de emissão/);
+  assertRejects(() => readNewDocumentInput({ ...input, confirmNoValidity: 'true' }), /confirmação/);
+
+  const { changes, hasFile } = readDocumentChanges({ issuedOn: '2028-01-01', confirmNoValidity: true });
+  assert.equal(changes.confirmNoValidity, true);
+  assert.equal(hasFile, false);
+  assert.equal(reviewDateWithoutValidity({ ...saved, ...changes }), '2028-03-01');
+});
+
+test('documentos da empresa, pessoais e declarações antigas também têm revisão ou validade', () => {
+  const types = [{ type: 'CARTAO_CNPJ' }, { type: 'PROCURACAO', personId: 1 }, { type: 'DECLARACAO', description: 'Declaração arquivada' }];
+  for (const document of types) {
+    const input = { ...document, issuedOn: '2026-12-20', confirmNoValidity: true };
+    const reviewed = readNewDocumentInput(input);
+    assert.equal(reviewed.reviewOn, '2027-02-18', document.type);
+    assert.equal(reviewed.validUntil, null);
+    const official = readNewDocumentInput({ ...input, validUntil: '2027-12-20' });
+    assert.equal(official.reviewOn, null);
+    assert.equal(official.validUntil, '2027-12-20');
+  }
 });
 
 test('pessoa: nome sem espaços sobrando, CPF só com os dígitos, papéis e campos opcionais', () => {

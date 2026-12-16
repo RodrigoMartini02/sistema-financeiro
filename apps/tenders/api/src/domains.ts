@@ -321,10 +321,6 @@ export function isDeclarationType(type: string): boolean {
   return type === 'DECLARACAO' || type.startsWith('DECLARACAO_');
 }
 
-export function supportsDocumentReview(type: string): boolean {
-  return type.startsWith('CERTIDAO_');
-}
-
 export const DEFAULT_DOCUMENT_REVIEW_DAYS = 60;
 
 export function isAccountingDocument(type: { category?: string | null; id: string }): boolean {
