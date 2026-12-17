@@ -331,7 +331,7 @@ export function runMunicipalHistory(
           });
           tally.addDetailCount('accepted', contracts.length);
           if (contracts.length > 0) store ??= await RunContractStore.open(context, tally, runId, brasiliaDate(context.now()));
-          const matches = await store?.writer.findMunicipalPncpMatches(contracts);
+          const matches = await store?.writer.findMunicipalContractMatches(contracts);
           if (matches?.size) tally.addDetailCount('pncpDuplicates', matches.size);
           if (!refresh) {
             const matchByRaw = new Map<SourceRow, string>();

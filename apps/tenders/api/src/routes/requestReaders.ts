@@ -77,15 +77,16 @@ export function readPagination(query: RequestValues, defaultPerPage = DEFAULT_PE
 function readNumberReference(text: string, selectedYear: number | null, isContract: boolean, explicit = false): SearchNumberReference | undefined {
   const normalized = keywordComparisonKey(text);
   const labels = explicit
-    ? /^(edital|pregao(?: +eletronico)?|processo(?: +administrativo)?|contrato|pe|sei)(?:\s*:\s*|\s+)(?:n(?:[.º°o]+ *| +))?/u
-    : /^(edital|pregao(?: +eletronico)?|processo(?: +administrativo)?|contrato) +(?:n[.º°] +)?/u;
+    ? /^(edital|pregao(?: +(?:eletronico|presencial))?|processo(?: +administrativo)?|contrato|pe|sei)(?:\s*:\s*|\s+)(?:n(?:[.º°o]+ *| +))?/u
+    : /^(edital|pregao(?: +(?:eletronico|presencial))?|processo(?: +administrativo)?|contrato) +(?:n[.º°] +)?/u;
   const label = labels.exec(normalized);
   const process = label?.[1] === 'sei' || label?.[1]?.startsWith('processo');
+  const purchase = isContract && (label?.[1] === 'edital' || label?.[1] === 'pe' || label?.[1]?.startsWith('pregao'));
   const rawValue = normalized.slice(label?.[0].length ?? 0).replace(/\s*\/\s*/gu, '/');
   const value = explicit && process ? rawValue.replace(/^sei\s+/u, '') : rawValue;
   const control = /^\d{14}-(?:1-\d{6}|2-\d{6,10})\/(\d{4})$/.exec(value);
   const numeric = /^\d{1,16}\/(\d{4})$/.exec(value);
-  const lettered = isContract && !process ? /^([a-z]{1,8}\d{1,16})\/(\d{4})$/.exec(value) : null;
+  const lettered = isContract && !process && !purchase ? /^([a-z]{1,8}\d{1,16})\/(\d{4})$/.exec(value) : null;
   const structured = explicit && (process || /^\d/.test(value)) ? /^\d[\d.-]*\/(\d{4})(?:-\d+)?$/.exec(value) : null;
   const yearText = control?.[1] ?? numeric?.[1] ?? lettered?.[2] ?? structured?.[1];
   const bareNumber = explicit ? /^\d{1,16}$/ : /^\d{1,10}$/;
@@ -94,7 +95,8 @@ function readNumberReference(text: string, selectedYear: number | null, isContra
   const year = yearText ? Number(yearText) : selectedYear;
   if (year === null ? !explicit : year < MIN_PURCHASE_YEAR || year > MAX_PURCHASE_YEAR) return undefined;
   const field = control ? 'control' : process ? 'process' : label || lettered ? 'number' : 'numberOrProcess';
-  return { value, year, field, ...(lettered?.[1] ? { letteredNumber: lettered[1] } : {}) };
+  return { value, year, field, ...(purchase && field === 'number' ? { purchaseLabel: true } : {}),
+    ...(lettered?.[1] ? { letteredNumber: lettered[1] } : {}) };
 }
 
 function readSearchText(query: RequestValues, keywords: readonly string[], selectedYear: number | null, isContract = false) {

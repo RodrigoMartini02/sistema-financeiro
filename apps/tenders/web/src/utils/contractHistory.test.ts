@@ -39,3 +39,13 @@ test('mantém o edital arquivado e chaves independentes para termos municipais s
   ]);
   assert.deepEqual(entries.map(({ key }) => key), ['amendment-tce:dois', 'amendment-tce:um', 'contract', 'notice']);
 });
+
+test('ordena o ato pela publicação quando a assinatura ainda é desconhecida', () => {
+  const entries = contractHistoryEntries(contract, undefined, [
+    { ...term(2, null), id: 'dom-sc:8723263', publishedAt: '2026-09-18' },
+    { ...term(1, '2026-01-08'), id: 'dom-sc:7951752', publishedAt: '2026-02-02' },
+  ]);
+  assert.deepEqual(entries.slice(0, 2).map(({ key, date }) => [key, date]), [
+    ['amendment-dom-sc:8723263', '2026-09-18'], ['amendment-dom-sc:7951752', '2026-01-08'],
+  ]);
+});

@@ -9,6 +9,7 @@ import type { ObjectStorage } from '../objectStorage';
 import { fileFormat, fileName, fetchOfficialDocument, MAX_OFFICIAL_DOCUMENT_BYTES, OFFICIAL_DOCUMENT_TIMEOUT_MS } from '../services/officialDocuments';
 import { readMunicipalFile } from './municipalSourceIo';
 import type { PncpContractKey } from './pncpClient';
+import { isDomScPdfUrl } from './domScLinks';
 
 interface IngestOptions {
   fetcher?: typeof fetch;
@@ -164,8 +165,8 @@ export async function ingestMunicipalRecords(
       for (const source of files) {
         // Municipal document indexes can point to another vendor's file. A reviewed digest
         // keeps the published copy tied to the document whose identity was checked.
+        const url = source.localFile ? null : URL.parse(source.url ?? '');
         if (!source.expectedDigest) {
-          const url = source.localFile ? null : URL.parse(source.url ?? '');
           if (!url || url.origin !== 'https://pncp.gov.br') {
             if (!source.localFile && previousFiles.some((file) => file.sourceUrl === source.url)) continue;
             pendingReview += 1;
@@ -179,6 +180,19 @@ export async function ingestMunicipalRecords(
         }
         try {
           if (options.deadlineAt && Date.now() >= options.deadlineAt) throw new Error('Prazo de coleta atingido.');
+          const reusable = source.expectedDigest && url && isDomScPdfUrl(url)
+            ? previousFiles.find((file) => file.digest === source.expectedDigest && file.sourceUrl === source.url)
+            : undefined;
+          if (reusable) {
+            const key = municipalFileKey(reusable.digest);
+            const existing = storage.openObject ? await storage.openObject(key) : await storage.getObject(key);
+            if (existing) {
+              if ('destroy' in existing) existing.destroy();
+              accepted.push({ ...reusable, typeName: source.typeName });
+              continue;
+            }
+            stored.delete(reusable.digest);
+          }
           const payload = await readFile(source, options);
           const format = fileFormat(payload.bytes.subarray(0, 512), payload.mime);
           const digest = createHash('sha256').update(payload.bytes).digest('hex');

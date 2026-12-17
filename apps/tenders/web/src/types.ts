@@ -300,7 +300,7 @@ export interface ContractSearchResult extends Paginated<ContractListItem> {
   expiryCounts?: Array<{ days: number; count: number }>;
 }
 
-/** Aditivo ou rescisão do contrato, como o PNCP informa (sem os apostilamentos). */
+/** Aditivo, apostilamento ou outro termo do contrato. */
 export interface ContractAmendment {
   type: string | null;
   number: string | null;
@@ -311,6 +311,7 @@ export interface ContractAmendment {
   changesTerm: boolean;
   id?: string;
   effectiveFrom?: string;
+  publishedAt?: string;
   reduction?: number;
   periodValue?: number;
   updatedTotal?: number;

@@ -318,7 +318,7 @@ test('concilia contratos municipais no acervo publicado com controle oficial ou 
     const exactCandidate = candidate(100, { contractNumber: null, agencyCnpj: null }, exact.pncpControlNumber);
     const fallback = candidate(101, { contractNumber: '18-a' });
     const result = await publishWith(storage, directory, 2, async (writer) => {
-      const matches = await writer.findMunicipalPncpMatches([
+      const matches = await writer.findMunicipalContractMatches([
         exactCandidate, fallback,
         candidate(102, { contractNumber: '42' }),
         candidate(103, { contractNumber: '18-A', supplierDocument: '99888777000166' }),

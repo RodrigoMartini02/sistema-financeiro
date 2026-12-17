@@ -12,6 +12,7 @@ import { contractCoverageCondition, openDuckDb, parquetSource, sqlLiteral, toDuc
 import {
   MANIFEST_KEY,
   MAX_ROWS_PER_FILE,
+  MUNICIPAL_CONTRACT_KEY_PREFIX,
   PARQUET_CONTENT_TYPE,
   PNCP_CONTRACT_KEY_PATTERN,
   ROW_GROUP_SIZE,
@@ -408,7 +409,10 @@ export class ContractStoreWriter {
   }
 
   /** Procura no acervo publicado. Um controle oficial informado tem precedência sobre os outros campos. */
-  async findMunicipalPncpMatches(candidates: readonly MunicipalContractCandidate[]): Promise<Map<string, string>> {
+  async findMunicipalContractMatches(
+    candidates: readonly MunicipalContractCandidate[],
+    options: { ambiguous?: Set<string>; includeMunicipal?: boolean } = {},
+  ): Promise<Map<string, string>> {
     this.assertWorkReady();
     const matches = new Map<string, string>();
     const official = candidates.flatMap(({ row, officialControlNumber }) =>
@@ -436,6 +440,9 @@ export class ContractStoreWriter {
         !cityIbgeCode || !agencyCnpj || !supplierDocument || !signedAt || !value) return [];
       return [{ key: row.pncpControlNumber, cityIbgeCode, agencyCnpj, supplierDocument, signedAt, contractYear, number, value }];
     });
+    const pncpPattern = sqlLiteral(PNCP_CONTRACT_KEY_PATTERN.source);
+    const municipalCondition = options.includeMunicipal
+      ? ` OR starts_with(numero_controle_pncp, ${sqlLiteral(MUNICIPAL_CONTRACT_KEY_PREFIX)})` : '';
     for (let start = 0; start < comparable.length; start += TWIN_BATCH_SIZE) {
       const batch = comparable.slice(start, start + TWIN_BATCH_SIZE);
       const values = batch.map(({ key, cityIbgeCode, agencyCnpj, supplierDocument, signedAt, contractYear, number, value }) =>
@@ -454,14 +461,18 @@ export class ContractStoreWriter {
           FROM atual_contratos
           WHERE esfera = 'M' AND ano_contrato IN (${years})
             AND municipio_ibge IN (${cities}) AND orgao_cnpj IN (${agencies})
-            AND regexp_full_match(numero_controle_pncp, ${sqlLiteral(PNCP_CONTRACT_KEY_PATTERN.source)})
+            AND (regexp_full_match(numero_controle_pncp, ${pncpPattern})${municipalCondition})
         )
-        SELECT f.chave, min(p.numero_controle_pncp) AS pncp
-        FROM f JOIN p ON p.municipio_ibge = f.ibge AND p.orgao_cnpj = f.cnpj
+        SELECT f.chave, min(p.numero_controle_pncp) AS existente, count(DISTINCT p.numero_controle_pncp)::INTEGER AS quantidade
+        FROM f JOIN p ON p.numero_controle_pncp <> f.chave AND p.municipio_ibge = f.ibge AND p.orgao_cnpj = f.cnpj
           AND p.fornecedor_documento = f.fornecedor AND p.ano_contrato = f.ano AND p.numero = f.numero
           AND p.data_assinatura = try_cast(f.assinatura AS DATE) AND p.valor = try_cast(f.valor AS DECIMAL(18,2))
-        GROUP BY f.chave HAVING count(DISTINCT p.numero_controle_pncp) = 1`);
-      for (const row of result.getRowObjectsJson()) matches.set(String(row['chave']), String(row['pncp']));
+        GROUP BY f.chave`);
+      for (const row of result.getRowObjectsJson()) {
+        const key = String(row['chave']);
+        if (row['quantidade'] === 1) matches.set(key, String(row['existente']));
+        else options.ambiguous?.add(key);
+      }
     }
     return matches;
   }

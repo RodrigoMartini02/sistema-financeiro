@@ -17,6 +17,7 @@ import { columnList, fromStoreRecord, isContractKey, type StoredContract } from 
 import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 import { pageLookahead, type ListRead } from '../utils/listRead';
 import type { SearchNumberReference } from '../services/searchText';
+import { DOM_SC_PURCHASE_PREFIX } from '../collector/domScLinks';
 
 // As consultas que a API e os avisos fazem no armazém de contratos (plano
 // .plans/licitacoes-contratos-no-r2.md, Parte R2). Rodam numa conexão do leitor
@@ -51,6 +52,7 @@ export interface ContractListQuery {
   /** Grupos de dígitos do "Número, processo ou controle PNCP"; vazio = sem filtro. */
   numberGroups: readonly string[];
   numberReference?: SearchNumberReference;
+  purchaseReferences?: readonly string[];
   supplierSearch?: {
     text: string;
     numberGroups: readonly string[];
@@ -118,7 +120,15 @@ function contractNumberCondition(query: ContractListQuery, params: SqlParameters
   }
   const groups = params.add(listValue([...query.numberGroups]));
   const columns = NUMBER_COLUMNS_FOR_REFERENCE[reference?.field ?? 'legacy'];
-  const matches = `(${columns.map((column) => `list_has_all(${column}, ${groups})`).join(' OR ')})`;
+  const conditions = columns.map((column) => `list_has_all(${column}, ${groups})`);
+  const domScPurchase = `(starts_with(numero_controle_compra, '${DOM_SC_PURCHASE_PREFIX}') AND list_has_all(grupos_compra, ${groups}))`;
+  if (reference?.purchaseLabel) {
+    const references = query.purchaseReferences ?? [];
+    return references.length === 0 ? domScPurchase
+      : `(${domScPurchase} OR list_contains(${params.add(listValue([...references]))}, numero_controle_compra))`;
+  }
+  if (reference?.field === 'numberOrProcess') conditions.push(domScPurchase);
+  const matches = `(${conditions.join(' OR ')})`;
   if (!reference?.letteredNumber) return matches;
   return `(${matches} AND lower(trim(numero_contrato)) IN (${params.add(reference.letteredNumber)}, ${params.add(reference.value)}))`;
 }

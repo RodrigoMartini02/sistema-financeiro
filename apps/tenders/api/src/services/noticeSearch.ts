@@ -3,7 +3,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { noticeCoverageCondition, type TenderReadScope } from '../config/coverage';
 import type { TendersDb } from '../collector/database';
 import { addCalendarDays } from '../collector/dates';
-import { tenderFavorites, tenderNotices, tenderTrackings } from '../db/schema';
+import { tenderFavorites, tenderNotices, tenderNoticeSourceRefs, tenderTrackings } from '../db/schema';
 import {
   TENDER_SITUATIONS,
   TRACKING_STATUSES,
@@ -210,6 +210,24 @@ function numberCondition(groups: string[], reference: SearchNumberReference | un
   if (reference?.field === 'control') return eq(searchedNotice.pncpControlNumber, reference.value);
   const matches = NUMBER_FIELD_GROUPS[reference?.field ?? 'legacy'].map((field) => sql`${field} @> ${sql.param(groups)}::text[]`);
   return sql`(${sql.join(matches, sql` OR `)})`;
+}
+
+export async function listNoticePurchaseReferences(
+  db: TendersDb, groups: string[], year: number | null, criteria: { states: string[]; cityIbgeCodes: string[]; agencyCnpjs: string[] },
+): Promise<string[]> {
+  const noticeConditions = and(
+    sql`${PURCHASE_NUMBER_GROUPS} @> ${sql.param(groups)}::text[]`,
+    year === null ? undefined : eq(searchedNotice.purchaseYear, year),
+    criteria.states.length ? inArray(searchedNotice.state, criteria.states) : undefined,
+    criteria.cityIbgeCodes.length ? inArray(searchedNotice.cityIbgeCode, criteria.cityIbgeCodes) : undefined,
+    criteria.agencyCnpjs.length ? inArray(searchedNotice.agencyCnpj, criteria.agencyCnpjs) : undefined,
+  );
+  const rows = await db.select({
+    control: searchedNotice.pncpControlNumber, source: tenderNoticeSourceRefs.source, id: tenderNoticeSourceRefs.nativeId,
+  }).from(searchedNotice).leftJoin(tenderNoticeSourceRefs, eq(tenderNoticeSourceRefs.noticeId, searchedNotice.id))
+    .where(noticeConditions);
+  return [...new Set(rows.flatMap(({ control, source, id }) =>
+    [...(control ? [control] : []), ...(source && id ? [`${source}:${id}`] : [])]))];
 }
 
 /** Conta e pessoa da busca: o acompanhamento é da conta, o favorito é da pessoa. */

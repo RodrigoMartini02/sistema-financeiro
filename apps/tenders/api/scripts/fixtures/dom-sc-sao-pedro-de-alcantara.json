@@ -1,0 +1,163 @@
+{
+  "records": [
+    {
+      "contractKey": "municipal-d48aacceeddced17d2dd9f3a148b6aa2a200d124",
+      "supplierCnpj": "09599021000140",
+      "agencyCnpj": "01613101000109",
+      "contractNumber": "254/2025",
+      "year": 2025,
+      "sources": [
+        "https://static.dom.sc.gov.br/?id=7828300&r=site%2FatoView",
+        "https://static.dom.sc.gov.br/?id=7685185&r=site%2FatoView",
+        "https://static.dom.sc.gov.br/?id=7951752&r=site%2FatoView"
+      ],
+      "domSc": {
+        "contractActId": "7828300",
+        "noticeActId": "7685185",
+        "cityIbgeCode": "4217253",
+        "purchaseNumber": "237/2025",
+        "processNumber": "237/2025",
+        "agencyName": "Município de São Pedro de Alcântara",
+        "supplierName": "Tecnológica Prestadora de Serviços de Informática Ltda.",
+        "contractObject": "Informatização do setor de arrecadação por meio da locação de sistemas de gestão pública municipal, com instalação, implantação, treinamento e migração de dados.",
+        "initialValue": "343400.00",
+        "publishedAt": "2025-12-12",
+        "signedAt": "2025-12-11",
+        "termStart": "2025-12-11",
+        "originalTermEnd": "2026-12-11"
+      },
+      "files": [
+        {
+          "title": "Contrato 254-2025.pdf",
+          "typeName": "Contrato",
+          "url": "https://diariomunicipal.sc.gov.br/arquivosbd/atos/2025/12/1765556202_contrato_254.2025_tecnologica.pdf",
+          "expectedDigest": "3cc1289de989d66067c26b0c7e70e4fcdd92b903b04dd7bdf0d1573b05f5e696"
+        },
+        {
+          "title": "Publicação do Contrato 254-2025.pdf",
+          "typeName": "Extrato",
+          "url": "https://diariomunicipal.sc.gov.br/arquivosbd/atos/2025/12/1765556202_contrato_254.2025_tecnologica_extrato.pdf",
+          "expectedDigest": "55f138f88aa7bf4bcb8614050275ac37283369965e085f4145e019ef3d232431"
+        }
+      ],
+      "originFiles": [
+        {
+          "title": "Pregão 237-2025.pdf",
+          "typeName": "Edital",
+          "url": "https://diariomunicipal.sc.gov.br/arquivosbd/atos/2025/10/1761049801_237.2025_software_tributario.pdf",
+          "expectedDigest": "863610a3527f52e53c4ae08fc0d6987d3a90c7684978379a252ffc4259ed5709"
+        },
+        {
+          "title": "Publicação do Pregão 237-2025.pdf",
+          "typeName": "Extrato",
+          "url": "https://diariomunicipal.sc.gov.br/arquivosbd/atos/2025/10/1761049801_237.2025_software_tributario_extrato.pdf",
+          "expectedDigest": "c48f3c7010b0e933848d6a86258921056bc63c49ad4a5add79f6b38119362d8e"
+        }
+      ],
+      "terms": [
+        {
+          "id": "dom-sc:7951752",
+          "kind": "apostilamento",
+          "label": "Primeiro apostilamento",
+          "number": "1",
+          "signedAt": "2026-01-08",
+          "publishedAt": "2026-02-02",
+          "verified": true,
+          "sources": ["https://static.dom.sc.gov.br/?id=7951752&r=site%2FatoView"],
+          "files": [
+            {
+              "title": "Primeiro apostilamento - íntegra.pdf",
+              "typeName": "Íntegra",
+              "url": "https://diariomunicipal.sc.gov.br/arquivosbd/atos/2026/02/1770042969_237.2025__software_tributos.pdf",
+              "expectedDigest": "3f31f44a1a911f0b86e89cf4d716e35a6d3a0fb3c7b02b8c12fca0a9f04d5954"
+            },
+            {
+              "title": "Primeiro apostilamento - extrato.pdf",
+              "typeName": "Extrato",
+              "url": "https://diariomunicipal.sc.gov.br/arquivosbd/atos/2026/02/1770042969_237.2025__software_tributos_extrato.pdf",
+              "expectedDigest": "a0cec9b14f3bc6c491bde317a0d92f2bc0e4dc87613f56e6be47db64945e5cc1"
+            }
+          ]
+        },
+        {
+          "id": "dom-sc:8723263",
+          "kind": "apostilamento",
+          "label": "Segundo apostilamento",
+          "number": "2",
+          "publishedAt": "2026-09-18",
+          "verified": true,
+          "sources": ["https://static.dom.sc.gov.br/?id=8723263&r=site%2FatoView"],
+          "files": [
+            {
+              "title": "Segundo apostilamento - íntegra.pdf",
+              "typeName": "Íntegra",
+              "url": "https://diariomunicipal.sc.gov.br/arquivosbd/atos/2026/09/1789754979_2_apostilamento_254.2025.pdf",
+              "expectedDigest": "77e11bc111abe775345e308836235f7a2f8bb97871d43fc210c35eababee7880"
+            },
+            {
+              "title": "Segundo apostilamento - extrato.pdf",
+              "typeName": "Extrato",
+              "url": "https://diariomunicipal.sc.gov.br/arquivosbd/atos/2026/09/1789754979_2_apostilamento_254.2025_extrato.pdf",
+              "expectedDigest": "9bb0534c38b63df2321f9ee02eddc64dd8af5e070153a14ce70e805084595f25"
+            }
+          ]
+        },
+        {
+          "id": "dom-sc:8767489",
+          "kind": "aditivo",
+          "label": "Primeiro termo aditivo para supressão",
+          "number": "1",
+          "signedAt": "2026-10-01",
+          "publishedAt": "2026-10-02",
+          "reduction": "3800.00",
+          "valueBasis": "mensal",
+          "financialEffect": true,
+          "verified": true,
+          "sources": ["https://static.dom.sc.gov.br/?id=8767489&r=site%2FatoView"],
+          "files": [
+            {
+              "title": "Primeiro termo aditivo - íntegra.pdf",
+              "typeName": "Íntegra",
+              "url": "https://diariomunicipal.sc.gov.br/arquivosbd/atos/2026/10/1790949334_1_supresso_254.2025.pdf",
+              "expectedDigest": "db281145a8e81feab1c26876503d1f8c0e838c0e9fdef57bf5319bb94ec01182"
+            },
+            {
+              "title": "Primeiro termo aditivo - extrato.pdf",
+              "typeName": "Extrato",
+              "url": "https://diariomunicipal.sc.gov.br/arquivosbd/atos/2026/10/1790949334_1_supresso_254.2025_extrato.pdf",
+              "expectedDigest": "163f0ab3ebe922f5ef228367b7f948520f4ebcaf863f823797b58d7a06dba22a"
+            }
+          ]
+        },
+        {
+          "id": "dom-sc:9055527",
+          "kind": "aditivo",
+          "label": "Segundo termo aditivo",
+          "number": "2",
+          "signedAt": "2026-12-11",
+          "publishedAt": "2026-12-11",
+          "effectiveUntil": "2027-12-11",
+          "changesTerm": true,
+          "periodValue": "295356.04",
+          "valueBasis": "periodo",
+          "verified": true,
+          "sources": ["https://static.dom.sc.gov.br/?id=9055527&r=site%2FatoView"],
+          "files": [
+            {
+              "title": "Segundo termo aditivo - íntegra.pdf",
+              "typeName": "Íntegra",
+              "url": "https://diariomunicipal.sc.gov.br/arquivosbd/atos/2026/12/1797000167_8e43579b1fa3_2_aditivo__tecnologica_ass.pdf",
+              "expectedDigest": "4107a394dc908e8eb032b063257d0a5158aaa1c14d7433e1361c085e46c95e66"
+            },
+            {
+              "title": "Segundo termo aditivo - extrato.pdf",
+              "typeName": "Extrato",
+              "url": "https://diariomunicipal.sc.gov.br/arquivosbd/atos/2026/12/1797000167_8e43579b1fa3_2_aditivo__tecnologica_ass_extrato.pdf",
+              "expectedDigest": "bdb20da0e2903a680bc051ec7baf3f848550bafb49806c3222c25fdd93a4b554"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

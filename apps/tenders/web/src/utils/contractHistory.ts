@@ -21,7 +21,8 @@ export function contractHistoryEntries(
     entries.push({ kind: 'notice', key: 'notice', date: (notice?.publishedAt ?? notice?.sourceDate)?.slice(0, 10) ?? null });
   }
   for (const [index, term] of amendments.entries()) {
-    entries.push({ kind: 'amendment', key: `amendment-${term.id ?? index}`, date: term.signedAt?.slice(0, 10) ?? null, term });
+    entries.push({ kind: 'amendment', key: `amendment-${term.id ?? index}`,
+      date: (term.signedAt ?? term.publishedAt)?.slice(0, 10) ?? null, term });
   }
 
   return entries.sort((left, right) => {

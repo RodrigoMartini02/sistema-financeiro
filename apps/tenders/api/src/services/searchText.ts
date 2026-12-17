@@ -20,6 +20,7 @@ export interface SearchNumberReference {
   value: string;
   year: number | null;
   field: 'control' | 'number' | 'process' | 'numberOrProcess';
+  purchaseLabel?: true;
   letteredNumber?: string;
 }
 

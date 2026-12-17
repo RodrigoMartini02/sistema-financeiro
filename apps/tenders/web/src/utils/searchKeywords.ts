@@ -28,7 +28,7 @@ export function searchNumberInput(text: string): string | null {
   const normalized = normalizeSearchText(value);
   const numeric = /^\d[\d./\s-]*$/.test(normalized);
   const lettered = /^[a-z]{1,8}\d{1,16}\s*\/\s*\d{4}$/.test(normalized);
-  const labeled = /^(?:edital|pregao(?: eletronico)?|contrato|processo(?: administrativo)?|pe|sei)\s*:?\s+(?:n(?:[.º°o]+ *| +))?(?:[a-z]{1,8}\s*)?\d[\d./\s-]*$/.test(normalized);
+  const labeled = /^(?:edital|pregao(?: (?:eletronico|presencial))?|contrato|processo(?: administrativo)?|pe|sei)\s*:?\s+(?:n(?:[.º°o]+ *| +))?(?:[a-z]{1,8}\s*)?\d[\d./\s-]*$/.test(normalized);
   return numeric || lettered || labeled ? value : null;
 }
 

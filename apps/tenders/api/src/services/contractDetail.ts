@@ -3,6 +3,7 @@ import { RequestInputError } from '../utils/requestInput';
 import type { TendersDb } from '../collector/database';
 import type { ContractTermSummary } from '../collector/contractMapping';
 import { parseMunicipalNoticeReference } from '../collector/municipalSources';
+import { domScPurchaseNumber } from '../collector/domScLinks';
 import { isSacopDetailLink, readSacopDocuments } from '../collector/tceMaSacopSource';
 import { PNCP_CONTRACT_KEY_PATTERN, PURCHASE_CONTROL_NUMBER, contractOriginOf, isContractKey, type ContractOrigin } from '../contractStore/layout';
 import { contractExists, readContract } from '../contractStore/queries';
@@ -34,6 +35,7 @@ export interface ContractAmendmentView {
   changesTerm: boolean;
   id?: string;
   effectiveFrom?: string;
+  publishedAt?: string;
   reduction?: number;
   periodValue?: number;
   updatedTotal?: number;
@@ -174,6 +176,7 @@ export function mergeMunicipalAmendments(existing: ContractAmendmentView[], reco
       addedValue: term.increase === undefined ? (term.verified ? null : previous?.addedValue ?? null) : Number(term.increase),
       changesTerm: term.changesTerm ?? previous?.changesTerm ?? false,
       ...(term.effectiveFrom === undefined ? {} : { effectiveFrom: term.effectiveFrom }),
+      ...(term.publishedAt === undefined ? {} : { publishedAt: term.publishedAt }),
       ...(term.reduction === undefined ? {} : { reduction: Number(term.reduction) }),
       ...(term.periodValue === undefined ? {} : { periodValue: Number(term.periodValue) }),
       ...(term.updatedTotal === undefined ? {} : { updatedTotal: Number(term.updatedTotal) }),
@@ -206,7 +209,8 @@ export async function getContractDetail(
   const municipal = stored && municipalRecordMatchesContract(stored, data) ? stored : undefined;
   const origin = contractOriginOf(data.pncpControlNumber);
   const municipalReference = origin === 'MUNICIPAL' ? parseMunicipalNoticeReference(data.purchaseControlNumber) : null;
-  const purchaseControlNumber = municipalReference ? null : data.purchaseControlNumber;
+  const sourcePurchaseNumber = origin === 'MUNICIPAL' ? domScPurchaseNumber(data.purchaseControlNumber) : null;
+  const purchaseControlNumber = municipalReference || sourcePurchaseNumber ? null : data.purchaseControlNumber;
   const sacopLink = isSacopDetailLink(data.sourceLink, 'contracts') ? data.sourceLink : null;
   const [originNoticeId, isFavorite, originalFile] = await Promise.all([
     readOriginNoticeId(context.db, purchaseControlNumber, municipalReference),
@@ -219,7 +223,7 @@ export async function getContractDetail(
   const toNumber = (value: string | null) => (value === null ? null : Number(value));
   return {
     pncpControlNumber: data.pncpControlNumber,
-    purchaseControlNumber,
+    purchaseControlNumber: sourcePurchaseNumber ?? purchaseControlNumber,
     contractYear: data.contractYear,
     contractSequence: data.contractSequence,
     contractNumber: municipal?.contractNumber ?? data.contractNumber,

@@ -12,7 +12,7 @@ import { tenderNotices, tenderNoticeSourceRefs } from '../db/schema';
 import { CONTRACT_TYPES, type ContractSort, type SearchTermsMode } from '../domains';
 import { favoriteKeysAmong, listFavoriteKeys } from './contractFavorites';
 import { toBrasiliaIso } from './dates';
-import { numberGroupsOf, termsQuery, type ListResponse, type Paginated, type SearchRequester } from './noticeSearch';
+import { listNoticePurchaseReferences, numberGroupsOf, termsQuery, type ListResponse, type Paginated, type SearchRequester } from './noticeSearch';
 import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 import { pageLookahead, paginationTotals, type ListRead } from '../utils/listRead';
 import type { SearchNumberReference } from './searchText';
@@ -272,6 +272,11 @@ export async function searchContracts(
       spheres,
       numberGroups: filters.numberGroups,
       numberReference: filters.numberReference,
+      purchaseReferences: filters.numberReference?.purchaseLabel
+        ? await measure('origin_notice_search', () => listNoticePurchaseReferences(
+          context.db, filters.numberGroups, filters.numberReference?.year ?? null, filters.criteria,
+        ))
+        : undefined,
       supplierSearch: supplierText ? { text: supplierText, numberGroups: numberGroupsOf(supplierText), originReferences: [] } : undefined,
       contractYear: filters.contractYear,
       publishedFrom: filters.publishedFrom,

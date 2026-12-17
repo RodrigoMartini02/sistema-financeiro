@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod/v4';
+import { domScContractEvidence } from '../collector/domScRecord';
 import type { ObjectStorage } from '../objectStorage';
 import { isContractKey } from './layout';
 import type { TenderContractRow } from '../collector/contractMapping';
@@ -32,6 +33,7 @@ const termFields = {
   label: number,
   number: number.optional(),
   signedAt: date.optional(),
+  publishedAt: date.optional(),
   effectiveFrom: date.optional(),
   effectiveUntil: date.optional(),
   changesTerm: z.boolean().optional(),
@@ -86,7 +88,8 @@ export const municipalImportSchema = z.object({
   records: z.array(z.object({
     ...municipalRecordInput.shape,
     municipalSource: z.object({ window: z.string().min(1), row: z.record(z.string(), z.unknown()) }).optional(),
-  })).min(1).max(500),
+    domSc: domScContractEvidence.optional(),
+  }).refine((record) => !record.municipalSource || !record.domSc, 'Informe apenas uma evidência para o contrato.')).min(1).max(500),
 });
 
 export type MunicipalFileInput = z.infer<typeof fileInput>;

@@ -1,6 +1,7 @@
 import { sql, type SQL } from 'drizzle-orm';
 import type { TenderContractRow } from '../collector/contractMapping';
 import type { TendersDb } from '../collector/database';
+import { domScPurchaseNumber } from '../collector/domScLinks';
 import { interactiveTermForms } from '../services/searchText';
 import { contractOriginOf, type ContractSearchFields } from './layout';
 
@@ -71,7 +72,8 @@ export function postgresSearchFields(db: TendersDb): ContractSearchFieldsProvide
                  ${sql.param(rows.map((row) => row.processNumber ?? null))}::text[],
                  ${sql.param(rows.map((row) => row.contractYear))}::int[],
                  ${sql.param(rows.map((row) => row.pncpControlNumber))}::text[],
-                 ${sql.param(rows.map((row) => contractOriginOf(row.pncpControlNumber) === 'MUNICIPAL' ? null : row.purchaseControlNumber))}::text[]
+                 ${sql.param(rows.map((row) => contractOriginOf(row.pncpControlNumber) === 'MUNICIPAL'
+                   ? domScPurchaseNumber(row.purchaseControlNumber) : row.purchaseControlNumber))}::text[]
                ) WITH ORDINALITY AS t(texto, numero, processo, ano, controle, compra, ord)
          ORDER BY t.ord`);
       return result.rows.map((row) => ({

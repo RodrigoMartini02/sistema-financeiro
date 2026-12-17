@@ -2,6 +2,7 @@ import { open } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import type { TenderContractRow } from './contractMapping';
 import { brasiliaDate, isValidCalendarDate } from './dates';
+import { mapDomScContract } from './domScRecord';
 import { municipalPncpContractNumber, mapMunicipalContract, parseMunicipalWindow } from './municipalSources';
 import { ingestMunicipalRecords, matchesMunicipalIdentity, normalizedContractNumber } from './municipalRecordIngest';
 import { payloadHash } from './mapping';
@@ -71,7 +72,7 @@ export async function runMunicipalRecordsImport(context: CollectorContext, file:
       const direct = new Map((await store.writer.readMunicipalEvidenceTargets({ keys })).map((row) => [row.contractKey, row]));
       const accepted: MunicipalRecordInput[] = [];
       const newRows: TenderContractRow[] = [];
-      for (const { municipalSource, ...input } of inputs) {
+      for (const { municipalSource, domSc, ...input } of inputs) {
         if (Date.now() >= deadlineAt) {
           tally.incomplete = true;
           break;
@@ -79,17 +80,30 @@ export async function runMunicipalRecordsImport(context: CollectorContext, file:
         let key = input.contractKey;
         let identity = direct.get(key);
         let newRow: TenderContractRow | null = null;
-        if (!identity && municipalSource) {
-          const window = parseMunicipalWindow(municipalSource.window);
-          const row = mapMunicipalContract(window, municipalSource.row);
+        if (domSc || (!identity && municipalSource)) {
+          const window = municipalSource && parseMunicipalWindow(municipalSource.window);
+          const row = domSc ? mapDomScContract(domSc, input)
+            : window && municipalSource ? mapMunicipalContract(window, municipalSource.row) : null;
+          if (!row && domSc) {
+            tally.addDetailCount('municipalUnmatchedRecords', 1);
+            tally.incomplete = true;
+            continue;
+          }
           if (row && matchesMunicipalIdentity(input, identityOf(row))) {
-            const matches = await store.writer.findMunicipalPncpMatches([{
-              row, officialControlNumber: municipalPncpContractNumber(window.source, municipalSource.row),
-            }]);
+            const explicitControl = domSc?.officialControlNumber
+              ?? (window && municipalSource ? municipalPncpContractNumber(window.source, municipalSource.row) : null);
+            const ambiguous = new Set<string>();
+            const matches = await store.writer.findMunicipalContractMatches([{
+              row, officialControlNumber: explicitControl,
+            }], domSc ? { ambiguous, includeMunicipal: true } : undefined);
             const official = matches.get(key);
             if (official) {
               key = official;
               [identity] = await store.writer.readMunicipalEvidenceTargets({ keys: [key] });
+            } else if (domSc && (explicitControl || ambiguous.has(key))) {
+              tally.addDetailCount('municipalUnmatchedRecords', 1);
+              tally.incomplete = true;
+              continue;
             } else {
               newRow = row;
             }
@@ -113,7 +127,7 @@ export async function runMunicipalRecordsImport(context: CollectorContext, file:
       const changed = await store.writer.upsert(newRows);
       tally.newCount += changed.insertedCount;
       tally.updatedCount += changed.updatedCount;
-      if (newRows.length > 0) await store.publish(archive);
+      if (changed.insertedCount || changed.updatedCount) await store.publish(archive);
       const result = await ingestMunicipalRecords(storage, current, accepted, { localDirectory: dirname(absolute), deadlineAt });
       tally.incomplete ||= result.failedRecords.size > 0 || result.pendingReview > 0;
       tally.details['municipalArchive'] = {

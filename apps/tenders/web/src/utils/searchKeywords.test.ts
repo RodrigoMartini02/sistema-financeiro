@@ -5,7 +5,7 @@ import { parseSearchParams, toApiQuery, toSearchParams, withFilters } from './se
 import { parseSearchSubmission, readQuotedKeywords, searchNumberInput, uniqueSearchKeywords } from './searchKeywords';
 
 test('a barra distingue identificadores de objetos em Editais e Contratos', () => {
-  for (const reference of ['1', '0001', '90030/2024', 'Processo administrativo 181/2025',
+  for (const reference of ['1', '0001', '90030/2024', 'Processo administrativo 181/2025', 'Pregão Presencial 237/2025',
     '154.00015971/2026-66', 'AF018413/2025', 'Contrato Nº 254/2025', '82892373000189-1-000015/2024']) {
     assert.equal(searchNumberInput(reference), reference);
   }

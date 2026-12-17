@@ -2,6 +2,7 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createHash } from 'node:crypto';
 import type { Response } from 'express';
+import { isDomScPdfUrl } from '../collector/domScLinks';
 import { tceMaPdfLink } from '../collector/tceMaSource';
 import { TCE_MA_SACOP } from '../collector/tceMaSacopSource';
 import { tcePePdfLink } from '../collector/tcePeSource';
@@ -34,7 +35,7 @@ export function isOfficialDocumentUrl(raw: string): boolean {
     return !url.search && /^\/mural-de-licitacoes\/licitacoes\/arquivo-s3\/[\w-]+\/[\w-]+$/.test(url.pathname);
   }
   return isFederalDocumentLink(url) || isPetropolisDocumentLink(url) || isTceRsDocumentLink(url)
-    || isNiteroiDocumentLink(url) || tceMaPdfLink(raw) !== null || tcePePdfLink(raw) !== null;
+    || isNiteroiDocumentLink(url) || isDomScPdfUrl(url) || tceMaPdfLink(raw) !== null || tcePePdfLink(raw) !== null;
 }
 
 export function officialDocumentDownloadId(url: string): string | null {

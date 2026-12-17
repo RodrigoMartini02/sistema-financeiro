@@ -173,12 +173,20 @@ function ContractDetailContent({ contract }: { contract: ContractDetail }) {
               const title = [term.type ?? 'Termo', term.number].filter(Boolean).join(' ');
               const attachmentTerm = term.id ?? term.sequence;
               const valueSuffix = term.valueBasis === 'mensal' ? ' mensal' : term.valueBasis === 'periodo' ? ' no período' : '';
+              const signedDate = term.signedAt?.slice(0, 10);
+              const publicationDate = term.publishedAt?.slice(0, 10);
+              const publishedOnSignature = Boolean(publicationDate && publicationDate === signedDate);
               return (
                 <HistoryCard key={entry.key} title={title} highlighted={term.changesTerm} onAttachments={() => openAttachments(title,
                   attachmentTerm
                     ? { kind: 'contract', path: contractFilesPath(key, attachmentTerm), portalUrl: origin.documentLink }
                     : { kind: 'portal', portalUrl: origin.documentLink })}>
-                  <HistoryField label="Assinatura">{entry.date ? formatIsoDate(entry.date) : 'Não informada'}</HistoryField>
+                  {(signedDate || !publicationDate) && <HistoryField label={publishedOnSignature ? 'Assinatura e publicação' : 'Assinatura'}>
+                    {signedDate ? formatIsoDate(signedDate) : 'Não informada'}
+                  </HistoryField>}
+                  {publicationDate && !publishedOnSignature && <HistoryField label="Publicação">
+                    {formatIsoDate(publicationDate)}
+                  </HistoryField>}
                   {term.effectiveFrom && <HistoryField label="Início da vigência">{formatIsoDate(term.effectiveFrom)}</HistoryField>}
                   {(term.changesTerm || term.endDate) && <HistoryField label="Nova vigência até">
                     {term.endDate ? formatIsoDate(term.endDate) : 'Não informada'}
