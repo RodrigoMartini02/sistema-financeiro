@@ -26,19 +26,19 @@ export const statusNames: Record<DisplayStatus, string> = {
 export const reference = (item: Pick<QuoteSummary, 'number' | 'year' | 'revision'>) =>
   item.number + '/' + item.year + ' · r' + item.revision;
 
-export function QuoteList({ account, customerId }: { account: number; customerId?: string }) {
-  const search = useSearch(account + ':quotes:' + (customerId ?? 'all'));
+export function QuoteList({ account }: { account: number }) {
+  const search = useSearch(account + ':quotes:all');
   const { status, setStatus } = search;
   const params = new URLSearchParams({ q: search.q, page: String(search.page) });
   if (status) params.set('status', status);
-  if (customerId) params.set('customerId', customerId);
+
   const quotes = useQuery({
     queryKey: [...commercialKey(account), 'quotes', params.toString()],
     queryFn: ({ signal }) => commercialGet<QuoteSummary[]>('quotes?' + params, signal),
   });
   return (
     <section className={card}>
-      {customerId && <h2 className="font-semibold">Orçamentos do cliente</h2>}
+
       <div className={row}>
         <div className="min-w-0 flex-1 basis-64">
           <Search state={search} label="Número, título ou cliente" />
@@ -65,7 +65,7 @@ export function QuoteList({ account, customerId }: { account: number; customerId
       {quotes.data?.slice(0, 20).map((item) => (
         <Link
           {...linkRowProps}
-          state={customerId ? { fromCustomer: customerId } : null}
+
           to={'/orcamentos?id=' + item.id}
           aria-label={reference(item) + ' · ' + item.title}
           className={listRow + ' ' + focusRow}

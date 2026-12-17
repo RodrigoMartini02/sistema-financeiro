@@ -7,7 +7,15 @@ import {
   insertTestNotice,
   withRollback,
 } from '../collector/dbTestSupport';
-import { customerHistory, getCustomer, saveCustomer, noticeCustomer, linkNotice, searchCustomers } from './customers';
+import {
+  customerMunicipalities,
+  customerHistory,
+  getCustomer,
+  saveCustomer,
+  noticeCustomer,
+  linkNotice,
+  searchCustomers,
+} from './customers';
 import { readRecipient } from './commercialRecipient';
 
 describe('Clientes por conta', { skip: databaseTestsSkipReason }, () => {
@@ -23,7 +31,8 @@ describe('Clientes por conta', { skip: databaseTestsSkipReason }, () => {
         number: '',
         complement: '',
         district: '',
-        city: 'Exemplo',
+        municipalityCode: '4204202',
+        city: 'Chapecó',
         state: 'SC',
         zipCode: '',
         email: '',
@@ -52,7 +61,10 @@ describe('Clientes por conta', { skip: databaseTestsSkipReason }, () => {
         parentId: first.id,
       });
       const options = await searchCustomers(db, a, 'Exemplo', false, 0, first.id);
-      assert.deepEqual(options.map((row) => row.id), [unit.id]);
+      assert.deepEqual(
+        options.map((row) => row.id),
+        [unit.id],
+      );
       assert.deepEqual(await searchCustomers(db, b, '', false, 0, first.id), []);
       const { recipient } = await readRecipient(db, a, { customerId: first.id, unitId: unit.id });
       assert.equal(recipient.unitName, unit.legalName);
@@ -71,5 +83,62 @@ describe('Clientes por conta', { skip: databaseTestsSkipReason }, () => {
       await linkNotice(db, a, missing, first.id, true);
       assert.equal((await noticeCustomer(db, b, missing)).customer, null);
       assert.ok((await customerHistory(db, a, first.id, 0)).bids.some((x) => x.id === missing));
+    }));
+  test('separa secretarias, preserva vínculos manuais e filtra por município antes de paginar', () =>
+    withRollback(async (db) => {
+      const { accountId } = await createTestAccount(db, 'secretarias');
+      const cnpj = '22493902000140';
+      const input = {
+        cnpj,
+        legalName: 'Município de Chapecó',
+        revision: 0,
+        archived: false,
+        parentId: null,
+        profile: {
+          entityType: 'Secretaria',
+          municipalityCode: '4204202',
+          displayName: 'Obras',
+          city: '',
+          state: '',
+          tradeName: '',
+          zipCode: '',
+          street: 'Rua A',
+          number: '',
+          district: '',
+          complement: '',
+          email: '',
+          phone: '',
+          website: '',
+          departments: [],
+          contacts: [],
+        },
+      };
+      const works = await saveCustomer(db, accountId, undefined, input);
+      const education = await saveCustomer(db, accountId, undefined, {
+        ...input,
+        profile: { ...input.profile, displayName: 'Educação', street: 'Rua B' },
+      });
+      const bid = await insertTestNotice(db, { agencyCnpj: cnpj });
+      assert.equal((await noticeCustomer(db, accountId, bid)).ambiguous, true);
+      assert.equal((await noticeCustomer(db, accountId, bid)).customer, null);
+      assert.equal((await customerHistory(db, accountId, works.id, 0)).bids.length, 0);
+      await linkNotice(db, accountId, bid, education.id, false);
+      assert.equal((await noticeCustomer(db, accountId, bid)).customer?.id, education.id);
+      assert.equal((await getCustomer(db, accountId, works.id)).profile.street, 'Rua A');
+      for (let i = 0; i < 20; i++)
+        await saveCustomer(db, accountId, undefined, {
+          ...input,
+          cnpj: null,
+          legalName: '',
+          profile: { ...input.profile, displayName: 'Unidade ' + i },
+        });
+      assert.deepEqual(await customerMunicipalities(db, accountId), ['Chapecó/SC']);
+      const first = await searchCustomers(db, accountId, '', false, 0, undefined, 'Chapecó/SC');
+      assert.equal(first.length, 21);
+      assert.equal(first.find((item) => item.id === education.id)?.entityType, 'Secretaria');
+      assert.deepEqual(await searchCustomers(db, accountId, '', false, 0, undefined, 'Chapecó/PR'), []);
+      const tail = await searchCustomers(db, accountId, 'chapeco', false, 1, undefined, 'Chapecó/SC');
+      assert.equal(tail.length, 2);
+      assert.equal((await searchCustomers(db, accountId, 'educacao', false, 0))[0]?.id, education.id);
     }));
 });

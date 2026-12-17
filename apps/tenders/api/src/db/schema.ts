@@ -836,7 +836,7 @@ export const customers = tendersSchema.table(
       .notNull()
       .references(() => accounts.id, { onDelete: 'cascade' }),
     id: uuid('id').notNull(),
-    cnpj: varchar('cnpj', { length: 14 }).notNull(),
+    cnpj: varchar('cnpj', { length: 14 }),
     legalName: text('razao_social').notNull(),
     profile: jsonb('perfil').$type<import('../services/customerInput').CustomerInput['profile']>().notNull(),
     parentId: uuid('principal_id'),
@@ -845,7 +845,13 @@ export const customers = tendersSchema.table(
   },
   (t) => [
     primaryKey({ columns: [t.accountId, t.id] }),
-    unique().on(t.accountId, t.cnpj),
+    uniqueIndex('uq_cliente_destinatario').on(
+      t.accountId, sql`coalesce(${t.cnpj}, '')`,
+      sql`lower(btrim(coalesce(${t.profile}->>'displayName', ${t.legalName})))`,
+      sql`lower(btrim(coalesce(${t.profile}->>'city', '')))`,
+      sql`upper(btrim(coalesce(${t.profile}->>'state', '')))`,
+    ),
+    index('ix_cliente_cnpj').on(t.accountId, t.cnpj, t.archived),
     foreignKey({ columns: [t.accountId, t.parentId], foreignColumns: [t.accountId, t.id] }),
     check('cliente_principal', sql`${t.parentId} IS DISTINCT FROM ${t.id}`),
     index('ix_cliente_lista').on(t.accountId, t.archived, t.legalName, t.id),

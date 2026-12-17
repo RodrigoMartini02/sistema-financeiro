@@ -23,6 +23,7 @@ export async function captureQuote(db: TendersDb, account: number, input: QuoteI
   const { customerId, unitId, noticeId, tableId, version, date, materialIds, paperId } = input;
   const { customer, recipient } = await readRecipient(db, account, input);
   const link = noticeId ? await noticeCustomer(db, account, noticeId) : null;
+  if (link?.ambiguous) throw new RequestInputError('Escolha o cliente do edital antes de prosseguir.');
   if (link?.customer && ![customerId, unitId].includes(link.customer.id))
     throw new RequestInputError('O edital está associado a outro cliente.');
   const sheet = await getSheet(db, account, tableId, version, date);
@@ -80,6 +81,7 @@ export async function captureQuote(db: TendersDb, account: number, input: QuoteI
     'company.phone',
     'customer.recipient',
     'customer.name',
+    'customer.displayName',
     'customer.cnpj',
     'customer.department',
     'customer.contact',

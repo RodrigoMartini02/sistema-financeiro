@@ -3,7 +3,12 @@ import { getCustomer } from './customers';
 import type { TendersDb } from '../collector/database';
 import { RequestInputError } from '../utils/requestInput';
 
-export type RecipientChoice = { customerId: string; unitId?: string; contactId?: string; department?: string };
+export type RecipientChoice = {
+  customerId: string;
+  unitId?: string;
+  contactId?: string;
+  department?: string;
+};
 
 export function resolveRecipient(choice: RecipientChoice, customer: Customer, unit?: Customer) {
   const recipient = unit ?? customer;
@@ -15,7 +20,11 @@ export function resolveRecipient(choice: RecipientChoice, customer: Customer, un
     (unit && unit.parentId !== customer.id)
   )
     throw new RequestInputError('Confira o cliente e a unidade solicitante.');
-  const contact = recipient.profile.contacts.find((person) => person.id === choice.contactId);
+  const contact = recipient.profile.contacts.find(
+    (person) =>
+      person.id === (choice.contactId || recipient.profile.mainContactId) &&
+      (!choice.department || !person.department || choice.department === person.department),
+  );
   if (
     (choice.contactId && !contact) ||
     (choice.department && !recipient.profile.departments.includes(choice.department)) ||
@@ -24,11 +33,11 @@ export function resolveRecipient(choice: RecipientChoice, customer: Customer, un
     throw new RequestInputError('Confira o setor e o contato da unidade solicitante.');
   return {
     customerId: customer.id,
-    customerName: customer.legalName,
+    customerName: customer.profile.displayName || customer.legalName,
     cnpj: customer.cnpj,
     customerRevision: customer.revision,
     unitId: unit?.id,
-    unitName: unit?.legalName,
+    unitName: unit?.profile.displayName || unit?.legalName,
     unitRevision: unit?.revision,
     population: recipient.profile.population ?? customer.profile.population ?? null,
     department: choice.department || contact?.department || '',

@@ -1,3 +1,4 @@
+import { CustomerContactOptions } from '../CustomerContactOptions';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
@@ -157,7 +158,6 @@ export default function QuoteForm({
     ),
   ];
   const combined = [...new Set([...form.materialIds, ...suggested])];
-  const [showCustomer, setShowCustomer] = useState(!customerId);
   const [attachments, expandAttachments] = useState(!!form.materialIds.length);
   const pending = prices.data?.items.filter((item) => item.pending).length ?? 0;
   const back = previous ? '/orcamentos?id=' + previous.id : customerId ? '/clientes?id=' + customerId : '/orcamentos';
@@ -176,27 +176,8 @@ export default function QuoteForm({
       <section className={card}>
         <h2 className="font-semibold">Destinatário</h2>
         <div className={grid + ' items-end'}>
-          {(!showCustomer || previous) && customer.data ? (
-            <div className="min-w-0 break-words">
-              <p className={muted}>Cliente</p>
-              <strong>{customer.data.legalName}</strong>
-              {!previous && (
-                <button type="button" className={link + ' ml-2'} onClick={() => setShowCustomer(true)}>
-                  Trocar
-                </button>
-              )}
-            </div>
-          ) : (
-            <CustomerPicker
-              account={account}
-              id={form.customerId}
-              disabled={!!previous}
-              onChange={(customerId) => {
-                patch({ ...reset, customerId, unitId: undefined });
-                if (customerId) setShowCustomer(false);
-              }}
-            />
-          )}
+          <CustomerPicker account={account} id={form.customerId} disabled={!!previous}
+            onChange={(customerId) => patch({ ...reset, customerId, unitId: undefined })} />
           {form.customerId && (
             <CustomerPicker
               key={form.customerId}
@@ -237,14 +218,7 @@ export default function QuoteForm({
                   patch({ contactId, department: person?.department || form.department });
                 }}
               >
-                <option value="">Sem contato</option>
-                {profile.contacts
-                  .filter((p) => !form.department || !p.department || p.department === form.department)
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} · {p.role}
-                    </option>
-                  ))}
+                <CustomerContactOptions profile={profile} department={form.department} selected={form.contactId} />
               </select>
             </Field>
           )}

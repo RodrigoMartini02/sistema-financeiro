@@ -9,6 +9,7 @@ import {
   getCustomer,
   saveCustomer,
   searchCustomers,
+  customerMunicipalities,
   customerHistory,
   linkNotice,
   noticeCustomer,
@@ -30,19 +31,34 @@ export function customerRoutes({ db, companyLookup }: TendersApiDeps) {
     );
   const page = z.coerce.number().int().min(0).max(100000).default(0);
   const noticeId = z.coerce.number().int().positive().safe();
+  const search = z.object({
+    q: z.string().trim().max(120).default(''),
+    archived: z.enum(['true', 'false']).default('false'),
+    page,
+  });
+  router.get(
+    '/municipalities',
+    route((account) => customerMunicipalities(db, account)),
+  );
   router.get(
     '/',
     route(async (account, req) => {
       const filters = parseCustomer(
-        z.object({
-          q: z.string().trim().max(120).default(''),
-          archived: z.enum(['true', 'false']).default('false'),
+        search.extend({
           parentId: customerId.optional(),
-          page,
+          municipality: z.string().trim().max(205).optional(),
         }),
         req.query,
       );
-      return searchCustomers(db, account, filters.q, filters.archived === 'true', filters.page, filters.parentId);
+      return searchCustomers(
+        db,
+        account,
+        filters.q,
+        filters.archived === 'true',
+        filters.page,
+        filters.parentId,
+        filters.municipality,
+      );
     }),
   );
   router.get(

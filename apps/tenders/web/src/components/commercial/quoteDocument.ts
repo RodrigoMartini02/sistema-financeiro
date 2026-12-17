@@ -39,8 +39,8 @@ export function quoteDocument(record: QuoteDetail) {
     { type: 'heading', attrs: { level: 1, styleName: 'title' }, content: [text(input.title)] },
     paragraph(text('Orçamento nº '), variable('quote.reference'), text(' · '), variable('date.today')),
     { type: 'paragraph', attrs: { styleName: 'recipient' }, content: [variable('customer.recipient')] },
-    paragraph(text('CNPJ '), variable('customer.cnpj')),
   ];
+  if (values['customer.cnpj']) content.push(paragraph(text('CNPJ '), variable('customer.cnpj')));
   for (const [key, label] of [
     ['quote.unit', 'Unidade solicitante'],
     ['customer.department', 'Setor'],

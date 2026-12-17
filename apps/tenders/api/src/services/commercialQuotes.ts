@@ -198,7 +198,7 @@ export async function saveQuote(
         date,
         title,
         expires: expiration(date, input.validDays),
-        customerName: snapshot.values['customer.name']!,
+        customerName: snapshot.values['customer.displayName'] || snapshot.values['customer.name']!,
         status: 'draft',
         total: snapshot.prices.total,
         snapshot,

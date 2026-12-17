@@ -47,7 +47,10 @@ type Presentation = {
 export const labels: Record<string, Record<string, string>> = {
   customer: {
     recipient: 'Destinatário com tratamento',
-    name: 'Razão social do cliente',
+    name: 'Razão social do contratante',
+    displayName: 'Nome do cliente atendido',
+    contractorAddress: 'Endereço do contratante',
+    municipalityCode: 'Código IBGE do município',
     trade: 'Nome fantasia do cliente',
     cnpj: 'CNPJ do cliente',
     address: 'Endereço do cliente',
@@ -250,8 +253,10 @@ export function resolveDocumentFields(
       : [],
   };
   const profile = customer?.profile;
-  const contact = profile?.contacts.find((c) => c.id === model?.contactId);
+  const contact = profile?.contacts.find((c) => c.id === (model?.contactId || profile.mainContactId) &&
+    (!model?.department || !c.department || model.department === c.department));
   const agency = customer?.legalName || notice?.agencyName;
+  const recipient = profile?.displayName || agency;
   const raw: Record<string, string | null | undefined> = {
     'company.name': company.legalName,
     'company.trade': company.tradeName,
@@ -279,16 +284,19 @@ export function resolveDocumentFields(
     'signer.address': address(formatCep, signer),
     'signer.nationality': signer?.nationality,
     'signer.occupation': signer?.occupation,
-    'customer.recipient': agency
+    'customer.recipient': recipient
       ? (/^(município|municipio|fundo|governo|consórcio|consorcio|estado|instituto|tribunal|conselho|ministério|ministerio)\b/i.test(
-          agency,
+          recipient,
         )
           ? 'Ao '
-          : 'À ') + agency
+          : 'À ') + recipient
       : '',
     'customer.name': customer?.legalName,
     'customer.trade': profile?.tradeName,
-    'customer.cnpj': customer && formatCnpj(customer.cnpj),
+    'customer.displayName': profile?.displayName || customer?.legalName,
+    'customer.contractorAddress': address(formatCep, profile?.contractorAddress),
+    'customer.municipalityCode': profile?.municipalityCode,
+    'customer.cnpj': customer?.cnpj && formatCnpj(customer.cnpj),
     'customer.address': address(formatCep, profile),
     'customer.city': profile?.city,
     'customer.state': profile?.state,

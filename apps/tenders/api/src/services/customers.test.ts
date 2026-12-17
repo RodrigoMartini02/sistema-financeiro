@@ -6,7 +6,14 @@ import { resolveRecipient } from './commercialRecipient';
 import { resolveDocumentFields } from './documentFields';
 import type { StudioWriting } from './documentInput';
 
-const contact = { id: randomUUID(), name: 'Ana', role: 'Diretora', department: 'Compras', email: '', phone: '' };
+const contact = {
+  id: randomUUID(),
+  name: 'Ana',
+  role: 'Diretora',
+  department: 'Compras',
+  email: '',
+  phone: '',
+};
 const profile = {
   tradeName: '',
   entityType: 'Prefeitura',
@@ -14,7 +21,8 @@ const profile = {
   number: '',
   complement: '',
   district: '',
-  city: 'Exemplo',
+  municipalityCode: '4204202',
+  city: 'Chapecó',
   state: 'sc',
   zipCode: '',
   email: '',
@@ -54,7 +62,12 @@ test('população opcional distingue zero, aceita fichas antigas e recusa fraç�
 });
 test('o orçamento exige unidade, setor e contato da ficha escolhida', () => {
   const customer = { ...customerInput.parse(input), id: randomUUID() };
-  const unit = { ...customer, id: randomUUID(), parentId: customer.id, profile: { ...profile, population: 0 } };
+  const unit = {
+    ...customer,
+    id: randomUUID(),
+    parentId: customer.id,
+    profile: { ...profile, population: 0 },
+  };
   const choice = { customerId: customer.id, unitId: unit.id, contactId: contact.id };
   const recipient = resolveRecipient(choice, customer, unit);
   assert.equal(recipient.department, 'Compras');
@@ -99,4 +112,47 @@ test('separa destinatário, órgão, edital e empresa e ignora dados manuais obs
   assert.equal(values['notice.number'], '42');
   assert.equal(resolve(false)['customer.name'], '');
   assert.equal(resolve(false)['notice.agency'], 'Órgão');
+  const office = {
+    ...customer.profile,
+    displayName: 'Secretaria de Obras',
+    street: 'Rua da Unidade',
+    contractorAddress: { ...profile, street: 'Rua da Prefeitura' },
+  };
+  customer.profile = office;
+  const fields = resolve(true);
+  assert.equal(fields['customer.recipient'], 'À Secretaria de Obras');
+  assert.equal(fields['customer.name'], 'Município de Exemplo');
+  assert.equal(fields['customer.displayName'], office.displayName);
+  assert.match(fields['customer.address']!, /Rua da Unidade/);
+  assert.match(fields['customer.contractorAddress']!, /Rua da Prefeitura/);
+  assert.equal(fields['customer.municipalityCode'], '4204202');
+});
+
+test('aceita prospecção sem CNPJ, exige município e identifica o contato principal', () => {
+  const prospect = {
+    ...input,
+    legalName: '',
+    cnpj: null,
+    profile: { ...profile, displayName: 'Secretaria de Obras', mainContactId: contact.id },
+  };
+  const customer = { ...customerInput.parse(prospect), id: randomUUID() };
+  const resolved = resolveRecipient({ customerId: customer.id }, customer);
+  assert.equal(resolved.customerName, prospect.profile.displayName);
+  assert.equal(resolved.contact?.name, contact.name);
+  assert.equal(resolved.cnpj, null);
+  for (const invalid of [
+    { displayName: ' ' },
+    { municipalityCode: undefined },
+    { mainContactId: randomUUID() },
+  ]) {
+    assert.equal(
+      customerInput.safeParse({ ...prospect, profile: { ...prospect.profile, ...invalid } }).success,
+      false,
+    );
+  }
+  assert.equal(
+    customerInput.safeParse({ ...input, revision: 1, profile: { ...profile, municipalityCode: undefined } })
+      .success,
+    true,
+  );
 });

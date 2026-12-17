@@ -14,6 +14,24 @@ const contact = z
   .strict();
 export const profile = z
   .object({
+    displayName: text.min(1).optional(),
+    municipalityCode: z
+      .string()
+      .regex(/^\d{7}$/)
+      .optional(),
+    contractorAddress: z
+      .object({
+        street: text,
+        number: text,
+        complement: text,
+        district: text,
+        city: text,
+        state: text.max(2),
+        zipCode: text,
+      })
+      .strict()
+      .optional(),
+    mainContactId: customerId.optional(),
     population: z.number().int().min(0).max(2147483647).optional(),
     populationYear: z.number().int().min(1000).max(9999).optional(),
     populationSource: text.optional(),
@@ -39,24 +57,27 @@ export const profile = z
   .strict()
   .refine(
     (p) =>
+      (!p.mainContactId || p.contacts.some((item) => item.id === p.mainContactId)) &&
       new Set(p.contacts.map((c) => c.id)).size === p.contacts.length &&
       new Set(p.departments).size === p.departments.length &&
       p.contacts.every((c) => !c.department || p.departments.includes(c.department)),
   );
 export const customerInput = z
   .object({
-    cnpj,
-    legalName: text.min(1),
+    cnpj: cnpj.nullable(),
+    legalName: text,
     profile,
     parentId: customerId.nullable(),
     archived: z.boolean(),
     revision: z.number().int().nonnegative(),
   })
-  .strict();
+  .strict()
+  .refine((input) => (input.cnpj ? !!input.legalName : !!input.profile.displayName))
+  .refine((input) => input.revision > 0 || !!input.profile.municipalityCode);
 export type CustomerInput = z.infer<typeof customerInput>;
 export type Customer = CustomerInput & { id: string };
 export function parseCustomer<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   const result = schema.safeParse(input);
-  if (!result.success) throw new RequestInputError('Confira os dados, o CNPJ, os setores e os contatos.');
+  if (!result.success) throw new RequestInputError('Confira o município, o nome, o CNPJ e os contatos.');
   return result.data;
 }

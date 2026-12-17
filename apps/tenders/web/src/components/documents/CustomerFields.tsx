@@ -1,3 +1,4 @@
+import { CustomerContactOptions } from '../CustomerContactOptions';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CustomerPicker } from '../CustomerPicker';
@@ -65,14 +66,7 @@ export function CustomerFields({ account, model, customer, onCustomer, onNotice,
                 value={model.contactId ?? ''}
                 onChange={(event) => onDetails({ contactId: event.target.value || undefined })}
               >
-                <option value="">Selecionar contato</option>
-                {profile.contacts
-                  .filter((c) => !model.department || !c.department || c.department === model.department)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} · {c.role}
-                    </option>
-                  ))}
+                <CustomerContactOptions profile={profile} department={model.department} selected={model.contactId} />
               </select>
             </label>
           )}
