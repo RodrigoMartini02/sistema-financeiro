@@ -1,0 +1,70 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { formatCnpj } from '@ui/utils/brazilDocuments';
+import { customerKeys, findCustomers, getCustomer } from '../services/customers';
+export const customerControl =
+  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white';
+export function CustomerPicker({
+  account,
+  id,
+  exclude,
+  onChange,
+  label = 'Cliente',
+  disabled = false,
+}: {
+  account: number;
+  id?: string;
+  exclude?: string;
+  onChange: (id: string) => void;
+  label?: string;
+  disabled?: boolean;
+}) {
+  const [term, setTerm] = useState('');
+  const options = useQuery({
+    queryKey: [...customerKeys(account), 'options', term],
+    queryFn: ({ signal }) => findCustomers(term, 0, false, signal),
+    enabled: !disabled,
+  });
+  const selected = useQuery({
+    queryKey: [...customerKeys(account), 'detail', id],
+    queryFn: ({ signal }) => getCustomer(id!, signal),
+    enabled: !!id,
+  });
+  const rows = options.data?.filter((r) => r.id !== exclude) ?? [];
+  return (
+    <div className="grid gap-1">
+      {!disabled && (
+        <input
+          className={customerControl}
+          type="search"
+          maxLength={120}
+          aria-label={'Pesquisar ' + label}
+          placeholder="Buscar por nome ou CNPJ"
+          value={term}
+          onChange={(event) => setTerm(event.target.value)}
+        />
+      )}
+      <label>
+        {label}
+        <select
+          className={customerControl}
+          disabled={disabled}
+          value={id ?? ''}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          <option value="">Selecionar {label.toLowerCase()}</option>
+          {id && !rows.some((r) => r.id === id) && (
+            <option value={id}>{selected.data?.legalName ?? 'Carregando cliente…'}</option>
+          )}
+          {rows.slice(0, 21).map((row) => (
+            <option key={row.id} value={row.id}>
+              {row.legalName} · {formatCnpj(row.cnpj)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {rows.length > 20 && <small>Refine a busca para localizar outros clientes.</small>}
+      {(options.error || selected.error) && <span role="alert">Não foi possível consultar clientes.</span>}
+    </div>
+  );
+}

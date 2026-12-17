@@ -1,7 +1,10 @@
+import { recipientBody } from './recipient';
+import { CustomerFields } from './CustomerFields';
+import { customerKeys, getAssociation, getCustomer } from '../../services/customers';
 import { DOCUMENT_TYPES } from '../../../../api/src/domains';
 import { FieldLibrary } from './FieldLibrary';
 import { Overlay } from './Session';
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { EditorContent, useEditor } from '@tiptap/react';
@@ -40,7 +43,7 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
   const template = w.kind === 'template';
   const editor = useEditor({
     extensions,
-    content: w.body,
+    content: template && !w.officialModel ? recipientBody(w.body) : w.body,
     editorProps: {
       attributes: { 'aria-label': 'Texto do documento', role: 'textbox' },
       transformPastedHTML: cleanHtml,
@@ -58,10 +61,48 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
     queryKey: ['documentProposals', account],
     queryFn: ({ signal }) => fetchProposalDrafts(signal),
   });
+  // A seleção de teste não passa por change() nem pelo salvamento automático.
+  const [sample, setSample] = useState<Partial<StudioWriting>>({});
+  const target = useMemo(
+    () =>
+      template
+        ? {
+            ...w,
+            ...sample,
+            values: {
+              ...Object.fromEntries(
+                Object.entries(w.values).filter(([key]) => !key.startsWith('notice.') && !key.startsWith('customer.')),
+              ),
+              ...sample.values,
+            },
+          }
+        : w,
+    [template, w, sample],
+  );
+  const updateTarget = (changes: Partial<StudioWriting>) => {
+    if (template) setSample((old) => ({ ...old, ...changes }));
+    else patch(changes);
+  };
+  const association = useQuery({
+    queryKey: [...customerKeys(account), 'link', target.noticeId],
+    enabled: !!target.noticeId,
+    refetchOnWindowFocus: 'always',
+    queryFn: ({ signal }) => getAssociation(target.noticeId!, signal),
+  });
+  const direct = useQuery({
+    queryKey: [...customerKeys(account), 'detail', target.customerId],
+    enabled: !target.noticeId && !!target.customerId,
+    refetchOnWindowFocus: 'always',
+    queryFn: ({ signal }) => getCustomer(target.customerId!, signal),
+  });
+  const customer = target.noticeId ? (association.data?.customer ?? undefined) : direct.data;
+  const inconsistent =
+    customer?.archived ||
+    (target.noticeId && target.customerId && association.data && target.customerId !== customer?.id);
   const notice = useQuery({
-    queryKey: ['documentNotice', account, w.noticeId],
-    enabled: !!w.noticeId,
-    queryFn: () => fetchNotice(w.noticeId!),
+    queryKey: ['documentNotice', account, target.noticeId],
+    enabled: !!target.noticeId,
+    queryFn: () => fetchNotice(target.noticeId!),
   });
   const proposal = useQuery({
     queryKey: ['documentProposal', account, w.proposalId],
@@ -80,18 +121,37 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
       : selected.data?.payload.kind === 'letterhead'
         ? selected.data.payload.paper
         : noPaper;
-  const context = resolveFields(settings, company, people, w, notice.data, proposal.data);
-  const check = inspect(w.body, paper, context);
-  const errors = [selected.error, notice.error, proposal.error, proposals.error, notices.error].filter(Boolean);
-  const loading = selected.isLoading || notice.isLoading || proposal.isLoading;
-  const fields = context.fields.filter(
+  const source = useMemo(
+    () => resolveFields(settings, company, people, target, notice.data, proposal.data, customer),
+    [settings, company, people, target, notice.data, proposal.data, customer],
+  );
+  const check = inspect(template && !w.officialModel ? recipientBody(w.body) : w.body, paper, source, w.layout);
+  const context = source;
+  const errors = [
+    association.error,
+    direct.error,
+    selected.error,
+    notice.error,
+    proposal.error,
+    proposals.error,
+    notices.error,
+  ].filter(Boolean);
+  const loading =
+    association.isLoading || direct.isLoading || selected.isLoading || notice.isLoading || proposal.isLoading;
+  const automatic = useMemo(
+    () => resolveFields(settings, company, people, { ...target, values: {} }, notice.data, proposal.data, customer).values,
+    [settings, company, people, target, notice.data, proposal.data, customer],
+  );
+  const fields = source.fields.filter(
     (f) =>
       check.used.includes(f.key) &&
       !tables.includes(f.key) &&
       !(w.proposalId && ['proposal.total', 'proposal.words'].includes(f.key)) &&
       !['signer', 'partner'].includes(f.key.split('.')[0]) &&
       !f.key.startsWith('date.') &&
-      (!context.values[f.key] || f.key in w.values || f.key.startsWith('custom.') || f.key.startsWith('extra.')),
+      !f.key.startsWith('customer.') &&
+      !(f.key.startsWith('notice.') && (template || automatic[f.key])) &&
+      (!source.values[f.key] || f.key in w.values || f.key.startsWith('custom.') || f.key.startsWith('extra.')),
   );
   const layout = w.layout;
   const normalized = (s: string) =>
@@ -104,7 +164,16 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
       setPanel('Dados');
       return notify('Escolha o tipo documental.');
     }
-    if (w.proposalId && proposal.data) patch({ proposalRevision: proposal.data.revision });
+    if (inconsistent || association.error || direct.error) {
+      setPanel('Dados');
+      return notify('Confira o cliente e o vínculo do edital antes de emitir.');
+    }
+    if (!template && (customer || proposal.data))
+      patch({
+        customerId: customer?.id,
+        customerRevision: customer?.revision,
+        proposalRevision: proposal.data?.revision,
+      });
     if (check.invalid.length || check.missing.length) {
       setPanel('Dados');
       const missing = check.missing.map((k) => context.fields.find((f) => f.key === k)?.label ?? k).join(', ');
@@ -122,7 +191,7 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
           staleTime: 300000,
         });
       }
-      const blob = await createPdf({ writing: w, paper, context, images });
+      const blob = await createPdf({ writing: template && !w.officialModel ? { ...target, body: recipientBody(w.body) } : w, paper, context, images });
       if (blob.size > 10485760) throw Error('O PDF ultrapassa 10 MB. Reduza o tamanho das imagens.');
       notify('');
       setPdf(blob);
@@ -132,11 +201,37 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
       make(false);
     }
   }
+  function chooseCustomer(id?: string) {
+    updateTarget({
+      customerId: id,
+      customerRevision: undefined,
+      department: undefined,
+      contactId: undefined,
+      noticeId: null,
+      proposalId: null,
+      proposalRevision: undefined,
+      values: template ? {} : clearReferences(),
+    });
+  }
   function selectNotice(id: number | null) {
+    if (template) {
+      updateTarget({
+        noticeId: id,
+        customerId: id ? undefined : customer?.id,
+        department: undefined,
+        contactId: undefined,
+        values: {},
+      });
+      return;
+    }
     const matches = proposals.data?.filter((p) => p.noticeId === id) ?? [];
     const only = matches.length === 1 && id && !matches[0].adaptationId ? matches[0].id : null;
     patch({
       noticeId: id,
+      customerId: id ? undefined : customer?.id,
+      customerRevision: undefined,
+      department: undefined,
+      contactId: undefined,
       proposalId: only,
       proposalRevision: undefined,
       representativeId: null,
@@ -145,10 +240,12 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
   }
   function clearReferences() {
     return Object.fromEntries(
-      Object.entries(w.values).filter(([k]) => !k.startsWith('notice.') && !k.startsWith('proposal.')),
+      Object.entries(w.values).filter(
+        ([k]) => !k.startsWith('notice.') && !k.startsWith('customer.') && !k.startsWith('proposal.'),
+      ),
     );
   }
-  const signerId = w.representativeId ?? proposal.data?.representativeId ?? null;
+  const signerId = target.representativeId ?? proposal.data?.representativeId ?? null;
   if (!editor) return <p>Abrindo editor…</p>;
   return (
     <>
@@ -246,18 +343,42 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
                     <option value="none">Sem timbrado</option>
                   </select>
                 </label>
-                {!template && (
+                <CustomerFields
+                  key={customer?.id}
+                  account={account}
+                  model={target}
+                  customer={customer}
+                  onCustomer={chooseCustomer}
+                  onNotice={selectNotice}
+                  onDetails={(details) =>
+                    updateTarget({ ...details, customerId: customer?.id, customerRevision: customer?.revision })
+                  }
+                />
+                {customer && !target.requirementId && (
+                  <button type="button" onClick={() => chooseCustomer()}>
+                    Trocar cliente ou edital
+                  </button>
+                )}
+                {inconsistent && (
+                  <p role="alert">
+                    Cliente arquivado ou vínculo alterado. Confira a seleção.
+                    <button type="button" onClick={() => target.noticeId ? selectNotice(target.noticeId) : chooseCustomer()}>
+                      Atualizar vínculo
+                    </button>
+                  </p>
+                )}
+                {!customer && (
                   <>
                     <label>
-                      Edital
+                      {template ? 'Edital para prévia' : 'Edital'}
                       <select
                         disabled={!!w.requirementId}
-                        value={w.noticeId ?? ''}
+                        value={target.noticeId ?? ''}
                         onChange={(e) => selectNotice(Number(e.target.value) || null)}
                       >
                         <option value="">Selecionar edital</option>
-                        {w.noticeId && !notices.data?.some((n) => n.id === w.noticeId) && (
-                          <option value={w.noticeId}>{notice.data?.purchaseNumber ?? w.noticeId}</option>
+                        {target.noticeId && !notices.data?.some((n) => n.id === target.noticeId) && (
+                          <option value={target.noticeId}>{notice.data?.purchaseNumber ?? target.noticeId}</option>
                         )}
                         {notices.data?.map((n) => (
                           <option key={n.id} value={n.id}>
@@ -266,6 +387,10 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
                         ))}
                       </select>
                     </label>
+                  </>
+                )}
+                {!template && (
+                  <>
                     <label>
                       Proposta
                       <select
@@ -277,6 +402,14 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
                             proposalId: id || null,
                             proposalRevision: undefined,
                             noticeId: source?.noticeId ?? w.noticeId,
+                            ...(source?.noticeId && source.noticeId !== w.noticeId
+                              ? {
+                                  customerId: undefined,
+                                  customerRevision: undefined,
+                                  contactId: undefined,
+                                  department: undefined,
+                                }
+                              : {}),
                             representativeId: null,
                             values: clearReferences(),
                           });
@@ -303,7 +436,7 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
                   Quem assina
                   <select
                     value={signerId ?? ''}
-                    onChange={(e) => patch({ representativeId: Number(e.target.value) || null })}
+                    onChange={(e) => updateTarget({ representativeId: Number(e.target.value) || null })}
                   >
                     <option value="" disabled={!!proposal.data?.representativeId}>
                       Selecionar representante
@@ -319,8 +452,8 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
                   <label>
                     Sócio
                     <select
-                      value={w.partnerId ?? ''}
-                      onChange={(e) => patch({ partnerId: Number(e.target.value) || null })}
+                      value={target.partnerId ?? ''}
+                      onChange={(e) => updateTarget({ partnerId: Number(e.target.value) || null })}
                     >
                       <option value="">Selecionar sócio</option>
                       {people.filter(isPartner).map((p) => (

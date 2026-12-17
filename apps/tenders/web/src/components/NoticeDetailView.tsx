@@ -93,6 +93,7 @@ function NoticeDetailContent({ notice }: { notice: NoticeDetail }) {
       <header className="grid grid-cols-1 gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <TrackAction notice={notice} />
+          <Link to={'/clientes?edital='+notice.id} className="rounded-md border border-brand-600 px-3 py-2 text-sm text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-slate-800">Vincular cliente</Link>
           {notice.tracking?.status === 'PARTICIPAR' && (
             <Link to={'/editais/'+notice.id+'/preparacao'}
               className="rounded-md border border-brand-600 px-3 py-2 text-sm text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-slate-800">

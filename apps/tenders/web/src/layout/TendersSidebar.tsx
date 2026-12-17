@@ -28,6 +28,7 @@ const ICONS: Record<TendersRouteKey, LucideIcon> = {
   favoritos: Heart,
   acompanhamento: ClipboardList,
   preparacao: ClipboardList,
+  clientes: Building2,
   documentos: FilePenLine,
   configuracoes: Settings,
   contas: Building2,

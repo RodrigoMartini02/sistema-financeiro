@@ -1,3 +1,4 @@
+import { getCustomer, noticeCustomer } from './customers';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { brasiliaDate } from '../collector/dates';
@@ -19,7 +20,10 @@ import { RequestInputError } from '../utils/requestInput';
 import { companyLogoKey } from './companyLogo';
 import { readDocumentUpload } from './documentUpload';
 import { readPhotoUpload } from './userPhoto';
-import { readStudioInput, type StudioPayload } from './documentInput';
+import { readCompanyProfile } from './companyProfile';
+import { getProposalDraft } from './proposalDrafts';
+import { inspect, resolveDocumentFields } from './documentFields';
+import { readStudioInput, SETTINGS_ID, type StudioPaper, type StudioWriting, type StudioPayload } from './documentInput';
 
 const fields = {
   documentType: sql<string | null>`${records.payload}->>'documentType'`,
@@ -107,9 +111,30 @@ async function checkLinks(db: TendersDb, accountId: number, payload: StudioPaylo
     throw new RequestInputError('Tipo documental inválido.');
   if (!payload.documentType?.startsWith('OUTRO_')) delete payload.customType;
   if (payload.kind === 'template') {
+    payload.values = Object.fromEntries(
+      Object.entries(payload.values).filter(([key]) => !key.startsWith('notice.') && !key.startsWith('customer.')),
+    );
+    delete payload.customerId;
+    delete payload.customerRevision;
+    delete payload.department;
+    delete payload.contactId;
     payload.noticeId = null;
     payload.proposalId = null;
     delete payload.requirementId;
+  }
+  if (payload.kind === 'document' && payload.customerId) {
+    const customer = await getCustomer(db, accountId, payload.customerId);
+    if (customer.archived) throw new RequestInputError('Selecione um cliente ativo.');
+    if (payload.noticeId && (await noticeCustomer(db, accountId, payload.noticeId)).customer?.id !== customer.id)
+      throw new RequestInputError('Confira o vínculo entre cliente e edital.', 409);
+    if (final && customer.revision !== payload.customerRevision)
+      throw new RequestInputError('A ficha do cliente mudou. Atualize o documento antes de emitir.', 409);
+    const contact = customer.profile.contacts.find(c => c.id === payload.contactId);
+    if ((payload.contactId && !contact) || (payload.department && !customer.profile.departments.includes(payload.department)) ||
+        (contact?.department && payload.department && contact.department !== payload.department))
+      throw new RequestInputError('Confira o setor e o contato do cliente.');
+  } else if (payload.contactId || payload.department || payload.customerRevision) {
+    throw new RequestInputError('Selecione o cliente.');
   }
   if (payload.templateId) {
     const model = await openStudio(db, accountId, payload.templateId, payload.templateRevision);
@@ -180,6 +205,80 @@ async function checkLinks(db: TendersDb, accountId: number, payload: StudioPaylo
   }
 }
 
+// A prévia pode simular campos. Na emissão só valem os vínculos e os cadastros da conta.
+async function validateFinalFields(db: TendersDb, accountId: number, writing: StudioWriting) {
+  const ids = [SETTINGS_ID];
+  if (!['company', 'none'].includes(writing.letterheadId)) ids.push(writing.letterheadId);
+  const [resources, company, people, notices, proposal] = await Promise.all([
+    db
+      .select({ payload: records.payload })
+      .from(records)
+      .where(and(eq(records.accountId, accountId), eq(records.current, true), inArray(records.id, ids))),
+    readCompanyProfile(db, accountId),
+    db
+      .select({
+        id: tenderPeople.id,
+        name: tenderPeople.name,
+        roles: tenderPeople.roles,
+        cpf: tenderPeople.cpf,
+        jobTitle: tenderPeople.jobTitle,
+        rg: tenderPeople.rg,
+        email: tenderPeople.email,
+        phone: tenderPeople.phone,
+        nationality: tenderPeople.nationality,
+        occupation: tenderPeople.occupation,
+        zipCode: tenderPeople.zipCode,
+        street: tenderPeople.street,
+        number: tenderPeople.number,
+        complement: tenderPeople.complement,
+        district: tenderPeople.district,
+        city: tenderPeople.city,
+        state: tenderPeople.state,
+      })
+      .from(tenderPeople)
+      .where(eq(tenderPeople.accountId, accountId)),
+    writing.noticeId
+      ? db
+          .select({
+            agencyName: tenderNotices.agencyName,
+            purchaseNumber: tenderNotices.purchaseNumber,
+            processNumber: tenderNotices.processNumber,
+            modalityName: tenderNotices.modalityName,
+            procurementObject: tenderNotices.procurementObject,
+            proposalClosesAt: tenderNotices.proposalClosesAt,
+          })
+          .from(tenderNotices)
+          .where(eq(tenderNotices.id, writing.noticeId))
+      : [],
+    writing.proposalId ? getProposalDraft(db, accountId, writing.proposalId) : undefined,
+  ]);
+  if (proposal && proposal.revision !== writing.proposalRevision)
+    throw new RequestInputError('A proposta mudou. Reabra para atualizar os valores.', 409);
+  const settings = resources.map((row) => row.payload).find((item) => item.kind === 'settings');
+  const custom = resources.map((row) => row.payload).find((item) => item.kind === 'letterhead');
+  const paper: StudioPaper = custom?.paper ?? { pieces: [], numbers: false, watermark: '' };
+  const resolved = resolveDocumentFields(
+    brasiliaDate(new Date()),
+    settings ?? { kind: 'settings', fields: [], defaultId: 'company' },
+    company,
+    people,
+    writing,
+    notices[0],
+    proposal,
+    undefined,
+    writing.customerId ? await getCustomer(db, accountId, writing.customerId) : undefined,
+  );
+  const check = inspect(
+    writing.body,
+    paper,
+    resolved,
+    writing.layout,
+    writing.letterheadId === 'company' ? ['company.name', 'company.cnpj'] : [],
+  );
+  if (check.invalid.length || check.missing.length)
+    throw new RequestInputError('Preencha os campos obrigatórios e confira as variáveis antes de emitir.');
+}
+
 export async function saveStudio(
   db: TendersDb,
   files: ObjectStorage | null,
@@ -211,6 +310,7 @@ export async function saveStudio(
       }
       throw conflict();
     }
+    if (payload.kind==='document') await validateFinalFields(db,accountId,payload);
     fileSize = bytes.byteLength;
     if (!Buffer.from(bytes.subarray(-1024)).includes('%%EOF')) throw new RequestInputError('O PDF está incompleto.');
     await storage(files).putObject(pdfKey(accountId, pdfId), bytes, 'application/pdf', {

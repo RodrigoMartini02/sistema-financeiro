@@ -15,6 +15,7 @@ export type TendersRouteKey =
   | 'favoritos'
   | 'acompanhamento'
   | 'preparacao'
+  | 'clientes'
   | 'documentos'
   | 'configuracoes'
   | 'contas';
@@ -42,6 +43,7 @@ export const TENDERS_ROUTES: readonly TendersRoute[] = [
   { key: 'favoritos', path: '/favoritos', title: 'Favoritos', inMenu: false, platformAdminOnly: false },
   { key: 'acompanhamento', path: '/acompanhamento', title: TRACKING_PAGE_TITLE, inMenu: true, platformAdminOnly: false },
   { key:'preparacao',path:'/editais/:id/preparacao',title:'Preparar licitação',inMenu:false,platformAdminOnly:false },
+  { key: 'clientes', path: '/clientes', title: 'Clientes', inMenu: true, platformAdminOnly: false },
   { key: 'documentos', path: '/documentos', title: 'Documentos', inMenu: true, platformAdminOnly: false },
   { key: 'configuracoes', path: '/configuracoes', title: 'Configurações', inMenu: false, platformAdminOnly: false },
   { key: 'contas', path: '/admin/contas', title: 'Contas habilitadas', inMenu: false, platformAdminOnly: true },

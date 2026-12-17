@@ -157,6 +157,10 @@ const writing = {
   values,
   representativeId: positive.nullable(),
   partnerId: positive.nullable(),
+  customerId: studioId.optional(),
+  customerRevision: positive.optional(),
+  contactId: studioId.optional(),
+  department: z.string().trim().max(200).optional(),
   noticeId: positive.nullable(),
   proposalId: studioId.nullable(),
 };

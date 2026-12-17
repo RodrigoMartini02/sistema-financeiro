@@ -32,7 +32,7 @@ test('assinatura vencida (402): papel e conta vêm em data; resposta incompleta 
 test('menu do módulo e retorno da cobrança pelas rotas de Configurações', () => {
   const titular = { manageTeam: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: true, manageEnabledAccounts: false };
   const colaborador = { manageTeam: false, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: false, manageEnabledAccounts: false };
-  const pages = ['dashboard', 'buscar', 'contratos', 'concorrentes', 'acompanhamento', 'documentos'];
+  const pages = ['dashboard', 'buscar', 'contratos', 'concorrentes', 'acompanhamento', 'clientes', 'documentos'];
   assert.equal(routeForPath('/documentos')?.title, 'Documentos');
   assert.deepEqual(menuRoutes(titular).map((route) => route.key), pages);
   assert.deepEqual(menuRoutes(colaborador).map((route) => route.key), pages);

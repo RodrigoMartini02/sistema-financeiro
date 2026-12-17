@@ -1,0 +1,140 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import type { TendersApiDeps } from './deps';
+import { tenderRoute } from './handler';
+import { tenderAccessOf } from '../middleware/tenderAccess';
+import { userRateLimiter } from '../middleware/userRateLimiter';
+import { customerInput, customerId, cnpj, parseCustomer } from '../services/customerInput';
+import {
+  getCustomer,
+  saveCustomer,
+  searchCustomers,
+  customerHistory,
+  linkNotice,
+  noticeCustomer,
+} from '../services/customers';
+import { RequestInputError } from '../utils/requestInput';
+import { CompanyNotFoundError, CompanyLookupUnavailableError } from '../services/companyLookup';
+import type { Request } from 'express';
+
+export function customerRoutes({ db, companyLookup }: TendersApiDeps) {
+  const router = Router();
+  const route = (fn: (account: number, req: Request) => Promise<unknown>) =>
+    tenderRoute(
+      'Customers request failed:',
+      'Não foi possível concluir a operação de clientes.',
+      async (req, res) => {
+        res.set('Cache-Control', 'private, no-store');
+        res.json({ success: true, data: await fn(tenderAccessOf(req).account.id, req) });
+      },
+    );
+  const page = z.coerce.number().int().min(0).max(100000).default(0);
+  const noticeId = z.coerce.number().int().positive().safe();
+  router.get(
+    '/',
+    route(async (account, req) => {
+      const filters = parseCustomer(
+        z.object({
+          q: z.string().trim().max(120).default(''),
+          archived: z.enum(['true', 'false']).default('false'),
+          page,
+        }),
+        req.query,
+      );
+      return searchCustomers(db, account, filters.q, filters.archived === 'true', filters.page);
+    }),
+  );
+  router.get(
+    '/lookup/:cnpj',
+    userRateLimiter({ max: 15, windowMs: 60000, message: 'Aguarde para consultar novamente.' }),
+    route(async (_, req) => {
+      const number = parseCustomer(cnpj, req.params['cnpj']);
+      try {
+        const {
+          legalName,
+          tradeName,
+          street,
+          number: streetNumber,
+          complement,
+          district,
+          city,
+          state,
+          zipCode,
+          email,
+          phone,
+        } = await companyLookup.lookup(number);
+        return {
+          legalName,
+          tradeName,
+          street,
+          number: streetNumber,
+          complement,
+          district,
+          city,
+          state,
+          zipCode,
+          email,
+          phone,
+        };
+      } catch (error) {
+        if (error instanceof CompanyNotFoundError || error instanceof CompanyLookupUnavailableError)
+          throw new RequestInputError(
+            'Consulta indisponível ou CNPJ não encontrado. Preencha a ficha manualmente.',
+            422,
+          );
+        throw error;
+      }
+    }),
+  );
+  router.get(
+    '/notices/:notice',
+    route((account, req) => noticeCustomer(db, account, parseCustomer(noticeId, req.params['notice']))),
+  );
+  router.put(
+    '/notices/:notice',
+    route((account, req) => {
+      const input = parseCustomer(
+        z.object({ customerId: customerId.nullable(), confirmMismatch: z.boolean() }).strict(),
+        req.body,
+      );
+      return linkNotice(
+        db,
+        account,
+        parseCustomer(noticeId, req.params['notice']),
+        input.customerId,
+        input.confirmMismatch,
+      );
+    }),
+  );
+  router.get(
+    '/:id/history',
+    route((account, req) =>
+      customerHistory(
+        db,
+        account,
+        parseCustomer(customerId, req.params['id']),
+        parseCustomer(page, req.query['page']),
+      ),
+    ),
+  );
+  router.get(
+    '/:id',
+    route((account, req) => getCustomer(db, account, parseCustomer(customerId, req.params['id']))),
+  );
+  router.post(
+    '/',
+    route((account, req) => saveCustomer(db, account, undefined, parseCustomer(customerInput, req.body))),
+  );
+  router.put(
+    '/:id',
+    route((account, req) =>
+      saveCustomer(
+        db,
+        account,
+        parseCustomer(customerId, req.params['id']),
+        parseCustomer(customerInput, req.body),
+      ),
+    ),
+  );
+  return router;
+}

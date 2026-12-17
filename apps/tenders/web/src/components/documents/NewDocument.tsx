@@ -1,3 +1,6 @@
+import { CustomerPicker } from '../CustomerPicker';
+import { getAssociation, getCustomer } from '../../services/customers';
+import { recipientBody } from './recipient';
 import { useState } from 'react';
 import { Dialog } from '@ui/components/dialog';
 import { downloadPreparationFile } from '../PreparationFiles';
@@ -18,6 +21,7 @@ export const modelTypes = [
 ];
 export const types = DOCUMENT_TYPES.filter((t) => !t.legacy);
 export function NewDocument({
+  account,
   params,
   modelsList,
   papers,
@@ -26,6 +30,7 @@ export function NewDocument({
   close,
   create,
 }: {
+  account: number;
   params: URLSearchParams;
   modelsList: Summary[];
   papers: Summary[];
@@ -41,6 +46,7 @@ export function NewDocument({
   const anonymous = params.has('anonimo');
   const [title, setTitle] = useState(params.get('nome') ?? '');
   const [type, setType] = useState(expected);
+  const [customerId, setCustomerId] = useState(params.get('cliente') ?? '');
   const [notice, setNotice] = useState(params.get('edital') ?? '');
   const [paper, setPaper] = useState(anonymous || official ? 'none' : '');
   const [search, setSearch] = useState('');
@@ -77,6 +83,9 @@ export function NewDocument({
               defaultId,
               source.startsWith('base-') ? modelBody(Number(source.slice(5))) : undefined,
             );
+      const customer = notice ? (await getAssociation(Number(notice))).customer : customerId ? await getCustomer(customerId) : null;
+      if (customer?.archived || (customerId && customerId !== customer?.id))
+        throw Error('O cliente não corresponde ao edital. Confira o vínculo em Clientes.');
       const description = notices.find((n) => String(n.id) === notice)?.number;
       create(
         fresh(
@@ -91,6 +100,12 @@ export function NewDocument({
             officialModel: official ?? undefined,
             documentType: type,
             noticeId: Number(notice) || null,
+            body: (customer || notice) && !official ? recipientBody(content.body) : content.body,
+            customerId: customer?.id,
+            department: undefined,
+            contactId: undefined,
+            customerRevision: customer?.revision,
+            values: Object.fromEntries(Object.entries(content.values).filter(([key]) => !key.startsWith('notice.') && !key.startsWith('customer.'))),
             proposalId: params.get('proposta') || null,
             proposalRevision: undefined,
             partnerId: null,
@@ -185,6 +200,9 @@ export function NewDocument({
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
+        {(!notice || customerId) && (
+          <CustomerPicker account={account} id={customerId} onChange={setCustomerId} label="Cliente (opcional)" />
+        )}
         <label>
           Edital {requirementId ? '' : '(opcional)'}
           {!requirementId && !params.has('proposta') && (

@@ -1,3 +1,4 @@
+import { CustomersScreen } from './screens/CustomersScreen';
 import { lazy, Suspense, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
@@ -113,6 +114,7 @@ export function TendersApp() {
             <Route path="buscas" element={<SavedSearchesScreen />} />
             <Route path="favoritos" element={<LegacyFavorites />} />
             <Route path="acompanhamento" element={<TrackingScreen />} />
+            <Route path="clientes" element={<CustomersScreen />} />
             <Route path="documentos" element={<DocumentsScreen />} />
             <Route path="editais/:id/preparacao" element={<PreparationScreen />} />
             {visibleSettingsItems(activeAccess.permissions).map((item) => (

@@ -399,6 +399,7 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
       )}
       {creating && templates.data && (
         <NewDocument
+          account={account}
           params={params}
           modelsList={templates.data}
           papers={items.filter((i) => i.kind === 'letterhead')}

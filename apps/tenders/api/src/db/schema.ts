@@ -807,6 +807,7 @@ export const studioVersions = tendersSchema.table('documento_editor', {
   primaryKey({ columns: [t.accountId,t.id,t.revision] }),
   uniqueIndex('ux_documento_editor_vigente').on(t.accountId,t.id).where(sql`${t.current}`),
   index('ix_documento_editor_lista').on(t.accountId,t.kind,t.updatedAt.desc(),t.id).where(sql`${t.current}`),
+  index('ix_cliente_documento').on(t.accountId,sql`(${t.payload}->>'customerId')`).where(sql`${t.current} AND ${t.kind}='document'`),
   index('ix_documento_editor_edital').on(t.noticeId).where(sql`${t.noticeId} is not null`),
 ]);
 
@@ -827,3 +828,43 @@ export const preparationDocuments=tendersSchema.table('preparacao_documento',{
 },t=>[primaryKey({columns:[t.accountId,t.noticeId,t.revision,t.requirementId,t.documentId]}),
 foreignKey({columns:[t.accountId,t.documentId],foreignColumns:[tenderDocuments.accountId,tenderDocuments.id]}),
 foreignKey({columns:[t.accountId,t.noticeId,t.revision],foreignColumns:[preparations.accountId,preparations.noticeId,preparations.revision]}).onDelete('cascade')]);
+
+export const customers = tendersSchema.table(
+  'cliente',
+  {
+    accountId: integer('conta_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    id: uuid('id').notNull(),
+    cnpj: varchar('cnpj', { length: 14 }).notNull(),
+    legalName: text('razao_social').notNull(),
+    profile: jsonb('perfil').$type<import('../services/customerInput').CustomerInput['profile']>().notNull(),
+    parentId: uuid('principal_id'),
+    archived: boolean('arquivado').notNull().default(false),
+    revision: integer('revisao').notNull().default(1),
+  },
+  (t) => [
+    primaryKey({ columns: [t.accountId, t.id] }),
+    unique().on(t.accountId, t.cnpj),
+    foreignKey({ columns: [t.accountId, t.parentId], foreignColumns: [t.accountId, t.id] }),
+    check('cliente_principal', sql`${t.parentId} IS DISTINCT FROM ${t.id}`),
+    index('ix_cliente_lista').on(t.accountId, t.archived, t.legalName, t.id),
+  ],
+);
+export const customerNotices = tendersSchema.table(
+  'cliente_edital',
+  {
+    accountId: integer('conta_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    noticeId: bigint('edital_id', { mode: 'number' })
+      .notNull()
+      .references(() => tenderNotices.id, { onDelete: 'cascade' }),
+    customerId: uuid('cliente_id'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.accountId, t.noticeId] }),
+    foreignKey({ columns: [t.accountId, t.customerId], foreignColumns: [customers.accountId, customers.id] }),
+    index('ix_cliente_edital').on(t.accountId, t.customerId),
+  ],
+);
