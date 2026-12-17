@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { History, Copy, Plus, Star, X, FilePenLine } from 'lucide-react';
+import { focusRow, rowActionProps } from '../components/listActions';
 import { Dialog } from '@ui/components/dialog';
 import { types, modelTypes, NewDocument } from '../components/documents/NewDocument';
 import { fetchProposalNotices } from '../services/proposalDraftService';
@@ -146,6 +147,7 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
     }
   }
   async function open(row: Summary, action: 'edit' | 'copy' | 'history' = 'edit') {
+    if (busy) return;
     loading(true);
     report('');
     try {
@@ -313,12 +315,12 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
           </thead>
           <tbody>
             {grid.data?.map((row) => (
-              <tr key={row.id} className="border-t border-slate-100 dark:border-slate-700">
-                <td>
-                  <button className="max-w-full break-words text-left" onClick={() => void open(row)}>
-                    {row.title}
-                  </button>
-                </td>
+              <tr
+                key={row.id}
+                className={'border-t border-slate-100 dark:border-slate-700 ' + (busy ? '' : focusRow)}
+                {...(!busy && rowActionProps<HTMLTableRowElement>('Abrir ' + row.title, () => void open(row)))}
+              >
+                <td className="max-w-md break-words font-medium">{row.title}</td>
                 <td>
                   {mode === 'letterhead'
                     ? row.id === settings.defaultId
@@ -358,7 +360,7 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
                   <button disabled={busy} title={row.final ? 'Abrir PDF' : 'Editar'} onClick={() => void open(row)}>
                     <FilePenLine size={16} />
                   </button>
-                  <button title="Duplicar" onClick={() => void open(row, 'copy')}>
+                  <button disabled={busy} title="Duplicar" onClick={() => void open(row, 'copy')}>
                     <Copy size={16} />
                   </button>
                   <button title="Histórico" onClick={() => showHistory(row)}>
@@ -427,7 +429,14 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
               {(error || versions.error) && <p role="alert">{error || message(versions.error)}</p>}
               {versions.isLoading && <p>Carregando versões…</p>}
               {versions.data?.map((row) => (
-                <div key={row.revision} className="ds-entry">
+                <div
+                  key={row.revision}
+                  role="group"
+                  className={'ds-entry ' + (busy ? '' : focusRow)}
+                  {...(!busy && rowActionProps<HTMLDivElement>(
+                    'Abrir versão ' + row.revision + ' como cópia', () => void open(row, 'history'),
+                  ))}
+                >
                   <strong>Versão {row.revision}</strong>
                   <span>{formatIsoDateTime(row.updatedAt)}</span>
                   <button disabled={busy} onClick={() => open(row, 'history')}>

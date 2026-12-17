@@ -37,11 +37,12 @@ export function customerRoutes({ db, companyLookup }: TendersApiDeps) {
         z.object({
           q: z.string().trim().max(120).default(''),
           archived: z.enum(['true', 'false']).default('false'),
+          parentId: customerId.optional(),
           page,
         }),
         req.query,
       );
-      return searchCustomers(db, account, filters.q, filters.archived === 'true', filters.page);
+      return searchCustomers(db, account, filters.q, filters.archived === 'true', filters.page, filters.parentId);
     }),
   );
   router.get(

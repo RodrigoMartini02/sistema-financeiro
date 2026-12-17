@@ -8,6 +8,7 @@ export function CustomerPicker({
   account,
   id,
   exclude,
+  parentId,
   onChange,
   label = 'Cliente',
   disabled = false,
@@ -15,14 +16,15 @@ export function CustomerPicker({
   account: number;
   id?: string;
   exclude?: string;
+  parentId?: string;
   onChange: (id: string) => void;
   label?: string;
   disabled?: boolean;
 }) {
   const [term, setTerm] = useState('');
   const options = useQuery({
-    queryKey: [...customerKeys(account), 'options', term],
-    queryFn: ({ signal }) => findCustomers(term, 0, false, signal),
+    queryKey: [...customerKeys(account), 'options', term, parentId],
+    queryFn: ({ signal }) => findCustomers(term, 0, false, signal, parentId),
     enabled: !disabled,
   });
   const selected = useQuery({
@@ -31,9 +33,10 @@ export function CustomerPicker({
     enabled: !!id,
   });
   const rows = options.data?.filter((r) => r.id !== exclude) ?? [];
+  if (parentId && !term && !id && options.data?.length === 0) return null;
   return (
     <div className="grid gap-1">
-      {!disabled && (
+      {!disabled && (!parentId || term || rows.length > 20) && (
         <input
           className={customerControl}
           type="search"

@@ -1,6 +1,7 @@
 import { useState, lazy, Suspense } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router-dom';
+import { focusRow, linkRowProps } from '../components/listActions';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { commercialGet, commercialPost, commercialKey } from '../services/commercial';
 import { formatIsoDate, formatIsoDateTime } from '../utils/dates';
@@ -70,6 +71,7 @@ function Detail({
   edit: boolean;
 }) {
   const client = useQueryClient();
+  const { state } = useLocation();
   const keys = [...commercialKey(account), 'quotes'];
   const [preview, show] = useState(false);
   const quote = useQuery({
@@ -104,6 +106,11 @@ function Detail({
         <Feedback pending={quote.isLoading} error={quote.error} />
       </>
     );
+  const fromCustomer = state?.fromCustomer;
+  const back =
+    fromCustomer && [record.snapshot.input.customerId, record.snapshot.input.unitId].includes(fromCustomer)
+      ? '/clientes?id=' + fromCustomer
+      : '/orcamentos';
   const current = record.current === record.revision;
   if (edit && current)
     return <QuoteForm account={account} previous={record} customerId={record.snapshot.input.customerId} />;
@@ -123,19 +130,23 @@ function Detail({
           formatIsoDate(record.expires)
         }
       >
-        <Link className={link} to="/orcamentos">
-          Voltar à lista
+        <Link className={link} to={back}>
+          {back === '/orcamentos' ? 'Voltar à lista' : 'Voltar ao cliente'}
         </Link>
         {current && (
-          <Link className={primary} to={base + '&editar=1'}>
+          <Link className={canIssue ? link : primary} state={state} to={base + '&editar=1'}>
             Nova revisão
           </Link>
         )}
       </Heading>
       <section className={card}>
-        <Link className={link} to={'/clientes?id=' + input.customerId}>
-          {record.customerName}
-        </Link>
+        {back === '/clientes?id=' + input.customerId ? (
+          <strong>{record.customerName}</strong>
+        ) : (
+          <Link className={link} to={'/clientes?id=' + input.customerId}>
+            {record.customerName}
+          </Link>
+        )}
         <p>
           {[values['quote.unit'], values['customer.department'], values['customer.contact'], values['customer.role']]
             .filter(Boolean)
@@ -219,18 +230,21 @@ function Detail({
       <section className={card}>
         <h2 className="font-semibold">Histórico de revisões</h2>
         {record.history.map((h) => (
-          <div key={h.revision} className={listRow}>
-            <Link
-              className={link}
-              aria-current={record.revision === h.revision ? 'page' : undefined}
-              to={base + '&revisao=' + h.revision}
-            >
+          <Link
+            key={h.revision}
+            className={listRow + ' ' + focusRow}
+            {...linkRowProps}
+            state={state}
+            aria-current={record.revision === h.revision ? 'page' : undefined}
+            to={base + '&revisao=' + h.revision}
+          >
+            <span className={link}>
               Revisão {h.revision} · {formatIsoDate(h.date)}
-            </Link>
+            </span>
             <span>
               {statusNames[h.status]} · {currency(h.total)}
             </span>
-          </div>
+          </Link>
         ))}
         <h3 className="font-semibold">Alterações</h3>
         {record.events.map((event) => (

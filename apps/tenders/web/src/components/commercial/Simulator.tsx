@@ -113,7 +113,7 @@ export function Simulator({ account, table }: { account: number; table: PriceShe
                 </div>
               )}
               {price && (
-                <div className="flex flex-wrap gap-4 text-right tabular-nums">
+                <div className="grid w-full grid-cols-2 gap-x-4 gap-y-2 text-right tabular-nums sm:flex sm:w-auto sm:flex-wrap">
                   {l.billing === 'monthly' && (
                     <>
                       <div>

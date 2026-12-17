@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, Link } from 'react-router-dom';
+import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { CustomerPicker } from '../CustomerPicker';
 import { customerKeys, getCustomer, historyFor, bidLabel } from '../../services/customers';
@@ -9,7 +9,7 @@ import { listItems } from '../documents/studio';
 import { getBrasiliaTodayIso } from '../../utils/dates';
 import { card, control, Field, grid, Feedback, Heading, row, muted, link, Pager, useSearch } from './Kit';
 import { Picker } from './Catalog';
-import { useSheets, useSheet, sheetKey, sheetLabel, CountField } from './Pricing';
+import { currency, useSheets, useSheet, sheetKey, sheetLabel, CountField } from './Pricing';
 import { QuoteItems, QuoteTotals } from './QuoteItems';
 import { type QuoteInput, type QuoteDetail, type QuotePrices, reference } from './QuoteList';
 
@@ -56,6 +56,7 @@ function Notices({
     queryFn: ({ signal }) => historyFor(id, state.page, signal),
   });
   const bids = history.data?.bids ?? [];
+  if (!current && !state.page && !bids.length && history.isSuccess) return null;
   return (
     <div>
       <Field label="Edital do cliente (opcional)">
@@ -102,8 +103,11 @@ export default function QuoteForm({
     queryKey: [...keys, 'papers'],
     queryFn: ({ signal }) => listItems(signal, undefined, 'letterhead'),
   });
-  const { tableId, version, months, date, lines } = form;
+  const { months, date, lines } = form;
   const tables = useSheets(account, date);
+  const onlyTable = tables.data?.length === 1 ? tables.data[0] : undefined;
+  const tableId = form.tableId || onlyTable?.id || '';
+  const version = form.version || onlyTable?.version || 0;
   const key = tableId ? sheetKey({ id: tableId, version }) : '';
   const active = tables.data?.find((table) => sheetKey(table) === key);
   const sheet = useSheet(account, key);
@@ -116,10 +120,11 @@ export default function QuoteForm({
     gcTime: 0,
   });
   const navigate = useNavigate();
+  const { state } = useLocation();
   const client = useQueryClient();
   const save = useMutation({
     mutationFn: () => {
-      const input = { ...form, population };
+      const input = { ...form, tableId, version, population };
       return source
         ? commercialPost<{ id: string }>('quotes/' + source.id + '/revisions', {
             input,
@@ -130,7 +135,10 @@ export default function QuoteForm({
     },
     onSuccess: async (result) => {
       await client.invalidateQueries({ queryKey: [...keys, 'quotes'] });
-      navigate('/orcamentos?id=' + result.id, { replace: true });
+      navigate('/orcamentos?id=' + result.id, {
+        replace: true,
+        state: source ? state : customerId ? { fromCustomer: customerId } : null,
+      });
     },
   });
   const canSave =
@@ -148,10 +156,14 @@ export default function QuoteForm({
       ),
     ),
   ];
+  const combined = [...new Set([...form.materialIds, ...suggested])];
+  const [showCustomer, setShowCustomer] = useState(!customerId);
+  const [attachments, expandAttachments] = useState(!!form.materialIds.length);
+  const pending = prices.data?.items.filter((item) => item.pending).length ?? 0;
   const back = previous ? '/orcamentos?id=' + previous.id : customerId ? '/clientes?id=' + customerId : '/orcamentos';
   return (
     <form
-      className="space-y-5"
+      className="space-y-5 [&_input]:scroll-mb-40 [&_select]:scroll-mb-40 [&_textarea]:scroll-mb-40"
       onSubmit={(e) => {
         e.preventDefault();
         if (canSave && !save.isPending) save.mutate();
@@ -164,20 +176,37 @@ export default function QuoteForm({
       <section className={card}>
         <h2 className="font-semibold">Destinatário</h2>
         <div className={grid + ' items-end'}>
-          <CustomerPicker
-            account={account}
-            id={form.customerId}
-            disabled={!!previous}
-            onChange={(customerId) => patch({ ...reset, customerId, unitId: undefined })}
-          />
-          <CustomerPicker
-            account={account}
-            id={form.unitId}
-            disabled={!form.customerId}
-            exclude={form.customerId}
-            label="Unidade vinculada (opcional)"
-            onChange={(unitId) => patch({ ...reset, unitId: unitId || undefined })}
-          />
+          {(!showCustomer || previous) && customer.data ? (
+            <div className="min-w-0 break-words">
+              <p className={muted}>Cliente</p>
+              <strong>{customer.data.legalName}</strong>
+              {!previous && (
+                <button type="button" className={link + ' ml-2'} onClick={() => setShowCustomer(true)}>
+                  Trocar
+                </button>
+              )}
+            </div>
+          ) : (
+            <CustomerPicker
+              account={account}
+              id={form.customerId}
+              disabled={!!previous}
+              onChange={(customerId) => {
+                patch({ ...reset, customerId, unitId: undefined });
+                if (customerId) setShowCustomer(false);
+              }}
+            />
+          )}
+          {form.customerId && (
+            <CustomerPicker
+              key={form.customerId}
+              account={account}
+              id={form.unitId}
+              parentId={form.customerId}
+              label="Unidade vinculada (opcional)"
+              onChange={(unitId) => patch({ ...reset, unitId: unitId || undefined })}
+            />
+          )}
           <CountField
             label="Habitantes para o cálculo"
             value={population}
@@ -299,7 +328,7 @@ export default function QuoteForm({
                 });
               }}
             >
-              <option value="">Selecione a versão</option>
+              {!onlyTable && <option value="">Selecione a versão</option>}
               {key && !active && <option value={key}>Versão fora de vigência</option>}
               {tables.data?.map((t) => (
                 <option key={sheetKey(t)} value={sheetKey(t)}>
@@ -321,12 +350,11 @@ export default function QuoteForm({
           key={key}
           sheet={sheet.data}
           lines={lines}
-          change={(lines) => patch({ lines })}
+          change={(lines) => patch({ tableId, version, lines })}
           prices={prices.data}
         />
       )}
-      <Feedback pending={prices.isLoading} error={prices.error} />
-      {prices.data && <QuoteTotals prices={prices.data} months={months} />}
+      {prices.data && <QuoteTotals prices={prices.data} months={months} compact />}
       <section className={card}>
         <h2 className="font-semibold">Documento comercial</h2>
         <Field label="Timbrado">
@@ -341,56 +369,109 @@ export default function QuoteForm({
           </select>
         </Field>
         <Feedback error={papers.error} />
-        {(
-          [
-            ['presentation', 'Apresentação da empresa'],
-            ['object', 'Objeto comercial'],
-            ['payment', 'Condições de pagamento'],
-            ['conditions', 'Outras condições'],
-          ] as const
-        ).map(([field, label]) => (
-          <Field key={field} label={label}>
-            <textarea
-              className={control}
-              rows={3}
-              required={field === 'object' || field === 'payment'}
-              maxLength={field === 'payment' ? 4000 : 8000}
-              value={form[field]}
-              onChange={(e) => patch({ [field]: e.target.value })}
-            />
-          </Field>
-        ))}
-        <Picker
-          account={account}
-          kind="materials"
-          ids={form.materialIds}
-          onChange={(materialIds) => patch({ materialIds })}
-          label="Materiais anexos"
-        />
-        {!!suggested.length && (
-          <button
-            type="button"
-            className={link}
-            onClick={() => patch({ materialIds: [...new Set([...form.materialIds, ...suggested])].slice(0, 100) })}
-          >
-            Adicionar materiais vinculados aos itens
-          </button>
-        )}
-        <p className={muted}>
-          Os anexos são identificados no documento e ficam disponíveis para baixar separadamente. Nenhum envio
-          automático.
-        </p>
+        <div className="grid gap-4 md:grid-cols-2">
+          {(
+            [
+              ['object', 'Objeto comercial'],
+              ['payment', 'Condições de pagamento'],
+            ] as const
+          ).map(([field, label]) => (
+            <Field key={field} label={label}>
+              <textarea
+                className={control}
+                rows={3}
+                required
+                maxLength={field === 'payment' ? 4000 : 8000}
+                value={form[field]}
+                onChange={(e) => patch({ [field]: e.target.value })}
+              />
+            </Field>
+          ))}
+        </div>
+        <details
+          className="space-y-3"
+          open={!!(source?.snapshot.input.presentation || source?.snapshot.input.conditions)}
+        >
+          <summary className="cursor-pointer font-medium">Apresentação e condições adicionais</summary>
+          {(
+            [
+              ['presentation', 'Apresentação da empresa'],
+              ['conditions', 'Outras condições'],
+            ] as const
+          ).map(([field, label]) => (
+            <Field key={field} label={label}>
+              <textarea
+                className={control}
+                rows={3}
+                maxLength={8000}
+                value={form[field]}
+                onChange={(e) => patch({ [field]: e.target.value })}
+              />
+            </Field>
+          ))}
+        </details>
+        <details className="space-y-3" open={attachments} onToggle={(e) => expandAttachments(e.currentTarget.open)}>
+          <summary className="cursor-pointer font-medium">Anexos ({form.materialIds.length})</summary>
+          {attachments && (
+            <>
+              {combined.length > 100 ? (
+                <p role="alert">
+                  Os vínculos ultrapassam o limite de 100 anexos. Selecione os materiais individualmente.
+                </p>
+              ) : (
+                combined.length > form.materialIds.length && (
+                  <button type="button" className={link} onClick={() => patch({ materialIds: combined })}>
+                    Adicionar materiais vinculados aos itens
+                  </button>
+                )
+              )}
+              <Picker
+                account={account}
+                kind="materials"
+                ids={form.materialIds}
+                onChange={(materialIds) => patch({ materialIds })}
+                label="Materiais anexos"
+              />
+              <p className={muted}>Os anexos ficam disponíveis para baixar separadamente. Nenhum envio automático.</p>
+            </>
+          )}
+        </details>
       </section>
-      <Feedback error={save.error} />
-      <div className={row}>
-        <Button type="submit" disabled={!canSave || save.isPending}>
-          {save.isPending ? 'Salvando…' : previous ? 'Salvar nova revisão' : 'Salvar rascunho'}
-        </Button>
-        {!canSave && <span className={muted}>Confira o cliente, a tabela e os itens para salvar.</span>}
-        <Link className={link} to={back}>
-          Cancelar
-        </Link>
-      </div>
+      <footer className="sticky bottom-0 z-10 space-y-2 rounded-xl border border-slate-200 bg-white p-3 shadow-md dark:border-slate-700 dark:bg-slate-800">
+        <Feedback error={save.error || prices.error} />
+        <div className={row + ' justify-between'}>
+          <div aria-live="polite">
+            {prices.data ? (
+              <strong className="text-base tabular-nums">Total do período · {currency(prices.data.total)}</strong>
+            ) : (
+              <span className={muted}>
+                {prices.isLoading
+                  ? 'Calculando…'
+                  : !form.customerId
+                    ? 'Selecione um cliente.'
+                    : !active
+                      ? 'Selecione a tabela vigente.'
+                      : !lines.length
+                        ? 'Adicione produtos ou serviços.'
+                        : 'Confira os itens.'}
+              </span>
+            )}
+            {!!pending && (
+              <p className="text-amber-800 dark:text-amber-300">
+                {pending === 1 ? '1 item pendente' : pending + ' itens pendentes'} · Resolva antes de emitir.
+              </p>
+            )}
+          </div>
+          <div className={row}>
+            <Link className={link} state={state} to={back}>
+              Cancelar
+            </Link>
+            <Button type="submit" disabled={!canSave || save.isPending}>
+              {save.isPending ? 'Salvando…' : previous ? 'Salvar nova revisão' : 'Salvar rascunho'}
+            </Button>
+          </div>
+        </div>
+      </footer>
     </form>
   );
 }

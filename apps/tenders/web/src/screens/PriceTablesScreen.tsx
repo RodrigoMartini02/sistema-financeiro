@@ -29,7 +29,10 @@ function Tables({ account }: { account: number }) {
             }
           />
           {list.data?.map((sheet) => (
-            <div {...actionableRow(() => open('simulate', sheetKey(sheet)))} key={sheetKey(sheet)}>
+            <div
+              {...actionableRow('Simular ' + sheetLabel(sheet), () => open('simulate', sheetKey(sheet)))}
+              key={sheetKey(sheet)}
+            >
               <strong className="min-w-0 break-words">{sheetLabel(sheet)}</strong>
               <div className={row}>
                 {!list.data.some((other) => other.id === sheet.id && other.version > sheet.version) && (

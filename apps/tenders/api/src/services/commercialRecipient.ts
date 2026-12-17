@@ -41,5 +41,5 @@ export async function readRecipient(db: TendersDb, account: number, choice: Reci
     getCustomer(db, account, choice.customerId),
     choice.unitId ? getCustomer(db, account, choice.unitId) : undefined,
   ]);
-  return resolveRecipient(choice, customer, unit);
+  return { customer, recipient: resolveRecipient(choice, customer, unit) };
 }

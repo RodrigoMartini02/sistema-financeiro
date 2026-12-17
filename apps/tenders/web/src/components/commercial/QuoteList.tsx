@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { focusRow, linkRowProps } from '../listActions';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { commercialKey, commercialGet } from '../../services/commercial';
 import { formatIsoDate } from '../../utils/dates';
-import { card, muted, row, control, Feedback, Search, useSearch, Pager, listRow, link, primary } from './Kit';
+import { card, muted, row, control, Feedback, Search, useSearch, Pager, listRow, link } from './Kit';
 import { currency } from './Pricing';
 import type { DisplayStatus, QuoteSummary } from '../../../../api/src/services/commercialQuote';
 export type {
@@ -26,17 +26,9 @@ export const statusNames: Record<DisplayStatus, string> = {
 export const reference = (item: Pick<QuoteSummary, 'number' | 'year' | 'revision'>) =>
   item.number + '/' + item.year + ' · r' + item.revision;
 
-export function QuoteList({
-  account,
-  customerId,
-  archived,
-}: {
-  account: number;
-  customerId?: string;
-  archived?: boolean;
-}) {
-  const search = useSearch();
-  const [status, setStatus] = useState('');
+export function QuoteList({ account, customerId }: { account: number; customerId?: string }) {
+  const search = useSearch(account + ':quotes:' + (customerId ?? 'all'));
+  const { status, setStatus } = search;
   const params = new URLSearchParams({ q: search.q, page: String(search.page) });
   if (status) params.set('status', status);
   if (customerId) params.set('customerId', customerId);
@@ -46,16 +38,7 @@ export function QuoteList({
   });
   return (
     <section className={card}>
-      {customerId && (
-        <div className={row + ' justify-between'}>
-          <h2 className="font-semibold">Orçamentos do cliente</h2>
-          {!archived && (
-            <Link className={primary} to={'/orcamentos?novo=1&cliente=' + customerId}>
-              Novo orçamento
-            </Link>
-          )}
-        </div>
-      )}
+      {customerId && <h2 className="font-semibold">Orçamentos do cliente</h2>}
       <div className={row}>
         <div className="min-w-0 flex-1 basis-64">
           <Search state={search} label="Número, título ou cliente" />
@@ -64,10 +47,7 @@ export function QuoteList({
           className={control + ' sm:max-w-52'}
           aria-label="Situação do orçamento"
           value={status}
-          onChange={(e) => {
-            setStatus(e.target.value);
-            search.setPage(0);
-          }}
+          onChange={(e) => setStatus(e.target.value)}
         >
           <option value="">Todas as situações</option>
           {Object.entries(statusNames).map(([key, name]) => (
@@ -84,11 +64,11 @@ export function QuoteList({
       />
       {quotes.data?.slice(0, 20).map((item) => (
         <Link
+          {...linkRowProps}
+          state={customerId ? { fromCustomer: customerId } : null}
           to={'/orcamentos?id=' + item.id}
           aria-label={reference(item) + ' · ' + item.title}
-          className={
-            listRow + ' rounded-lg hover:bg-slate-50 focus-visible:outline-brand-600 dark:hover:bg-slate-700/50'
-          }
+          className={listRow + ' ' + focusRow}
           key={item.id}
         >
           <div className="min-w-0 flex-1 basis-56 break-words">

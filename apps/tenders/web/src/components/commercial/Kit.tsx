@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useEffect, useState, type ReactNode } from 'react';
+import { focusRow, rowActionProps } from '../listActions';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@ui/components/button';
 import { Download } from 'lucide-react';
 import { useTenderAccess } from '../../hooks/useTenderAccess';
@@ -14,23 +15,13 @@ export const muted = 'text-sm text-slate-500 dark:text-slate-300';
 export const control =
   customerControl + ' min-w-0 mt-1 font-normal focus:border-brand-500 focus:outline-brand-500 dark:[color-scheme:dark]';
 export const primary =
-  'inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700';
+  'inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50';
 export const link = 'text-sm font-semibold text-brand-700 underline underline-offset-4 dark:text-cyan-300';
 export const listRow =
   'flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 py-3 dark:border-slate-700';
 
-// A ação principal continua acessível pelo botão nativo. Cliques em ações secundárias e seleção de texto são independentes.
-export function actionableRow(open: () => void) {
-  return {
-    className:
-      listRow +
-      ' cursor-pointer hover:bg-slate-50 focus-within:outline focus-within:outline-brand-600 dark:hover:bg-slate-700/50',
-    onClick: (event: React.MouseEvent<HTMLDivElement>) => {
-      if (event.target instanceof Element && event.target.closest('a,button,input,select,textarea,details,label'))
-        return;
-      if (!window.getSelection()?.toString()) open();
-    },
-  };
+export function actionableRow(label: string, open: () => void) {
+  return { className: listRow + ' ' + focusRow, role: 'group', ...rowActionProps<HTMLDivElement>(label, open) };
 }
 
 export function Workspace({ children }: { children: (account: number) => ReactNode }) {
@@ -75,32 +66,35 @@ export function Feedback({ pending, error, empty }: { pending?: boolean; error?:
     </p>
   ) : null;
 }
-export function useSearch() {
-  const [q, setQuery] = useState(''),
-    [page, setPage] = useState(0),
-    [archived, setArchived] = useState(false);
+type Filters = { q: string; page: number; archived: boolean; status: string };
+// Só em memória e por conta. Os seletores dentro dos formulários começam sempre em branco.
+export function useSearch(scope?: string) {
+  const client = useQueryClient();
+  const [filters, setFilters] = useState<Filters>(() => {
+    const saved = scope ? client.getQueryData<Filters>(['commercial-search', scope]) : undefined;
+    return saved ?? { q: '', page: 0, status: '', archived: false };
+  });
+  useEffect(() => {
+    if (scope) client.setQueryData(['commercial-search', scope], filters);
+  }, [client, scope, filters]);
+  const update = (change: Partial<Filters>) => setFilters((prev) => ({ ...prev, page: 0, ...change }));
   return {
-    q,
-    page,
-    archived,
-    setPage,
-    search: (value: string) => {
-      setQuery(value);
-      setPage(0);
-    },
-    archive: (value: boolean) => {
-      setArchived(value);
-      setPage(0);
-    },
+    ...filters,
+    setPage: (page: number) => update({ page }),
+    search: (q: string) => update({ q }),
+    archive: (archived: boolean) => update({ archived }),
+    setStatus: (status: string) => update({ status }),
   };
 }
 export function Search({
   state,
   label,
+  placeholder = label,
   archive = false,
 }: {
   state: ReturnType<typeof useSearch>;
   label: string;
+  placeholder?: string;
   archive?: boolean;
 }) {
   return (
@@ -109,7 +103,7 @@ export function Search({
         type="search"
         maxLength={120}
         className={control + ' flex-1 basis-48'}
-        placeholder={label}
+        placeholder={placeholder}
         aria-label={label}
         value={state.q}
         onChange={(e) => state.search(e.target.value)}
@@ -128,7 +122,13 @@ export function Search({
     </div>
   );
 }
-export function Pager({ state, more }: { state: ReturnType<typeof useSearch>; more: boolean }) {
+export function Pager({
+  state,
+  more,
+}: {
+  state: Pick<ReturnType<typeof useSearch>, 'page' | 'setPage'>;
+  more: boolean;
+}) {
   return state.page || more ? (
     <div className={row}>
       <Button

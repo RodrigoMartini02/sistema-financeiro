@@ -158,7 +158,7 @@ export function CatalogList<R extends Resource>({
   form: (item: Catalog[R] | undefined, close: () => void) => ReactNode;
   summary: (item: Catalog[R]) => ReactNode;
 }) {
-  const state = useSearch();
+  const state = useSearch(account + ':' + kind);
   const [editing, edit] = useState<Catalog[R] | 'new'>();
   const list = useList(account, kind, state);
   const [message, notify] = useState('');
@@ -200,7 +200,7 @@ export function CatalogList<R extends Resource>({
           empty={list.data?.length === 0 ? 'Nenhum registro encontrado.' : undefined}
         />
         {list.data?.slice(0, 20).map((item) => (
-          <div key={item.id} {...actionableRow(() => open(item))}>
+          <div key={item.id} {...actionableRow('Abrir ' + item.name, () => open(item))}>
             <div className="min-w-0 flex-1 basis-64 break-words">
               <strong>{item.name}</strong>
               {summary(item)}

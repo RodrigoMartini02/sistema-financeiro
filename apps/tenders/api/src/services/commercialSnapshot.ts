@@ -2,8 +2,8 @@ import { and, eq } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import { studioVersions } from '../db/schema';
 import { RequestInputError } from '../utils/requestInput';
-import { getCustomer, noticeCustomer } from './customers';
-import { resolveRecipient } from './commercialRecipient';
+import { noticeCustomer } from './customers';
+import { readRecipient } from './commercialRecipient';
 import { readCompanyProfile } from './companyProfile';
 import { openStudio } from './documentStudio';
 import { SETTINGS_ID } from './documentInput';
@@ -21,9 +21,7 @@ async function letterhead(db: TendersDb, account: number, id: string) {
 }
 export async function captureQuote(db: TendersDb, account: number, input: QuoteInput): Promise<QuoteSnapshot> {
   const { customerId, unitId, noticeId, tableId, version, date, materialIds, paperId } = input;
-  const customer = await getCustomer(db, account, customerId);
-  const unit = unitId ? await getCustomer(db, account, unitId) : undefined;
-  const recipient = resolveRecipient(input, customer, unit);
+  const { customer, recipient } = await readRecipient(db, account, input);
   const link = noticeId ? await noticeCustomer(db, account, noticeId) : null;
   if (link?.customer && ![customerId, unitId].includes(link.customer.id))
     throw new RequestInputError('O edital está associado a outro cliente.');

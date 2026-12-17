@@ -183,20 +183,16 @@ export function simulate(table: PriceSheet, input: SimulationInput) {
   const prices = references(table, input.population, input.selections);
   const items = prices.items.map((item, index) => {
     const count = input.selections[index]!.quantity;
-    const missing = !count || Number(count) === 0;
-    const required = item.billing === 'production' && missing;
-    const total = item.included
-      ? 0
-      : item.suggested === null || required
-        ? null
-        : item.billing === 'monthly'
-          ? item.suggested
-          : missing
-            ? item.billing === 'hour'
-              ? 0
-              : null
-            : lineTotal(item.suggested, count, 0);
-    return { ...item, total, reason: required && !item.included ? 'Produção mínima pendente' : item.reason };
+    if (item.included) return { ...item, total: 0 };
+    // Só o zero explícito nas horas representa uma tarifa apenas cotada.
+    const rateOnly = item.billing === 'hour' && count !== null && Number(count) === 0;
+    if (count === null || (!rateOnly && Number(count) === 0)) {
+      const reason = item.billing === 'production' ? 'Produção mínima pendente' : 'Quantidade pendente';
+      return { ...item, total: null, reason };
+    }
+    if (item.suggested === null) return { ...item, total: null };
+    const total = rateOnly ? 0 : lineTotal(item.suggested, count, 0);
+    return { ...item, total, reason: rateOnly ? 'Apenas cotado' : item.reason };
   });
   const subtotal = (recurring: boolean) => {
     const rows = items.filter((i) => (i.billing === 'monthly') === recurring);

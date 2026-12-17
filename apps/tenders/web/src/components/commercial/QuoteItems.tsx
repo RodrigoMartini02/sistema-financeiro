@@ -11,7 +11,15 @@ const keyOf = (component: Component) => component.productId + '-' + (component.m
 const modeLabel = (mode?: string) => (mode === 'onsite' ? ' · presencial' : mode === 'remote' ? ' · remota' : '');
 type Result = QuotePrices['items'][number];
 
-export function QuoteTotals({ prices, months }: { prices: QuotePrices; months: number }) {
+export function QuoteTotals({
+  prices,
+  months,
+  compact = false,
+}: {
+  prices: QuotePrices;
+  months: number;
+  compact?: boolean;
+}) {
   const range = prices.range;
   return (
     <section className={card} aria-live="polite">
@@ -38,10 +46,12 @@ export function QuoteTotals({ prices, months }: { prices: QuotePrices; months: n
           </div>
         ))}
       </div>
-      <div className={listRow}>
-        <strong className="text-lg">Total do período · {currency(prices.total)}</strong>
-        <span className={muted}>{prices.words ?? 'Resolva as pendências antes de emitir.'}</span>
-      </div>
+      {!compact && (
+        <div className={listRow}>
+          <strong className="text-lg">Total do período · {currency(prices.total)}</strong>
+          <span className={muted}>{prices.words ?? 'Resolva as pendências antes de emitir.'}</span>
+        </div>
+      )}
     </section>
   );
 }

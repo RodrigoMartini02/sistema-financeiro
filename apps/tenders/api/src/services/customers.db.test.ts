@@ -7,7 +7,7 @@ import {
   insertTestNotice,
   withRollback,
 } from '../collector/dbTestSupport';
-import { customerHistory, getCustomer, saveCustomer, noticeCustomer, linkNotice } from './customers';
+import { customerHistory, getCustomer, saveCustomer, noticeCustomer, linkNotice, searchCustomers } from './customers';
 import { readRecipient } from './commercialRecipient';
 
 describe('Clientes por conta', { skip: databaseTestsSkipReason }, () => {
@@ -44,7 +44,18 @@ describe('Clientes por conta', { skip: databaseTestsSkipReason }, () => {
       const other = await saveCustomer(db, b, undefined, input);
       await assert.rejects(saveCustomer(db, a, undefined, input), { status: 409 });
       await assert.rejects(getCustomer(db, b, first.id), { status: 404 });
-      await assert.rejects(readRecipient(db, b, {customerId: first.id}), { status: 404 });
+      await assert.rejects(readRecipient(db, b, { customerId: first.id }), { status: 404 });
+      const unit = await saveCustomer(db, a, undefined, {
+        ...input,
+        cnpj: '00000000000191',
+        legalName: 'Unidade de Exemplo',
+        parentId: first.id,
+      });
+      const options = await searchCustomers(db, a, 'Exemplo', false, 0, first.id);
+      assert.deepEqual(options.map((row) => row.id), [unit.id]);
+      assert.deepEqual(await searchCustomers(db, b, '', false, 0, first.id), []);
+      const { recipient } = await readRecipient(db, a, { customerId: first.id, unitId: unit.id });
+      assert.equal(recipient.unitName, unit.legalName);
       const bid = await insertTestNotice(db, { agencyCnpj: input.cnpj });
       assert.equal((await noticeCustomer(db, a, bid)).customer?.id, first.id);
       await assert.rejects(linkNotice(db, a, bid, other.id, true), { status: 404 });

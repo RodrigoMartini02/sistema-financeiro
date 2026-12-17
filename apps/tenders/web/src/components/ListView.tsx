@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowDownUp, ArrowUp, LayoutGrid, Table2 } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Tabs } from './Tabs';
+import { focusRow, rowActionProps } from './listActions';
 
 export function useListMode(screen: string, defaultMode: 'cards' | 'table' = 'cards') {
   const key = `fin-gerence:list-view:${screen}`;
@@ -72,18 +73,8 @@ export function CompactTable<Item>({ items, getKey, columns, label, rowAction, s
       <tbody>{items.map((item) => {
         const action = rowAction?.enabled?.(item) === false ? undefined : rowAction;
         return <tr key={getKey(item)}
-          className={`border-t border-slate-100 dark:border-slate-700${action ? ' cursor-pointer hover:bg-slate-50 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-brand-600 dark:hover:bg-slate-700/50' : ''}`}
-          tabIndex={action ? 0 : undefined}
-          aria-label={action?.label(item)}
-          onClick={action && ((event) => {
-            if (event.target instanceof Element && event.target.closest('a, button, input, select, textarea, details')) return;
-            action.run(item, event.currentTarget);
-          })}
-          onKeyDown={action && ((event) => {
-            if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
-            event.preventDefault();
-            action.run(item, event.currentTarget);
-          })}>
+          className={`border-t border-slate-100 dark:border-slate-700 ${action ? focusRow : ''}`}
+          {...(action && rowActionProps<HTMLTableRowElement>(action.label(item), row => action.run(item, row)))}>
           {columns.map((column) => <td key={column.key} className="px-3 py-2 align-top">{column.render(item)}</td>)}
         </tr>;
       })}</tbody>

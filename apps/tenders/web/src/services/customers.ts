@@ -15,11 +15,10 @@ export type Bid = {
 type Association = { notice: Bid; customer: Customer | null; manual: boolean };
 type History = { bids: Bid[]; documents: { id: string; title: string; issued: boolean }[] };
 export const customerKeys = (account: number) => ['customers', account] as const;
-export function findCustomers(q: string, page = 0, archived = false, signal?: AbortSignal) {
-  return tendersRequest<CustomerOption[]>(
-    '/customers?' + new URLSearchParams({ q, page: String(page), archived: String(archived) }),
-    { signal },
-  );
+export function findCustomers(q: string, page = 0, archived = false, signal?: AbortSignal, parentId?: string) {
+  const params = new URLSearchParams({ q, page: String(page), archived: String(archived) });
+  if (parentId) params.set('parentId', parentId);
+  return tendersRequest<CustomerOption[]>('/customers?' + params, { signal });
 }
 export function getCustomer(id: string, signal?: AbortSignal) {
   return tendersRequest<Customer>('/customers/' + encodeURIComponent(id), { signal });

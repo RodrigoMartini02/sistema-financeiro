@@ -1,9 +1,22 @@
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatCnpj } from '@ui/utils/brazilDocuments';
-import { useTenderAccess } from '../hooks/useTenderAccess';
+import { Button } from '@ui/components/button';
 import { CustomerPicker, customerControl } from '../components/CustomerPicker';
+import { focusRow, linkRowProps } from '../components/listActions';
+import {
+  Workspace,
+  Heading,
+  Pager,
+  Search,
+  actionableRow,
+  useSearch,
+  card,
+  grid,
+  row,
+  primary,
+} from '../components/commercial/Kit';
 import { QuoteList } from '../components/commercial/QuoteList';
 import { fetchProposalNotices } from '../services/proposalDraftService';
 import {
@@ -21,14 +34,8 @@ import {
   type CustomerInput,
 } from '../services/customers';
 
-const card =
-  'space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-800';
 const button =
   'inline-flex items-center justify-center rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-700';
-const primary =
-  'inline-flex items-center justify-center rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50';
-const row = 'flex flex-wrap items-center gap-3';
-const grid = 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3';
 const errorText = 'text-sm text-red-600 dark:text-red-300';
 const fields = {
   tradeName: 'Nome fantasia',
@@ -69,31 +76,16 @@ function initial(bid?: Bid): CustomerInput {
     },
   };
 }
-function Pager({ page, setPage, more }: { page: number; setPage: (page: number) => void; more: boolean }) {
-  return page || more ? (
-    <div className={row}>
-      <button type="button" className={button} disabled={!page} onClick={() => setPage(page - 1)}>
-        Anterior
-      </button>
-      Página {page + 1}
-      <button type="button" className={button} disabled={!more} onClick={() => setPage(page + 1)}>
-        Próxima
-      </button>
-    </div>
-  ) : null;
-}
 export function CustomersScreen() {
-  const access = useTenderAccess(true);
-  return access.data ? <Customers key={access.data.account.id} account={access.data.account.id} /> : null;
+  return <Workspace>{(account) => <Customers account={account} />}</Workspace>;
 }
 function Customers({ account }: { account: number }) {
   const [params, setParams] = useSearchParams();
   const id = params.get('id') ?? '';
   const creating = params.has('novo');
   const notice = Number(params.get('edital'));
-  const [term, search] = useState('');
-  const [page, setPage] = useState(0);
-  const [archived, setArchived] = useState(false);
+  const filters = useSearch(account + ':customers');
+  const { q: term, page, archived } = filters;
   const [message, setMessage] = useState('');
   const [picked, pick] = useState('');
   const client = useQueryClient();
@@ -128,9 +120,7 @@ function Customers({ account }: { account: number }) {
       const mismatch = !!customer && customer.cnpj !== link.data.notice.cnpj;
       if (
         mismatch &&
-        !window.confirm(
-          'CNPJ ausente ou diferente. Vincular este edital a ' + customer?.legalName + ' mesmo assim?',
-        )
+        !window.confirm('CNPJ ausente ou diferente. Vincular este edital a ' + customer?.legalName + ' mesmo assim?')
       )
         return;
       if (!target && !window.confirm('Desvincular este edital da conta? O edital será preservado.')) return;
@@ -159,19 +149,16 @@ function Customers({ account }: { account: number }) {
   }
   const fail = bind.error || link.error || detail.error || list.error;
   return (
-    <section className="space-y-5 text-slate-900 dark:text-slate-100">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">Clientes</h1>
+    <>
+      <Heading title="Clientes">
         {id || creating ? (
-          <button className={button} onClick={() => go(notice ? { edital: String(notice) } : {})}>
+          <Button variant="secondary" onClick={() => go(notice ? { edital: String(notice) } : {})}>
             Voltar à lista
-          </button>
+          </Button>
         ) : (
-          <button className={primary} onClick={() => go({ novo: '1' })}>
-            Novo cliente
-          </button>
+          <Button onClick={() => go({ novo: '1' })}>Novo cliente</Button>
         )}
-      </header>
+      </Heading>
       {message && <p role="status">{message}</p>}
       {fail && (
         <p role="alert" className={errorText}>
@@ -203,11 +190,7 @@ function Customers({ account }: { account: number }) {
               )}
               <CustomerPicker account={account} id={picked} onChange={pick} label="Cliente para vínculo manual" />
               <div className={row}>
-                <button
-                  className={primary}
-                  disabled={!picked || bind.isPending}
-                  onClick={() => bind.mutate(picked)}
-                >
+                <button className={primary} disabled={!picked || bind.isPending} onClick={() => bind.mutate(picked)}>
                   Confirmar vínculo
                 </button>
                 <Link className={button} to={'/editais/' + notice}>
@@ -231,7 +214,7 @@ function Customers({ account }: { account: number }) {
               customer={detail.data}
               saved={saved}
             />
-            <QuoteList key={'quotes-' + id} account={account} customerId={id} archived={detail.data.archived} />
+            <QuoteList key={'quotes-' + id} account={account} customerId={id} />
             <HistoryPanel key={id} account={account} customer={detail.data} />
           </>
         ) : (
@@ -239,49 +222,28 @@ function Customers({ account }: { account: number }) {
         )
       ) : (
         <section className={card}>
-          <div className={row}>
-            <input
-              className={customerControl + ' max-w-md'}
-              type="search"
-              maxLength={120}
-              placeholder="Nome, CNPJ ou município"
-              aria-label="Buscar cliente"
-              value={term}
-              onChange={(event) => {
-                search(event.target.value);
-                setPage(0);
-              }}
-            />
-            <select
-              aria-label="Situação"
-              className={customerControl + ' max-w-48'}
-              value={String(archived)}
-              onChange={(event) => {
-                setArchived(event.target.value === 'true');
-                setPage(0);
-              }}
-            >
-              <option value="false">Ativos</option>
-              <option value="true">Arquivados</option>
-            </select>
-          </div>
+          <Search state={filters} label="Buscar cliente" placeholder="Nome, CNPJ ou município" archive />
           {list.isLoading && <p>Carregando clientes…</p>}
           {list.data?.length === 0 && <p>Nenhum cliente encontrado.</p>}
           {list.data?.slice(0, 20).map((item) => (
             <Link
               key={item.id}
               to={'/clientes?id=' + item.id}
-              className="grid gap-1 border-t border-slate-200 py-3 hover:underline dark:border-slate-700 md:grid-cols-[2fr_1fr_1fr]"
+              {...linkRowProps}
+              className={
+                'grid gap-1 break-words border-t border-slate-200 py-3 dark:border-slate-700 md:grid-cols-[2fr_1fr_1fr] ' +
+                focusRow
+              }
             >
               <strong>{item.legalName}</strong>
               <span>{formatCnpj(item.cnpj)}</span>
               <span>{[item.city, item.state].filter(Boolean).join(' / ')}</span>
             </Link>
           ))}
-          <Pager page={page} setPage={setPage} more={(list.data?.length ?? 0) > 20} />
+          <Pager state={filters} more={(list.data?.length ?? 0) > 20} />
         </section>
       )}
-    </section>
+    </>
   );
 }
 
@@ -296,11 +258,12 @@ function CustomerForm({
   bid?: Bid;
   saved: (customer: Customer) => void;
 }) {
-  const [form, set] = useState<CustomerInput>(() => {
+  const [original] = useState<CustomerInput>(() => {
     if (!customer) return initial(bid);
     const { id, ...data } = customer;
     return data;
   });
+  const [form, set] = useState(original);
   const [sector, setSector] = useState('');
   const { profile } = form;
   const update = (changes: Partial<CustomerInput['profile']>) =>
@@ -330,8 +293,19 @@ function CustomerForm({
         if (!disabled) save.mutate(form);
       }}
     >
-      <div className="flex flex-wrap justify-between gap-2">
-        <h2 className="text-lg font-semibold">{customer ? customer.legalName : 'Cadastro de cliente'}</h2>
+      <div className={row}>
+        <h2 className="min-w-0 flex-auto break-words text-lg font-semibold">
+          {customer ? customer.legalName : 'Cadastro de cliente'}
+        </h2>
+        {customer &&
+          !customer.archived &&
+          (form === original && !sector.trim() && !disabled ? (
+            <Link className={primary} to={'/orcamentos?novo=1&cliente=' + customer.id}>
+              Novo orçamento
+            </Link>
+          ) : (
+            <small>Salve a ficha antes de iniciar um orçamento.</small>
+          ))}
         {customer && (
           <button
             type="button"
@@ -366,9 +340,7 @@ function CustomerForm({
             onClick={() => {
               if (
                 !form.legalName ||
-                window.confirm(
-                  'Atualizar os dados da ficha com o cadastro público? Confira os dados antes de salvar.',
-                )
+                window.confirm('Atualizar os dados da ficha com o cadastro público? Confira os dados antes de salvar.')
               )
                 lookup.mutate(digits);
             }}
@@ -431,20 +403,41 @@ function CustomerForm({
           <legend className="mb-2 font-semibold">População do município</legend>
           <label>
             Habitantes
-            <input className={customerControl} type="number" min={0} max={2147483647} step={1}
-              placeholder="Não informada" value={profile.population ?? ''}
-              onChange={(event) => update({ population: event.target.value === '' ? undefined : event.target.valueAsNumber })} />
+            <input
+              className={customerControl}
+              type="number"
+              min={0}
+              max={2147483647}
+              step={1}
+              placeholder="Não informada"
+              value={profile.population ?? ''}
+              onChange={(event) =>
+                update({ population: event.target.value === '' ? undefined : event.target.valueAsNumber })
+              }
+            />
           </label>
           <label>
             Ano de referência
-            <input className={customerControl} type="number" min={1000} max={9999} step={1}
+            <input
+              className={customerControl}
+              type="number"
+              min={1000}
+              max={9999}
+              step={1}
               value={profile.populationYear ?? ''}
-              onChange={(event) => update({ populationYear: event.target.value === '' ? undefined : event.target.valueAsNumber })} />
+              onChange={(event) =>
+                update({ populationYear: event.target.value === '' ? undefined : event.target.valueAsNumber })
+              }
+            />
           </label>
           <label>
             Fonte
-            <input className={customerControl} maxLength={200} value={profile.populationSource ?? ''}
-              onChange={(event) => update({ populationSource: event.target.value || undefined })} />
+            <input
+              className={customerControl}
+              maxLength={200}
+              value={profile.populationSource ?? ''}
+              onChange={(event) => update({ populationSource: event.target.value || undefined })}
+            />
           </label>
         </fieldset>
         <CustomerPicker
@@ -563,6 +556,7 @@ function CustomerForm({
 }
 
 function HistoryPanel({ account, customer }: { account: number; customer: Customer }) {
+  const navigate = useNavigate();
   const [page, setPage] = useState(0);
   const [bid, setBid] = useState('');
   const keys = customerKeys(account);
@@ -580,9 +574,7 @@ function HistoryPanel({ account, customer }: { account: number; customer: Custom
       const data = await getAssociation(Number(bid));
       if (
         (data.notice.cnpj !== customer.cnpj || (data.customer && data.customer.id !== customer.id)) &&
-        !window.confirm(
-          'O CNPJ ou vínculo atual difere da ficha. Confirmar a associação a ' + customer.legalName + '?',
-        )
+        !window.confirm('O CNPJ ou vínculo atual difere da ficha. Confirmar a associação a ' + customer.legalName + '?')
       )
         return;
       await associate(Number(bid), customer.id, true);
@@ -636,7 +628,7 @@ function HistoryPanel({ account, customer }: { account: number; customer: Custom
             <div>
               <h3 className="mb-2 font-medium">Editais por CNPJ ou vínculo manual</h3>
               {history.data.bids.slice(0, 20).map((x) => (
-                <div key={x.id} className={row + ' border-b py-2'}>
+                <div key={x.id} {...actionableRow('Abrir edital ' + bidLabel(x), () => navigate('/editais/' + x.id))}>
                   <Link className="underline" to={'/editais/' + x.id}>
                     {bidLabel(x)}
                   </Link>
@@ -657,23 +649,27 @@ function HistoryPanel({ account, customer }: { account: number; customer: Custom
             </div>
             <div>
               <h3 className="mb-2 font-medium">Documentos do cliente</h3>
-              {history.data.documents.slice(0, 20).map((item) => (
-                <div className="border-b py-2" key={item.id}>
-                  {item.issued ? (
-                    item.title + ' · Emitido'
-                  ) : (
-                    <Link className="underline" to={'/documentos?editar=' + item.id}>
-                      {item.title} · Rascunho
-                    </Link>
-                  )}
-                </div>
-              ))}
+              {history.data.documents.slice(0, 20).map((item) =>
+                item.issued ? (
+                  <div className="border-b py-2" key={item.id}>
+                    {item.title} · Emitido
+                  </div>
+                ) : (
+                  <Link
+                    key={item.id}
+                    {...linkRowProps}
+                    className={'block border-b py-2 underline ' + focusRow}
+                    to={'/documentos?editar=' + item.id}
+                  >
+                    {item.title} · Rascunho
+                  </Link>
+                ),
+              )}
               {!history.data.documents.length && <p>Nenhum documento nesta página.</p>}
             </div>
           </div>
           <Pager
-            page={page}
-            setPage={setPage}
+            state={{ page, setPage }}
             more={Math.max(history.data.bids.length, history.data.documents.length) > 20}
           />
         </>

@@ -27,7 +27,14 @@ export async function getCustomer(db: TendersDb, account: number, id: string) {
   if (!row) throw new RequestInputError('Cliente não encontrado.', 404);
   return row;
 }
-export async function searchCustomers(db: TendersDb, account: number, q: string, archived: boolean, page: number) {
+export async function searchCustomers(
+  db: TendersDb,
+  account: number,
+  q: string,
+  archived: boolean,
+  page: number,
+  parentId?: string,
+) {
   const pattern = '%' + q.replace(/[\\%_]/g, '\\$&') + '%';
   return db
     .select({
@@ -42,6 +49,7 @@ export async function searchCustomers(db: TendersDb, account: number, q: string,
       and(
         eq(c.accountId, account),
         eq(c.archived, archived),
+        parentId ? eq(c.parentId, parentId) : undefined,
         q
           ? or(
               ilike(c.legalName, pattern),

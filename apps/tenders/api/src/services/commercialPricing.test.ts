@@ -70,6 +70,26 @@ test('produção exige volume e tarifa sem fator, as horas têm modalidades dist
   input.selections[0]!.quantity = '0';
   assert.equal(simulate(table, input).total, null);
 });
+test('simulador distingue horas em branco de cotação e considera a quantidade mensal', () => {
+  const table = sampleSheet();
+  const hour = sampleProduct('H', 'hour');
+  table.products.push(hour);
+  table.rules.rates.push({ productId: hour.id, base: null, onsite: 16000, remote: null });
+  const input = simulationInput.parse({
+    version: 1, population: 5001, months: 2,
+    selections: [
+      { productId: table.products[0]!.id, quantity: '2' },
+      { productId: hour.id, quantity: null, mode: 'onsite' },
+    ],
+  });
+  const pending = simulate(table, input);
+  assert.equal(pending.total, null);
+  assert.equal(pending.items[1]!.reason, 'Quantidade pendente');
+  input.selections[1]!.quantity = '0';
+  assert.equal(simulate(table, input).total, 1020000);
+  input.selections[1]!.mode = 'remote';
+  assert.equal(simulate(table, input).total, null);
+});
 test('vigência e sobreposição, limites de versão e parâmetros monetários', () => {
   const sheet = sampleSheet();
   const { id, products, ...body } = sheet;
