@@ -216,7 +216,8 @@ export function resolveDocumentFields(
   const partner =
     partners.find((p) => p.id === model?.partnerId) ??
     (!model?.partnerId && partners.length === 1 ? partners[0] : undefined);
-  const signer = people.find((p) => p.id === (model?.representativeId ?? proposal?.representativeId) && canSign(p));
+  const representativeId = model?.representativeId ?? proposal?.representativeId;
+  const signer = people.find((p) => p.id === representativeId && canSign(p));
   const unique = (role: string) => {
     const selected = people.filter((p) => p.roles.includes(role));
     return selected.length === 1 ? selected[0]!.name : '';
@@ -331,9 +332,13 @@ export function resolveDocumentFields(
       return [f.key, ((bound ? undefined : model?.values[f.key]) ?? raw[f.key] ?? f.value).trim()];
     }),
   );
-  return { fields, values, grids };
+  return { fields, values, grids, hasRepresentative: representativeId != null };
 }
 export type Resolved = ReturnType<typeof resolveDocumentFields>;
+export function showRepresentative(layout: StudioWriting['layout'] | undefined, context: Resolved) {
+  // A simulação de variáveis não cria um vínculo com uma pessoa.
+  return !layout?.institutional || (layout.showSigner ?? context.hasRepresentative);
+}
 export const fill = (text: string, context: Resolved) =>
   text.replace(/\{\{([^{}]+)\}\}/g, (_, key: string) => context.values[key] ?? '');
 export function inspect(
@@ -361,7 +366,7 @@ export function inspect(
   function walk(n: EditorNode) {
     if (n.type === 'documentToken') used.add(String(n.attrs?.token));
     if (n.type === 'signatureBlock') {
-      if (!layout?.institutional || (layout.showSigner ?? true)) {
+      if (showRepresentative(layout, context)) {
         used.add('signer.name');
         if (layout?.institutional) used.add('signer.role');
       }

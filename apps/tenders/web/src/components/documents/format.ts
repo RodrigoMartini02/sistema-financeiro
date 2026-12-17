@@ -1,5 +1,5 @@
 import type { EditorNode, Piece, StudioPaper, StudioWriting } from './studio';
-import type { Resolved } from './variables';
+import { showRepresentative, type Resolved } from './variables';
 
 export type Layout = StudioWriting['layout'];
 export type StyleName = keyof NonNullable<Layout['styles']>;
@@ -152,6 +152,6 @@ export function signature(layout: Layout, context: Resolved) {
   const lines = layout.institutional
     ? [values['company.name'], values['company.cnpj'] && 'CNPJ nº ' + values['company.cnpj']]
     : [];
-  if (!layout.institutional || (layout.showSigner ?? true)) lines.push(values['signer.name'], values['signer.role']);
+  if (showRepresentative(layout, context)) lines.push(values['signer.name'], values['signer.role']);
   return lines.filter(Boolean);
 }

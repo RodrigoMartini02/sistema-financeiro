@@ -1,8 +1,9 @@
 import { recipientBody } from './recipient';
 import { CustomerFields } from './CustomerFields';
 import { customerKeys, getAssociation, getCustomer } from '../../services/customers';
-import { DOCUMENT_TYPES } from '../../../../api/src/domains';
+import { DOCUMENT_TYPES, findDocumentType } from '../../../../api/src/domains';
 import { FieldLibrary } from './FieldLibrary';
+import { DocumentOwner } from './NewDocument';
 import { Overlay } from './Session';
 import { useRef, useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -18,7 +19,7 @@ import { ParagraphPanel } from './ParagraphPanel';
 import { capture } from './capture';
 import { NumberField } from './Paper';
 import { token } from './models';
-import { canSign, groups, inspect, isPartner, previewContext, resolveFields, tables } from './variables';
+import { groups, inspect, isPartner, previewContext, resolveFields, showRepresentative, tables } from './variables';
 import { companyPaper, imageKey, message, noPaper, openItem, readImage, type StudioWriting } from './studio';
 import type { Resources } from './Session';
 import { createPdf } from './print';
@@ -48,6 +49,8 @@ export function WritingEditor({ writing: w, resources, status, title, change, no
   const client = useQueryClient();
   const custom = items.filter((i) => i.kind === 'letterhead');
   const template = w.kind === 'template';
+  const personal = !template && findDocumentType(w.documentType ?? '')?.owner === 'PESSOA';
+  const needsOwner = personal && !w.representativeId && !w.partnerId;
   const editor = useEditor({
     extensions,
     content: template && !w.officialModel ? recipientBody(w.body) : w.body,
@@ -181,6 +184,10 @@ export function WritingEditor({ writing: w, resources, status, title, change, no
       setPanel('Dados');
       return notify('Escolha o tipo documental.');
     }
+    if (needsOwner) {
+      setPanel('Dados');
+      return notify('Vincule o documento pessoal ao titular no cofre.');
+    }
     if (inconsistent || association.error || direct.error) {
       setPanel('Dados');
       return notify('Confira o cliente e o vínculo do edital antes de emitir.');
@@ -266,7 +273,7 @@ export function WritingEditor({ writing: w, resources, status, title, change, no
       contactId: undefined,
       proposalId: only,
       proposalRevision: undefined,
-      representativeId: null,
+      representativeId: personal ? w.representativeId : null,
       values: clearReferences(),
     });
   }
@@ -277,7 +284,6 @@ export function WritingEditor({ writing: w, resources, status, title, change, no
       ),
     );
   }
-  const signerId = target.representativeId ?? proposal.data?.representativeId ?? null;
   if (!editor) return <p>Abrindo editor…</p>;
   return (
     <>
@@ -338,7 +344,12 @@ export function WritingEditor({ writing: w, resources, status, title, change, no
               </>
             )}
             {panel === 'Parágrafo' && (
-              <ParagraphPanel editor={editor} layout={layout} update={(layout) => patch({ layout })} />
+              <ParagraphPanel
+                editor={editor}
+                layout={layout}
+                showSigner={showRepresentative(layout, source)}
+                update={(layout) => patch({ layout })}
+              />
             )}
             {panel === 'Dados' && (
               <>
@@ -353,7 +364,13 @@ export function WritingEditor({ writing: w, resources, status, title, change, no
                   <select
                     disabled={!!w.requirementId && !!w.documentType}
                     value={w.documentType ?? ''}
-                    onChange={(e) => patch({ documentType: e.target.value || undefined })}
+                    onChange={(e) => {
+                      const next = findDocumentType(e.target.value);
+                      patch({
+                        documentType: next?.id,
+                        representativeId: personal && next?.owner !== 'PESSOA' ? null : w.representativeId,
+                      });
+                    }}
                   >
                     <option value="">Selecione o tipo</option>
                     {DOCUMENT_TYPES.filter((t) => !t.legacy || t.id === w.documentType).map((t) => (
@@ -363,6 +380,9 @@ export function WritingEditor({ writing: w, resources, status, title, change, no
                     ))}
                   </select>
                 </label>
+                {needsOwner && (
+                  <DocumentOwner people={people} value="" onChange={(id) => patch({ representativeId: Number(id) || null })} />
+                )}
                 {w.documentType?.startsWith('OUTRO_') && (
                   <label>
                     Tipo personalizado
@@ -457,7 +477,7 @@ export function WritingEditor({ writing: w, resources, status, title, change, no
                                   department: undefined,
                                 }
                               : {}),
-                            representativeId: null,
+                            representativeId: personal ? w.representativeId : null,
                             values: clearReferences(),
                           });
                         }}
@@ -479,22 +499,6 @@ export function WritingEditor({ writing: w, resources, status, title, change, no
                     </label>
                   </>
                 )}
-                <label>
-                  Quem assina
-                  <select
-                    value={signerId ?? ''}
-                    onChange={(e) => updateTarget({ representativeId: Number(e.target.value) || null })}
-                  >
-                    <option value="" disabled={!!proposal.data?.representativeId}>
-                      Selecionar representante
-                    </option>
-                    {people.filter(canSign).map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
                 {check.used.some((k) => k.startsWith('partner.') && k !== 'partner.list') && (
                   <label>
                     Sócio

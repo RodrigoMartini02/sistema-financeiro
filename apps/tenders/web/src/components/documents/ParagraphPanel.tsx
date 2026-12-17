@@ -13,10 +13,12 @@ export function applyStyle(editor: Editor, styleName: StyleName) {
 export function ParagraphPanel({
   editor,
   layout,
+  showSigner,
   update,
 }: {
   editor: Editor;
   layout: Layout;
+  showSigner: boolean;
   update: (layout: Layout) => void;
 }) {
   const node = useEditorState({
@@ -159,7 +161,7 @@ export function ParagraphPanel({
       <label className="ds-check">
         <input
           type="checkbox"
-          checked={layout.showSigner ?? true}
+          checked={showSigner}
           disabled={!layout.institutional}
           onChange={(e) => update({ ...layout, showSigner: e.target.checked })}
         />

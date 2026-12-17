@@ -80,8 +80,7 @@ export function Preview({
       )}
       {!final && !draft && (
         <p className="ds-hint">
-          Confira o conteúdo, o timbre e os poderes de quem assina. A finalização preserva o PDF e não aplica assinatura
-          digital.
+          Confira o conteúdo e o timbre. A finalização preserva o PDF e não aplica assinatura digital.
         </p>
       )}
       <div className="ds-proof">

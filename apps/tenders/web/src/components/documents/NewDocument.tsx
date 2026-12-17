@@ -4,9 +4,11 @@ import { recipientBody } from './recipient';
 import { useState } from 'react';
 import { Dialog } from '@ui/components/dialog';
 import { downloadPreparationFile } from '../PreparationFiles';
-import { DOCUMENT_TYPES } from '../../../../api/src/domains';
+import { DOCUMENT_TYPES, findDocumentType } from '../../../../api/src/domains';
 import { models, modelBody } from './models';
 import { fresh, newWriting, openItem, type Item, type Summary } from './studio';
+import { canSign } from './variables';
+import type { VaultPerson } from '../../types';
 import type { ProposalNoticeOption } from '../../../../api/src/services/proposalAnalysisTypes';
 
 export const modelTypes = [
@@ -20,8 +22,35 @@ export const modelTypes = [
   'RESPONSAVEL_TECNICO',
 ];
 export const types = DOCUMENT_TYPES.filter((t) => !t.legacy);
+export function DocumentOwner({
+  people,
+  value,
+  onChange,
+}: {
+  people: VaultPerson[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const owners = people.filter(canSign);
+  return (
+    <label>
+      Titular do documento no cofre
+      <select required value={value} onChange={(event) => onChange(event.target.value)}>
+        <option value="">Selecione a pessoa</option>
+        {owners.map((person) => (
+          <option key={person.id} value={person.id}>
+            {person.name}
+          </option>
+        ))}
+      </select>
+      {!owners.length && <span>Cadastre um representante no cofre para vincular este documento pessoal.</span>}
+    </label>
+  );
+}
+
 export function NewDocument({
   account,
+  people,
   params,
   modelsList,
   papers,
@@ -31,6 +60,7 @@ export function NewDocument({
   create,
 }: {
   account: number;
+  people: VaultPerson[];
   params: URLSearchParams;
   modelsList: Summary[];
   papers: Summary[];
@@ -46,6 +76,8 @@ export function NewDocument({
   const anonymous = params.has('anonimo');
   const [title, setTitle] = useState(params.get('nome') ?? '');
   const [type, setType] = useState(expected);
+  const [ownerId, setOwnerId] = useState('');
+  const personal = findDocumentType(type)?.owner === 'PESSOA';
   const [customerId, setCustomerId] = useState(params.get('cliente') ?? '');
   const [notice, setNotice] = useState(params.get('edital') ?? '');
   const [paper, setPaper] = useState(anonymous || official ? 'none' : '');
@@ -109,7 +141,7 @@ export function NewDocument({
             proposalId: params.get('proposta') || null,
             proposalRevision: undefined,
             partnerId: null,
-            representativeId: null,
+            representativeId: personal ? Number(ownerId) : null,
             requirementId,
             letterheadId: paper || content.letterheadId || defaultId,
             templateId: custom?.id,
@@ -191,6 +223,7 @@ export function NewDocument({
             ))}
           </select>
         </label>
+        {personal && <DocumentOwner people={people} value={ownerId} onChange={setOwnerId} />}
         <label>
           Nome do documento
           <input

@@ -15,6 +15,7 @@ export {
   catalog,
   isPartner,
   canSign,
+  showRepresentative,
   inspect,
   fill,
   type Resolved,

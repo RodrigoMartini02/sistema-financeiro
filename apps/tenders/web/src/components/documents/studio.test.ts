@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { amountWords, money } from './money';
+import { signature } from './format';
 import { paginate, pageSizes } from './pagination';
 import { definition } from './pdfDefinition';
 import { modelBody, models, token } from './models';
 import { companyPaper, emptySettings, newWriting, noPaper } from './studio';
-import { fill, inspect, resolveFields } from './variables';
+import { fill, inspect, previewContext, resolveFields } from './variables';
 import type { CompanyProfile, VaultPerson } from '../../types';
 import type { ProposalDraft } from '../../services/proposalDraftService';
 
@@ -36,6 +37,38 @@ test('sócio, representante e CPF não são adivinhados, mesmo com nome preenchi
   assert.equal(ctx.values['partner.cpf'], '');
   assert.equal(fill('{{company.name}} / {{company.cnpj}}', ctx), 'Exemplo / 12.345.678/0001-00');
   assert.deepEqual(inspect(token('partner.cpf'), noPaper, ctx).missing, ['partner.cpf']);
+});
+test('a assinatura institucional sem vínculo mostra só a empresa e não exige uma pessoa', () => {
+  const block = { type: 'signatureBlock' };
+  const doc = newWriting('document', 'company');
+  const ctx = resolveFields(emptySettings, company, people, doc);
+  const expected = ['Exemplo', 'CNPJ nº 12.345.678/0001-00'];
+  assert.deepEqual(signature(doc.layout, ctx), expected);
+  assert.deepEqual(inspect(block, noPaper, ctx, doc.layout).missing, []);
+  const required = inspect(token('signer.name'), noPaper, ctx, doc.layout).missing;
+  assert.deepEqual(required, ['signer.name']);
+  assert.deepEqual(signature(doc.layout, previewContext(ctx, required, true)), expected);
+  assert.deepEqual(inspect(block, noPaper, ctx, { ...doc.layout, showSigner: true }).missing, [
+    'signer.name',
+    'signer.role',
+  ]);
+});
+test('a assinatura respeita o representante salvo ou vinculado à proposta e a opção de ocultá-lo', () => {
+  const doc = newWriting('document', 'company');
+  const proposal: ProposalDraft = {
+    id: 'proposta',
+    title: 'Proposta',
+    revision: 1,
+    updatedAt: '2026-12-17T00:00:00Z',
+    representativeId: 1,
+    items: [],
+  };
+  const linked = resolveFields(emptySettings, company, people, doc, undefined, proposal);
+  const saved = resolveFields(emptySettings, company, people, { ...doc, representativeId: 1 });
+  for (const ctx of [linked, saved]) {
+    assert.deepEqual(signature(doc.layout, ctx).slice(2), ['Pessoa 1', 'Sócio-administrador']);
+    assert.equal(signature({ ...doc.layout, showSigner: false }, ctx).length, 2);
+  }
 });
 test('valores da proposta respeitam os centavos do servidor, descontos e preços incompletos', () => {
   const item = { total: '1234.50', quantity: '3', unitPrice: '411.50', description: 'Item', discount: '0', unit: 'UN' };
