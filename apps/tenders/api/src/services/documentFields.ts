@@ -106,6 +106,8 @@ export const labels: Record<string, Record<string, string>> = {
   },
   proposal: {
     name: 'Nome da proposta',
+    salesperson: 'Responsável comercial',
+    months: 'Duração em meses',
     items: 'Tabela de itens',
     total: 'Valor total',
     words: 'Valor por extenso',

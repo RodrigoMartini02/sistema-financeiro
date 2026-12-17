@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, or, ilike, sql, isNull } from 'drizzle-orm';
+import { and, desc, eq, or, ilike, sql, isNull, isNotNull, ne } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { TendersDb } from '../collector/database';
 import type { ObjectStorage } from '../objectStorage';
@@ -12,9 +12,11 @@ import {
 import { RequestInputError } from '../utils/requestInput';
 import { unavailable, conflict, likeSearch } from './commercialInput';
 import { readCommercialFile, withCommercialFiles } from './commercialFiles';
+import { toBrasiliaIso } from './dates';
 import { captureQuote } from './commercialSnapshot';
 import { getSheet } from './commercialPrices';
 import {
+  calculateProposal,
   quotePrices,
   expiration,
   currentStatus,
@@ -110,20 +112,25 @@ export async function getQuote(
       expires: revisions.expires,
       date: revisions.date,
       total: revisions.total,
+      pdfId: revisions.pdfId,
     })
     .from(revisions)
-    .where(and(eq(revisions.accountId, account), eq(revisions.id, id)))
+    .where(and(eq(revisions.accountId, account), eq(revisions.id, id), isNotNull(revisions.pdfId)))
     .orderBy(desc(revisions.revision));
   const changes = await db
     .select({ revision: events.revision, change: events.change, at: events.at, action: events.action })
     .from(events)
-    .where(and(eq(events.accountId, account), eq(events.id, id)))
+    .where(and(eq(events.accountId, account), eq(events.id, id), ne(events.action, 'draft')))
     .orderBy(desc(events.change));
   return {
     ...record,
     status: currentStatus(record.status, record.expires, today),
-    history: rows.map((row) => ({ ...row, status: currentStatus(row.status, row.expires, today) })),
-    events: changes,
+    history: rows.map((row) => ({
+      ...row,
+      pdfId: row.pdfId!,
+      status: currentStatus(row.status, row.expires, today),
+    })),
+    events: changes.map((event) => ({ ...event, at: toBrasiliaIso(event.at) ?? event.at })),
   };
 }
 async function allocate(db: TendersDb, accountId: number, year: number) {
@@ -161,7 +168,7 @@ async function recordEvent(
   db: TendersDb,
   head: typeof heads.$inferSelect,
   actorId: number,
-  action: typeof events.$inferSelect.action,
+  action: Exclude<typeof events.$inferSelect.action, 'draft'>,
 ) {
   const { accountId, id, revision, change } = head;
   await db.insert(events).values({ accountId, id, revision, change, actorId, action });
@@ -180,8 +187,8 @@ export async function saveQuote(
       if (prior.snapshot.input.customerId !== input.customerId)
         throw new RequestInputError('Inicie outro orçamento para mudar o cliente.');
     }
-    const snapshot = await captureQuote(tx, accountId, input);
-    const { customerId, unitId, tableId, version, date, title } = input;
+    const snapshot = await captureQuote(tx, accountId, input, actorId);
+    const { customerId, unitId, tableId, version, date, title } = snapshot.input;
     const head = previous
       ? await advance(tx, accountId, previous.id, previous, true)
       : await allocate(tx, accountId, Number(date.slice(0, 4)));
@@ -203,7 +210,8 @@ export async function saveQuote(
         total: snapshot.prices.total,
         snapshot,
       });
-    return recordEvent(tx, head, actorId, 'draft');
+    // A revisão mantém o trabalho em andamento. Só a emissão registra o PDF no histórico.
+    return { id: head.id, revision: head.revision, change: head.change };
   });
 }
 export async function issueQuote(
@@ -219,18 +227,20 @@ export async function issueQuote(
   if (record.pdfId || record.revision !== body.revision || record.change !== body.change) throw conflict();
   if (record.expires < today)
     throw new RequestInputError('Orçamento vencido. Atualize a validade em uma nova revisão.');
-  const { input, prices, values } = record.snapshot;
+  const { input, prices, values, template } = record.snapshot;
+  if (template?.missing.length) throw new RequestInputError('Complete os campos do modelo antes de emitir.');
   if (!values['company.name'] || !values['company.cnpj'])
     throw new RequestInputError('Complete o cadastro da empresa e crie uma nova revisão.');
   const sheet = await getSheet(db, account, input.tableId, input.version);
-  checkIssue(quotePrices(sheet, input.population ?? null, input.months, input.lines), prices);
+  const calculated = input.items ? calculateProposal(input.items).prices :
+    quotePrices(sheet, input.population ?? null, input.months, input.lines);
+  checkIssue(calculated, prices);
   const pdf = await readCommercialFile(body.pdf, 'pdf');
-  const word = await readCommercialFile(body.word, 'word');
-  return withCommercialFiles(db, files, account, [pdf, word], async (tx) => {
+  return withCommercialFiles(db, files, account, [pdf], async (tx) => {
     const head = await advance(tx, account, id, body);
     const [updated] = await tx
       .update(revisions)
-      .set({ pdfId: pdf.info.id, wordId: word.info.id })
+      .set({ pdfId: pdf.info.id })
       .where(and(match(account, id, body.revision), isNull(revisions.pdfId)))
       .returning({ id: revisions.id });
     if (!updated) throw conflict();
@@ -254,7 +264,7 @@ export async function changeStatus(
       ['approved', 'rejected'].includes(record.status) ||
       body.status === record.status
     )
-      throw new RequestInputError('Emita os arquivos ou crie uma nova revisão para alterar a situação.');
+      throw new RequestInputError('Emita o PDF ou crie uma nova revisão para alterar a situação.');
     await tx
       .update(revisions)
       .set({ status: body.status })

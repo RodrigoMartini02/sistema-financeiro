@@ -5,6 +5,17 @@ import { money } from '../documents/money';
 import type { Resolved } from '../documents/variables';
 import type { QuoteDetail } from './QuoteList';
 
+export function quoteIssueProblem(record: QuoteDetail) {
+  const { values, template } = record.snapshot;
+  if (template?.missing.length)
+    return 'Complete os campos do modelo antes de emitir. ' + template.missing.join(', ') + '.';
+  if (!values['company.name'] || !values['company.cnpj'])
+    return 'Complete o cadastro da empresa e salve novamente para emitir.';
+  if (record.total === null) return 'Confira os preços antes de emitir.';
+  if (record.status === 'expired') return 'O orçamento está vencido. Salve uma nova revisão para emitir.';
+  return '';
+}
+
 const currency = (value: number | null) => (value === null ? 'Pendente' : money(BigInt(value)));
 const numeric = (value: number | null) => currency(value).replace(/^R\$ /, '');
 const text = (value: string): EditorNode => ({ type: 'text', text: value });
@@ -34,6 +45,12 @@ export function quoteDocument(record: QuoteDetail) {
     'quote.total': currency(prices.total),
     'quote.words': prices.words ?? 'Pendente',
   };
+  if (record.snapshot.template) {
+    const { writing, grids, hasRepresentative } = record.snapshot.template;
+    const context: Resolved = { values, grids, fields: [], hasRepresentative };
+    return { writing, context };
+  }
+  // As revisões emitidas antes da escolha de modelos conservam o formato original.
   const grids: Record<string, string[][]> = {};
   const content: EditorNode[] = [
     { type: 'heading', attrs: { level: 1, styleName: 'title' }, content: [text(input.title)] },

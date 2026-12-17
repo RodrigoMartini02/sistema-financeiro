@@ -14,15 +14,18 @@ import {
   lineTotal,
   type PriceSheet,
 } from './commercialPricing';
+import { proposalItemsInput } from './proposalItemsInput';
+import { priceProposalLine, type ProposalLine } from './proposalPricing';
 import { amountWords } from './commercialMoney';
-import type { StudioPaper } from './documentInput';
+import type { StudioPaper, StudioWriting } from './documentInput';
 import type { Material } from './commercialInput';
 
-export const quoteStatus = z.enum(['draft', 'sent', 'negotiation', 'approved', 'rejected']);
+const quoteStatus = z.enum(['draft', 'sent', 'negotiation', 'approved', 'rejected']);
 export type QuoteStatus = z.infer<typeof quoteStatus>;
 export type DisplayStatus = QuoteStatus | 'expired';
-export const lineInput = z
+const lineInput = z
   .object({
+    number: z.string().trim().max(20).optional(),
     components: z.array(component).min(1).max(100),
     description: z.string().trim().max(6000),
     unit: z.string().trim().max(40),
@@ -33,8 +36,12 @@ export const lineInput = z
   })
   .strict();
 export type QuoteLine = z.infer<typeof lineInput>;
-export const quoteInput = z
+const quoteFields = z
   .object({
+    template: z
+      .object({ id: commercialId, revision: revision.min(1) })
+      .strict()
+      .optional(),
     customerId: commercialId,
     unitId: commercialId.optional(),
     contactId: commercialId.optional(),
@@ -42,29 +49,35 @@ export const quoteInput = z
     noticeId: z.number().int().positive().safe().optional(),
     population: population.nullable().optional(),
     title: label,
-    salesperson: label,
+    salesperson: z.string().trim().max(180).default(''),
     date: day,
     validDays: z.number().int().min(1).max(3650),
     months: duration,
     tableId: commercialId,
     version: revision.min(1),
     presentation: z.string().trim().max(8000),
-    object: z.string().trim().min(1).max(8000),
-    payment: z.string().trim().min(1).max(4000),
+    object: z.string().trim().max(8000).default(''),
+    payment: z.string().trim().max(4000).default(''),
     conditions: z.string().trim().max(8000),
+    items: proposalItemsInput.min(1).optional(),
     lines: z
       .array(lineInput)
-      .min(1)
       .max(100)
       .refine((lines) => lines.flatMap((l) => l.components).length <= 200),
     materialIds: uniqueIds,
     paperId: z.union([commercialId, z.literal('none'), z.literal('company')]),
   })
   .strict();
+// O contrato anterior continua válido para documentos sem modelo e revisões antigas.
+export const quoteInput = quoteFields.refine((input) =>
+  input.items
+    ? !!input.template && !input.lines.length
+    : !!input.lines.length && (!!input.template || !!(input.object && input.payment && input.salesperson)),
+);
 export type QuoteInput = z.infer<typeof quoteInput>;
-export const lock = z.object({ revision: revision.min(1), change: revision.min(1) }).strict();
+const lock = z.object({ revision: revision.min(1), change: revision.min(1) }).strict();
 export const editInput = lock.extend({ input: quoteInput });
-export const issueInput = lock.extend({ pdf: upload, word: upload });
+export const issueInput = lock.extend({ pdf: upload });
 export const stateInput = lock.extend({ status: quoteStatus.exclude(['draft']) });
 export type QuoteLock = z.infer<typeof lock>;
 export const quoteFilters = z
@@ -108,7 +121,8 @@ export function quotePrices(table: PriceSheet, people: number | null, months: nu
       throw new RequestInputError('Use apenas cotado para horas com quantidade zero.');
     if ((line.charge !== 'bill' && line.discount) || (line.charge === 'included' && line.negotiated !== null))
       throw new RequestInputError('Retire a negociação ou desconto incompatível com a cobrança.');
-    if (line.discount === 10000) throw new RequestInputError('Marque a linha como inclusa para oferecer sem custo.');
+    if (line.discount === 10000)
+      throw new RequestInputError('Marque a linha como inclusa para oferecer sem custo.');
     const suggested = components.some((item) => item.suggested === null)
       ? null
       : checkedTotal(components.reduce((sum, item) => sum + (item.suggested ?? 0), 0));
@@ -116,7 +130,11 @@ export function quotePrices(table: PriceSheet, people: number | null, months: nu
     const count = line.quantity;
     const missing = line.charge === 'bill' && (!count || Number(count) === 0);
     const subtotal =
-      missing || unitCents === null ? null : line.charge === 'bill' ? lineTotal(unitCents, count!, line.discount) : 0;
+      missing || unitCents === null
+        ? null
+        : line.charge === 'bill'
+          ? lineTotal(unitCents, count!, line.discount)
+          : 0;
     if (subtotal === 0 && line.charge === 'bill')
       throw new RequestInputError('O valor da linha deve alcançar pelo menos um centavo.');
     const total = subtotal === null ? null : checkedTotal(subtotal * (billing === 'monthly' ? months : 1));
@@ -163,16 +181,65 @@ export function quotePrices(table: PriceSheet, people: number | null, months: nu
     words: total === null ? null : amountWords(BigInt(total)),
   };
 }
-export const quoteCalculation = quoteInput.pick({
-  tableId: true,
-  version: true,
-  months: true,
-  lines: true,
-  population: true,
-});
+export const quoteCalculation = quoteFields
+  .pick({
+    tableId: true,
+    version: true,
+    months: true,
+    lines: true,
+    population: true,
+  })
+  .refine((input) => input.lines.length > 0);
 export type QuotePrices = ReturnType<typeof quotePrices>;
+// A proposta digitada usa exatamente as regras de precisão e arredondamento do edital.
+export function calculateProposal(items: ProposalLine[]) {
+  const priced = items.map((item, index) => {
+    const result = priceProposalLine(item);
+    if ('error' in result) throw new RequestInputError('Item ' + (index + 1) + '. ' + result.error);
+    const { line } = result;
+    if (!line.description.trim() || !line.quantity || !line.unitPrice || !line.total)
+      throw new RequestInputError('Item ' + (index + 1) + '. Informe descrição, quantidade e valor.');
+    return result;
+  });
+  const total = checkedTotal(Number(priced.reduce((sum, result) => sum + result.cents, 0n)));
+  const prices: QuotePrices = {
+    total,
+    words: amountWords(BigInt(total)),
+    monthly: 0,
+    period: 0,
+    services: total,
+    range: null,
+    bundle: false,
+    items: priced.map(({ line, cents }) => ({
+      number: line.number,
+      description: line.description,
+      unit: line.unit,
+      quantity: line.quantity,
+      components: [],
+      billing: 'once',
+      service: 'other',
+      charge: cents === 0n ? 'included' : 'bill',
+      negotiated: null,
+      discount: Math.round(Number(line.discount) * 100),
+      suggested: null,
+      unitCents: checkedTotal(Math.round(Number(line.unitPrice) * 100)),
+      subtotal: Number(cents),
+      total: Number(cents),
+      pending: null,
+    })),
+  };
+  return { items: priced.map((result) => result.line), prices };
+}
+
 export type QuoteSnapshot = {
   model: 1;
+  template?: {
+    title: string;
+    writing: StudioWriting;
+    grids: Record<string, string[][]>;
+    hasRepresentative: boolean;
+    missing: string[];
+  };
   input: QuoteInput;
   prices: QuotePrices;
   materials: Material[];
@@ -199,7 +266,7 @@ export type QuoteDetail = QuoteSummary & {
   change: number;
   current: number;
   snapshot: QuoteSnapshot;
-  history: Pick<QuoteSummary, 'revision' | 'date' | 'status' | 'total'>[];
+  history: (Pick<QuoteSummary, 'revision' | 'date' | 'status' | 'total'> & { pdfId: string })[];
   events: { change: number; revision: number; at: string; action: QuoteStatus | 'issued' }[];
 };
 export function checkIssue(prices: QuotePrices, stored: QuotePrices) {

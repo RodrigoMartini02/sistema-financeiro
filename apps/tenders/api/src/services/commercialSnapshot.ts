@@ -1,16 +1,23 @@
 import { and, eq } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
-import { studioVersions } from '../db/schema';
+import { studioVersions, tenderTrackings } from '../db/schema';
 import { RequestInputError } from '../utils/requestInput';
 import { noticeCustomer } from './customers';
 import { readRecipient } from './commercialRecipient';
 import { readCompanyProfile } from './companyProfile';
-import { openStudio } from './documentStudio';
-import { SETTINGS_ID } from './documentInput';
-import { inspect, resolveDocumentFields } from './documentFields';
+import { openStudio, studioPeople, studioNotice } from './documentStudio';
+import { readProfile } from './profile';
+import { SETTINGS_ID, type StudioWriting } from './documentInput';
+import { fieldName, inspect, resolveDocumentFields } from './documentFields';
 import { selectMaterials, selectProducts } from './commercialCatalog';
 import { getSheet } from './commercialPrices';
-import { quotePrices, type QuoteInput, type QuoteSnapshot } from './commercialQuote';
+import {
+  calculateProposal,
+  quotePrices,
+  type QuotePrices,
+  type QuoteInput,
+  type QuoteSnapshot,
+} from './commercialQuote';
 import { money, amountWords } from './commercialMoney';
 
 async function letterhead(db: TendersDb, account: number, id: string) {
@@ -19,15 +26,92 @@ async function letterhead(db: TendersDb, account: number, id: string) {
   if (payload.kind !== 'letterhead') throw new RequestInputError('Escolha um timbrado da conta.');
   return payload.paper;
 }
-export async function captureQuote(db: TendersDb, account: number, input: QuoteInput): Promise<QuoteSnapshot> {
+// A grade usa o total calculado pela API. O prazo só multiplica linhas mensais.
+function proposalRows(prices: QuotePrices, months: number) {
+  const value = (cents: number | null) =>
+    cents === null ? 'Pendente' : money(BigInt(cents)).replace(/^R\$ /, '');
+  return [
+    ['Item', 'Descrição', 'Un.', 'Qtd.', 'Unitário (R$)', 'Desc. %', 'Total (R$)'],
+    ...prices.items.map((item, index) => {
+      const mode = item.components[0]?.mode;
+      const suffix = mode === 'onsite' ? ' · presencial' : mode === 'remote' ? ' · remota' : '';
+      const description = item.description + (suffix && !item.description.endsWith(suffix) ? suffix : '');
+      return [
+        item.number || String(index + 1),
+        description +
+          (item.charge === 'included' ? ' · incluso' : item.charge === 'rate' ? ' · apenas cotado' : ''),
+        item.unit,
+        item.billing === 'monthly' && item.quantity === '1'
+          ? String(months)
+          : (item.quantity ?? '—').replace('.', ',') + (item.billing === 'monthly' ? ' × ' + months : ''),
+        value(item.unitCents),
+        (item.discount / 100).toLocaleString('pt-BR'),
+        value(item.total),
+      ];
+    }),
+  ];
+}
+
+async function loadTemplate(db: TendersDb, account: number, input: QuoteInput, actor: number) {
+  if (!input.template) return;
+  const { id, revision } = input.template;
+  const { payload, title } = await openStudio(db, account, id, revision);
+  if (payload.kind !== 'template') throw new RequestInputError('Escolha um modelo de documento da conta.');
+  const profile = await readProfile(db, actor);
+  const salesperson = [profile.name, profile.lastName].filter(Boolean).join(' ').trim();
+  const writing: StudioWriting = {
+    ...payload,
+    kind: 'document',
+    templateId: id,
+    templateRevision: revision,
+    customerId: input.customerId,
+    department: input.department,
+    contactId: input.contactId,
+    noticeId: input.noticeId ?? null,
+    proposalId: null,
+    // Dados simulados no editor não substituem cadastros ou valores negociados.
+    values: Object.fromEntries(
+      Object.entries(payload.values).filter(
+        ([key]) => /^(bank|custom|extra)\./.test(key) || key === 'proposal.delivery',
+      ),
+    ),
+  };
+  return { writing, title, salesperson };
+}
+
+export async function captureQuote(
+  db: TendersDb,
+  account: number,
+  request: QuoteInput,
+  actor: number,
+): Promise<QuoteSnapshot> {
+  const template = await loadTemplate(db, account, request, actor);
+  const input = template
+    ? { ...request, salesperson: template.salesperson, paperId: template.writing.letterheadId }
+    : request;
   const { customerId, unitId, noticeId, tableId, version, date, materialIds, paperId } = input;
   const { customer, recipient } = await readRecipient(db, account, input);
-  const link = noticeId ? await noticeCustomer(db, account, noticeId) : null;
-  if (link?.ambiguous) throw new RequestInputError('Escolha o cliente do edital antes de prosseguir.');
-  if (link?.customer && ![customerId, unitId].includes(link.customer.id))
-    throw new RequestInputError('O edital está associado a outro cliente.');
+  if (noticeId) {
+    const [tracking] = await db
+      .select({ id: tenderTrackings.noticeId })
+      .from(tenderTrackings)
+      .where(
+        and(
+          eq(tenderTrackings.accountId, account),
+          eq(tenderTrackings.noticeId, noticeId),
+          eq(tenderTrackings.status, 'PARTICIPAR'),
+        ),
+      );
+    if (!tracking) throw new RequestInputError('Escolha um edital em Vou participar ou selecione Sem edital.');
+    const link = await noticeCustomer(db, account, noticeId);
+    if (link.ambiguous) throw new RequestInputError('Escolha o cliente do edital antes de prosseguir.');
+    if (link.customer && ![customerId, unitId].includes(link.customer.id))
+      throw new RequestInputError('O edital está associado a outro cliente.');
+  }
   const sheet = await getSheet(db, account, tableId, version, date);
-  const prices = quotePrices(sheet, input.population ?? null, input.months, input.lines);
+  const manual = input.items && calculateProposal(input.items);
+  if (manual) input.items = manual.items;
+  const prices = manual?.prices ?? quotePrices(sheet, input.population ?? null, input.months, input.lines);
   const ids = [...new Set(input.lines.flatMap((l) => l.components.map((c) => c.productId)))];
   await selectProducts(db, account, ids);
   const solutions = ids.map((id) => {
@@ -41,21 +125,27 @@ export async function captureQuote(db: TendersDb, account: number, input: QuoteI
     .select({ payload: studioVersions.payload })
     .from(studioVersions)
     .where(
-      and(eq(studioVersions.accountId, account), eq(studioVersions.id, SETTINGS_ID), eq(studioVersions.current, true)),
+      and(
+        eq(studioVersions.accountId, account),
+        eq(studioVersions.id, SETTINGS_ID),
+        eq(studioVersions.current, true),
+      ),
     );
   const resolved = resolveDocumentFields(
     date,
-    settings?.payload.kind === 'settings' ? settings.payload : { kind: 'settings', fields: [], defaultId: 'company' },
+    settings?.payload.kind === 'settings'
+      ? settings.payload
+      : { kind: 'settings', fields: [], defaultId: 'company' },
     company,
-    [],
-    undefined,
-    link ? { purchaseNumber: link.notice.number, modalityName: link.notice.mode } : undefined,
-    undefined,
+    template ? await studioPeople(db, account) : [],
+    template?.writing,
+    noticeId ? (await studioNotice(db, noticeId))[0] : undefined,
+    manual ? { title: input.title, items: manual.items } : undefined,
     {
       formatCnpj: (v) => v.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5'),
       formatCep: (v) => v.replace(/^(\d{5})(\d{3})$/, '$1-$2'),
       formatIsoDate: (v) => v.slice(0, 10).split('-').reverse().join('/'),
-      formatCpf: String,
+      formatCpf: (v) => v.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4'),
       money,
       amountWords,
     },
@@ -91,7 +181,39 @@ export async function captureQuote(db: TendersDb, account: number, input: QuoteI
     'date.today',
     'notice.number',
   ];
-  if (paper) {
+  let document: QuoteSnapshot['template'];
+  if (template) {
+    const { writing, title } = template;
+    const { values, grids } = resolved;
+    values['proposal.name'] = input.title;
+    values['proposal.salesperson'] = input.salesperson;
+    values['proposal.months'] = String(input.months);
+    values['proposal.validity'] = input.validDays + ' dias';
+    values['proposal.total'] = prices.total === null ? 'Pendente' : money(BigInt(prices.total));
+    values['proposal.words'] = prices.words ?? 'Pendente';
+    if (!noticeId) values['notice.object'] = prices.items.map((item) => item.description).join(', ');
+    if (!manual) grids['proposal.items'] = proposalRows(prices, input.months);
+    const check = inspect(
+      writing.body,
+      paper ?? { pieces: [], numbers: false, watermark: '' },
+      resolved,
+      writing.layout,
+      ['company.name', 'company.cnpj'],
+    );
+    if (!check.used.includes('proposal.items'))
+      throw new RequestInputError('Escolha um modelo com a variável Tabela de itens da proposta.');
+    if (check.invalid.length) throw new RequestInputError(check.invalid.join(' '));
+    used.push(...check.used);
+    document = {
+      title,
+      writing: { ...writing, values: {} },
+      grids: Object.fromEntries(Object.entries(grids).filter(([key]) => check.used.includes(key))),
+      hasRepresentative: resolved.hasRepresentative,
+      missing: check.missing.map(
+        (key) => resolved.fields.find((field) => field.key === key)?.label ?? fieldName(key),
+      ),
+    };
+  } else if (paper) {
     const check = inspect({ type: 'doc', content: [] }, paper, resolved);
     if (check.invalid.length || check.missing.length)
       throw new RequestInputError('Confira as variáveis obrigatórias do timbrado.');
@@ -99,5 +221,15 @@ export async function captureQuote(db: TendersDb, account: number, input: QuoteI
   }
   const values = Object.fromEntries(used.map((k) => [k, resolved.values[k] ?? '']));
   values['quote.unit'] = recipient.unitName ?? '';
-  return { model: 1, input, prices, materials, solutions, paper, values, tableName: sheet.name };
+  return {
+    model: 1,
+    template: document,
+    input,
+    prices,
+    materials,
+    solutions,
+    paper,
+    values,
+    tableName: sheet.name,
+  };
 }

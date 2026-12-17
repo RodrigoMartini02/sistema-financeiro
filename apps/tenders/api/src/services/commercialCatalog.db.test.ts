@@ -17,7 +17,7 @@ import {
   selectMaterials,
   selectProducts,
 } from './commercialCatalog';
-import { commercialDownload, materialPreview } from './commercialFiles';
+import { commercialDownload, commercialPreview } from './commercialFiles';
 import { productInput } from './commercialInput';
 import { sampleProduct } from './commercialFixtures.testHelpers';
 import { createMemoryStorage } from '../objectStorageTestSupport';
@@ -48,7 +48,7 @@ describe('Catálogo por conta', { skip: databaseTestsSkipReason }, () => {
       await assert.rejects(saveProduct(db, null, b, first.id, { ...input, materialIds: [], revision: 1 }));
       await assert.rejects(selectMaterials(db, b, [id]));
       await assert.rejects(commercialDownload(db, null, b, fileId), { status: 404 });
-      await assert.rejects(materialPreview(db, null, b, fileId), { status: 404 });
+      await assert.rejects(commercialPreview(db, null, b, fileId), { status: 404 });
       assert.deepEqual(await listCatalog(db, b, filters), []);
       assert.deepEqual(
         (await listCatalog(db, a, filters)).map((row) => row.materialCount),
@@ -108,7 +108,7 @@ describe('Catálogo por conta', { skip: databaseTestsSkipReason }, () => {
       assert.equal(product.materials.length, 2);
       const attachment = product.materials[0]!;
       assert.equal(attachment.kind, 'file');
-      const preview = await materialPreview(db, storage, a, attachment.file.id);
+      const preview = await commercialPreview(db, storage, a, attachment.file.id);
       assert.equal(preview.name, 'B.pdf');
       await assert.rejects(saveProduct(db, storage, a, saved.id, { ...input, revision: 2 }), { status: 409 });
       assert.equal(objects.size, 2);

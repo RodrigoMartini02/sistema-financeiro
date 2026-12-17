@@ -7,7 +7,7 @@ import type { ObjectStorage } from '../objectStorage';
 import * as schema from '../db/schema';
 import { getQuote, listQuotes } from './commercialQuotes';
 import { getProduct, selectMaterials, selectProducts } from './commercialCatalog';
-import { commercialDownload, materialPreview } from './commercialFiles';
+import { commercialDownload, commercialPreview } from './commercialFiles';
 import { getSheet } from './commercialPrices';
 import { readRecipient } from './commercialRecipient';
 import { searchCustomers } from './customers';
@@ -54,7 +54,7 @@ test('comercial restringe cada tabela consultada à conta autenticada, mesmo ao 
     await assert.rejects(commercialDownload(db, null, account, foreignId), { status: 404 });
     await assert.rejects(getSheet(db, account, foreignId, 1), { status: 404 });
     await assert.rejects(getProduct(db, account, foreignId), { status: 404 });
-    await assert.rejects(materialPreview(db, null, account, foreignId), { status: 404 });
+    await assert.rejects(commercialPreview(db, null, account, foreignId), { status: 404 });
     await assert.rejects(getQuote(db, account, foreignId, '2026-01-01'), { status: 404 });
     assert.deepEqual(await listQuotes(db, account, '2026-01-01', { page: 0, q: '', customerId: foreignId }), []);
     assert.deepEqual(await searchCustomers(db, account, '', false, 0, foreignId), []);

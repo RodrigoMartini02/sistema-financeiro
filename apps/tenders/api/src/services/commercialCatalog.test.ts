@@ -55,13 +55,24 @@ test('materiais conferem conteúdo, tipo e limites e geram referências independ
   const two = await readCommercialFile(file, 'file');
   assert.notEqual(one.info.id, two.info.id);
   assert.equal(one.info.name, 'folder.pdf');
-  await assert.rejects(readCommercialFile(file, 'word'));
+  assert.equal((await readCommercialFile(file, 'pdf')).info.mime, 'application/pdf');
   const video = {
     name: 'treinamento.mp4',
     data: 'data:video/mp4;base64,' + Buffer.from('0000ftypisom0000000000000000').toString('base64'),
   };
   await assert.rejects(readCommercialFile(video, 'pdf'));
-  await assert.rejects(readCommercialFile(video, 'word'));
+  await assert.rejects(
+    readCommercialFile(
+      {
+        ...file,
+        data: file.data.replace(
+          'application/pdf',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        ),
+      },
+      'pdf',
+    ),
+  );
   await assert.rejects(readProductFiles([{ ...video, name: 'treinamento.pdf' }]));
   await assert.rejects(
     readProductFiles([

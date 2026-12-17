@@ -1,18 +1,35 @@
-import { CustomerContactOptions } from '../CustomerContactOptions';
-import { useState } from 'react';
+import { ArrowLeft, Eye } from 'lucide-react';
+import { lazy, Suspense, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useLocation, useNavigate, Link } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@ui/components/button';
-import { CustomerPicker } from '../CustomerPicker';
-import { customerKeys, getCustomer, historyFor, bidLabel } from '../../services/customers';
+import {
+  customerKeys,
+  getCustomer,
+  findCustomers,
+  customerLabel,
+  type CustomerOption,
+  type Customer,
+} from '../../services/customers';
+import { fetchProposalNotices } from '../../services/proposalDraftService';
 import { commercialKey, commercialPost } from '../../services/commercial';
-import { listItems } from '../documents/studio';
+import { listItems, openItem, type EditorNode } from '../documents/studio';
 import { getBrasiliaTodayIso } from '../../utils/dates';
-import { card, control, Field, grid, Feedback, Heading, row, muted, link, Pager, useSearch } from './Kit';
-import { Picker } from './Catalog';
-import { currency, useSheets, useSheet, sheetKey, sheetLabel, CountField } from './Pricing';
-import { QuoteItems, QuoteTotals } from './QuoteItems';
-import { type QuoteInput, type QuoteDetail, type QuotePrices, reference } from './QuoteList';
+import { card, control, Field, Feedback, row } from './Kit';
+import { useSheets, sheetKey, sheetLabel } from './Pricing';
+import { ProposalItemsGrid, useProposalItems, emptyLine, asEditorLine } from '../ProposalItemsGrid';
+import { QuotePdfDialog, reference } from './QuotePdf';
+import { quoteIssueProblem } from './quoteDocument';
+import type { QuoteInput, QuoteDetail } from './QuoteList';
+
+const QuotePreview = lazy(() => import('./QuotePreview'));
+
+function hasToken(node: EditorNode, key: string): boolean {
+  return (
+    (node.type === 'documentToken' && node.attrs?.token === key) ||
+    !!node.content?.some((child) => hasToken(child, key))
+  );
+}
 
 function emptyQuote(customerId: string): QuoteInput {
   return {
@@ -40,57 +57,86 @@ function useCustomer(account: number, id?: string) {
     enabled: !!id,
   });
 }
-function Notices({
+function CustomerSelect({
   account,
   id,
   current,
-  change,
+  disabled,
+  onChange,
 }: {
   account: number;
-  id: string;
-  current?: number;
-  change: (id?: number) => void;
+  id?: string;
+  current?: Customer;
+  disabled?: boolean;
+  onChange: (id: string) => void;
 }) {
-  const state = useSearch();
-  const history = useQuery({
-    queryKey: [...customerKeys(account), 'history', id, state.page],
-    queryFn: ({ signal }) => historyFor(id, state.page, signal),
+  const customers = useQuery({
+    queryKey: [...customerKeys(account), 'select'],
+    queryFn: async ({ signal }) => {
+      const options: CustomerOption[] = [];
+      for (let page = 0; ; page++) {
+        const part = await findCustomers('', page, false, signal);
+        options.push(...part.slice(0, 20));
+        if (part.length <= 20) return options;
+      }
+    },
+    enabled: !disabled,
   });
-  const bids = history.data?.bids ?? [];
-  if (!current && !state.page && !bids.length && history.isSuccess) return null;
+  const options = customers.data ?? [];
   return (
-    <div>
-      <Field label="Edital do cliente (opcional)">
-        <select className={control} value={current ?? ''} onChange={(e) => change(Number(e.target.value) || undefined)}>
-          <option value="">Sem edital</option>
-          {current && !bids.slice(0, 20).some((b) => b.id === current) && (
-            <option value={current}>Edital selecionado</option>
-          )}
-          {bids.slice(0, 20).map((b) => (
-            <option key={b.id} value={b.id}>
-              {bidLabel(b)}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <Feedback error={history.error} />
-      <Pager state={state} more={bids.length > 20} />
-    </div>
+    <Field label="Cliente">
+      <select
+        className={control}
+        value={id ?? ''}
+        required
+        disabled={disabled || customers.isLoading}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="">
+          {customers.isLoading ? 'Carregando…' : options.length ? 'Selecionar cliente' : 'Nenhum cliente ativo'}
+        </option>
+        {id && !options.some((item) => item.id === id) && (
+          <option value={id}>{current ? customerLabel(current) : 'Carregando…'}</option>
+        )}
+        {options.map((item) => (
+          <option key={item.id} value={item.id}>
+            {customerLabel(item)}
+          </option>
+        ))}
+      </select>
+      <Feedback error={customers.error} />
+    </Field>
   );
 }
+
 export default function QuoteForm({
   account,
   customerId,
   previous,
+  children,
 }: {
   account: number;
   customerId: string;
   previous?: QuoteDetail;
+  children?: ReactNode;
 }) {
   // A trava acompanha a cópia aberta no formulário mesmo se a consulta for revalidada.
   const [source] = useState(previous);
-  const [form, set] = useState(() => source?.snapshot.input ?? emptyQuote(customerId));
-  const patch = (changes: Partial<QuoteInput>) => set((old) => ({ ...old, ...changes }));
+  const [form, set] = useState(() =>
+    source ? { ...source.snapshot.input, date: getBrasiliaTodayIso() } : emptyQuote(customerId),
+  );
+  const historical = !!source && source.revision !== source.current;
+  const [changed, setChanged] = useState(false);
+  const [showPdf, setShowPdf] = useState(false);
+  const [problem, setProblem] = useState('');
+  function markChanged() {
+    setChanged(true);
+    setProblem('');
+  }
+  const patch = (changes: Partial<QuoteInput>) => {
+    markChanged();
+    set((old) => ({ ...old, ...changes }));
+  };
   const customer = useCustomer(account, form.customerId);
   const unit = useCustomer(account, form.unitId);
   const profile = (form.unitId ? unit : customer).data?.profile;
@@ -100,352 +146,310 @@ export default function QuoteForm({
       ? (profile?.population ?? customer.data?.profile.population ?? null)
       : form.population;
   const keys = commercialKey(account);
-  const papers = useQuery({
-    queryKey: [...keys, 'papers'],
-    queryFn: ({ signal }) => listItems(signal, undefined, 'letterhead'),
+  const notices = useQuery({
+    queryKey: ['tenders', 'proposal-notices', account],
+    queryFn: ({ signal }) => fetchProposalNotices(signal),
+    refetchOnWindowFocus: true,
   });
-  const { months, date, lines } = form;
+  const unlistedNotice = form.noticeId && !notices.data?.some((notice) => notice.id === form.noticeId);
+  const templates = useQuery({
+    queryKey: [...keys, 'templates'],
+    queryFn: ({ signal }) => listItems(signal, undefined, 'template'),
+  });
+  const ref = form.template;
+  const selected = ref ? ref.id + '/' + ref.revision : '';
+  const model = useQuery({
+    queryKey: [...keys, 'template', selected],
+    queryFn: () => openItem(ref!.id, ref!.revision),
+    enabled: !!ref,
+  });
+  const template = model.data?.payload.kind === 'template' ? model.data.payload : undefined;
+  const hasTable = !!template && hasToken(template.body, 'proposal.items');
+  const editor = useProposalItems(() => {
+    if (source?.snapshot.input.items) return source.snapshot.input.items.map(asEditorLine);
+    if (source)
+      return source.snapshot.prices.items.map((item, i) =>
+        asEditorLine({
+          number: item.number || String(i + 1),
+          description: item.description,
+          unit: item.billing === 'monthly' ? 'mês' : item.unit,
+          quantity:
+            item.billing === 'monthly'
+              ? String(Number(item.quantity) * source.snapshot.input.months)
+              : item.quantity,
+          unitPrice: item.unitCents === null ? null : (item.unitCents / 100).toFixed(2),
+          discount: String(item.discount / 100),
+          total: item.total === null ? null : (item.total / 100).toFixed(2),
+          basis: 'price',
+        }),
+      );
+    return [{ ...emptyLine('1'), unit: 'mês', quantity: '12' }];
+  });
+  const items = editor.calculations.flatMap((result) => ('line' in result ? [result.line] : []));
+  const duration = Number(items.find((item) => /^(mês|mes|meses)$/i.test(item.unit.trim()))?.quantity);
+  const saving = useRef(false);
+  const { date } = form;
   const tables = useSheets(account, date);
   const onlyTable = tables.data?.length === 1 ? tables.data[0] : undefined;
   const tableId = form.tableId || onlyTable?.id || '';
   const version = form.version || onlyTable?.version || 0;
   const key = tableId ? sheetKey({ id: tableId, version }) : '';
   const active = tables.data?.find((table) => sheetKey(table) === key);
-  const sheet = useSheet(account, key);
-  const calculation = { tableId, version, months, population, lines };
-  const prices = useQuery({
-    queryKey: [...keys, 'calculate', calculation],
-    queryFn: ({ signal }) => commercialPost<QuotePrices>('quotes/calculate', calculation, 'POST', signal),
-    enabled: !!active && !!months && !!lines.length,
-    retry: false,
-    gcTime: 0,
-  });
   const navigate = useNavigate();
   const { state } = useLocation();
   const client = useQueryClient();
+  type Saved = Pick<QuoteDetail, 'id'>;
+  const refresh = () => client.invalidateQueries({ queryKey: [...keys, 'quotes'] });
   const save = useMutation({
     mutationFn: () => {
-      const input = { ...form, tableId, version, population };
+      const input = {
+        ...form,
+        lines: [],
+        items,
+        months: Number.isInteger(duration) && duration >= 1 && duration <= 1200 ? duration : form.months,
+        tableId,
+        version,
+        population,
+        paperId: template?.letterheadId ?? form.paperId,
+        presentation: '',
+        object: '',
+        payment: '',
+        conditions: '',
+        salesperson: '',
+      };
       return source
-        ? commercialPost<{ id: string }>('quotes/' + source.id + '/revisions', {
+        ? commercialPost<Saved>('quotes/' + source.id + '/revisions', {
             input,
             revision: source.revision,
             change: source.change,
           })
-        : commercialPost<{ id: string }>('quotes', input);
+        : commercialPost<Saved>('quotes', input);
+    },
+    onError: () => {
+      saving.current = false;
     },
     onSuccess: async (result) => {
-      await client.invalidateQueries({ queryKey: [...keys, 'quotes'] });
       navigate('/orcamentos?id=' + result.id, {
         replace: true,
-        state: source ? state : customerId ? { fromCustomer: customerId } : null,
+        state: { fromCustomer: source ? state?.fromCustomer : customerId },
       });
+      await refresh();
     },
   });
+  const locked = historical || save.isPending;
   const canSave =
+    (!source || changed || (!source.pdfId && !!quoteIssueProblem(source))) &&
+    !(unlistedNotice && notices.data) &&
+    hasTable &&
+    !!active &&
     !!customer.data &&
     !customer.data.archived &&
     !invalidUnit &&
     (!form.unitId || (!!unit.data && !unit.data.archived)) &&
-    !!active &&
-    !!prices.data;
-  const reset = { department: undefined, contactId: undefined, population: undefined, noticeId: undefined };
-  const suggested = [
-    ...new Set(
-      lines.flatMap((l) =>
-        l.components.flatMap((c) => sheet.data?.products.find((p) => p.id === c.productId)?.materialIds ?? []),
-      ),
-    ),
-  ];
-  const combined = [...new Set([...form.materialIds, ...suggested])];
-  const [attachments, expandAttachments] = useState(!!form.materialIds.length);
-  const pending = prices.data?.items.filter((item) => item.pending).length ?? 0;
-  const back = previous ? '/orcamentos?id=' + previous.id : customerId ? '/clientes?id=' + customerId : '/orcamentos';
+    !model.error &&
+    !!editor.lines.length;
+  const reset = { department: undefined, contactId: undefined, population: undefined };
+  const origin = source ? state?.fromCustomer : customerId;
+  const back = historical
+    ? '/orcamentos?id=' + source.id
+    : origin && [customerId, form.unitId].includes(origin)
+      ? '/clientes?id=' + origin
+      : '/orcamentos';
   return (
-    <form
-      className="space-y-5 [&_input]:scroll-mb-40 [&_select]:scroll-mb-40 [&_textarea]:scroll-mb-40"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (canSave && !save.isPending) save.mutate();
-      }}
-    >
-      <Heading
-        title={source ? 'Nova revisão de ' + reference(source) : 'Novo orçamento'}
-        note="Cada salvamento cria uma revisão e preserva as anteriores."
-      />
-      <section className={card}>
-        <h2 className="font-semibold">Destinatário</h2>
-        <div className={grid + ' items-end'}>
-          <CustomerPicker account={account} id={form.customerId} disabled={!!previous}
-            onChange={(customerId) => patch({ ...reset, customerId, unitId: undefined })} />
-          {form.customerId && (
-            <CustomerPicker
-              key={form.customerId}
+    <>
+      <form
+        className="space-y-5 [&_input]:scroll-mb-40 [&_select]:scroll-mb-40 [&_textarea]:scroll-mb-40"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (locked || saving.current) return;
+          if (canSave) {
+            const incomplete = editor.calculations.findIndex(
+              (result) =>
+                'error' in result ||
+                !result.line.description.trim() ||
+                !result.line.quantity ||
+                !result.line.unitPrice ||
+                !result.line.total,
+            );
+            if (incomplete !== -1) {
+              const result = editor.calculations[incomplete];
+              setProblem(
+                'Item ' +
+                  (incomplete + 1) +
+                  '. ' +
+                  ('error' in result ? result.error : 'Informe descrição, quantidade e valor.'),
+              );
+              return;
+            }
+            saving.current = true;
+            save.mutate();
+          }
+        }}
+      >
+        <header className={row}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            title="Voltar"
+            aria-label="Voltar"
+            onClick={() => navigate(back, { state })}
+          >
+            <ArrowLeft size={19} aria-hidden />
+          </Button>
+          <h1 className="text-[11px] font-bold uppercase tracking-[0.11em] text-[#087281] dark:text-[#66d8d6]">
+            {source
+              ? 'Orçamento ' + reference(source) + (historical ? ' · Somente leitura' : '')
+              : 'Novo orçamento'}
+          </h1>
+        </header>
+        <fieldset disabled={locked} className={card + ' min-w-0'}>
+          <div className="grid gap-4 md:grid-cols-3">
+            <CustomerSelect
               account={account}
-              id={form.unitId}
-              parentId={form.customerId}
-              label="Unidade vinculada (opcional)"
-              onChange={(unitId) => patch({ ...reset, unitId: unitId || undefined })}
+              id={form.customerId}
+              current={customer.data}
+              disabled={!!previous}
+              onChange={(customerId) => patch({ ...reset, customerId, unitId: undefined })}
             />
-          )}
-          <CountField
-            label="Habitantes para o cálculo"
-            value={population}
-            change={(population) => patch({ population })}
-          />
-          {!!profile?.departments.length && (
-            <Field label="Setor">
+            <Field label="Modelo">
               <select
                 className={control}
-                value={form.department ?? ''}
-                onChange={(e) => patch({ department: e.target.value || undefined, contactId: undefined })}
+                required
+                value={selected}
+                onChange={(event) => {
+                  const match = templates.data?.find((t) => t.id + '/' + t.revision === event.target.value);
+                  patch({
+                    template: match ? { id: match.id, revision: match.revision } : undefined,
+                    title: match?.title || 'Proposta comercial',
+                  });
+                }}
               >
-                <option value="">Sem setor</option>
-                {profile.departments.map((d) => (
-                  <option key={d}>{d}</option>
+                <option value="">Selecionar modelo</option>
+                {ref && !templates.data?.some((t) => t.id + '/' + t.revision === selected) && (
+                  <option value={selected}>
+                    {source?.snapshot.template?.title ?? model.data?.title} · r{ref.revision}
+                  </option>
+                )}
+                {templates.data?.map((t) => (
+                  <option key={t.id} value={t.id + '/' + t.revision}>
+                    {t.title}
+                  </option>
                 ))}
               </select>
             </Field>
-          )}
-          {!!profile?.contacts.length && (
-            <Field label="Contato">
+
+            <Field label="Edital (opcional)">
               <select
                 className={control}
-                value={form.contactId ?? ''}
-                onChange={(e) => {
-                  const contactId = e.target.value || undefined;
-                  const person = profile.contacts.find((person) => person.id === contactId);
-                  patch({ contactId, department: person?.department || form.department });
-                }}
+                value={form.noticeId ?? ''}
+                onChange={(event) => patch({ noticeId: Number(event.target.value) || undefined })}
               >
-                <CustomerContactOptions profile={profile} department={form.department} selected={form.contactId} />
+                <option value="">{notices.isLoading ? 'Carregando…' : 'Sem edital'}</option>
+                {unlistedNotice && (
+                  <option value={form.noticeId} disabled>
+                    {source?.snapshot.values['notice.number'] || 'Edital ' + form.noticeId}
+                  </option>
+                )}
+                {notices.data?.length === 0 && <option disabled>Nenhum edital em Vou participar</option>}
+                {notices.data?.map((notice) => (
+                  <option key={notice.id} value={notice.id}>
+                    {[notice.number || 'Edital ' + notice.id, notice.agency].filter(Boolean).join(' · ')}
+                  </option>
+                ))}
               </select>
             </Field>
+            {!!tables.data?.length && (tables.data.length > 1 || (key && !active)) && (
+              <Field label="Tabela vigente">
+                <select
+                  className={control}
+                  value={key}
+                  required
+                  onChange={(e) => {
+                    const selected = tables.data?.find((t) => sheetKey(t) === e.target.value);
+                    patch({
+                      tableId: selected?.id ?? '',
+                      version: selected?.version ?? 0,
+                      lines: [],
+                    });
+                  }}
+                >
+                  {!onlyTable && <option value="">Selecione a versão</option>}
+                  {key && !active && <option value={key}>Versão fora de vigência</option>}
+                  {tables.data?.map((t) => (
+                    <option key={sheetKey(t)} value={sheetKey(t)}>
+                      {sheetLabel(t)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+          </div>
+          <Feedback
+            pending={templates.isLoading || model.isLoading || tables.isLoading}
+            error={customer.error || unit.error || templates.error || model.error || tables.error || notices.error}
+          />
+          {unlistedNotice && notices.data && !historical && (
+            <p role="alert">O edital saiu de Vou participar. Escolha outro ou selecione Sem edital para salvar.</p>
           )}
-          {form.customerId && (
-            <Notices
-              account={account}
-              key={form.unitId || form.customerId}
-              id={form.unitId || form.customerId}
-              current={form.noticeId}
-              change={(noticeId) => patch({ noticeId })}
-            />
+          {templates.data?.length === 0 && (
+            <p role="status">Cadastre um modelo em Modelos de documentos com a variável Tabela de itens.</p>
           )}
-        </div>
-        {invalidUnit && <p role="alert">Escolha uma unidade cuja entidade principal seja o cliente selecionado.</p>}
-        {(customer.data?.archived || unit.data?.archived) && (
-          <p role="alert">Reative o cadastro arquivado antes de continuar.</p>
+          {model.data && !hasTable && (
+            <p role="alert">Escolha um modelo com a variável Tabela de itens da proposta.</p>
+          )}
+          {tables.data?.length === 0 && <p role="alert">Não há tabela de preços vigente para esta data.</p>}
+          {key && !!tables.data?.length && !active && <p role="alert">Selecione uma tabela vigente.</p>}
+          {invalidUnit && <p role="alert">Confira a unidade vinculada ao cliente.</p>}
+          {(customer.data?.archived || unit.data?.archived) && (
+            <p role="alert">Reative o cadastro arquivado antes de continuar.</p>
+          )}
+        </fieldset>
+        <ProposalItemsGrid items={editor} busy={locked} markChanged={markChanged} />
+        <Feedback error={save.error} />
+        {problem && (
+          <p className="text-red-700 dark:text-red-300" role="alert">
+            {problem}
+          </p>
         )}
-      </section>
-      <section className={card}>
-        <h2 className="font-semibold">Condições da oferta</h2>
-        <div className={grid}>
-          <Field label="Título">
-            <input
-              className={control}
-              required
-              maxLength={180}
-              value={form.title}
-              onChange={(e) => patch({ title: e.target.value })}
-            />
-          </Field>
-          <Field label="Responsável comercial">
-            <input
-              className={control}
-              required
-              maxLength={180}
-              value={form.salesperson}
-              onChange={(e) => patch({ salesperson: e.target.value })}
-            />
-          </Field>
-          <Field label="Data">
-            <input
-              className={control}
-              type="date"
-              required
-              value={date}
-              onChange={(e) => patch({ date: e.target.value })}
-            />
-          </Field>
-          <CountField
-            label="Validade em dias"
-            min={1}
-            max={3650}
-            required
-            value={form.validDays || null}
-            change={(n) => patch({ validDays: n ?? 0 })}
-          />
-          <CountField
-            label="Duração em meses"
-            min={1}
-            max={1200}
-            required
-            value={months || null}
-            change={(n) => patch({ months: n ?? 0 })}
-          />
-          <Field label="Tabela vigente">
-            <select
-              className={control}
-              value={key}
-              required
-              onChange={(e) => {
-                const selected = tables.data?.find((t) => sheetKey(t) === e.target.value);
-                if (
-                  lines.length &&
-                  !window.confirm('A troca da tabela ou versão vai remover as linhas atuais. Continuar?')
-                )
-                  return;
-                patch({
-                  tableId: selected?.id ?? '',
-                  version: selected?.version ?? 0,
-                  lines: [],
-                });
-              }}
-            >
-              {!onlyTable && <option value="">Selecione a versão</option>}
-              {key && !active && <option value={key}>Versão fora de vigência</option>}
-              {tables.data?.map((t) => (
-                <option key={sheetKey(t)} value={sheetKey(t)}>
-                  {sheetLabel(t)}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
-        <Feedback
-          pending={tables.isLoading || sheet.isLoading}
-          error={tables.error || sheet.error}
-          empty={!tables.data?.length ? 'Confira a data ou cadastre uma tabela de preços vigente.' : undefined}
-        />
-        {key && tables.data && !active && <p role="alert">Selecione a versão vigente para a data do orçamento.</p>}
-      </section>
-      {sheet.data && active && (
-        <QuoteItems
-          key={key}
-          sheet={sheet.data}
-          lines={lines}
-          change={(lines) => patch({ tableId, version, lines })}
-          prices={prices.data}
-        />
-      )}
-      {prices.data && <QuoteTotals prices={prices.data} months={months} compact />}
-      <section className={card}>
-        <h2 className="font-semibold">Documento comercial</h2>
-        <Field label="Timbrado">
-          <select className={control} value={form.paperId} onChange={(e) => patch({ paperId: e.target.value })}>
-            <option value="company">Empresa</option>
-            <option value="none">Sem timbrado</option>
-            {papers.data?.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.title}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Feedback error={papers.error} />
-        <div className="grid gap-4 md:grid-cols-2">
-          {(
-            [
-              ['object', 'Objeto comercial'],
-              ['payment', 'Condições de pagamento'],
-            ] as const
-          ).map(([field, label]) => (
-            <Field key={field} label={label}>
-              <textarea
-                className={control}
-                rows={3}
-                required
-                maxLength={field === 'payment' ? 4000 : 8000}
-                value={form[field]}
-                onChange={(e) => patch({ [field]: e.target.value })}
-              />
-            </Field>
-          ))}
-        </div>
-        <details
-          className="space-y-3"
-          open={!!(source?.snapshot.input.presentation || source?.snapshot.input.conditions)}
-        >
-          <summary className="tenders-disclosure font-medium">Apresentação e condições adicionais</summary>
-          {(
-            [
-              ['presentation', 'Apresentação da empresa'],
-              ['conditions', 'Outras condições'],
-            ] as const
-          ).map(([field, label]) => (
-            <Field key={field} label={label}>
-              <textarea
-                className={control}
-                rows={3}
-                maxLength={8000}
-                value={form[field]}
-                onChange={(e) => patch({ [field]: e.target.value })}
-              />
-            </Field>
-          ))}
-        </details>
-        <details className="space-y-3" open={attachments} onToggle={(e) => expandAttachments(e.currentTarget.open)}>
-          <summary className="tenders-disclosure font-medium">Anexos ({form.materialIds.length})</summary>
-          {attachments && (
-            <>
-              {combined.length > 100 ? (
-                <p role="alert">
-                  Os vínculos ultrapassam o limite de 100 anexos. Selecione os materiais individualmente.
-                </p>
-              ) : (
-                combined.length > form.materialIds.length && (
-                  <button type="button" className={link} onClick={() => patch({ materialIds: combined })}>
-                    Adicionar materiais vinculados aos itens
-                  </button>
-                )
-              )}
-              <Picker
-                account={account}
-                kind="materials"
-                ids={form.materialIds}
-                onChange={(materialIds) => patch({ materialIds })}
-                label="Materiais anexos"
-              />
-              <p className={muted}>Os anexos ficam disponíveis para baixar separadamente. Nenhum envio automático.</p>
-            </>
+        <div className={row + ' justify-end'}>
+          {changed && (!form.customerId || !ref) && (
+            <span role="status" className="text-sm">
+              {!form.customerId ? 'Selecione o cliente.' : 'Selecione o modelo.'}
+            </span>
           )}
-        </details>
-      </section>
-      <footer className="sticky bottom-0 z-10 space-y-2 rounded-xl border border-slate-200 bg-white p-3 shadow-md dark:border-slate-700 dark:bg-slate-800">
-        <Feedback error={save.error || prices.error} />
-        <div className={row + ' justify-between'}>
-          <div aria-live="polite">
-            {prices.data ? (
-              <strong className="text-base tabular-nums">Total do período · {currency(prices.data.total)}</strong>
-            ) : (
-              <span className={muted}>
-                {prices.isLoading
-                  ? 'Calculando…'
-                  : !form.customerId
-                    ? 'Selecione um cliente.'
-                    : !active
-                      ? 'Selecione a tabela vigente.'
-                      : !lines.length
-                        ? 'Adicione produtos ou serviços.'
-                        : 'Confira os itens.'}
-              </span>
-            )}
-            {!!pending && (
-              <p className="text-amber-800 dark:text-amber-300">
-                {pending === 1 ? '1 item pendente' : pending + ' itens pendentes'} · Resolva antes de emitir.
-              </p>
-            )}
-          </div>
-          <div className={row}>
-            <Link className={link} state={state} to={back}>
-              Cancelar
-            </Link>
-            <Button type="submit" disabled={!canSave || save.isPending}>
-              {save.isPending ? 'Salvando…' : previous ? 'Salvar nova revisão' : 'Salvar rascunho'}
-            </Button>
-          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            icon={<Eye size={17} aria-hidden />}
+            disabled={!source || changed || save.isPending || (historical && !source.pdfId)}
+            onClick={() => setShowPdf(true)}
+          >
+            Pré-visualizar
+          </Button>
+          <Button type="submit" disabled={!canSave || locked}>
+            {save.isPending ? 'Salvando…' : 'Salvar rascunho'}
+          </Button>
         </div>
-      </footer>
-    </form>
+      </form>
+      {showPdf &&
+        source &&
+        (source.pdfId ? (
+          <QuotePdfDialog quote={source} onClose={() => setShowPdf(false)} />
+        ) : (
+          <Suspense fallback={<Feedback pending />}>
+            <QuotePreview
+              account={account}
+              record={source}
+              close={() => setShowPdf(false)}
+              finished={async () => {
+                await refresh();
+                setShowPdf(false);
+              }}
+            />
+          </Suspense>
+        ))}
+      {!changed && children}
+    </>
   );
 }

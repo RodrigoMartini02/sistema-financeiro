@@ -8,7 +8,8 @@ import { tenderDocuments as documents, tenderNotices as notices, tenderProposalD
 import { findDocumentType } from '../domains';
 import { RequestInputError } from '../utils/requestInput';
 import { toBrasiliaIso } from './dates';
-import { MAX_PROPOSAL_ITEMS, priceProposalLine, type ProposalLine } from './proposalPricing';
+import { priceProposalLine, type ProposalLine } from './proposalPricing';
+import { proposalItemsInput } from './proposalItemsInput';
 import { readDocumentDate } from './vaultInput';
 
 const draftFields = { id: drafts.id, title: drafts.title, revision: drafts.revision, updatedAt: drafts.updatedAt, noticeId: drafts.noticeId };
@@ -17,9 +18,6 @@ const itemFields = {
   number: items.number, description: items.description, unit: items.unit, quantity: items.quantity,
   unitPrice: items.unitPrice, discount: items.discount, total: items.total, basis: items.basis,
 };
-const decimal = (integerDigits: number, scale: number) =>
-  z.string().regex(new RegExp('^\\d{1,' + integerDigits + '}(?:\\.\\d{1,' + scale + '})?$')).nullable();
-
 const draftInput = z.object({
   title: z.string().trim().min(1).max(120),
   revision: z.number().int().min(0).max(2_147_483_646),
@@ -33,16 +31,7 @@ const draftInput = z.object({
   selectedDocuments: z.array(z.object({
     id: z.number().int().positive().safe(), version: z.string().min(1).max(60),
   })).max(300).optional(),
-  items: z.array(z.object({
-    number: z.string().trim().max(20),
-    description: z.string().trim().max(1200),
-    unit: z.string().trim().max(32),
-    quantity: decimal(12, 6),
-    unitPrice: decimal(12, 6),
-    discount: decimal(3, 6),
-    total: decimal(12, 2),
-    basis: z.enum(['price', 'total']),
-  })).max(MAX_PROPOSAL_ITEMS),
+  items: proposalItemsInput,
 });
 
 export function readProposalDraftInput(body: unknown) {

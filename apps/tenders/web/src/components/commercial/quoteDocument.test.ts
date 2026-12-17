@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { sampleProduct, sampleSheet } from '../../../../api/src/services/commercialFixtures.testHelpers';
 import { quotePrices, type QuoteInput, type QuoteDetail } from '../../../../api/src/services/commercialQuote';
 import { signature } from '../documents/format';
-import { quoteDocument } from './quoteDocument';
+import { quoteDocument, quoteIssueProblem } from './quoteDocument';
 
 test('modelo comercial usa uma única revisão para tabelas, destinatário e assinatura institucional', () => {
   const table = sampleSheet();
@@ -71,7 +71,16 @@ test('modelo comercial usa uma única revisão para tabelas, destinatário e ass
     history: [],
     pdfId: null,
     wordId: null,
-    snapshot: { model: 1, input, prices, tableName: table.name, values, materials: [], solutions: [], paper: null },
+    snapshot: {
+      model: 1,
+      input,
+      prices,
+      tableName: table.name,
+      values,
+      materials: [],
+      solutions: [],
+      paper: null,
+    },
   };
   const { context, writing } = quoteDocument(record);
   assert.equal(context.values['quote.reference'], '17/2026 · Revisão 2');
@@ -92,4 +101,38 @@ test('modelo comercial usa uma única revisão para tabelas, destinatário e ass
   table.products[0].name = 'Nome alterado';
   table.rules.rates[0].base = 999;
   assert.deepEqual(quoteDocument(record), { context, writing });
+
+  const body = {
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Condições do modelo aprovado' }] }],
+  };
+  const grids = {
+    'proposal.items': [
+      ['Item', 'Descrição'],
+      ['01', 'Solução integrada'],
+    ],
+  };
+  record.snapshot.template = {
+    title: 'Proposta cadastrada',
+    writing: { ...writing, body, letterheadId: 'none' },
+    grids,
+    hasRepresentative: false,
+    missing: [],
+  };
+  record.snapshot.values['proposal.total'] = 'R$ 62.400,00';
+  const saved = quoteDocument(record);
+  assert.deepEqual(saved.writing.body, body);
+  assert.equal(saved.writing.letterheadId, 'none');
+  assert.deepEqual(saved.context.grids, grids);
+  assert.equal(saved.context.values['proposal.total'], 'R$ 62.400,00');
+  assert.equal(saved.context.values['customer.recipient'], 'Ao Município');
+  assert.equal(quoteIssueProblem(record), '');
+  assert.match(quoteIssueProblem({ ...record, status: 'expired' }), /vencido/);
+  assert.match(quoteIssueProblem({ ...record, total: null }), /preços/);
+  record.snapshot.template.missing = ['Prazo de entrega'];
+  assert.match(quoteIssueProblem(record), /Prazo de entrega/);
+  assert.deepEqual(quoteDocument(record), saved);
+  record.snapshot.template.missing = [];
+  record.snapshot.values['company.cnpj'] = '';
+  assert.match(quoteIssueProblem(record), /cadastro da empresa/);
 });

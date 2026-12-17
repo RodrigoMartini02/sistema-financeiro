@@ -39,7 +39,10 @@ export function resolveRecipient(choice: RecipientChoice, customer: Customer, un
     unitName: unit?.profile.displayName || unit?.legalName,
     unitRevision: unit?.revision,
     population: recipient.profile.population ?? customer.profile.population ?? null,
-    department: choice.department || contact?.department || '',
+    department:
+      choice.department ||
+      contact?.department ||
+      (recipient.profile.departments.length === 1 ? recipient.profile.departments[0]! : ''),
     contact,
   };
 }

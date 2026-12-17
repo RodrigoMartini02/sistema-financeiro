@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, exists, or } from 'drizzle-orm';
 import { fromBuffer, type Entry } from 'yauzl';
 import type { ObjectStorage } from '../objectStorage';
-import { commercialFiles, commercialMaterials } from '../db/schema';
+import { commercialFiles, commercialMaterials, quoteRevisions } from '../db/schema';
 import type { TendersDb } from '../collector/database';
 import { RequestInputError } from '../utils/requestInput';
 import { contentDispositionFor, readDocumentUpload, sanitizeFileName } from './documentUpload';
 import { signDocumentFileLink } from './vaultFiles';
 import { unavailable, type FileInfo, type Upload } from './commercialInput';
 
-export const wordMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const wordMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const slidesMime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-export type CommercialFile = { info: FileInfo; bytes: Uint8Array };
+type CommercialFile = { info: FileInfo; bytes: Uint8Array };
 const invalid = () => new RequestInputError('O conteúdo, formato ou tamanho do arquivo é inválido.');
 function inspectOffice(bytes: Buffer, part: string) {
   return new Promise<void>((resolve, reject) => {
@@ -46,13 +46,12 @@ function inspectOffice(bytes: Buffer, part: string) {
     });
   });
 }
-export async function readCommercialFile(file: Upload, kind: 'file' | 'pdf' | 'word'): Promise<CommercialFile> {
+export async function readCommercialFile(file: Upload, kind: 'file' | 'pdf'): Promise<CommercialFile> {
   const id = randomUUID();
   const mime = /^data:([^;,]+);base64,/.exec(file.data.slice(0, 140))?.[1];
   if (!mime) throw invalid();
   const video = mime === 'video/mp4';
   const word = mime === wordMime;
-  if (kind === 'word' && !word) throw invalid();
   if (video || word || mime === slidesMime) {
     if (kind === 'pdf') throw invalid();
     const encoded = file.data.slice(file.data.indexOf(',') + 1);
@@ -150,15 +149,35 @@ export async function commercialDownload(db: TendersDb, files: ObjectStorage | n
   return { ...file, ...link };
 }
 
-export async function materialPreview(db: TendersDb, files: ObjectStorage | null, account: number, id: string) {
+export async function commercialPreview(db: TendersDb, files: ObjectStorage | null, account: number, id: string) {
   const [file] = await db
     .select({ name: commercialFiles.name, mime: commercialFiles.mime, size: commercialFiles.size })
     .from(commercialFiles)
-    .innerJoin(
-      commercialMaterials,
-      and(eq(commercialMaterials.accountId, account), eq(commercialMaterials.fileId, commercialFiles.id)),
+    .where(
+      and(
+        eq(commercialFiles.accountId, account),
+        eq(commercialFiles.id, id),
+        or(
+          exists(
+            db
+              .select({ id: commercialMaterials.id })
+              .from(commercialMaterials)
+              .where(
+                and(
+                  eq(commercialMaterials.accountId, account),
+                  eq(commercialMaterials.fileId, commercialFiles.id),
+                ),
+              ),
+          ),
+          exists(
+            db
+              .select({ id: quoteRevisions.id })
+              .from(quoteRevisions)
+              .where(and(eq(quoteRevisions.accountId, account), eq(quoteRevisions.pdfId, commercialFiles.id))),
+          ),
+        ),
+      ),
     )
-    .where(and(eq(commercialFiles.accountId, account), eq(commercialFiles.id, id)))
     .limit(1);
   if (!file || !['application/pdf', 'image/jpeg', 'image/png', 'video/mp4'].includes(file.mime))
     throw unavailable();

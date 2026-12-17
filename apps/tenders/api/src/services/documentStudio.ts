@@ -205,6 +205,45 @@ async function checkLinks(db: TendersDb, accountId: number, payload: StudioPaylo
   }
 }
 
+export function studioPeople(db: TendersDb, accountId: number) {
+  return db
+    .select({
+      id: tenderPeople.id,
+      name: tenderPeople.name,
+      roles: tenderPeople.roles,
+      cpf: tenderPeople.cpf,
+      jobTitle: tenderPeople.jobTitle,
+      rg: tenderPeople.rg,
+      email: tenderPeople.email,
+      phone: tenderPeople.phone,
+      nationality: tenderPeople.nationality,
+      occupation: tenderPeople.occupation,
+      zipCode: tenderPeople.zipCode,
+      street: tenderPeople.street,
+      number: tenderPeople.number,
+      complement: tenderPeople.complement,
+      district: tenderPeople.district,
+      city: tenderPeople.city,
+      state: tenderPeople.state,
+    })
+    .from(tenderPeople)
+    .where(eq(tenderPeople.accountId, accountId));
+}
+
+export function studioNotice(db: TendersDb, noticeId: number) {
+  return db
+    .select({
+      agencyName: tenderNotices.agencyName,
+      purchaseNumber: tenderNotices.purchaseNumber,
+      processNumber: tenderNotices.processNumber,
+      modalityName: tenderNotices.modalityName,
+      procurementObject: tenderNotices.procurementObject,
+      proposalClosesAt: tenderNotices.proposalClosesAt,
+    })
+    .from(tenderNotices)
+    .where(eq(tenderNotices.id, noticeId));
+}
+
 // A prévia pode simular campos. Na emissão só valem os vínculos e os cadastros da conta.
 async function validateFinalFields(db: TendersDb, accountId: number, writing: StudioWriting) {
   const ids = [SETTINGS_ID];
@@ -215,41 +254,8 @@ async function validateFinalFields(db: TendersDb, accountId: number, writing: St
       .from(records)
       .where(and(eq(records.accountId, accountId), eq(records.current, true), inArray(records.id, ids))),
     readCompanyProfile(db, accountId),
-    db
-      .select({
-        id: tenderPeople.id,
-        name: tenderPeople.name,
-        roles: tenderPeople.roles,
-        cpf: tenderPeople.cpf,
-        jobTitle: tenderPeople.jobTitle,
-        rg: tenderPeople.rg,
-        email: tenderPeople.email,
-        phone: tenderPeople.phone,
-        nationality: tenderPeople.nationality,
-        occupation: tenderPeople.occupation,
-        zipCode: tenderPeople.zipCode,
-        street: tenderPeople.street,
-        number: tenderPeople.number,
-        complement: tenderPeople.complement,
-        district: tenderPeople.district,
-        city: tenderPeople.city,
-        state: tenderPeople.state,
-      })
-      .from(tenderPeople)
-      .where(eq(tenderPeople.accountId, accountId)),
-    writing.noticeId
-      ? db
-          .select({
-            agencyName: tenderNotices.agencyName,
-            purchaseNumber: tenderNotices.purchaseNumber,
-            processNumber: tenderNotices.processNumber,
-            modalityName: tenderNotices.modalityName,
-            procurementObject: tenderNotices.procurementObject,
-            proposalClosesAt: tenderNotices.proposalClosesAt,
-          })
-          .from(tenderNotices)
-          .where(eq(tenderNotices.id, writing.noticeId))
-      : [],
+    studioPeople(db, accountId),
+    writing.noticeId ? studioNotice(db, writing.noticeId) : [],
     writing.proposalId ? getProposalDraft(db, accountId, writing.proposalId) : undefined,
   ]);
   if (proposal && proposal.revision !== writing.proposalRevision)

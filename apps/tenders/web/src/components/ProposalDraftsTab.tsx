@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { FileText, Plus, Trash2 } from 'lucide-react';
+import { FileText, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@ui/components/button';
-import { Field, Input, Select, Textarea } from '@ui/components/form';
+import { Field, Input, Select } from '@ui/components/form';
 import { useConfirm } from '@ui/context/ConfirmContext';
-import { MAX_PROPOSAL_ITEMS, priceProposalLine, type ProposalLine } from '../../../api/src/services/proposalPricing';
+import { MAX_PROPOSAL_ITEMS } from '../../../api/src/services/proposalPricing';
 import { createProposalAdaptation, fetchProposalDraft, fetchProposalDrafts, saveProposalDraft, type ProposalDraft,
   type ProposalDocument, type ProposalRequirement } from '../services/proposalDraftService';
 import { fetchNotice, fetchProposalNoticeItems } from '../services/noticesService';
@@ -22,67 +22,7 @@ import { useCompanyProfile } from '../hooks/useCompanyProfile';
 import { useVaultPeople } from '../hooks/useVault';
 import { formatCnpj } from '@ui/utils/brazilDocuments';
 
-type NumericField = 'quantity' | 'unitPrice' | 'discount' | 'total';
-type TextField = 'number' | 'description' | 'unit';
-type EditorLine = Omit<ProposalLine, NumericField> & Record<NumericField, string> & { key: string };
-
-const COLUMNS = [
-  ['number', 'Item', 'w-14'], ['description', 'Descrição', ''], ['unit', 'Unidade', 'w-20'],
-  ['quantity', 'Quantidade', 'w-24'], ['unitPrice', 'Valor unitário', 'w-28'],
-  ['discount', 'Desconto (%)', 'w-24'], ['total', 'Valor total', 'w-28'],
-] as const;
-const TEXT_LIMITS = { number: 20, description: 1200, unit: 32 };
-const DECIMALS = { quantity: [12, 6], unitPrice: [12, 6], discount: [3, 6], total: [12, 2] } as const;
-const AMOUNT_FORMAT = new Intl.NumberFormat('pt-BR');
-
-function emptyLine(number: string): EditorLine {
-  return {
-    key: crypto.randomUUID(), number, description: '', unit: '',
-    quantity: '', unitPrice: '', discount: '', total: '', basis: 'price',
-  };
-}
-
-function localized(value: string | null): string {
-  return (value ?? '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '').replace('.', ',');
-}
-
-function asEditorLine(item: ProposalLine): EditorLine {
-  return {
-    ...item, key: crypto.randomUUID(), quantity: localized(item.quantity), unitPrice: localized(item.unitPrice),
-    discount: localized(item.discount), total: localized(item.total),
-  };
-}
-
-function canonicalInput(raw: string, field: NumericField): string | null | undefined {
-  let value = raw.trim();
-  if (!value) return null;
-  if (/^\d{1,3}(?:\.\d{3})+(?:,\d*)?$/.test(value)) value = value.replace(/\./g, '');
-  value = value.replace(',', '.');
-  if (value.startsWith('.')) value = '0' + value;
-  if (value.endsWith('.')) value = value.slice(0, -1);
-  const [wholeLimit, fractionLimit] = DECIMALS[field];
-  const [whole = '', fraction = ''] = value.split('.');
-  if (!/^\d+(?:\.\d+)?$/.test(value) || whole.length > wholeLimit || fraction.length > fractionLimit) return undefined;
-  return value;
-}
-
-function evaluateLine(item: EditorLine) {
-  const quantity = canonicalInput(item.quantity, 'quantity');
-  const discount = canonicalInput(item.discount, 'discount');
-  const unitPrice = canonicalInput(item.unitPrice, 'unitPrice');
-  const total = canonicalInput(item.total, 'total');
-  if (quantity === undefined || discount === undefined || (item.basis === 'price' ? unitPrice === undefined : total === undefined)) {
-    return { error: 'Confira os valores e a quantidade.' } as const;
-  }
-  return priceProposalLine({
-    number: item.number, description: item.description, unit: item.unit, basis: item.basis,
-    quantity, discount, unitPrice: unitPrice ?? null, total: total ?? null,
-  });
-}
-
-function formatCents(cents: bigint): string {
-  return 'R$ ' + AMOUNT_FORMAT.format(cents / 100n) + ',' + (cents % 100n).toString().padStart(2, '0');
-}
+import { ProposalItemsGrid, useProposalItems, emptyLine, asEditorLine, localized, TEXT_LIMITS } from './ProposalItemsGrid';
 
 export function ProposalDraftsTab({
   accountId, noticeId, documents, storageAvailable, canConfigureAi, onContinue,
@@ -117,11 +57,11 @@ export function ProposalDraftsTab({
   const [supplierRegistrationOpen, setSupplierRegistrationOpen] = useState(false);
   const [requirements, setRequirements] = useState<ProposalRequirement[]>([]);
   const [selected, setSelected] = useState<ProposalDocument[]>([]);
-  const [lines, setLines] = useState(() => [emptyLine('1')]);
+  const editor = useProposalItems();
+  const { lines, setLines, setRemoved, calculations } = editor;
   const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState('');
   const [formError, setFormError] = useState('');
-  const [removed, setRemoved] = useState<{ line: EditorLine; position: number } | null>(null);
   const load = useMutation({ mutationFn: (id: string) => fetchProposalDraft(id) });
   const save = useMutation({ mutationFn: saveProposalDraft });
   const adapt = useMutation({ mutationFn: createProposalAdaptation });
@@ -147,8 +87,6 @@ export function ProposalDraftsTab({
   const originalId = versions.originalId ?? draftId;
   const adaptationId = versions.originalId ? draftId
     : versions.adaptationId ?? visibleDrafts.find((draft) => draft.id === originalId)?.adaptationId;
-  const calculations = lines.map(evaluateLine);
-  const total = calculations.reduce((sum, row) => sum + ('cents' in row ? row.cents : 0n), 0n);
 
   function applyDraft(draft: ProposalDraft) {
     setDraftId(draft.id);
@@ -224,24 +162,6 @@ export function ProposalDraftsTab({
         setMessage('Proposta readequada aberta.');
       },
     });
-  }
-
-  function editLine(key: string, field: NumericField | TextField, value: string) {
-    markChanged();
-    setLines((rows) => rows.map((row) => row.key === key
-      ? { ...row, [field]: value, basis: field === 'unitPrice' ? 'price' : field === 'total' ? 'total' : row.basis }
-      : row));
-  }
-
-  function addLine() {
-    if (lines.length >= MAX_PROPOSAL_ITEMS) return;
-    markChanged();
-    let number = lines.length + 1;
-    const existing = new Set(lines.map((line) => line.number));
-    while (existing.has(String(number))) number++;
-    const line = emptyLine(String(number));
-    setLines((rows) => [...rows, line]);
-    requestAnimationFrame(() => document.getElementById(idPrefix + line.key + '-number')?.focus());
   }
 
   const blank = lines.length === 1 && lines[0]?.number === '1'
@@ -330,7 +250,6 @@ export function ProposalDraftsTab({
     });
   }
 
-  const rowFieldClass = 'ui-field w-full border bg-transparent px-2 text-sm outline-none focus:border-brand-600';
   const supplierButton = <Button type="button" variant="secondary" size="sm" disabled={busy}
     icon={<FileText size={16} aria-hidden="true" />} onClick={() => setSupplierRegistrationOpen(true)}>
     Ficha Cadastral do Fornecedor
@@ -414,87 +333,11 @@ export function ProposalDraftsTab({
           referenceDate={noticeDeadline === currentDeadline ? referenceDate || currentDeadline?.slice(0, 10) || '' : ''}
           selected={selected} onApply={applyAnalysis} />}
       <div className="grid min-w-0 items-start gap-3 2xl:grid-cols-[minmax(0,1fr)_minmax(22rem,28%)]">
-        <section aria-labelledby={idPrefix + '-items'} className="min-w-0 rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
-            <h2 id={idPrefix + '-items'} className="text-sm font-medium">Itens da proposta</h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="secondary" size="sm" disabled={busy || lines.length >= MAX_PROPOSAL_ITEMS}
-                onClick={addLine} icon={<Plus size={16} aria-hidden="true" />}>Adicionar item</Button>
-              <ProposalNoticeItems key={noticeId} noticeId={noticeId} disabled={busy}
-                available={MAX_PROPOSAL_ITEMS - (blank ? 0 : lines.length)}
-                existing={blank ? [] : lines.map(({ number }) => number)} onImport={importItems} />
-              {removed && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {
-                setLines((rows) => [...rows.slice(0, removed.position), removed.line, ...rows.slice(removed.position)]);
-                setRemoved(null);
-                markChanged();
-              }}>Desfazer remoção</Button>}
-            </div>
-          </div>
-          <div role="region" aria-label="Grade de itens editáveis" tabIndex={0}
-            className="max-h-[min(60vh,34rem)] min-w-0 overflow-auto border-y border-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600 dark:border-slate-700">
-            <table aria-label="Itens da proposta" className="w-full min-w-[740px] table-fixed border-collapse text-left">
-              <colgroup>
-                {COLUMNS.map(([field, , width]) => <col key={field} className={width} />)}
-                <col className="w-14" />
-              </colgroup>
-              <thead className="sticky top-0 z-[1] bg-slate-50 text-xs text-slate-600 dark:bg-slate-900 dark:text-slate-300">
-                <tr>{COLUMNS.map(([field, label]) => <th key={field} scope="col"
-                  className={`whitespace-nowrap px-2.5 py-2.5 font-medium${field in DECIMALS ? ' text-right' : ''}`}>{label}</th>)}
-                  <th scope="col"><span className="sr-only">Ações</span></th></tr>
-              </thead>
-              <tbody>
-                {lines.map((item, index) => {
-                  const result = calculations[index];
-                  const resolved = result && 'line' in result ? result.line : undefined;
-                  return (
-                    <tr key={item.key} className="border-t border-slate-200 dark:border-slate-700">
-                      {COLUMNS.map(([field, label], column) => {
-                        const value = field === 'unitPrice' && item.basis === 'total' && resolved?.unitPrice !== null && resolved?.unitPrice !== undefined
-                          ? localized(resolved.unitPrice) : field === 'total' && item.basis === 'price' ? localized(resolved?.total ?? null) : item[field];
-                        const input = {
-                          id: idPrefix + item.key + '-' + field,
-                          'aria-label': label + ', linha ' + (index + 1),
-                          disabled: busy,
-                          value,
-                          onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
-                            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-                            event.preventDefault();
-                            const next = COLUMNS[column + 1];
-                            const nextRow = lines[index + 1];
-                            if (next) document.getElementById(idPrefix + item.key + '-' + next[0])?.focus();
-                            else if (nextRow) document.getElementById(idPrefix + nextRow.key + '-number')?.focus();
-                            else addLine();
-                          },
-                        };
-                        return <td key={field} className="px-1 py-1 align-top">
-                          {field === 'description'
-                            ? <Textarea {...input} rows={1} maxLength={1200} className={rowFieldClass + ' min-h-9 resize-y align-middle !py-1.5'} onChange={(event) => editLine(item.key, field, event.target.value)} />
-                            : <input {...input} inputMode={field in DECIMALS ? 'decimal' : undefined}
-                              maxLength={field in TEXT_LIMITS ? TEXT_LIMITS[field as TextField] : 28}
-                              className={rowFieldClass + (field in DECIMALS ? ' text-right tabular-nums' : '')}
-                              onChange={(event) => editLine(item.key, field, event.target.value)} />}
-                        </td>;
-                      })}
-                      <td className="px-1 py-1">
-                        <Button type="button" size="icon" variant="ghost" title="Remover item" aria-label={'Remover item ' + (index + 1)} disabled={busy}
-                          onClick={() => {
-                            markChanged();
-                            setRemoved({ line: item, position: index });
-                            setLines((rows) => rows.filter((row) => row.key !== item.key));
-                          }} icon={<Trash2 size={15} aria-hidden="true" />} />
-                      </td>
-                    </tr>
-                  );
-                })}
-                {!lines.length && <tr><td colSpan={8} className="px-4 py-6 text-center text-sm text-slate-600 dark:text-slate-300">Adicione um item para montar a proposta.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-          <div className="flex items-center justify-end gap-3 px-3 py-2.5 sm:px-4">
-            <span className="text-xs text-slate-600 dark:text-slate-300">Total da proposta</span>
-            <output className="text-sm tabular-nums" aria-label="Total da proposta">{formatCents(total)}</output>
-          </div>
-        </section>
+        <ProposalItemsGrid items={editor} busy={busy} markChanged={markChanged}>
+          <ProposalNoticeItems key={noticeId} noticeId={noticeId} disabled={busy}
+            available={MAX_PROPOSAL_ITEMS - (blank ? 0 : lines.length)}
+            existing={blank ? [] : lines.map(({ number }) => number)} onImport={importItems} />
+        </ProposalItemsGrid>
         <ProposalDocumentsPanel documents={documents} storageAvailable={storageAvailable} disabled={busy} referenceDate={referenceDate}
           noticeDeadline={noticeDeadline} currentDeadline={currentDeadline} requirements={requirements} selected={selected}
           onReferenceDate={(value) => { setReferenceDate(value); setSavedDeadline(currentDeadline); markChanged(); }}

@@ -15,7 +15,7 @@ import {
   selectMaterials,
 } from '../services/commercialCatalog';
 import { contentDispositionFor } from '../services/documentUpload';
-import { commercialDownload, materialPreview } from '../services/commercialFiles';
+import { commercialDownload, commercialPreview } from '../services/commercialFiles';
 import { listSheets, saveSheet, getSheet } from '../services/commercialPrices';
 import { day, sheetInput, simulate, simulationInput } from '../services/commercialPricing';
 import { brasiliaDate } from '../collector/dates';
@@ -123,9 +123,9 @@ export function commercialRoutes(deps: TendersApiDeps) {
   );
   router.get(
     '/files/:id/preview',
-    tenderRoute('Material preview failed:', failure, async (req, res) => {
+    tenderRoute('Commercial file preview failed:', failure, async (req, res) => {
       res.set('Cache-Control', 'private, no-store');
-      const file = await materialPreview(db, userFiles, tenderAccessOf(req).account.id, routeId(req));
+      const file = await commercialPreview(db, userFiles, tenderAccessOf(req).account.id, routeId(req));
       res.set('Content-Type', file.mime);
       res.set('X-Content-Type-Options', 'nosniff');
       res.set('Content-Disposition', contentDispositionFor(file.name).replace(/^inline/, 'attachment'));
