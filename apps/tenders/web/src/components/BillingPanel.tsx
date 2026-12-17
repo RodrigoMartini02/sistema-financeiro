@@ -107,6 +107,7 @@ export function BillingPanel({ accountId }: { accountId: number }) {
 
       {paying && (
         <PaymentDialog
+          optionAs="button"
           summary={{ name: 'Licitações', priceLabel: monthly }}
           endpoints={TENDERS_PAYMENT_ENDPOINTS}
           requestBody={{ accountId }}

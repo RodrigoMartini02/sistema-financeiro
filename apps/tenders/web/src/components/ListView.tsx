@@ -107,10 +107,10 @@ export function ListView<Item>({ screen, cards, items, getKey, columns, label, t
       {toolbar ? (
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
           {toolbar}
-          <div className="flex gap-1" role="group" aria-label="Visualização">
-            <Button type="button" size="sm" variant={mode === 'cards' ? 'primary' : 'secondary'} aria-label={cardLabel} title={cardLabel}
+          <div className="flex gap-1 [&>button]:min-w-12" role="group" aria-label="Visualização">
+            <Button type="button" size="icon" variant={mode === 'cards' ? 'primary' : 'secondary'} aria-label={cardLabel} title={cardLabel}
               aria-pressed={mode === 'cards'} onClick={() => setMode('cards')} icon={<LayoutGrid size={16} aria-hidden="true" />} />
-            <Button type="button" size="sm" variant={mode === 'table' ? 'primary' : 'secondary'} aria-label="Tabela" title="Tabela"
+            <Button type="button" size="icon" variant={mode === 'table' ? 'primary' : 'secondary'} aria-label="Tabela" title="Tabela"
               aria-pressed={mode === 'table'} onClick={() => setMode('table')} icon={<Table2 size={16} aria-hidden="true" />} />
           </div>
         </div>

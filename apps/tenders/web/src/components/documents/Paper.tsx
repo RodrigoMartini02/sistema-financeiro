@@ -117,13 +117,13 @@ export function Canvas({ children }: { children: ReactNode }) {
     <div className="ds-canvas">
       <div style={{ zoom }}>{children}</div>
       <div className="ds-zoom">
-        <button aria-label="Diminuir zoom" onClick={() => setZoom(Math.max(0.3, zoom - 0.1))}>
+        <button aria-label="Diminuir zoom" title="Diminuir zoom" onClick={() => setZoom(Math.max(0.3, zoom - 0.1))}>
           −
         </button>
         <button title="Tamanho real" onClick={() => setZoom(1)}>
           {Math.round(zoom * 100)}%
         </button>
-        <button aria-label="Aumentar zoom" onClick={() => setZoom(Math.min(1.6, zoom + 0.1))}>
+        <button aria-label="Aumentar zoom" title="Aumentar zoom" onClick={() => setZoom(Math.min(1.6, zoom + 0.1))}>
           +
         </button>
       </div>

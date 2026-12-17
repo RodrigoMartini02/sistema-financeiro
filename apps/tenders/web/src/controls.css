@@ -1,4 +1,5 @@
-.tenders-controls {
+/* Os diálogos por portal também são filhos de body.tenders-app. */
+.tenders-app {
   --control-h: 36px;
   --control-h-lg: 40px;
   --control-h-chip: 28px;
@@ -8,13 +9,13 @@
   --control-px: 12px;
   --control-border: #b6c2cf;
   --control-border-hover: #94a3b8;
-  --control-placeholder: #7b8a99;
+  --control-placeholder: #617286;
   --control-focus: #087987;
   --control-focus-ring: 0 0 0 3px rgb(8 121 135 / 25%);
   --control-error: #b91c1c;
 }
 
-.dark .tenders-controls {
+.dark .tenders-app {
   --control-border: #718096;
   --control-border-hover: #94a3b8;
   --control-placeholder: #a8b7c7;
@@ -23,26 +24,26 @@
   --control-error: #fca5a5;
 }
 
-@media (max-width: 768px) {
-  .tenders-controls {
-    --control-h: 40px;
+@media (pointer: coarse), (max-width: 768px) {
+  .tenders-app {
+    --control-h: 44px;
     --control-h-lg: 44px;
     --control-font: 16px;
   }
 }
 
-.tenders-controls :is(.ui-field, input.tenders-primary-search, .tenders-tag-field, .tenders-tag-field input) {
+.tenders-app :is(.ui-field, input.tenders-primary-search, .tenders-tag-field, .tenders-tag-field input) {
   min-height: var(--control-h);
   border-radius: var(--control-radius);
   font-size: var(--control-font);
 }
 
-.tenders-controls :is(input, select).ui-field {
+.tenders-app :is(input, select).ui-field {
   height: var(--control-h);
   padding-inline: var(--control-px);
 }
 
-.tenders-controls :is(input, select).ui-field-with-action {
+.tenders-app :is(input, select).ui-field-with-action {
   padding-inline-end: 40px;
 }
 
@@ -50,7 +51,7 @@
   stroke-width: 1.5;
 }
 
-.tenders-controls input.ui-field-with-prefix {
+.tenders-app input.ui-field-with-prefix {
   padding-inline-start: 32px;
 }
 
@@ -91,10 +92,88 @@
   --action-focus: #62dde8;
 }
 
+.tenders-app [data-ui-dialog] {
+  color: var(--action-ink);
+}
+
+/* Dicas de Field aparecem sobre o fundo mais claro do painel no tema escuro. */
+.dark .tenders-app [data-ui-dialog] p.dark\:text-slate-500 {
+  color: #cbd5e1;
+}
+
+.dark .tenders-app :is(input, textarea, select).ui-field,
+.dark .ds :is(input, textarea, select) {
+  color-scheme: dark;
+}
+
+/* O diálogo compartilhado de assinatura usa estilos inline. Manter os ajustes locais. */
+.tenders-app [data-payment-dialog] :is([data-payment-summary], [data-payment-methods], [data-payment-content]) {
+  margin-inline: 0 !important;
+}
+
+.tenders-app [data-payment-summary] {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tenders-app [data-payment-summary] p {
+  color: #0d6173 !important;
+}
+
+.tenders-app [data-payment-methods] {
+  background: transparent !important;
+  padding-inline: 0 !important;
+  border: none !important;
+}
+
+.tenders-app [data-payment-dialog] button {
+  min-height: var(--action-h);
+  min-width: 0;
+  border-radius: var(--action-radius) !important;
+  padding-inline: 6px !important;
+  white-space: normal !important;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.tenders-app [data-payment-dialog] button[aria-pressed="false"],
+.tenders-app [data-payment-dialog] input {
+  color: var(--action-ink) !important;
+  background: var(--action-bg) !important;
+  border-color: var(--control-border) !important;
+}
+
+.tenders-app [data-payment-dialog] input {
+  min-height: var(--action-h);
+  font-size: var(--control-font) !important;
+}
+
+.tenders-app [data-payment-dialog] input::placeholder {
+  color: var(--control-placeholder);
+}
+
+.tenders-app [data-payment-dialog] :is(button[aria-pressed="true"], button:has(> svg):not([aria-pressed])) {
+  background: var(--action-brand) !important;
+  color: white !important;
+  border-color: var(--action-brand) !important;
+}
+
+.tenders-app [data-payment-content] :is(label, label span, form p),
+.tenders-app [data-payment-content] > div > span,
+.tenders-app [data-payment-content] > p,
+.tenders-app [data-payment-content] > div:has(> button) > p {
+  color: var(--action-ink) !important;
+}
+
+.tenders-app [data-payment-dialog] :is(input, button):focus-visible {
+  outline: 2px solid var(--action-focus) !important;
+  outline-offset: 2px;
+}
+
 @media (pointer: coarse), (max-width: 639px) {
   .tenders-app {
     --action-h: 44px;
-    --action-compact: 42px;
+    --action-compact: 44px;
   }
 }
 
@@ -109,11 +188,15 @@
 }
 
 .tenders-app .ui-button {
-  padding-block: 0;
+  max-inline-size: 100%;
+  padding-block: 6px;
   padding-inline: 14px;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 
 .tenders-app .ui-button[data-button-size="sm"] {
+  block-size: auto;
   min-block-size: var(--action-compact);
 }
 
@@ -121,14 +204,55 @@
   inline-size: var(--action-compact);
   block-size: var(--action-compact);
   min-block-size: var(--action-compact);
-  padding-inline: 0;
+  padding: 0;
 }
 
-.tenders-app .ui-button[data-button-variant="primary"] {
+.tenders-app :is(.ui-button, [data-dialog-close]) > svg {
+  flex-shrink: 0;
+  stroke-width: 1.65;
+}
+
+.tenders-app :is(.tenders-header-action, [data-dialog-close]) > svg {
+  width: 20px;
+  height: 20px;
+}
+
+.tenders-app [data-ui-dialog] p {
+  overflow-wrap: anywhere;
+}
+
+.tenders-app label > .tenders-commercial-field {
+  margin-block-start: 4px;
+}
+
+.tenders-app :is(input, select).tenders-commercial-field {
+  min-height: var(--action-h);
+}
+
+.tenders-app .tenders-commercial-field[readonly] {
+  background-color: var(--action-hover);
+}
+
+.tenders-app input.ui-field[type="file"] {
+  height: auto;
+  padding: 4px;
+}
+
+.tenders-app input.ui-field::file-selector-button {
+  min-block-size: calc(var(--control-h) - 10px);
+  margin-inline-end: 8px;
+  padding-inline: 10px;
+  border-radius: 7px;
+  background: var(--action-hover);
+  color: var(--action-ink);
+  cursor: pointer;
+}
+
+.tenders-app :is(.ui-button[data-button-variant="primary"], .ui-button.tenders-primary-link) {
   background: var(--action-brand);
 }
 
-.tenders-app .ui-button[data-button-variant="primary"]:hover:not(:disabled) {
+.tenders-app :is(.ui-button[data-button-variant="primary"], .ui-button.tenders-primary-link):hover:not(:disabled) {
   background: var(--action-brand-hover);
 }
 
@@ -163,7 +287,7 @@
   background: #204757;
 }
 
-.ui-button.tenders-document-action[data-button-size="icon"] {
+.tenders-app .ui-button.tenders-document-action[data-button-size="icon"] {
   --document-action-size: 40px;
   inline-size: var(--document-action-size);
   block-size: var(--document-action-size);
@@ -174,14 +298,24 @@
   color: var(--document-action-ink);
 }
 
-.ui-button.tenders-document-action[data-button-size="icon"]:hover:not(:disabled) {
+.tenders-app .ui-button.tenders-document-action > svg {
+  stroke-width: 1.5;
+}
+
+.tenders-app .ui-button.tenders-document-action[data-button-size="icon"]:hover:not(:disabled) {
   background-color: var(--document-action-hover);
 }
 
 @media (pointer: coarse), (max-width: 639px) {
-  .ui-button.tenders-document-action[data-button-size="icon"] {
+  .tenders-app .ui-button.tenders-document-action[data-button-size="icon"] {
     --document-action-size: 44px;
   }
+}
+
+.tenders-document-action[data-document-tone="neutral"] {
+  --document-action-ink: var(--action-ink);
+  --document-action-bg: transparent;
+  --document-action-hover: var(--action-hover);
 }
 
 .tenders-document-action[data-document-tone="preview"] {
@@ -232,16 +366,49 @@
   border-radius: 9px;
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 639px) {
   .tenders-app .tenders-chip-action {
-    inline-size: 33px;
-    block-size: 33px;
+    inline-size: 40px;
+    block-size: 40px;
   }
+}
+
+.tenders-app .tenders-text-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--action-compact);
+  border-radius: var(--control-radius);
+  overflow-wrap: anywhere;
+}
+
+.tenders-app summary.tenders-disclosure {
+  min-height: var(--action-compact);
+  padding: 10px 4px;
+  border-radius: var(--control-radius);
+  cursor: pointer;
+  line-height: 1.5;
+}
+
+.tenders-app summary.tenders-disclosure:hover {
+  background: var(--action-hover);
 }
 
 .tenders-app button[role="tab"] {
   min-block-size: var(--action-compact);
+  border-radius: var(--control-radius) var(--control-radius) 0 0;
   font-weight: 500;
+}
+
+.tenders-app button[role="tab"]:hover {
+  background: var(--action-hover);
+}
+
+/* A lista de abas e as grades recortam um contorno externo. */
+.tenders-app [role="tablist"] button[role="tab"]:focus-visible,
+.tenders-app .tenders-row:focus-visible {
+  outline: 2px solid var(--action-focus);
+  outline-offset: -2px;
+  box-shadow: none;
 }
 
 .tenders-app .ui-button.tenders-toggle[aria-pressed="true"] {
@@ -279,21 +446,21 @@
   min-block-size: var(--control-h-lg);
 }
 
-.tenders-controls :is(input, select, textarea).ui-field,
+.tenders-app :is(input, select, textarea).ui-field,
 .tenders-controls input.tenders-primary-search,
 .tenders-controls div.tenders-tag-field,
 .tenders-controls button.ui-button.border {
   border-color: var(--control-border);
 }
 
-.tenders-controls :is(input, select, textarea).ui-field:hover:not(:disabled, :focus-visible, [aria-invalid="true"]),
+.tenders-app :is(input, select, textarea).ui-field:hover:not(:disabled, :focus-visible, [aria-invalid="true"]),
 .tenders-controls input.tenders-primary-search:hover:not(:disabled, :focus-visible),
 .tenders-controls div.tenders-tag-field:hover:not(:focus-within, :has(input:disabled, input[aria-invalid="true"])),
 .tenders-controls .ui-button:hover:not(:disabled, :focus-visible) {
   border-color: var(--control-border-hover);
 }
 
-.tenders-controls :is(input, textarea).ui-field::placeholder,
+.tenders-app :is(input, textarea).ui-field::placeholder,
 .tenders-controls input.tenders-primary-search::placeholder,
 .tenders-controls .tenders-tag-field input::placeholder {
   color: var(--control-placeholder);
@@ -306,7 +473,7 @@
   box-shadow: var(--control-focus-ring);
 }
 
-.tenders-controls :is(input, select, textarea).ui-field:focus-visible,
+.tenders-app :is(input, select, textarea).ui-field:focus-visible,
 .tenders-controls input.tenders-primary-search:focus-visible,
 .tenders-controls .ui-button:focus-visible,
 .tenders-controls div.tenders-tag-field:focus-within {
@@ -314,12 +481,12 @@
   box-shadow: var(--control-focus-ring);
 }
 
-.tenders-controls :is(input, select, textarea).ui-field[aria-invalid="true"],
+.tenders-app :is(input, select, textarea).ui-field[aria-invalid="true"],
 .tenders-controls div.tenders-tag-field:has(input[aria-invalid="true"]) {
   border-color: var(--control-error);
 }
 
-.tenders-controls :is(input, select, textarea, button):disabled {
+.tenders-app :is(input, select, textarea, button):disabled {
   cursor: not-allowed;
   opacity: .5;
   pointer-events: auto;
@@ -343,7 +510,7 @@
   padding-block: 2px;
 }
 
-.tenders-controls :is(.tenders-date-action, .ui-password-action) {
+.tenders-app :is(.tenders-date-action, .ui-password-action) {
   position: absolute;
   inset-inline-end: 3px;
   top: 50%;
@@ -355,11 +522,30 @@
   border-radius: 7px;
 }
 
-.tenders-controls :is(.tenders-control-chip, .ui-toggle-option) {
+@media (pointer: coarse), (max-width: 639px) {
+  .tenders-app :is(.tenders-date-action, .ui-password-action) {
+    width: 40px;
+    height: 40px;
+    inset-inline-end: 2px;
+  }
+}
+
+.tenders-app :is(.tenders-control-chip, .ui-toggle-option) {
   display: inline-flex;
   align-items: center;
   min-height: var(--control-h-chip);
   font-size: var(--control-font-chip);
+}
+
+.tenders-app .ui-toggle-option[aria-pressed="true"] {
+  background: var(--action-brand);
+}
+
+@media (pointer: coarse), (max-width: 639px) {
+  .tenders-app button.ui-toggle-option {
+    min-height: 44px;
+    white-space: normal;
+  }
 }
 
 .company-banner {

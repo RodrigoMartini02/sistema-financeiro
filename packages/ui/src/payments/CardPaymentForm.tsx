@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CreditCard, Loader2, RotateCcw, Shield } from 'lucide-react';
 import { C, fieldInputStyle, labelStyle } from '../components/dialogFormTokens';
 import type { MercadoPagoInstance } from './mercadoPagoSdk';
@@ -34,6 +34,7 @@ interface CardPaymentFormProps {
 
 /** Cartão: vira token no navegador (o número nunca passa pelo servidor) e segue para o endereço da assinatura. */
 export function CardPaymentForm({ endpoint, requestBody, mode, onSuccess, onError }: CardPaymentFormProps) {
+  const id = useId();
   const [form, setForm] = useState<CardFormData>({
     number: '', name: '', expiry: '', cvv: '', cpf: '',
   });
@@ -81,8 +82,8 @@ export function CardPaymentForm({ endpoint, requestBody, mode, onSuccess, onErro
   return (
     <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-        <label style={labelStyle}>NÚMERO DO CARTÃO</label>
-        <input
+        <label htmlFor={id + '-number'} style={labelStyle}>NÚMERO DO CARTÃO</label>
+        <input id={id + '-number'}
           required maxLength={19} placeholder="0000 0000 0000 0000"
           style={fieldInputStyle}
           value={form.number}
@@ -91,8 +92,8 @@ export function CardPaymentForm({ endpoint, requestBody, mode, onSuccess, onErro
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-        <label style={labelStyle}>NOME NO CARTÃO</label>
-        <input
+        <label htmlFor={id + '-name'} style={labelStyle}>NOME NO CARTÃO</label>
+        <input id={id + '-name'}
           required placeholder="Como aparece no cartão"
           style={{ ...fieldInputStyle, textTransform: 'uppercase' }}
           value={form.name}
@@ -102,8 +103,8 @@ export function CardPaymentForm({ endpoint, requestBody, mode, onSuccess, onErro
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-          <label style={labelStyle}>VALIDADE</label>
-          <input
+          <label htmlFor={id + '-expiry'} style={labelStyle}>VALIDADE</label>
+          <input id={id + '-expiry'}
             required placeholder="MM/AA" maxLength={5}
             style={fieldInputStyle}
             value={form.expiry}
@@ -111,8 +112,8 @@ export function CardPaymentForm({ endpoint, requestBody, mode, onSuccess, onErro
           />
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-          <label style={labelStyle}>CVV</label>
-          <input
+          <label htmlFor={id + '-cvv'} style={labelStyle}>CVV</label>
+          <input id={id + '-cvv'}
             required type="password" placeholder="•••" maxLength={4}
             style={fieldInputStyle}
             value={form.cvv}
@@ -122,8 +123,8 @@ export function CardPaymentForm({ endpoint, requestBody, mode, onSuccess, onErro
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-        <label style={labelStyle}>CPF DO TITULAR <span style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0, color: C.textMuted }}>(recomendado)</span></label>
-        <input
+        <label htmlFor={id + '-cpf'} style={labelStyle}>CPF DO TITULAR <span style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0, color: C.textMuted }}>(recomendado)</span></label>
+        <input id={id + '-cpf'}
           placeholder="000.000.000-00" maxLength={14}
           style={fieldInputStyle}
           value={form.cpf}

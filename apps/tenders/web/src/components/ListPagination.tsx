@@ -10,9 +10,9 @@ export function ListPagination({ page, perPage, hasNext, pending, onChange }: Ap
 }) {
   return (
     <nav aria-label="Paginação" className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-      <label className="flex items-center gap-2">
+      <label className="flex items-center gap-2 max-sm:w-full">
         Por página
-        <Select value={perPage} className="w-16"
+        <Select value={perPage} className="min-w-20"
           onChange={(event) => onChange({ page: 1, perPage: Number(event.target.value) })}>
           {LIST_PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
         </Select>

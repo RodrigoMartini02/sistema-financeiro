@@ -34,8 +34,6 @@ import {
   type CustomerInput,
 } from '../services/customers';
 
-const button =
-  'inline-flex items-center justify-center rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-700';
 const errorText = 'text-sm text-red-600 dark:text-red-300';
 const fields = {
   tradeName: 'Nome fantasia',
@@ -179,21 +177,21 @@ function Customers({ account }: { account: number }) {
                   <Link className="underline" to={'/clientes?id=' + link.data.customer.id}>
                     {link.data.customer.legalName}
                   </Link>
-                  <button className={button} disabled={bind.isPending} onClick={() => bind.mutate(null)}>
+                  <Button variant="secondary" disabled={bind.isPending} onClick={() => bind.mutate(null)}>
                     Desvincular
-                  </button>
+                  </Button>
                 </div>
               ) : (
-                <button className={button} onClick={() => go({ novo: '1', edital: String(notice) })}>
+                <Button variant="secondary" onClick={() => go({ novo: '1', edital: String(notice) })}>
                   Cadastrar a partir do edital
-                </button>
+                </Button>
               )}
               <CustomerPicker account={account} id={picked} onChange={pick} label="Cliente para vínculo manual" />
               <div className={row}>
-                <button className={primary} disabled={!picked || bind.isPending} onClick={() => bind.mutate(picked)}>
+                <Button variant="primary" disabled={!picked || bind.isPending} onClick={() => bind.mutate(picked)}>
                   Confirmar vínculo
-                </button>
-                <Link className={button} to={'/editais/' + notice}>
+                </Button>
+                <Link className="ui-button inline-flex items-center border" data-button-variant="secondary" to={'/editais/' + notice}>
                   Voltar ao edital
                 </Link>
               </div>
@@ -294,7 +292,7 @@ function CustomerForm({
       }}
     >
       <div className={row}>
-        <h2 className="min-w-0 flex-auto break-words text-lg font-semibold">
+        <h2 className="min-w-0 flex-1 basis-80 break-words text-lg font-semibold">
           {customer ? customer.legalName : 'Cadastro de cliente'}
         </h2>
         {customer &&
@@ -307,9 +305,9 @@ function CustomerForm({
             <small>Salve a ficha antes de iniciar um orçamento.</small>
           ))}
         {customer && (
-          <button
+          <Button
             type="button"
-            className={button}
+            variant="secondary"
             disabled={disabled}
             onClick={() => {
               if (customer.archived || window.confirm('Arquivar este cliente e preservar seu histórico?'))
@@ -317,12 +315,12 @@ function CustomerForm({
             }}
           >
             {customer.archived ? 'Reativar' : 'Arquivar'}
-          </button>
+          </Button>
         )}
       </div>
-      <fieldset className="space-y-4" disabled={disabled || form.archived}>
-        <div className={row}>
-          <label>
+      <fieldset className="min-w-0 space-y-4" disabled={disabled || form.archived}>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="min-w-0">
             CNPJ
             <input
               className={customerControl}
@@ -333,9 +331,9 @@ function CustomerForm({
               onChange={(event) => set({ ...form, cnpj: event.target.value })}
             />
           </label>
-          <button
+          <Button
             type="button"
-            className={button}
+            variant="secondary"
             disabled={digits.length !== 14}
             onClick={() => {
               if (
@@ -346,7 +344,7 @@ function CustomerForm({
             }}
           >
             {lookup.isPending ? 'Consultando…' : 'Consultar CNPJ'}
-          </button>
+          </Button>
         </div>
         {lookup.error && (
           <p role="alert" className={errorText}>
@@ -457,9 +455,9 @@ function CustomerForm({
             value={sector}
             onChange={(event) => setSector(event.target.value)}
           />
-          <button
+          <Button
             type="button"
-            className={button}
+            variant="secondary"
             disabled={!sector.trim() || profile.departments.includes(sector.trim())}
             onClick={() => {
               update({ departments: [...profile.departments, sector.trim()] });
@@ -467,20 +465,20 @@ function CustomerForm({
             }}
           >
             Adicionar setor
-          </button>
+          </Button>
         </div>
         <div className={row}>
           {profile.departments.map((name) => (
-            <button
+            <Button
               type="button"
-              className={button}
+              variant="secondary"
               key={name}
               title="Remover setor sem contatos"
               disabled={profile.contacts.some((c) => c.department === name)}
               onClick={() => update({ departments: profile.departments.filter((x) => x !== name) })}
             >
               {name} ×
-            </button>
+            </Button>
           ))}
         </div>
         {profile.contacts.map((contact) => {
@@ -489,7 +487,7 @@ function CustomerForm({
               contacts: profile.contacts.map((item) => (item.id === contact.id ? { ...item, ...patch } : item)),
             });
           return (
-            <div className={grid + ' rounded-xl border p-3'} key={contact.id}>
+            <div className={grid + ' items-end rounded-xl border border-slate-200 p-3 dark:border-slate-600'} key={contact.id}>
               {Object.entries(personal).map(([key, label]) => (
                 <label key={key}>
                   {label}
@@ -515,19 +513,20 @@ function CustomerForm({
                   ))}
                 </select>
               </label>
-              <button
+              <Button
                 type="button"
-                className={button}
+                variant="secondary"
+                className="justify-self-start"
                 onClick={() => update({ contacts: profile.contacts.filter((item) => item.id !== contact.id) })}
               >
                 Remover contato
-              </button>
+              </Button>
             </div>
           );
         })}
-        <button
+        <Button
           type="button"
-          className={button}
+          variant="secondary"
           onClick={() =>
             update({
               contacts: [
@@ -538,7 +537,7 @@ function CustomerForm({
           }
         >
           Adicionar contato
-        </button>
+        </Button>
       </fieldset>
       {save.error && (
         <p role="alert" className={errorText}>
@@ -546,9 +545,9 @@ function CustomerForm({
         </p>
       )}
       {!form.archived && (
-        <button disabled={disabled || !!sector.trim()} className={primary}>
+        <Button type="submit" disabled={disabled || !!sector.trim()}>
           {bid ? 'Salvar e vincular ao edital' : 'Salvar cliente'}
-        </button>
+        </Button>
       )}
       {sector.trim() && <small> Adicione o setor ou limpe o campo antes de salvar.</small>}
     </form>
@@ -609,9 +608,9 @@ function HistoryPanel({ account, customer }: { account: number; customer: Custom
               </option>
             ))}
           </select>
-          <button className={button} disabled={!bid || link.isPending} onClick={() => link.mutate()}>
+          <Button variant="secondary" disabled={!bid || link.isPending} onClick={() => link.mutate()}>
             Vincular edital
-          </button>
+          </Button>
           <Link className="underline" to="/buscar">
             Pesquisar no catálogo
           </Link>

@@ -12,11 +12,11 @@ export const card =
 export const row = 'flex flex-wrap items-center gap-3';
 export const grid = 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3';
 export const muted = 'text-sm text-slate-500 dark:text-slate-300';
-export const control =
-  customerControl + ' min-w-0 mt-1 font-normal focus:border-brand-500 focus:outline-brand-500 dark:[color-scheme:dark]';
+export const control = customerControl + ' font-normal';
 export const primary =
-  'inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50';
-export const link = 'text-sm font-semibold text-brand-700 underline underline-offset-4 dark:text-cyan-300';
+  'ui-button tenders-primary-link inline-flex items-center justify-center gap-2 text-white';
+export const linkText = 'text-sm font-semibold text-brand-700 underline underline-offset-4 dark:text-cyan-300';
+export const link = 'tenders-text-action ' + linkText;
 export const listRow =
   'flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 py-3 dark:border-slate-700';
 
@@ -38,7 +38,7 @@ export function Heading({ title, children, note }: { title: string; children?: R
   return (
     <header className={row + ' justify-between'}>
       <div className="min-w-0">
-        <h1 className="break-words text-xl font-semibold">{title}</h1>
+        <h1 className="break-words text-2xl font-bold tracking-tight">{title}</h1>
         {note && <p className={muted + ' mt-1'}>{note}</p>}
       </div>
       <div className={row}>{children}</div>
@@ -130,7 +130,7 @@ export function Pager({
   more: boolean;
 }) {
   return state.page || more ? (
-    <div className={row}>
+    <nav aria-label="Paginação" className="flex flex-wrap items-center gap-2 text-sm">
       <Button
         size="sm"
         variant="secondary"
@@ -140,7 +140,7 @@ export function Pager({
       >
         Anterior
       </Button>
-      Página {state.page + 1}
+      <span aria-live="polite">Página {state.page + 1}</span>
       <Button
         type="button"
         size="sm"
@@ -150,7 +150,7 @@ export function Pager({
       >
         Próxima
       </Button>
-    </div>
+    </nav>
   ) : null;
 }
 export function DownloadFile({ id, name }: { id: string; name: string }) {
@@ -159,13 +159,13 @@ export function DownloadFile({ id, name }: { id: string; name: string }) {
     <div className="min-w-0">
       <Button
         variant="secondary"
-        className="max-w-full"
+        className="max-w-full text-left"
         type="button"
         disabled={result.isPending}
         onClick={() => result.mutate()}
         icon={<Download size={15} />}
       >
-        <span className="truncate">{name}</span>
+        <span className="min-w-0 text-left [overflow-wrap:anywhere]">{name}</span>
       </Button>
       <Feedback error={result.error} />
     </div>

@@ -44,14 +44,14 @@ export function ProposalAiSettingsPanel({ accountId }: { accountId: number }) {
   if (settings.isPending) return <LoadingBlock label="Carregando integrações…" />;
   if (settings.isError) return <LoadError message={settings.error.message} retrying={settings.isFetching} onRetry={() => void settings.refetch()} />;
   const { available, configured, preferred } = settings.data;
-  if (!available) return <p className="text-sm text-slate-500">A integração de IA ainda não está disponível neste ambiente.</p>;
+  if (!available) return <p className="text-sm text-slate-600 dark:text-slate-300">A integração de IA ainda não está disponível neste ambiente.</p>;
 
   return <div className="grid gap-4 text-sm">
     <p className="text-slate-600 dark:text-slate-400">Cadastre as chaves da empresa para analisar editais. A análise e o teste usam a cota do provedor selecionado.</p>
     {PROPOSAL_PROVIDERS.map((provider) => {
       const registered = configured.includes(provider);
       return <section key={provider} className="grid gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
-        <div>{PROPOSAL_PROVIDER_NAMES[provider]} <span className="text-xs text-slate-500">{registered ? '· Chave cadastrada' : '· Sem chave'}</span></div>
+        <div>{PROPOSAL_PROVIDER_NAMES[provider]} <span className="text-xs text-slate-600 dark:text-slate-300">{registered ? '· Chave cadastrada' : '· Sem chave'}</span></div>
         <Field label={registered ? 'Nova chave de API' : 'Chave de API'} htmlFor={id + provider}>
           <Input id={id + provider} type="password" autoComplete="new-password" maxLength={512} value={keys[provider]}
             placeholder={registered ? '••••••••' : undefined} disabled={busy} onChange={(event) => setKey(provider, event.target.value)} />
@@ -78,7 +78,7 @@ export function ProposalAiSettingsPanel({ accountId }: { accountId: number }) {
         {configured.map((provider) => <option key={provider} value={provider}>{PROPOSAL_PROVIDER_NAMES[provider]}</option>)}
       </Select>
     </Field>}
-    {busy && <p role="status" className="text-slate-500">Aguarde…</p>}
+    {busy && <p role="status" className="text-slate-600 dark:text-slate-300">Aguarde…</p>}
     {feedback && <p role={feedback.error ? 'alert' : 'status'} className={feedback.error ? 'text-red-700 dark:text-red-300' : 'text-emerald-700 dark:text-emerald-300'}>{feedback.message}</p>}
   </div>;
 }

@@ -134,7 +134,7 @@ export default function Session({
   return (
     <Overlay close={() => void leave()} label={'Editar ' + name.toLowerCase()}>
       <header className="ds-bar">
-        <button aria-label="Voltar à biblioteca" onClick={() => void leave()}>
+        <button aria-label="Voltar à biblioteca" title="Voltar à biblioteca" onClick={() => void leave()}>
           <ArrowLeft size={19} />
         </button>
         <span className="ds-eyebrow">{name}</span>
@@ -179,7 +179,7 @@ export default function Session({
               </button>
             </>
           ) : (
-            <button aria-label="Fechar aviso" onClick={() => notify('')}>
+            <button aria-label="Fechar aviso" title="Fechar aviso" onClick={() => notify('')}>
               <X size={16} />
             </button>
           )}

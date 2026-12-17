@@ -128,7 +128,7 @@ export function TagInput({
                   to={linkPath}
                   aria-label={`${linkLabel} ${format(value)}`}
                   title={linkLabel}
-                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-brand-600 hover:bg-brand-100 dark:text-brand-300 dark:hover:bg-brand-500/20"
+                  className="tenders-chip-action flex shrink-0 items-center justify-center text-brand-600 hover:bg-brand-100 dark:text-brand-300 dark:hover:bg-brand-500/20"
                 >
                   <ArrowUpRight size={12} aria-hidden="true" />
                 </Link>
@@ -141,7 +141,8 @@ export function TagInput({
                   if (search) inputRef.current?.focus();
                 }}
                 aria-label={`Remover ${format(value)}`}
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-brand-600 hover:bg-brand-100 dark:text-brand-300 dark:hover:bg-brand-500/20"
+                title="Remover etiqueta"
+                className="tenders-chip-action flex shrink-0 items-center justify-center text-brand-600 hover:bg-brand-100 dark:text-brand-300 dark:hover:bg-brand-500/20"
               >
                 <X size={12} aria-hidden="true" />
               </button>

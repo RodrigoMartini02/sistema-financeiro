@@ -103,7 +103,7 @@ export function DependentsSection({ accountId, canManageTeam }: { accountId: num
         <option value="expired">Procuração vencida</option>
       </Select>
     </div>
-    {atLimit && <p className="text-sm text-slate-500">Limite de {people.data.limit} fichas atingido.</p>}
+    {atLimit && <p className="text-sm text-slate-600 dark:text-slate-300">Limite de {people.data.limit} fichas atingido.</p>}
     {warning && <InfoBanner variant="warn">{warning}</InfoBanner>}
     {visibleRows.length > 0 ? <div className="tenders-profile-table tenders-profile-dependents flex min-h-0 flex-col">
       <CompactTable label="Dependentes da empresa" items={visibleRows} getKey={(row) => row.key} scrollRows
@@ -133,7 +133,7 @@ export function DependentsSection({ accountId, canManageTeam }: { accountId: num
             render: (row) => row.person?.powerOfAttorneyValidUntil ? <span className={expired(row) ? 'font-medium text-red-600 dark:text-red-300' : ''}>
               {expired(row) && 'Vencida · '}{formatIsoDate(row.person.powerOfAttorneyValidUntil)}</span> : '—' },
         ]} />
-    </div> : <p role="status" className="rounded-xl border border-slate-200 p-4 text-center text-sm text-slate-500 dark:border-slate-700">
+    </div> : <p role="status" className="rounded-xl border border-slate-200 p-4 text-center text-sm text-slate-600 dark:border-slate-700 dark:text-slate-300">
       {rows.length ? 'Nenhuma pessoa encontrada com esses filtros.' : 'Nenhum dependente cadastrado.'}
     </p>}
     {target && <PersonFormDialog target={target} accountId={accountId} canManageTeam={canManageTeam}

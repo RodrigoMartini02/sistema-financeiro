@@ -180,13 +180,13 @@ export function Pages({ editor, account, layout, paper, context, status, marks, 
         </div>
       </div>
       <div className="ds-status" role="group" aria-label="Status do documento">
-        <button aria-label="Página anterior" disabled={current <= 1} onClick={() => go(current - 1)}>
+        <button aria-label="Página anterior" title="Página anterior" disabled={current <= 1} onClick={() => go(current - 1)}>
           <ChevronLeft size={15} />
         </button>
         <span>
           Página {Math.min(current, count)} de {count}
         </span>
-        <button aria-label="Próxima página" disabled={current >= count} onClick={() => go(current + 1)}>
+        <button aria-label="Próxima página" title="Próxima página" disabled={current >= count} onClick={() => go(current + 1)}>
           <ChevronRight size={15} />
         </button>
         <span>
@@ -194,29 +194,31 @@ export function Pages({ editor, account, layout, paper, context, status, marks, 
         </span>
         <span>A4</span>
         <span className="ds-dirty">{status === 'Alterado' ? 'Alterações não salvas' : status}</span>
-        <button title="Tamanho real" onClick={() => changeZoom(1)}>
-          {Math.round(zoom * 100)}%
-        </button>
-        <button aria-label="Diminuir zoom" onClick={() => changeZoom(Math.max(0.25, zoom - 0.1))}>
-          −
-        </button>
-        <input
-          aria-label="Zoom"
-          type="range"
-          min="25"
-          max="200"
-          value={Math.round(zoom * 100)}
-          onChange={(e) => changeZoom(+e.target.value / 100)}
-        />
-        <button aria-label="Aumentar zoom" onClick={() => changeZoom(Math.min(2, zoom + 0.1))}>
-          +
-        </button>
-        <button title="Ajustar à largura" aria-label="Ajustar à largura" onClick={() => fit(false)}>
-          <MoveHorizontal size={15} />
-        </button>
-        <button title="Ajustar à página" aria-label="Ajustar à página" onClick={() => fit(true)}>
-          <Maximize size={15} />
-        </button>
+        <div className="ds-zoom-controls flex items-center gap-1">
+          <button title="Tamanho real" onClick={() => changeZoom(1)}>
+            {Math.round(zoom * 100)}%
+          </button>
+          <button aria-label="Diminuir zoom" title="Diminuir zoom" onClick={() => changeZoom(Math.max(0.25, zoom - 0.1))}>
+            −
+          </button>
+          <input
+            aria-label="Zoom"
+            type="range"
+            min="25"
+            max="200"
+            value={Math.round(zoom * 100)}
+            onChange={(e) => changeZoom(+e.target.value / 100)}
+          />
+          <button aria-label="Aumentar zoom" title="Aumentar zoom" onClick={() => changeZoom(Math.min(2, zoom + 0.1))}>
+            +
+          </button>
+          <button title="Ajustar à largura" aria-label="Ajustar à largura" onClick={() => fit(false)}>
+            <MoveHorizontal size={15} />
+          </button>
+          <button title="Ajustar à página" aria-label="Ajustar à página" onClick={() => fit(true)}>
+            <Maximize size={15} />
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { History, Copy, Plus, Star, X, FilePenLine } from 'lucide-react';
+import { History, Copy, Plus, Star, X, FilePenLine, Eye } from 'lucide-react';
+import { DocumentIconButton } from '../components/DocumentIconButton';
+import { Button } from '@ui/components/button';
 import { focusRow, rowActionProps } from '../components/listActions';
 import { Dialog } from '@ui/components/dialog';
 import { types, modelTypes, NewDocument } from '../components/documents/NewDocument';
@@ -231,15 +233,14 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
   return (
     <div className="ds grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">
+        <h1 className="text-2xl font-bold tracking-tight">
           {documents ? 'Documentos' : templatesPage ? 'Modelos de documentos' : 'Timbrados'}
         </h1>
-        <div className="flex gap-2">
-          {templatesPage && <button onClick={() => showInitial(true)}>Modelos iniciais</button>}
-          <button className="primary" onClick={() => start()}>
-            <Plus size={16} />
+        <div className="flex flex-wrap gap-2">
+          {templatesPage && <Button variant="secondary" onClick={() => showInitial(true)}>Modelos iniciais</Button>}
+          <Button icon={<Plus size={16} aria-hidden="true" />} onClick={() => start()}>
             Novo {label}
-          </button>
+          </Button>
         </div>
       </div>
       {error && (
@@ -247,13 +248,15 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
           {error}
         </p>
       )}
-      <div className="grid gap-2 sm:grid-cols-2 lg:flex lg:items-end">
-        <label className="min-w-0 flex-1">
+      <div className={documents
+        ? 'grid grid-cols-2 items-end gap-3 md:grid-cols-3 xl:grid-cols-[minmax(0,1fr)_12rem_9rem_11rem_auto_auto]'
+        : 'flex flex-wrap items-end gap-3'}>
+        <label className="min-w-0 flex-1 basis-56 max-md:col-span-full">
           Buscar
           <input type="search" placeholder={'Buscar ' + label} onChange={(e) => filter('q', e.target.value)} />
         </label>
         {mode !== 'letterhead' && (
-          <label className="min-w-0 lg:w-48">
+          <label className={documents ? 'min-w-0' : 'w-full sm:w-60'}>
             Tipo
             <select onChange={(e) => filter('type', e.target.value)}>
               <option value="">Todos</option>
@@ -275,7 +278,7 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
                 <option value="final">Finalizado</option>
               </select>
             </label>
-            <label className="lg:w-40">
+            <label className="max-md:col-span-full">
               Edital
               <select onChange={(e) => filter('notice', e.target.value)}>
                 <option value="">Todos</option>
@@ -347,25 +350,29 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
                   </>
                 )}
                 <td>{formatIsoDateTime(row.updatedAt)}</td>
-                <td className="text-right whitespace-nowrap">
-                  {mode === 'letterhead' && (
-                    <button
-                      title="Definir como padrão"
-                      disabled={settings.defaultId === row.id}
-                      onClick={() => void updateSettings({ ...settings, defaultId: row.id }).catch(() => undefined)}
-                    >
-                      <Star size={16} />
-                    </button>
-                  )}
-                  <button disabled={busy} title={row.final ? 'Abrir PDF' : 'Editar'} onClick={() => void open(row)}>
-                    <FilePenLine size={16} />
-                  </button>
-                  <button disabled={busy} title="Duplicar" onClick={() => void open(row, 'copy')}>
-                    <Copy size={16} />
-                  </button>
-                  <button title="Histórico" onClick={() => showHistory(row)}>
-                    <History size={16} />
-                  </button>
+                <td>
+                  <div className="flex items-center justify-end gap-1">
+                    {mode === 'letterhead' && (
+                      <DocumentIconButton
+                        label="Definir como padrão"
+                        tone="neutral"
+                        icon={Star}
+                        disabled={settings.defaultId === row.id}
+                        onClick={() => void updateSettings({ ...settings, defaultId: row.id }).catch(() => undefined)}
+                      />
+                    )}
+                    <DocumentIconButton
+                      label={row.final ? 'Abrir PDF' : 'Editar'}
+                      tone={row.final ? 'preview' : 'edit'}
+                      icon={row.final ? Eye : FilePenLine}
+                      disabled={busy}
+                      onClick={() => void open(row)}
+                    />
+                    <DocumentIconButton
+                      label="Duplicar" tone="neutral" icon={Copy} disabled={busy} onClick={() => void open(row, 'copy')}
+                    />
+                    <DocumentIconButton label="Histórico" tone="neutral" icon={History} onClick={() => showHistory(row)} />
+                  </div>
                 </td>
               </tr>
             ))}
@@ -378,15 +385,15 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
         )}
       </div>
       {(page > 0 || grid.data?.length === 20) && (
-        <div className="flex items-center justify-end gap-3">
-          <button disabled={!page} onClick={() => setPage(page - 1)}>
+        <nav aria-label="Paginação" className="flex flex-wrap items-center justify-end gap-2">
+          <Button variant="secondary" size="sm" disabled={!page} onClick={() => setPage(page - 1)}>
             Anterior
-          </button>
-          Página {page + 1}
-          <button disabled={grid.data?.length !== 20} onClick={() => setPage(page + 1)}>
+          </Button>
+          <span aria-live="polite">Página {page + 1}</span>
+          <Button variant="secondary" size="sm" disabled={grid.data?.length !== 20} onClick={() => setPage(page + 1)}>
             Próxima
-          </button>
-        </div>
+          </Button>
+        </nav>
       )}
       {initial && (
         <Dialog open portal title="Modelos iniciais" onClose={() => showInitial(false)}>

@@ -330,7 +330,7 @@ export function ProposalDraftsTab({
     });
   }
 
-  const rowFieldClass = 'h-9 w-full rounded-lg border border-slate-200 bg-transparent px-2 text-sm outline-none focus:border-brand-600 dark:border-slate-600';
+  const rowFieldClass = 'ui-field w-full border bg-transparent px-2 text-sm outline-none focus:border-brand-600';
   const supplierButton = <Button type="button" variant="secondary" size="sm" disabled={busy}
     icon={<FileText size={16} aria-hidden="true" />} onClick={() => setSupplierRegistrationOpen(true)}>
     Ficha Cadastral do Fornecedor
@@ -369,12 +369,12 @@ export function ProposalDraftsTab({
             {revision > 0 && !dirty && <Link className="ml-3 text-sm font-medium text-teal-700 hover:underline dark:text-teal-300"
               to={'/documentos?novo=1&tipo=PROPOSTA_COMERCIAL&preparacao=1&edital=' + noticeId + '&proposta=' + draftId+(requirementId?'&exigencia='+requirementId:'')+(anonymous?'&anonimo=1':'')+(officialModel?'&oficial='+encodeURIComponent(officialModel)+(officialFile?'&arquivo='+encodeURIComponent(officialFile):''):'')}>Emitir proposta</Link>}
             {notice.data?.agencyName && <p className="text-xs text-slate-600 dark:text-slate-400">{notice.data.agencyName}</p>}
-            {currentDeadline && <p className="text-xs text-slate-500">Encerramento {formatIsoDateTime(currentDeadline)}</p>}
+            {currentDeadline && <p className="text-xs text-slate-600 dark:text-slate-300">Encerramento {formatIsoDateTime(currentDeadline)}</p>}
           </div>
           {company.data?.company && <div className="min-w-0 flex-[1_1_245px] break-words self-center">
-            <div className="text-xs text-slate-500">Empresa</div>
+            <div className="text-xs text-slate-600 dark:text-slate-300">Empresa</div>
             <div>{company.data.company.legalName}</div>
-            {company.data.company.document && <div className="text-xs text-slate-500">{formatCnpj(company.data.company.document)}</div>}
+            {company.data.company.document && <div className="text-xs text-slate-600 dark:text-slate-300">{formatCnpj(company.data.company.document)}</div>}
           </div>}
           <div className="min-w-0 flex-[0_1_13rem]">
             <Field label="Representante" htmlFor={idPrefix + '-representative'}>
@@ -394,7 +394,7 @@ export function ProposalDraftsTab({
               : <Button type="button" size="sm" variant="secondary" disabled={busy || dirty} onClick={makeAdaptation}>
                 {adapt.isPending ? 'Criando readequada…' : 'Criar readequada'}
               </Button>}
-            {!adaptationId && dirty && <span className="text-xs text-slate-500">Salve as alterações para criar a readequada.</span>}
+            {!adaptationId && dirty && <span className="text-xs text-slate-600 dark:text-slate-300">Salve as alterações para criar a readequada.</span>}
           </div>}
           {people.isError && <LoadError message={people.error.message} onRetry={() => void people.refetch()} retrying={people.isFetching} />}
           {company.isError && <LoadError message={company.error.message} onRetry={() => void company.refetch()} retrying={company.isFetching} />}
@@ -435,7 +435,7 @@ export function ProposalDraftsTab({
             <table aria-label="Itens da proposta" className="w-full min-w-[740px] table-fixed border-collapse text-left">
               <colgroup>
                 {COLUMNS.map(([field, , width]) => <col key={field} className={width} />)}
-                <col className="w-10" />
+                <col className="w-14" />
               </colgroup>
               <thead className="sticky top-0 z-[1] bg-slate-50 text-xs text-slate-600 dark:bg-slate-900 dark:text-slate-300">
                 <tr>{COLUMNS.map(([field, label]) => <th key={field} scope="col"
@@ -476,7 +476,7 @@ export function ProposalDraftsTab({
                         </td>;
                       })}
                       <td className="px-1 py-1">
-                        <Button type="button" size="icon" variant="ghost" aria-label={'Remover item ' + (index + 1)} disabled={busy}
+                        <Button type="button" size="icon" variant="ghost" title="Remover item" aria-label={'Remover item ' + (index + 1)} disabled={busy}
                           onClick={() => {
                             markChanged();
                             setRemoved({ line: item, position: index });
@@ -486,12 +486,12 @@ export function ProposalDraftsTab({
                     </tr>
                   );
                 })}
-                {!lines.length && <tr><td colSpan={8} className="px-4 py-6 text-center text-sm text-slate-500">Adicione um item para montar a proposta.</td></tr>}
+                {!lines.length && <tr><td colSpan={8} className="px-4 py-6 text-center text-sm text-slate-600 dark:text-slate-300">Adicione um item para montar a proposta.</td></tr>}
               </tbody>
             </table>
           </div>
           <div className="flex items-center justify-end gap-3 px-3 py-2.5 sm:px-4">
-            <span className="text-xs text-slate-500">Total da proposta</span>
+            <span className="text-xs text-slate-600 dark:text-slate-300">Total da proposta</span>
             <output className="text-sm tabular-nums" aria-label="Total da proposta">{formatCents(total)}</output>
           </div>
         </section>

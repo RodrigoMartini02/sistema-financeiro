@@ -30,6 +30,7 @@ function Checklist({ company }: { company: CompanyProfile }) {
       <button
         type="button"
         aria-label={'Conferir cadastro, ' + progress + '% completo'}
+        title="Ver pendências do cadastro"
         onClick={() => setOpen(true)}
         className="ml-auto flex shrink-0 items-center gap-2 rounded-lg py-1 text-white hover:bg-white/10 sm:px-2"
       >

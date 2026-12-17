@@ -86,7 +86,7 @@ export default function QuotePreview({
         if (!issue.isPending) close();
       }}
     >
-      <div className="ds-session max-sm:[&_.ds-status]:flex-wrap">
+      <div className="ds-session">
         <div className="ds-bar flex flex-wrap items-center gap-3">
           <button disabled={issue.isPending} onClick={close}>
             Voltar

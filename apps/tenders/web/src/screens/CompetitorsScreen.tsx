@@ -42,13 +42,13 @@ function CompetitorContractSearch({ term, onSearch }: { term: string; onSearch: 
       }}>
       <input type="search" aria-label="Buscar contratos da empresa" placeholder="Cliente, contrato, edital ou processo"
         value={value} onChange={(event) => setValue(event.target.value)} maxLength={120}
-        className="h-9 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:border-slate-600 dark:bg-slate-800" />
-      {(value || term) && <Button type="button" size="sm" variant="secondary" aria-label="Limpar busca"
+        className="ui-field w-full min-w-0 border bg-white dark:bg-slate-800" />
+      {(value || term) && <Button type="button" size="sm" variant="secondary" aria-label="Limpar busca" title="Limpar busca"
         icon={<X size={16} aria-hidden="true" />} onClick={() => {
           setValue('');
           onSearch('');
         }} />}
-      <Button type="submit" size="sm" variant="secondary" aria-label="Buscar" icon={<Search size={16} aria-hidden="true" />} />
+      <Button type="submit" size="sm" variant="secondary" aria-label="Buscar" title="Buscar" icon={<Search size={16} aria-hidden="true" />} />
     </form>
   );
 }
@@ -199,12 +199,13 @@ export function CompetitorsScreen() {
           { key: 'activeValue', label: 'Valor vigente', className: 'min-w-36', ...sortColumn('activeValue'), render: (item) => <span className="whitespace-nowrap">{formatMoneyValue(byCnpj.get(item.cnpj)?.activeValue ?? null)}</span> },
           { key: 'lastPublishedAt', label: 'Último publicado', ...sortColumn('lastPublishedAt'), render: (item) => <span className="whitespace-nowrap">{formatIsoDateTime(byCnpj.get(item.cnpj)?.lastPublishedAt ?? null)}</span> },
           { key: 'notify', label: 'Aviso', render: (item) => <Button type="button" variant="ghost" size="icon" disabled={patch.isPending}
+            title={item.notify ? 'Desativar avisos' : 'Ativar avisos'}
             aria-pressed={item.notify} aria-label={'Avisos de ' + competitorTitle(item, byCnpj.get(item.cnpj))}
             onClick={() => patch.mutate({ cnpj: item.cnpj, changes: { notify: !item.notify } })}
             icon={item.notify ? <Bell size={16} aria-hidden="true" /> : <BellOff size={16} aria-hidden="true" />} /> },
           { key: 'actions', label: 'Ações', render: (item) => <details>
             <summary data-button-variant="ghost" data-button-size="icon" className="ui-button grid cursor-pointer list-none place-items-center hover:bg-slate-100 dark:hover:bg-slate-700"
-              aria-label="Ações do concorrente"><MoreVertical size={16} aria-hidden="true" /></summary>
+              aria-label="Ações do concorrente" title="Ações do concorrente"><MoreVertical size={16} aria-hidden="true" /></summary>
             <div className="grid min-w-32 gap-2 p-1 text-xs">
               <Button type="button" variant="ghost" size="sm" onClick={() => setFormTarget({ mode: 'edit', competitor: item })}>Editar apelido</Button>
               <Button type="button" variant="ghost" size="sm" className="tenders-destructive" onClick={() => void handleRemove(item)}>Deixar de acompanhar</Button>

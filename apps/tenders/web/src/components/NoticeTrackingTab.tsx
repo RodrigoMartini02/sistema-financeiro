@@ -85,7 +85,7 @@ export function NoticeTrackingTab({ notice }: { notice: NoticeDetail }) {
             disabled={!status || save.isPending}
             placeholder="Ex.: pedir atestado de capacidade técnica; visita técnica até dia 10."
           />
-          <p className="text-right text-[11px] text-slate-400">
+          <p className="text-right text-xs text-slate-600 dark:text-slate-300">
             {note.length.toLocaleString('pt-BR')}/{MAX_TRACKING_NOTE_LENGTH.toLocaleString('pt-BR')}
           </p>
         </div>

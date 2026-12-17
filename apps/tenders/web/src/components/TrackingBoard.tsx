@@ -203,7 +203,7 @@ export function TrackingBoard({
               </p>
             )}
             {notices.length === 0 ? (
-              <p className="mt-3 rounded-xl border border-dashed border-slate-300 px-3 py-6 text-center text-xs text-slate-500 dark:border-slate-600 dark:text-slate-400">
+              <p className="mt-3 rounded-xl border border-dashed border-slate-300 px-3 py-6 text-center text-xs text-slate-600 dark:border-slate-600 dark:text-slate-400">
                 {empty && status === 'INTERESSE'
                   ? "Use 'Acompanhar' em um edital para trazê-lo para cá."
                   : EMPTY_COLUMN_HINTS[status]}

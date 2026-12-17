@@ -96,7 +96,7 @@ export function LoadError({ title = 'Não foi possível carregar', message, onRe
     >
       <AlertCircle size={22} className="text-red-500 dark:text-red-400" aria-hidden="true" />
       <p className="text-sm font-semibold text-red-700 dark:text-red-300">{title}</p>
-      <p className="text-xs text-red-600 dark:text-red-300/90">{message}</p>
+      <p className="max-w-full text-xs text-red-700 [overflow-wrap:anywhere] dark:text-red-300">{message}</p>
       {onRetry && (
         <Button
           type="button"

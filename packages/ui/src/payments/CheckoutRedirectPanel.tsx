@@ -5,13 +5,14 @@ import { C, chipStyle } from '../components/dialogFormTokens';
 import { postPayment, type CheckoutData, type PaymentRequestBody } from './paymentRequests';
 
 interface CheckoutRedirectPanelProps {
+  optionAs?: 'button' | 'div';
   endpoint: string;
   requestBody: PaymentRequestBody;
   onError: (msg: string) => void;
 }
 
 /** Link do checkout do Mercado Pago (crédito ou débito), aberto em nova aba. */
-export function CheckoutRedirectPanel({ endpoint, requestBody, onError }: CheckoutRedirectPanelProps) {
+export function CheckoutRedirectPanel({ endpoint, requestBody, onError, optionAs: Option = 'div' }: CheckoutRedirectPanelProps) {
   const [formaPag, setFormaPag] = useState<'cartao' | 'debito'>('cartao');
 
   const checkoutMut = useMutation({
@@ -30,10 +31,12 @@ export function CheckoutRedirectPanel({ endpoint, requestBody, onError }: Checko
       </p>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         {(['cartao', 'debito'] as const).map((f) => (
-          <div key={f} onClick={() => setFormaPag(f)} style={{ ...chipStyle(formaPag === f, { h: 62, r: 12 }), flexDirection: 'column', gap: 4 }}>
+          <Option key={f} type={Option === 'button' ? 'button' : undefined}
+            aria-pressed={Option === 'button' ? formaPag === f : undefined}
+            onClick={() => setFormaPag(f)} style={{ ...chipStyle(formaPag === f, { h: 62, r: 12 }), flexDirection: 'column', gap: 4 }}>
             <CreditCard size={16} />
             {f === 'cartao' ? 'Crédito' : 'Débito'}
-          </div>
+          </Option>
         ))}
       </div>
       <button

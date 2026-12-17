@@ -26,12 +26,13 @@ interface PaymentDialogProps {
   requestBody: PaymentRequestBody;
   /** Dica sobre as formas de pagamento, mostrada junto das abas (o FINGERENCE usa o guia de primeiro acesso). */
   tabsHint?: ReactNode;
+  optionAs?: 'button' | 'div';
   onClose: () => void;
   onSuccess: () => void;
 }
 
 /** Assinar: Pix, cartão avulso (ou checkout) e cartão recorrente, no Mercado Pago da plataforma. */
-export function PaymentDialog({ summary, endpoints, requestBody, tabsHint, onClose, onSuccess }: PaymentDialogProps) {
+export function PaymentDialog({ summary, endpoints, requestBody, tabsHint, optionAs: Option = 'div', onClose, onSuccess }: PaymentDialogProps) {
   const [tab, setTab] = useState<PayTab>('pix');
   const [erro, setErro] = useState('');
 
@@ -39,9 +40,9 @@ export function PaymentDialog({ summary, endpoints, requestBody, tabsHint, onClo
 
   return (
     <Dialog open title={`Assinar ${summary.name}`} onClose={onClose}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <div data-payment-dialog="" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         {/* Resumo */}
-        <div style={{ ...cardStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: C.primarySoft, border: `1px solid ${C.primarySoftBorder}` }}>
+        <div data-payment-summary="" style={{ ...cardStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: C.primarySoft, border: `1px solid ${C.primarySoftBorder}` }}>
           <div>
             <p style={{ margin: 0, fontWeight: 700, color: C.primaryDark }}>{summary.name}</p>
             <p style={{ margin: 0, fontSize: 12, color: C.primary }}>Cobrado mensalmente</p>
@@ -57,19 +58,21 @@ export function PaymentDialog({ summary, endpoints, requestBody, tabsHint, onClo
         )}
 
         {/* Tabs */}
-        <div style={{ ...cardStyle, position: 'relative' }}>
+        <div data-payment-methods="" style={{ ...cardStyle, position: 'relative' }}>
           <div style={{ display: 'flex', gap: 6 }}>
             {TABS.map(({ id, label }) => (
-              <div key={id} onClick={() => { setTab(id); setErro(''); }} style={{ ...chipStyle(tab === id, { h: 38 }), flex: 1 }}>
+              <Option key={id} type={Option === 'button' ? 'button' : undefined}
+                aria-pressed={Option === 'button' ? tab === id : undefined}
+                onClick={() => { setTab(id); setErro(''); }} style={{ ...chipStyle(tab === id, { h: 38 }), flex: 1 }}>
                 {label}
-              </div>
+              </Option>
             ))}
           </div>
           {tabsHint}
         </div>
 
         {/* Tab content */}
-        <div style={{ margin: '0 26px 10px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div data-payment-content="" style={{ margin: '0 26px 10px', display: 'flex', flexDirection: 'column', gap: 14 }}>
           {tab === 'pix' && <PixPanel endpoint={endpoints.pix} requestBody={requestBody} onSuccess={handleSuccess} />}
           {tab === 'cartao' && (
             <>
@@ -83,7 +86,7 @@ export function PaymentDialog({ summary, endpoints, requestBody, tabsHint, onClo
                 <span style={{ fontSize: 10, color: C.textMuted }}>ou</span>
                 <div style={{ flex: 1, borderTop: `1px solid ${C.border}` }} />
               </div>
-              <CheckoutRedirectPanel endpoint={endpoints.checkout} requestBody={requestBody} onError={setErro} />
+              <CheckoutRedirectPanel optionAs={Option} endpoint={endpoints.checkout} requestBody={requestBody} onError={setErro} />
             </>
           )}
           {tab === 'recorrente' && (

@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@ui/components/button';
-import { Plus, X } from 'lucide-react';
+import { Pencil, Plus, X } from 'lucide-react';
+import { DocumentIconButton } from '../DocumentIconButton';
+import { customerControl } from '../CustomerPicker';
 import {
   catalogPage,
   catalogSelection,
@@ -79,7 +81,7 @@ export function Picker<R extends Resource>({
         {selected.data?.map((item) => (
           <button
             type="button"
-            className="inline-flex max-w-full items-center gap-2 rounded-lg bg-cyan-50 px-2 py-1.5 text-left text-sm text-cyan-900 dark:bg-cyan-950 dark:text-cyan-200"
+            className="inline-flex min-h-[var(--action-compact)] max-w-full items-center gap-2 rounded-lg bg-cyan-50 px-2 py-1.5 text-left text-sm text-cyan-900 dark:bg-cyan-950 dark:text-cyan-200"
             aria-label={'Remover ' + name(item)}
             key={item.id}
             onClick={() => onChange(ids.filter((id) => id !== item.id))}
@@ -105,7 +107,7 @@ export function Picker<R extends Resource>({
         empty={list.data?.length === 0 ? 'Nenhum registro ativo.' : undefined}
       />
       <select
-        className="block w-full truncate rounded-lg border border-slate-300 bg-transparent p-2 text-sm dark:border-slate-600 dark:bg-slate-800"
+        className={customerControl}
         value=""
         aria-label={'Adicionar em ' + label}
         disabled={ids.length >= max}
@@ -205,9 +207,11 @@ export function CatalogList<R extends Resource>({
               <strong>{item.name}</strong>
               {summary(item)}
             </div>
-            <Button variant="secondary" size="sm" onClick={() => open(item)}>
-              {item.archived ? 'Ver e reativar' : 'Editar'}
-            </Button>
+            {item.archived ? (
+              <Button variant="secondary" size="sm" onClick={() => open(item)}>Ver e reativar</Button>
+            ) : (
+              <DocumentIconButton label="Editar" ariaLabel={'Editar ' + item.name} icon={Pencil} tone="edit" onClick={() => open(item)} />
+            )}
           </div>
         ))}
         <Pager state={state} more={(list.data?.length ?? 0) > 20} />

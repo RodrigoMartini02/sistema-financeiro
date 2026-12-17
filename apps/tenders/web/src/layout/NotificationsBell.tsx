@@ -223,12 +223,13 @@ export function NotificationsBell({ buttonClassName }: NotificationsBellProps) {
         size="icon"
         onClick={() => setOpen((value) => !value)}
         aria-haspopup="dialog"
+        title="Notificações"
         aria-expanded={open}
         aria-label={unreadCount > 0 ? `Notificações (${unreadCount} não lidas)` : 'Notificações'}
         className={buttonClassName}
       >
         <span className="relative inline-flex">
-          <Bell size={16} aria-hidden="true" />
+          <Bell size={20} strokeWidth={1.65} aria-hidden="true" />
           {unreadCount > 0 && (
             <span className="pointer-events-none absolute -right-2 -top-2 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-rose-500 px-0.5 text-[9px] font-bold leading-none text-white ring-2 ring-[#0D2E3C]">
               {unreadLabel}
@@ -255,7 +256,7 @@ export function NotificationsBell({ buttonClassName }: NotificationsBellProps) {
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Editais, contratos, prazos e documentos</p>
                 </div>
-                <Button type="button" variant="ghost" size="icon" onClick={dismiss} aria-label="Fechar notificações"
+                <Button type="button" variant="ghost" size="icon" onClick={dismiss} aria-label="Fechar notificações" title="Fechar notificações"
                   icon={<X size={17} aria-hidden="true" />} />
               </div>
 

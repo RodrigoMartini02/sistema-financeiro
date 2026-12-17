@@ -17,7 +17,7 @@ export default function SettingsScreen({ page, access }: { page: SettingsPage; a
     case 'contas':
       return <AdminAccountsScreen />;
     case 'coleta':
-      return <CollectionPanel scrollElement={null} />;
+      return <CollectionPanel />;
     default:
       return (
         <CompanyWorkspace

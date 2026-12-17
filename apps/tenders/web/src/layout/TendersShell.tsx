@@ -79,7 +79,7 @@ export function TendersShell({ access }: { access?: TenderAccess }) {
   if (redirect) return <Navigate replace to={{ ...redirect, hash: location.hash }} />;
   return (
     <div
-      className={`tenders-controls bg-slate-50 dark:bg-slate-900 md:flex ${scrollList ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}
+      className={`tenders-controls bg-slate-50 text-slate-900 dark:bg-slate-900 dark:text-slate-100 md:flex ${scrollList ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}
     >
       <aside
         id="tenders-desktop-menu"

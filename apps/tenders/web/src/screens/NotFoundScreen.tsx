@@ -11,8 +11,8 @@ export function NotFoundScreen() {
         icon={Compass}
         title="Este endereço não existe em Licitações."
         action={
-          <Link to="/" className="text-sm font-semibold text-brand-600 hover:underline dark:text-brand-400">
-            Voltar para o Dashboard
+          <Link to="/" className="ui-button tenders-primary-link inline-flex items-center text-white">
+            Voltar ao início
           </Link>
         }
       />

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { formatCnpj } from '@ui/utils/brazilDocuments';
 import { customerKeys, findCustomers, getCustomer } from '../services/customers';
 export const customerControl =
-  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white';
+  'ui-field tenders-commercial-field block min-w-0 w-full max-w-full border bg-white px-3 py-1.5 text-slate-900 dark:bg-slate-900 dark:text-white dark:[color-scheme:dark]';
 export function CustomerPicker({
   account,
   id,
@@ -35,7 +35,7 @@ export function CustomerPicker({
   const rows = options.data?.filter((r) => r.id !== exclude) ?? [];
   if (parentId && !term && !id && options.data?.length === 0) return null;
   return (
-    <div className="grid gap-1">
+    <div className="grid min-w-0 gap-1">
       {!disabled && (!parentId || term || rows.length > 20) && (
         <input
           className={customerControl}
@@ -47,7 +47,7 @@ export function CustomerPicker({
           onChange={(event) => setTerm(event.target.value)}
         />
       )}
-      <label>
+      <label className="min-w-0">
         {label}
         <select
           className={customerControl}

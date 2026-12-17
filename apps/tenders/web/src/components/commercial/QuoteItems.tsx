@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Button } from '@ui/components/button';
-import { card, control, row, grid, muted, Field, link, listRow } from './Kit';
+import { Trash2 } from 'lucide-react';
+import { DocumentIconButton } from '../DocumentIconButton';
+import { card, control, row, grid, muted, Field, listRow } from './Kit';
 import { type PriceSheet, type Component, currency, DecimalField } from './Pricing';
 import { billingNames, serviceNames } from './Catalog';
 import type { QuoteLine, QuotePrices } from './QuoteList';
@@ -177,12 +179,16 @@ export function QuoteItems({
         return (
           <section className={card} key={line.components.map(keyOf).join(',')}>
             <div className={row + ' justify-between'}>
-              <h3 className="min-w-0 break-words font-semibold">
+              <h3 className="min-w-0 flex-1 break-words font-semibold">
                 {index + 1}. {title}
               </h3>
-              <button type="button" className={link} onClick={() => change(lines.filter((_, i) => i !== index))}>
-                Remover linha
-              </button>
+              <DocumentIconButton
+                label="Remover linha"
+                ariaLabel={'Remover linha ' + (index + 1)}
+                icon={Trash2}
+                tone="delete"
+                onClick={() => change(lines.filter((_, i) => i !== index))}
+              />
             </div>
             <p className={muted}>
               {categories[billing === 'once' ? profile.service : billing]} ·{' '}

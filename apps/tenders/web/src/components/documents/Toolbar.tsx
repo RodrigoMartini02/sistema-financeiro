@@ -72,7 +72,7 @@ export function Toolbar({
       onMouseDown={(e) => e.preventDefault()}
       onClick={run}
     >
-      <Icon size={16} />
+      <Icon size={18} aria-hidden="true" />
       {caption}
     </button>
   );

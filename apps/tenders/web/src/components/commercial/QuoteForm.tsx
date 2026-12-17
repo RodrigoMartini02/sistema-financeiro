@@ -392,7 +392,7 @@ export default function QuoteForm({
           className="space-y-3"
           open={!!(source?.snapshot.input.presentation || source?.snapshot.input.conditions)}
         >
-          <summary className="cursor-pointer font-medium">Apresentação e condições adicionais</summary>
+          <summary className="tenders-disclosure font-medium">Apresentação e condições adicionais</summary>
           {(
             [
               ['presentation', 'Apresentação da empresa'],
@@ -411,7 +411,7 @@ export default function QuoteForm({
           ))}
         </details>
         <details className="space-y-3" open={attachments} onToggle={(e) => expandAttachments(e.currentTarget.open)}>
-          <summary className="cursor-pointer font-medium">Anexos ({form.materialIds.length})</summary>
+          <summary className="tenders-disclosure font-medium">Anexos ({form.materialIds.length})</summary>
           {attachments && (
             <>
               {combined.length > 100 ? (

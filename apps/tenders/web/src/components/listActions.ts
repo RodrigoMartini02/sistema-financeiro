@@ -8,7 +8,7 @@ function selecting(row: HTMLElement) {
 }
 
 export const focusRow =
-  'cursor-pointer hover:bg-slate-50 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-brand-600 dark:hover:bg-slate-700/50';
+  'tenders-row cursor-pointer hover:bg-slate-50 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-brand-600 dark:hover:bg-slate-700/50';
 
 export function rowActionProps<E extends HTMLElement>(label: string, open: (row: E) => void) {
   return {

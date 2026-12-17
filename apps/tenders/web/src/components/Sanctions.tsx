@@ -21,7 +21,7 @@ export function Sanctions() {
   const data = query.data;
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="text-sm">
-      <summary className="cursor-pointer py-2 font-medium">Consultas de sanções</summary>
+      <summary className="tenders-disclosure font-medium">Consultas de sanções</summary>
       {(check.error || query.error) && <p role="alert">{(check.error ?? query.error)?.message}</p>}
       {data && !data.available && <p>Consulta indisponível. Exibindo registros já consultados.</p>}
       {data &&
@@ -30,8 +30,8 @@ export function Sanctions() {
             className="my-2 grid gap-2 rounded-lg border p-3 dark:border-slate-700"
             key={'id' in subject ? subject.id : 'company'}
           >
-            <div className="flex items-center justify-between">
-              <b>{subject.name ?? 'Empresa'}</b>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <b className="min-w-0 flex-1 basis-56 [overflow-wrap:anywhere]">{subject.name ?? 'Empresa'}</b>
               <Button
                 variant="secondary"
                 size="sm"

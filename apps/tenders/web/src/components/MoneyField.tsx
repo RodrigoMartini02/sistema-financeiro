@@ -18,7 +18,7 @@ export function MoneyField({ id, label, value, onChange, onBlur, invalid = false
   const { exibido, handleChange, handleBlur } = useMoneyInput(value ?? 0, (next) => onChange(next > 0 ? next : null));
   return (
     <div className="relative">
-      <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[12px] font-semibold text-slate-400">
+      <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[12px] font-semibold text-slate-600 dark:text-slate-300">
         R$
       </span>
       <input

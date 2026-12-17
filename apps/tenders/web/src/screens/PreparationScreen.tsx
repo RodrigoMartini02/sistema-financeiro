@@ -34,7 +34,7 @@ import { LoadError, LoadingBlock } from '../components/LoadStates';
 
 type Row = PreparationView['rows'][number];
 type DocumentFormData = { companyCnpj: string | null; accountingYears: number[] };
-const link = 'font-medium text-teal-700 hover:underline dark:text-teal-300';
+const link = 'tenders-text-action font-medium text-teal-700 hover:underline dark:text-teal-300';
 const panel = 'rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800';
 const sources = { text: 'Lido', visual: 'Leitura visual', partial: 'Leitura parcial', unavailable: 'Indisponível' };
 export default function PreparationScreen() {
@@ -556,7 +556,7 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
               return (
                 <div key={category}>
                   <button
-                    className="flex w-full items-center gap-2 bg-slate-100 px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide dark:bg-slate-700"
+                    className="flex min-h-[var(--action-compact)] w-full items-center gap-2 rounded-lg bg-slate-100 px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide dark:bg-slate-700"
                     aria-expanded={!hidden}
                     onClick={() => fold(hidden ? collapsed.filter((c) => c !== category) : [...collapsed, category])}
                   >

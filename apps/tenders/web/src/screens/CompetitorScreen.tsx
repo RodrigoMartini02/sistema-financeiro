@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft } from 'lucide-react';
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { isValidCnpj } from '@ui/utils/brazilDocuments';
 import { Barras } from '@ui/charts/Barras';
@@ -51,7 +52,10 @@ export function CompetitorScreen() {
   const nickname = monitored.data?.items.find((item) => item.cnpj === cnpj)?.nickname;
   return (
     <section className={`min-w-0${active === 'contratos' ? ' flex min-h-0 flex-1 flex-col [&>[role=tablist]]:shrink-0' : ''}`}>
-      <Link to="/concorrentes" className="mb-3 inline-block shrink-0 self-start text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">← Concorrentes</Link>
+      <Link to="/concorrentes" className="tenders-text-action mb-3 shrink-0 self-start gap-2 text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">
+        <ArrowLeft size={16} strokeWidth={1.65} aria-hidden="true" />
+        Concorrentes
+      </Link>
       <PageHeader title={nickname || profile.data?.name || 'Concorrente'} subtitle={`CNPJ ${formatCnpj(cnpj)}`} action={<CompetitorButton cnpj={cnpj} />} />
       <Tabs tabs={tabs} active={active} onChange={(tab) => {
         const next = new URLSearchParams(params);
@@ -65,7 +69,7 @@ export function CompetitorScreen() {
         {active === 'resumo' && <div className="grid gap-4">
           {profile.isPending && <LoadingBlock layout="dashboard" />}
           {profile.isError && <LoadError message={profile.error.message} onRetry={() => void profile.refetch()} />}
-          {totals && <dl className="grid grid-cols-3 gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
+          {totals && <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-white p-4 max-sm:[&>div:last-child]:col-span-full dark:border-slate-700 dark:bg-slate-800 sm:grid-cols-3">
             <div><dt className="text-xs">Contratos</dt><dd className="text-lg font-semibold">{totals.total.toLocaleString('pt-BR')}</dd></div>
             <div><dt className="text-xs">Vigentes</dt><dd className="text-lg font-semibold">{totals.active.toLocaleString('pt-BR')}</dd></div>
             <div><dt className="text-xs">Valor publicado</dt><dd className="text-lg font-semibold">{formatMoneyValue(totals.totalValue)}</dd></div>

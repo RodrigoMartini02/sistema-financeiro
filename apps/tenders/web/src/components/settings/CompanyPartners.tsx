@@ -157,7 +157,7 @@ function CompanyPartnerEditor({ person, candidates, canCreate, onClose }: {
         </Select>
       </Field>
       {(person || canCreate) && !linked && <details className="text-xs">
-        <summary className="cursor-pointer font-medium">Dados pessoais e endereço</summary>
+        <summary className="tenders-disclosure font-medium">Dados pessoais e endereço</summary>
         <PartnerFields value={{ ...person, ...changes }} disabled={pending} onChange={patch => setChanges(current => ({ ...current, ...patch }))} />
       </details>}
       {person && <fieldset className="grid min-w-0 gap-2 border-t border-slate-200 pt-3 dark:border-slate-700">

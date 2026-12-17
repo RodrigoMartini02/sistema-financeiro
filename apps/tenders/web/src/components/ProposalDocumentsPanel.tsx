@@ -51,7 +51,7 @@ export function ProposalDocumentsPanel({
       className="grid min-w-0 gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:p-4 dark:border-slate-700 dark:bg-slate-800">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <h2 id={idPrefix + '-heading'} className="text-sm font-medium">Documentos da proposta</h2>
-        {selectedIds.size > 0 && <span className="text-xs tabular-nums text-slate-500">
+        {selectedIds.size > 0 && <span className="text-xs tabular-nums text-slate-600 dark:text-slate-300">
           {selectedIds.size} {selectedIds.size === 1 ? 'selecionado' : 'selecionados'}
         </span>}
       </div>
@@ -67,7 +67,7 @@ export function ProposalDocumentsPanel({
           {currentDeadline ? 'Usar data de encerramento' : 'Confirmar alteração de prazo'}
         </Button>}
       </div>
-      {needsReferenceDate && <p id={idPrefix + '-date-hint'} className="text-xs text-slate-500">Informe a data para conferir as validades.</p>}
+      {needsReferenceDate && <p id={idPrefix + '-date-hint'} className="text-xs text-slate-600 dark:text-slate-300">Informe a data para conferir as validades.</p>}
       <div className="grid min-w-0 gap-2">
         {requirements.map((requirement, index) => {
           const issue = proposalRequirementIssue(requirement, selected, referenceDate);
@@ -109,7 +109,7 @@ export function ProposalDocumentsPanel({
         </div>
       </div>
       {lists.isError && <LoadError message={lists.error.message} onRetry={() => void lists.refetch()} retrying={lists.isFetching} />}
-      {rows.length === 0 && <p className="text-sm text-slate-500">Nenhum arquivo disponível em Documentos da empresa.</p>}
+      {rows.length === 0 && <p className="text-sm text-slate-600 dark:text-slate-300">Nenhum arquivo disponível em Documentos da empresa.</p>}
       {rows.length > 0 && <ul aria-label="Arquivos da conta" className="max-h-[min(48vh,24rem)] divide-y divide-slate-100 overflow-y-auto border-t border-slate-100 pr-1 dark:divide-slate-700 dark:border-slate-700">
         {rows.map((row) => {
           const saved = selected.find(({ id }) => id === row.id);
@@ -128,7 +128,7 @@ export function ProposalDocumentsPanel({
                 onSelection(event.target.checked ? [...selected, document] : selected.filter(({ id }) => id !== document.id))} />
               <span className="min-w-0 break-words">
                 <span className="block">{document.fileName}</span>
-                <span className="block text-xs text-slate-500">
+                <span className="block text-xs text-slate-600 dark:text-slate-300">
                   {documentTypeName(types, document.type)}
                   {document.validUntil ? ' · Válido até ' + formatIsoDate(document.validUntil) : ''}
                   {document.reviewOn ? ' · Revisar em ' + formatIsoDate(document.reviewOn) : ''}

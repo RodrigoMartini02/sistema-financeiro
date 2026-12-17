@@ -5,7 +5,7 @@ export function DocumentIconButton({ label, ariaLabel, icon: Icon, tone, disable
   label: string;
   ariaLabel?: string;
   icon: LucideIcon;
-  tone: 'preview' | 'edit' | 'delete';
+  tone: 'preview' | 'edit' | 'delete' | 'neutral';
   disabled?: boolean;
   onClick: () => void;
 }) {

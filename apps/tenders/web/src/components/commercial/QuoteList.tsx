@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { commercialKey, commercialGet } from '../../services/commercial';
 import { formatIsoDate } from '../../utils/dates';
-import { card, muted, row, control, Feedback, Search, useSearch, Pager, listRow, link } from './Kit';
+import { card, muted, row, control, Feedback, Search, useSearch, Pager, listRow, linkText } from './Kit';
 import { currency } from './Pricing';
 import type { DisplayStatus, QuoteSummary } from '../../../../api/src/services/commercialQuote';
 export type {
@@ -72,7 +72,7 @@ export function QuoteList({ account, customerId }: { account: number; customerId
           key={item.id}
         >
           <div className="min-w-0 flex-1 basis-56 break-words">
-            <span className={link}>
+            <span className={linkText}>
               {reference(item)} · {item.title}
             </span>
             <p>{item.customerName}</p>

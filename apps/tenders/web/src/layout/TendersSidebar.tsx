@@ -74,7 +74,7 @@ export function TendersSidebar({ routes, expanded, onNavigate, expand, settings 
             >
               Fin-Gerence
             </p>
-            <p className="mt-1 text-[10px] font-medium text-[rgba(14,196,216,0.55)]">Licitações</p>
+            <p className="mt-1 text-xs font-medium text-cyan-200">Licitações</p>
           </div>
         </div>
       </div>

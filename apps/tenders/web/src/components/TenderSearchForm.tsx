@@ -252,7 +252,7 @@ export function TenderSearchForm<Value extends string>({
         <div className="mt-2 text-xs text-slate-600 dark:text-slate-300">
           <button type="button" aria-expanded={expanded} aria-controls={suggestionsId}
             onClick={() => setExpanded((open) => !open)}
-            className="inline-flex items-center gap-1.5 rounded py-1 font-semibold text-teal-700 hover:underline dark:text-teal-300">
+            className="tenders-text-action gap-1.5 py-1 font-semibold text-teal-700 hover:underline dark:text-teal-300">
             <Sparkles size={14} aria-hidden="true" />
             Sugestões para sua empresa
             <ChevronDown size={14} aria-hidden="true" className={expanded ? 'rotate-180' : ''} />

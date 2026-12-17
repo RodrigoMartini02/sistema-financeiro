@@ -51,7 +51,7 @@ function RunErrors({ run }: { run: CollectionRun }) {
   if (lines.length === 0) return <span className="font-semibold text-red-600 dark:text-red-400">{formatCount(run.errorCount)}</span>;
   return (
     <details>
-      <summary className="cursor-pointer font-semibold text-red-600 dark:text-red-400">{formatCount(run.errorCount)}</summary>
+      <summary className="tenders-disclosure font-semibold text-red-700 dark:text-red-300">{formatCount(run.errorCount)}</summary>
       <ul className="mt-1 grid max-w-md grid-cols-1 gap-0.5 text-left text-[11px] font-normal text-slate-600 dark:text-slate-300">
         {lines.map((line, index) => (
           <li key={index} className="break-words">
@@ -359,7 +359,7 @@ function RunCard({ run }: { run: CollectionRun }) {
   );
 }
 
-function RunsHistory({ scrollElement }: { scrollElement: HTMLElement | null }) {
+function RunsHistory() {
   const runs = useInfiniteList<CollectionRun, Paginated<CollectionRun>>({
     queryKey: tendersQueryKeys.collectionRuns,
     fetchPage: (page, signal) => fetchCollectionRuns(page, LIST_PAGE_SIZE, signal),
@@ -389,13 +389,12 @@ function RunsHistory({ scrollElement }: { scrollElement: HTMLElement | null }) {
         nextPageError={runs.nextPageError}
         resetKey="runs"
         label="Execuções da coleta"
-        scrollElement={scrollElement}
       />
     </div>
   );
 }
 
-export function CollectionPanel({ scrollElement }: { scrollElement: HTMLElement | null }) {
+export function CollectionPanel() {
   const status = useQuery<CollectionStatus, TendersApiError>({
     queryKey: tendersQueryKeys.collectionStatus, queryFn: fetchCollectionStatus, refetchInterval: 60_000,
   });
@@ -430,7 +429,7 @@ export function CollectionPanel({ scrollElement }: { scrollElement: HTMLElement 
           <History size={15} aria-hidden="true" />
           Histórico de execuções
         </h3>
-        <RunsHistory scrollElement={scrollElement} />
+        <RunsHistory />
       </section>
     </div>
   );

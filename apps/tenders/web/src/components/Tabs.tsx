@@ -19,9 +19,10 @@ interface TabsProps<T extends string> {
 export function Tabs<T extends string>({ tabs, active, onChange, label, idPrefix }: TabsProps<T>) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    const nextIndex = (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+      : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
     const nextTab = tabs[nextIndex];
     if (!nextTab) return;
     onChange(nextTab.id);

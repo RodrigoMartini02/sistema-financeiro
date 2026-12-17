@@ -63,7 +63,7 @@ export function TendersUserMenu({ userName, access }: TendersUserMenuProps) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Menu de ${userName}`}
-        className="relative flex h-full w-full items-center gap-2.5 px-1 text-left transition hover:bg-[rgba(14,196,216,0.08)] aria-expanded:bg-[rgba(14,196,216,0.08)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0EC4D8] sm:pl-3 sm:pr-4"
+        className="relative flex h-full w-full items-center gap-2.5 rounded-xl px-1 text-left transition hover:bg-[rgba(14,196,216,0.08)] aria-expanded:bg-[rgba(14,196,216,0.08)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0EC4D8] sm:pl-3 sm:pr-4"
       >
         <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 my-auto hidden h-6 w-px bg-[rgba(14,196,216,0.15)] sm:block" />
         <UserAvatar
@@ -76,7 +76,7 @@ export function TendersUserMenu({ userName, access }: TendersUserMenuProps) {
         />
         <span className="hidden min-w-0 flex-1 flex-col sm:flex">
           <span title={companyName} className="max-w-[180px] truncate text-[12.5px] font-bold text-[#E8F4F5]">{companyName}</span>
-          <span className="max-w-[180px] truncate text-[10.5px] font-medium text-[rgba(14,196,216,0.68)]">{userName}</span>
+          <span className="max-w-[180px] truncate text-xs font-medium text-cyan-200">{userName}</span>
         </span>
         <ChevronDown size={14} className="hidden shrink-0 text-[rgba(14,196,216,0.4)] sm:block" aria-hidden="true" />
       </button>

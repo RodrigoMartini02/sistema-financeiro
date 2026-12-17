@@ -547,7 +547,7 @@ export function WritingEditor({ writing: w, resources, status, title, change, no
                   </label>
                 ))}
                 <details>
-                  <summary>Conferir valores preenchidos</summary>
+                  <summary className="tenders-disclosure">Conferir valores preenchidos</summary>
                   {check.used
                     .filter((k) => source.values[k])
                     .map((k) => (
