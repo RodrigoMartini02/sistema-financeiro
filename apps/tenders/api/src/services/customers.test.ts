@@ -75,6 +75,11 @@ test('o orçamento exige unidade, setor e contato da ficha escolhida', () => {
   assert.throws(() => resolveRecipient(choice, customer, { ...unit, parentId: randomUUID() }));
   assert.throws(() => resolveRecipient({ ...choice, contactId: randomUUID() }, customer, unit));
   assert.throws(() => resolveRecipient({ ...choice, department: 'Saúde' }, customer, unit));
+  const shared = { ...unit, profile: { ...unit.profile, departments: ['Compras', 'Saúde'], mainContactId: contact.id } };
+  assert.throws(() => resolveRecipient({ ...choice, department: 'Saúde' }, customer, shared));
+  const other = resolveRecipient({ customerId: customer.id, unitId: unit.id, department: 'Saúde' }, customer, shared);
+  assert.equal(other.contact, undefined);
+  assert.equal(other.department, 'Saúde');
   assert.throws(() => resolveRecipient(choice, { ...customer, archived: true }, unit));
 });
 test('separa destinatário, órgão, edital e empresa e ignora dados manuais obsoletos', () => {

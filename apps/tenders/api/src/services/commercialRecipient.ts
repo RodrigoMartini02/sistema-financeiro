@@ -27,8 +27,7 @@ export function resolveRecipient(choice: RecipientChoice, customer: Customer, un
   );
   if (
     (choice.contactId && !contact) ||
-    (choice.department && !recipient.profile.departments.includes(choice.department)) ||
-    (contact?.department && choice.department && contact.department !== choice.department)
+    (choice.department && !recipient.profile.departments.includes(choice.department))
   )
     throw new RequestInputError('Confira o setor e o contato da unidade solicitante.');
   return {

@@ -18,6 +18,13 @@ import { RequestInputError } from '../utils/requestInput';
 import { CompanyNotFoundError, CompanyLookupUnavailableError } from '../services/companyLookup';
 import type { Request } from 'express';
 
+// A tela anterior exige CNPJ em texto e uma lista de documentos no histórico.
+// Não devolver um histórico vazio fictício nem uma ficha que essa tela não consegue abrir.
+function requireCustomerV2(req: Request) {
+  if (req.query['v'] !== '2')
+    throw new RequestInputError('O cadastro de clientes foi atualizado. Recarregue a página para continuar.', 409);
+}
+
 export function customerRoutes({ db, companyLookup }: TendersApiDeps) {
   const router = Router();
   const route = (fn: (account: number, req: Request) => Promise<unknown>) =>
@@ -50,7 +57,7 @@ export function customerRoutes({ db, companyLookup }: TendersApiDeps) {
         }),
         req.query,
       );
-      return searchCustomers(
+      const rows = await searchCustomers(
         db,
         account,
         filters.q,
@@ -59,6 +66,8 @@ export function customerRoutes({ db, companyLookup }: TendersApiDeps) {
         filters.parentId,
         filters.municipality,
       );
+      if (rows.some((row) => !row.cnpj)) requireCustomerV2(req);
+      return rows;
     }),
   );
   router.get(
@@ -125,18 +134,23 @@ export function customerRoutes({ db, companyLookup }: TendersApiDeps) {
   );
   router.get(
     '/:id/history',
-    route((account, req) =>
-      customerHistory(
+    route((account, req) => {
+      requireCustomerV2(req);
+      return customerHistory(
         db,
         account,
         parseCustomer(customerId, req.params['id']),
         parseCustomer(page, req.query['page']),
-      ),
-    ),
+      );
+    }),
   );
   router.get(
     '/:id',
-    route((account, req) => getCustomer(db, account, parseCustomer(customerId, req.params['id']))),
+    route(async (account, req) => {
+      const customer = await getCustomer(db, account, parseCustomer(customerId, req.params['id']));
+      if (!customer.cnpj) requireCustomerV2(req);
+      return customer;
+    }),
   );
   router.post(
     '/',

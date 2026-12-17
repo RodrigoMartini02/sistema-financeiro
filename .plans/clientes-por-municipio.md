@@ -87,3 +87,12 @@ Rodrigo autorizou a finalização, a auditoria de Clientes e suas integrações,
 - [x] Reproduzir a estrutura anterior em PostgreSQL 18 descartável. Aplicar a 0027 e comparar as fichas fictícias ativa e arquivada, incluindo contatos, vínculo e revisão. Os registros permaneceram iguais. Passaram 381 testes de integração. Quatro testes condicionais foram ignorados, relativos ao papel do coletor e à antiga coluna de payload.
 - [x] Executar 17 cenários por tema no computador com dados fictícios. Cobrir navegação, teclado, filtro, paginação, consulta de CNPJ e CEP simulada, edição, clonagem, arquivamento, preservação de contatos antigos, vínculo de edital, seleção no editor e no orçamento.
 - [x] Conferir em modo de leitura o histórico e as chaves de produção. Somente a 0027 está pendente e nenhuma chave estrangeira usa a unicidade antiga do CNPJ. Conferir novamente antes da aplicação.
+
+## Auditoria após de5147e1
+
+Rodrigo autorizou a correção dos dois achados confirmados na revisão de Clientes e suas integrações.
+
+- [x] Compatibilidade de abas antigas. Na versão anterior, CustomersScreen.tsx usava operações de texto no CNPJ e acessava documents no histórico. A API agora orienta a recarregar apenas nas leituras incompatíveis. Lista, detalhe e histórico da nova interface indicam a versão 2. Teste HTTP com PostgreSQL descartável e verificação das mensagens com a interface anterior, nos dois temas.
+- [x] Validação duplicada em commercialRecipient.ts. A busca de contato já verifica o setor. Retirada a segunda comparação. Os testes verificam tanto a rejeição de contato explícito de outro setor como a ausência do contato principal em setor incompatível.
+
+A nova rodada passou em 707 testes da raiz, 861 da API, 382 de integração e três de distribuição. Tipos, builds e 34 cenários de desktop aprovados. Os mesmos cinco testes condicionais ficaram de fora. O código de seleção de contatos e unidades continua necessário para fichas anteriores. O editor e Orçamentos consultam os editais do cliente. Não foram identificadas outras remoções necessárias no escopo.

@@ -242,6 +242,44 @@ async function withApi(
 describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
 
+  test('Clientes pede atualização a abas antigas só nas leituras incompatíveis', async () => {
+    await withRollback(async (tx) => {
+      const { ownerId } = await createTestAccount(tx, 'http-clientes');
+      const as = { id: ownerId, type: 'titular' as const };
+      const path = '/api/tenders/customers';
+      const body = {
+        cnpj: '22493902000140', legalName: 'Município de Exemplo', parentId: null, archived: false, revision: 0,
+        profile: {
+          displayName: 'Município de Exemplo', municipalityCode: '4204202', entityType: 'Prefeitura',
+          tradeName: '', street: '', number: '', complement: '', district: '', city: '', state: '',
+          zipCode: '', email: '', phone: '', website: '', departments: [], contacts: [],
+        },
+      };
+      await withApi(tx, async (call) => {
+        const first = await call<{ id: string }>('POST', path, { as, body });
+        assert.equal(first.status, 200);
+        assert.equal((await call('GET', path, { as })).status, 200);
+        assert.equal((await call('GET', path + '/' + first.body.data.id, { as })).status, 200);
+        const prospect = await call<{ id: string }>('POST', path, {
+          as, body: { ...body, cnpj: null, legalName: '', profile: { ...body.profile, displayName: 'Obras' } },
+        });
+        assert.equal(prospect.status, 200);
+        const detail = path + '/' + prospect.body.data.id;
+        const history = path + '/' + first.body.data.id + '/history';
+        for (const url of [path, detail, history]) {
+          const old = await call('GET', url, { as });
+          assert.equal(old.status, 409);
+          assert.match(old.body.message ?? '', /Recarregue a página/);
+          assert.equal(old.body.data, undefined);
+        }
+        const list = await call<{ cnpj: string | null }[]>('GET', path + '?v=2&municipality=Chapec%C3%B3%2FSC', { as });
+        assert.equal(list.body.data.length, 2);
+        assert.equal((await call<{ cnpj: null }>('GET', detail + '?v=2', { as })).body.data.cnpj, null);
+        assert.deepEqual((await call('GET', history + '?v=2&page=0', { as })).body.data, { bids: [] });
+      });
+    });
+  });
+
   test('cobertura de busca usa a autorização do módulo e o recorte informado', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'http-cobertura');

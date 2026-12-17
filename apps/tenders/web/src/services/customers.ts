@@ -40,13 +40,13 @@ export function findCustomers(
   parentId?: string,
   municipality?: string,
 ) {
-  const params = new URLSearchParams({ q, page: String(page), archived: String(archived) });
+  const params = new URLSearchParams({ v: '2', q, page: String(page), archived: String(archived) });
   if (municipality) params.set('municipality', municipality);
   if (parentId) params.set('parentId', parentId);
   return tendersRequest<CustomerOption[]>('/customers?' + params, { signal });
 }
 export function getCustomer(id: string, signal?: AbortSignal) {
-  return tendersRequest<Customer>('/customers/' + encodeURIComponent(id), { signal });
+  return tendersRequest<Customer>('/customers/' + encodeURIComponent(id) + '?v=2', { signal });
 }
 export type CompanyResult = { legalName: string | null } & Partial<
   Record<
@@ -76,7 +76,7 @@ export function associate(notice: number, customerId: string | null, confirmMism
   });
 }
 export function historyFor(id: string, page: number, signal?: AbortSignal) {
-  return tendersRequest<History>('/customers/' + encodeURIComponent(id) + '/history?page=' + page, {
+  return tendersRequest<History>('/customers/' + encodeURIComponent(id) + '/history?v=2&page=' + page, {
     signal,
   });
 }
