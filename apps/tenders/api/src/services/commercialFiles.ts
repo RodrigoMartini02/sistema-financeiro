@@ -1,0 +1,140 @@
+import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { fromBuffer, type Entry } from 'yauzl';
+import type { ObjectStorage } from '../objectStorage';
+import { commercialFiles } from '../db/schema';
+import type { TendersDb } from '../collector/database';
+import { RequestInputError } from '../utils/requestInput';
+import { contentDispositionFor, readDocumentUpload, sanitizeFileName } from './documentUpload';
+import { signDocumentFileLink } from './vaultFiles';
+import { unavailable, type FileInfo, type MaterialInput } from './commercialInput';
+
+export const wordMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const slidesMime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+type Upload = NonNullable<MaterialInput['file']>;
+export type CommercialFile = { info: FileInfo; bytes: Uint8Array };
+const invalid = () => new RequestInputError('O conteúdo, formato ou tamanho do arquivo é inválido.');
+function inspectOffice(bytes: Buffer, part: string) {
+  return new Promise<void>((resolve, reject) => {
+    fromBuffer(bytes, { lazyEntries: true }, (error, zip) => {
+      if (error || !zip) return reject(invalid());
+      const names = new Set<string>();
+      let size = 0;
+      const stop = () => {
+        zip.close();
+        reject(invalid());
+      };
+      zip.on('error', stop);
+      zip.on('entry', (entry: Entry) => {
+        size += entry.uncompressedSize;
+        if (
+          names.size >= 2000 ||
+          size > 150 * 1024 * 1024 ||
+          entry.isEncrypted() ||
+          names.has(entry.fileName) ||
+          /vbaProject\.bin$/i.test(entry.fileName)
+        )
+          return stop();
+        names.add(entry.fileName);
+        zip.readEntry();
+      });
+      zip.on('end', () => {
+        zip.close();
+        if (!names.has(part) || !names.has('[Content_Types].xml')) return reject(invalid());
+        resolve();
+      });
+      zip.readEntry();
+    });
+  });
+}
+export async function readCommercialFile(
+  file: Upload,
+  kind: MaterialInput['kind'] | 'pdf' | 'word',
+): Promise<CommercialFile> {
+  const id = randomUUID();
+  const mime = /^data:([^;,]+);base64,/.exec(file.data.slice(0, 140))?.[1];
+  if (!mime) throw invalid();
+  if (kind === 'video' || mime === wordMime || mime === slidesMime || kind === 'word') {
+    const video = kind === 'video';
+    const word = mime === wordMime;
+    if (
+      video
+        ? mime !== 'video/mp4'
+        : word
+          ? !['word', 'manual'].includes(kind)
+          : mime !== slidesMime || kind !== 'presentation'
+    )
+      throw invalid();
+    const encoded = file.data.slice(file.data.indexOf(',') + 1);
+    if (!/^[a-zA-Z0-9+/]+={0,2}$/.test(encoded)) throw invalid();
+    const bytes = Buffer.from(encoded, 'base64');
+    if (bytes.length < 24 || bytes.length > (video ? 25 : 10) * 1024 * 1024) throw invalid();
+    if (video) {
+      if (
+        bytes.toString('ascii', 4, 8) !== 'ftyp' ||
+        !['isom', 'mp41', 'mp42', 'M4V ', 'iso2', 'avc1'].includes(bytes.toString('ascii', 8, 12))
+      )
+        throw invalid();
+    } else await inspectOffice(bytes, word ? 'word/document.xml' : 'ppt/presentation.xml');
+    return {
+      bytes,
+      info: {
+        id,
+        mime,
+        size: bytes.byteLength,
+        name: sanitizeFileName(file.name, video ? 'mp4' : word ? 'docx' : 'pptx'),
+      },
+    };
+  }
+  const upload = readDocumentUpload(file);
+  if (kind === 'pdf' && (upload.extension !== 'pdf' || !Buffer.from(upload.bytes.subarray(-1024)).includes('%%EOF')))
+    throw invalid();
+  return {
+    bytes: upload.bytes,
+    info: { id, name: upload.fileName, mime: upload.contentType, size: upload.bytes.byteLength },
+  };
+}
+function storage(files: ObjectStorage | null) {
+  if (!files) throw new RequestInputError('Armazenamento indisponível.', 503);
+  return files;
+}
+const key = (account: number, id: string) => 'commercial/' + account + '/' + id;
+
+export async function withCommercialFiles<T>(
+  db: TendersDb,
+  files: ObjectStorage | null,
+  account: number,
+  uploads: CommercialFile[],
+  work: (tx: TendersDb) => Promise<T>,
+) {
+  const stored: string[] = [];
+  try {
+    for (const file of uploads) {
+      const path = key(account, file.info.id);
+      await storage(files).putObject(path, file.bytes, file.info.mime, {
+        cacheControl: 'private, no-store',
+        contentDisposition: contentDispositionFor(file.info.name).replace(/^inline/, 'attachment'),
+      });
+      stored.push(path);
+    }
+    return await db.transaction(async (tx) => {
+      if (uploads.length)
+        await tx.insert(commercialFiles).values(uploads.map((file) => ({ ...file.info, accountId: account })));
+      return work(tx);
+    });
+  } catch (error) {
+    const cleanup = await Promise.allSettled(stored.map((path) => storage(files).deleteObject(path)));
+    if (cleanup.some((r) => r.status === 'rejected')) console.warn('Falha ao remover arquivo comercial temporário.');
+    throw error;
+  }
+}
+
+export async function commercialDownload(db: TendersDb, files: ObjectStorage | null, account: number, id: string) {
+  const [file] = await db
+    .select({ name: commercialFiles.name })
+    .from(commercialFiles)
+    .where(and(eq(commercialFiles.accountId, account), eq(commercialFiles.id, id)));
+  if (!file) throw unavailable();
+  const link = await signDocumentFileLink(storage(files), key(account, id));
+  return { ...file, ...link };
+}

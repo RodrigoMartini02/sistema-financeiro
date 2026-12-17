@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatCnpj } from '@ui/utils/brazilDocuments';
 import { useTenderAccess } from '../hooks/useTenderAccess';
 import { CustomerPicker, customerControl } from '../components/CustomerPicker';
+import { QuoteList } from '../components/commercial/QuoteList';
 import { fetchProposalNotices } from '../services/proposalDraftService';
 import {
   customerKeys,
@@ -230,6 +231,7 @@ function Customers({ account }: { account: number }) {
               customer={detail.data}
               saved={saved}
             />
+            <QuoteList key={'quotes-' + id} account={account} customerId={id} archived={detail.data.archived} />
             <HistoryPanel key={id} account={account} customer={detail.data} />
           </>
         ) : (
@@ -425,6 +427,26 @@ function CustomerForm({
             </label>
           ))}
         </div>
+        <fieldset className={grid}>
+          <legend className="mb-2 font-semibold">População do município</legend>
+          <label>
+            Habitantes
+            <input className={customerControl} type="number" min={0} max={2147483647} step={1}
+              placeholder="Não informada" value={profile.population ?? ''}
+              onChange={(event) => update({ population: event.target.value === '' ? undefined : event.target.valueAsNumber })} />
+          </label>
+          <label>
+            Ano de referência
+            <input className={customerControl} type="number" min={1000} max={9999} step={1}
+              value={profile.populationYear ?? ''}
+              onChange={(event) => update({ populationYear: event.target.value === '' ? undefined : event.target.valueAsNumber })} />
+          </label>
+          <label>
+            Fonte
+            <input className={customerControl} maxLength={200} value={profile.populationSource ?? ''}
+              onChange={(event) => update({ populationSource: event.target.value || undefined })} />
+          </label>
+        </fieldset>
         <CustomerPicker
           account={account}
           exclude={customer?.id}

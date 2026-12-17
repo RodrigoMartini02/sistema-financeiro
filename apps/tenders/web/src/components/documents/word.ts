@@ -255,7 +255,7 @@ export function wordBody({ writing, context, images, pages }: PrintJob) {
   return (writing.body.content ?? []).flatMap((node) => block(node));
 }
 
-export async function downloadWord(job: PrintJob, title: string) {
+export async function createWord(job: PrintJob) {
   const { layout } = job.writing;
   const footer = () =>
     new Footer({
@@ -291,5 +291,9 @@ export async function downloadWord(job: PrintJob, title: string) {
       },
     ],
   });
-  download(await Packer.toBlob(doc), title + (job.draft ? ' - Rascunho' : ''), 'docx');
+  return Packer.toBlob(doc);
+}
+
+export async function downloadWord(job: PrintJob, title: string) {
+  download(await createWord(job), title + (job.draft ? ' - Rascunho' : ''), 'docx');
 }

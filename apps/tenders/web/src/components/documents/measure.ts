@@ -28,8 +28,8 @@ function renderFields(root: HTMLElement, layout: Layout, context: Resolved) {
       continue;
     }
     const table = document.createElement('table');
-    if (key === 'proposal.items') {
-      for (const width of [8, 29, 8, 11, 16, 11, 17]) {
+    if (key === 'proposal.items' || key === 'quote.recurring' || key === 'quote.services') {
+      for (const width of key === 'proposal.items' ? [8, 29, 8, 11, 16, 11, 17] : [8, 32, 10, 12, 18, 20]) {
         const column = document.createElement('col');
         column.style.width = width + '%';
         table.append(column);

@@ -19,6 +19,7 @@ import { overviewRoutes } from './overview';
 import { profileRoutes } from './profile';
 import { proposalAiRoutes } from './proposalAnalysis';
 import { customerRoutes } from './customers';
+import { commercialRoutes } from './commercial';
 import { documentStudioRoutes } from './documentStudio';
 import { proposalDraftRoutes } from './proposalDrafts';
 import {preparationRoutes} from './preparations';
@@ -63,6 +64,7 @@ export function createTendersRoutes(deps: TendersApiDeps, authConfig: TendersAut
   routes.use('/company', companyRoutes(deps, authConfig.jwtSecret));
   routes.use('/vault', vaultRoutes(deps, authConfig));
   routes.use('/customers', customerRoutes(deps));
+  routes.use('/commercial', commercialRoutes(deps));
   routes.use('/document-studio', documentStudioRoutes(deps));
   routes.use('/proposal-drafts', proposalDraftRoutes(deps));
   routes.use('/proposal-ai', proposalAiRoutes(deps));

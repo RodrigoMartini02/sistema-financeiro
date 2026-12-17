@@ -8,6 +8,7 @@ import {
   withRollback,
 } from '../collector/dbTestSupport';
 import { customerHistory, getCustomer, saveCustomer, noticeCustomer, linkNotice } from './customers';
+import { readRecipient } from './commercialRecipient';
 
 describe('Clientes por conta', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
@@ -43,6 +44,7 @@ describe('Clientes por conta', { skip: databaseTestsSkipReason }, () => {
       const other = await saveCustomer(db, b, undefined, input);
       await assert.rejects(saveCustomer(db, a, undefined, input), { status: 409 });
       await assert.rejects(getCustomer(db, b, first.id), { status: 404 });
+      await assert.rejects(readRecipient(db, b, {customerId: first.id}), { status: 404 });
       const bid = await insertTestNotice(db, { agencyCnpj: input.cnpj });
       assert.equal((await noticeCustomer(db, a, bid)).customer?.id, first.id);
       await assert.rejects(linkNotice(db, a, bid, other.id, true), { status: 404 });

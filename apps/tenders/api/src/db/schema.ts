@@ -868,3 +868,125 @@ export const customerNotices = tendersSchema.table(
     index('ix_cliente_edital').on(t.accountId, t.customerId),
   ],
 );
+
+export const commercialFiles = tendersSchema.table('arquivo_comercial', {
+  accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  id: uuid('id').notNull(),
+  name: text('nome').notNull(),
+  mime: text('tipo').notNull(),
+  size: integer('tamanho').notNull(),
+}, t => [primaryKey({ columns: [t.accountId, t.id] })]);
+
+export const commercialMaterials = tendersSchema.table('material_comercial', {
+  accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  id: uuid('id').notNull(),
+  name: text('nome').notNull(),
+  kind: text('tipo').$type<import('../services/commercialInput').MaterialKind>().notNull(),
+  fileId: uuid('arquivo_id').notNull(),
+  archived: boolean('arquivado').notNull().default(false),
+  revision: integer('revisao').notNull().default(1),
+}, t => [
+  primaryKey({ columns: [t.accountId, t.id] }),
+  foreignKey({ columns: [t.accountId, t.fileId], foreignColumns: [commercialFiles.accountId, commercialFiles.id] }),
+  index('ix_material_lista').on(t.accountId, t.archived, t.name, t.id),
+]);
+
+export const commercialProducts = tendersSchema.table('produto_comercial', {
+  accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  id: uuid('id').notNull(),
+  code: text('codigo').notNull(),
+  name: text('nome').notNull(),
+  profile: jsonb('ficha').$type<import('../services/commercialInput').ProductProfile>().notNull(),
+  archived: boolean('arquivado').notNull().default(false),
+  revision: integer('revisao').notNull().default(1),
+}, t => [
+  primaryKey({ columns: [t.accountId, t.id] }),
+  unique().on(t.accountId, t.code),
+  index('ix_produto_lista').on(t.accountId, t.archived, t.name, t.id),
+]);
+
+export const productMaterials = tendersSchema.table('produto_material', {
+  accountId: integer('conta_id').notNull(),
+  productId: uuid('produto_id').notNull(),
+  materialId: uuid('material_id').notNull(),
+}, t => [
+  primaryKey({ columns: [t.accountId, t.productId, t.materialId] }),
+  foreignKey({ columns: [t.accountId, t.productId], foreignColumns: [commercialProducts.accountId, commercialProducts.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.accountId, t.materialId], foreignColumns: [commercialMaterials.accountId, commercialMaterials.id] }).onDelete('cascade'),
+  index('ix_material_produto').on(t.accountId, t.materialId),
+]);
+
+export const commercialPrices = tendersSchema.table('tabela_comercial', {
+  accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  id: uuid('id').notNull(),
+  version: integer('versao').notNull(),
+  name: text('nome').notNull(),
+  start: date('inicio').notNull(),
+  end: date('fim'),
+  rules: jsonb('regras').$type<import('../services/commercialPricing').PriceRules>().notNull(),
+  products: jsonb('produtos').$type<import('../services/commercialInput').Product[]>().notNull(),
+}, t => [
+  primaryKey({columns: [t.accountId, t.id, t.version]}),
+  index('ix_tabela_comercial_vigencia').on(t.accountId, t.start, t.end, t.id, t.version),
+]);
+
+export const quoteSequences = tendersSchema.table('orcamento_sequencia', {
+  accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  year: integer('ano').notNull(),
+  last: integer('ultimo').notNull(),
+}, t => [primaryKey({ columns: [t.accountId, t.year] })]);
+
+export const commercialQuotes = tendersSchema.table('orcamento', {
+  accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  id: uuid('id').notNull(),
+  year: integer('ano').notNull(),
+  number: integer('numero').notNull(),
+  revision: integer('revisao').notNull(),
+  change: integer('alteracao').notNull(),
+}, t => [
+  primaryKey({ columns: [t.accountId, t.id] }),
+  unique().on(t.accountId, t.year, t.number),
+]);
+
+export const quoteRevisions = tendersSchema.table('orcamento_revisao', {
+  accountId: integer('conta_id').notNull(),
+  id: uuid('id').notNull(),
+  revision: integer('revisao').notNull(),
+  customerId: uuid('cliente_id').notNull(),
+  unitId: uuid('unidade_id'),
+  tableId: uuid('tabela_id').notNull(),
+  version: integer('versao').notNull(),
+  date: date('data').notNull(),
+  expires: date('vencimento').notNull(),
+  title: text('titulo').notNull(),
+  customerName: text('cliente').notNull(),
+  total: bigint('total', {mode: 'number'}),
+  status: text('situacao').$type<import('../services/commercialQuote').QuoteStatus>().notNull(),
+  snapshot: jsonb('conteudo').$type<import('../services/commercialQuote').QuoteSnapshot>().notNull(),
+  pdfId: uuid('pdf_id'),
+  wordId: uuid('word_id'),
+}, t => [
+  primaryKey({ columns: [t.accountId, t.id, t.revision] }),
+  foreignKey({ columns: [t.accountId, t.id], foreignColumns: [commercialQuotes.accountId, commercialQuotes.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.accountId, t.customerId], foreignColumns: [customers.accountId, customers.id] }),
+  foreignKey({ columns: [t.accountId, t.unitId], foreignColumns: [customers.accountId, customers.id] }),
+  foreignKey({ columns: [t.accountId, t.tableId, t.version], foreignColumns: [commercialPrices.accountId, commercialPrices.id, commercialPrices.version] }),
+  foreignKey({ columns: [t.accountId, t.pdfId], foreignColumns: [commercialFiles.accountId, commercialFiles.id] }),
+  foreignKey({ columns: [t.accountId, t.wordId], foreignColumns: [commercialFiles.accountId, commercialFiles.id] }),
+  index('ix_orcamento_cliente').on(t.accountId, t.customerId, t.date),
+  index('ix_orcamento_unidade').on(t.accountId, t.unitId, t.date),
+  index('ix_orcamento_situacao').on(t.accountId, t.status, t.expires),
+]);
+
+export const quoteEvents = tendersSchema.table('orcamento_evento', {
+  accountId: integer('conta_id').notNull(),
+  id: uuid('id').notNull(),
+  revision: integer('revisao').notNull(),
+  change: integer('alteracao').notNull(),
+  actorId: integer('usuario_id').references(() => users.id, { onDelete: 'set null' }),
+  action: text('acao').$type<import('../services/commercialQuote').QuoteStatus | 'issued'>().notNull(),
+  at: timestamp('instante', {mode: 'string', withTimezone: true}).notNull().defaultNow(),
+}, t => [
+  primaryKey({ columns: [t.accountId, t.id, t.change] }),
+  foreignKey({ columns: [t.accountId, t.id, t.revision], foreignColumns: [quoteRevisions.accountId, quoteRevisions.id, quoteRevisions.revision] }).onDelete('cascade'),
+]);

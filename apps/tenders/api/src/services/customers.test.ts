@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { customerInput } from './customerInput';
+import { resolveRecipient } from './commercialRecipient';
 import { resolveDocumentFields } from './documentFields';
 import type { StudioWriting } from './documentInput';
 
@@ -41,6 +42,27 @@ test('normaliza a ficha e rejeita conta injetada, CNPJ inválido e contatos amb�
     { profile: { ...profile, departments: [] } },
   ])
     assert.equal(customerInput.safeParse({ ...input, ...patch }).success, false);
+});
+test('população opcional distingue zero, aceita fichas antigas e recusa frações', () => {
+  assert.equal(customerInput.parse(input).profile.population, undefined);
+  const withPopulation = (population: number) => ({
+    ...input,
+    profile: { ...profile, population, populationYear: 2025, populationSource: 'Censo' },
+  });
+  for (const n of [0, 15000]) assert.equal(customerInput.parse(withPopulation(n)).profile.population, n);
+  for (const n of [-1, 1.5]) assert.equal(customerInput.safeParse(withPopulation(n)).success, false);
+});
+test('o orçamento exige unidade, setor e contato da ficha escolhida', () => {
+  const customer = { ...customerInput.parse(input), id: randomUUID() };
+  const unit = { ...customer, id: randomUUID(), parentId: customer.id, profile: { ...profile, population: 0 } };
+  const choice = { customerId: customer.id, unitId: unit.id, contactId: contact.id };
+  const recipient = resolveRecipient(choice, customer, unit);
+  assert.equal(recipient.department, 'Compras');
+  assert.equal(recipient.population, 0);
+  assert.throws(() => resolveRecipient(choice, customer, { ...unit, parentId: randomUUID() }));
+  assert.throws(() => resolveRecipient({ ...choice, contactId: randomUUID() }, customer, unit));
+  assert.throws(() => resolveRecipient({ ...choice, department: 'Saúde' }, customer, unit));
+  assert.throws(() => resolveRecipient(choice, { ...customer, archived: true }, unit));
 });
 test('separa destinatário, órgão, edital e empresa e ignora dados manuais obsoletos', () => {
   const customer = { ...customerInput.parse(input), id: randomUUID() };

@@ -27,6 +27,10 @@ const ContractScreen = lazy(() =>
   import('./screens/ContractScreen').then(({ ContractScreen }) => ({ default: ContractScreen })),
 );
 const DocumentsScreen = lazy(() => import('./screens/DocumentsScreen'));
+const QuotesScreen = lazy(() => import('./screens/QuotesScreen'));
+const PriceTablesScreen = lazy(() => import('./screens/PriceTablesScreen'));
+const ProductsScreen = lazy(() => import('./screens/ProductsScreen'));
+const MaterialsScreen = lazy(() => import('./screens/MaterialsScreen'));
 const SettingsScreen = lazy(() => import('./screens/SettingsScreen'));
 const PreparationScreen = lazy(() => import('./screens/PreparationScreen'));
 const ExpiredScreen = lazy(() =>
@@ -115,6 +119,10 @@ export function TendersApp() {
             <Route path="favoritos" element={<LegacyFavorites />} />
             <Route path="acompanhamento" element={<TrackingScreen />} />
             <Route path="clientes" element={<CustomersScreen />} />
+            <Route path="produtos" element={<ProductsScreen />} />
+            <Route path="materiais" element={<MaterialsScreen />} />
+            <Route path="tabelas-de-precos" element={<PriceTablesScreen />} />
+            <Route path="orcamentos" element={<QuotesScreen />} />
             <Route path="documentos" element={<DocumentsScreen />} />
             <Route path="editais/:id/preparacao" element={<PreparationScreen />} />
             {visibleSettingsItems(activeAccess.permissions).map((item) => (

@@ -1,0 +1,173 @@
+import { useState, type ReactNode } from 'react';
+import { useMutation } from '@tanstack/react-query';
+import { Button } from '@ui/components/button';
+import { Download } from 'lucide-react';
+import { useTenderAccess } from '../../hooks/useTenderAccess';
+import { downloadCommercialFile } from '../../services/commercial';
+import { customerControl } from '../CustomerPicker';
+
+export const card =
+  'min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800 sm:p-5';
+export const row = 'flex flex-wrap items-center gap-3';
+export const grid = 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3';
+export const muted = 'text-sm text-slate-500 dark:text-slate-300';
+export const control =
+  customerControl + ' min-w-0 mt-1 font-normal focus:border-brand-500 focus:outline-brand-500 dark:[color-scheme:dark]';
+export const primary =
+  'inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700';
+export const link = 'text-sm font-semibold text-brand-700 underline underline-offset-4 dark:text-cyan-300';
+export const listRow =
+  'flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 py-3 dark:border-slate-700';
+
+// A ação principal continua acessível pelo botão nativo. Cliques em ações secundárias e seleção de texto são independentes.
+export function actionableRow(open: () => void) {
+  return {
+    className:
+      listRow +
+      ' cursor-pointer hover:bg-slate-50 focus-within:outline focus-within:outline-brand-600 dark:hover:bg-slate-700/50',
+    onClick: (event: React.MouseEvent<HTMLDivElement>) => {
+      if (event.target instanceof Element && event.target.closest('a,button,input,select,textarea,details,label'))
+        return;
+      if (!window.getSelection()?.toString()) open();
+    },
+  };
+}
+
+export function Workspace({ children }: { children: (account: number) => ReactNode }) {
+  const access = useTenderAccess(true);
+  if (!access.data) return <Feedback pending={access.isLoading} error={access.error} />;
+  const account = access.data.account.id;
+  return (
+    <section key={account} className="min-w-0 space-y-5 text-sm text-slate-900 dark:text-slate-100">
+      {children(account)}
+    </section>
+  );
+}
+export function Heading({ title, children, note }: { title: string; children?: ReactNode; note?: string }) {
+  return (
+    <header className={row + ' justify-between'}>
+      <div className="min-w-0">
+        <h1 className="break-words text-xl font-semibold">{title}</h1>
+        {note && <p className={muted + ' mt-1'}>{note}</p>}
+      </div>
+      <div className={row}>{children}</div>
+    </header>
+  );
+}
+export function Field({ label, children, wide = false }: { label: string; children: ReactNode; wide?: boolean }) {
+  return (
+    <label className={'block min-w-0 text-sm font-medium ' + (wide ? 'col-span-full' : '')}>
+      {label}
+      {children}
+    </label>
+  );
+}
+export function Feedback({ pending, error, empty }: { pending?: boolean; error?: Error | null; empty?: string }) {
+  if (error)
+    return (
+      <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">
+        {error.message}
+      </p>
+    );
+  return pending || empty ? (
+    <p role="status" className={muted + ' py-2'}>
+      {pending ? 'Carregando…' : empty}
+    </p>
+  ) : null;
+}
+export function useSearch() {
+  const [q, setQuery] = useState(''),
+    [page, setPage] = useState(0),
+    [archived, setArchived] = useState(false);
+  return {
+    q,
+    page,
+    archived,
+    setPage,
+    search: (value: string) => {
+      setQuery(value);
+      setPage(0);
+    },
+    archive: (value: boolean) => {
+      setArchived(value);
+      setPage(0);
+    },
+  };
+}
+export function Search({
+  state,
+  label,
+  archive = false,
+}: {
+  state: ReturnType<typeof useSearch>;
+  label: string;
+  archive?: boolean;
+}) {
+  return (
+    <div className={row}>
+      <input
+        type="search"
+        maxLength={120}
+        className={control + ' flex-1 basis-48'}
+        placeholder={label}
+        aria-label={label}
+        value={state.q}
+        onChange={(e) => state.search(e.target.value)}
+      />
+      {archive && (
+        <select
+          className={control + ' sm:max-w-44'}
+          aria-label="Situação"
+          value={String(state.archived)}
+          onChange={(e) => state.archive(e.target.value === 'true')}
+        >
+          <option value="false">Ativos</option>
+          <option value="true">Arquivados</option>
+        </select>
+      )}
+    </div>
+  );
+}
+export function Pager({ state, more }: { state: ReturnType<typeof useSearch>; more: boolean }) {
+  return state.page || more ? (
+    <div className={row}>
+      <Button
+        size="sm"
+        variant="secondary"
+        type="button"
+        disabled={!state.page}
+        onClick={() => state.setPage(state.page - 1)}
+      >
+        Anterior
+      </Button>
+      Página {state.page + 1}
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        disabled={!more}
+        onClick={() => state.setPage(state.page + 1)}
+      >
+        Próxima
+      </Button>
+    </div>
+  ) : null;
+}
+export function DownloadFile({ id, name }: { id: string; name: string }) {
+  const result = useMutation({ mutationFn: () => downloadCommercialFile(id) });
+  return (
+    <div className="min-w-0">
+      <Button
+        variant="secondary"
+        className="max-w-full"
+        type="button"
+        disabled={result.isPending}
+        onClick={() => result.mutate()}
+        icon={<Download size={15} />}
+      >
+        <span className="truncate">{name}</span>
+      </Button>
+      <Feedback error={result.error} />
+    </div>
+  );
+}

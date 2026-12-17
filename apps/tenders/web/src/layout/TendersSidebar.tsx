@@ -1,6 +1,10 @@
 import {
   Bookmark,
   Building2,
+  FileSpreadsheet,
+  TableProperties,
+  Boxes,
+  FolderOpen,
   CalendarClock,
   ClipboardList,
   FilePenLine,
@@ -29,6 +33,10 @@ const ICONS: Record<TendersRouteKey, LucideIcon> = {
   acompanhamento: ClipboardList,
   preparacao: ClipboardList,
   clientes: Building2,
+  produtos: Boxes,
+  materiais: FolderOpen,
+  'tabelas-de-precos': TableProperties,
+  orcamentos: FileSpreadsheet,
   documentos: FilePenLine,
   configuracoes: Settings,
   contas: Building2,
@@ -83,6 +91,9 @@ export function TendersSidebar({ routes, expanded, onNavigate, expand, settings 
             <Fragment key={route.key}>
               {route.key === 'acompanhamento' && (
                 <p className={`${labelClass} mb-2 mt-5 px-3 text-xs font-semibold text-slate-300`}>Licitação</p>
+              )}
+              {route.key === 'clientes' && (
+                <p className={`${labelClass} mb-2 mt-5 px-3 text-xs font-semibold text-slate-300`}>Comercial</p>
               )}
               <NavLink
                 to={route.path}

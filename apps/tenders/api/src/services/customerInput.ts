@@ -14,6 +14,9 @@ const contact = z
   .strict();
 export const profile = z
   .object({
+    population: z.number().int().min(0).max(2147483647).optional(),
+    populationYear: z.number().int().min(1000).max(9999).optional(),
+    populationSource: text.optional(),
     tradeName: text,
     entityType: text.min(1),
     street: text,

@@ -16,6 +16,10 @@ export type TendersRouteKey =
   | 'acompanhamento'
   | 'preparacao'
   | 'clientes'
+  | 'produtos'
+  | 'materiais'
+  | 'tabelas-de-precos'
+  | 'orcamentos'
   | 'documentos'
   | 'configuracoes'
   | 'contas';
@@ -43,8 +47,12 @@ export const TENDERS_ROUTES: readonly TendersRoute[] = [
   { key: 'favoritos', path: '/favoritos', title: 'Favoritos', inMenu: false, platformAdminOnly: false },
   { key: 'acompanhamento', path: '/acompanhamento', title: TRACKING_PAGE_TITLE, inMenu: true, platformAdminOnly: false },
   { key:'preparacao',path:'/editais/:id/preparacao',title:'Preparar licitação',inMenu:false,platformAdminOnly:false },
-  { key: 'clientes', path: '/clientes', title: 'Clientes', inMenu: true, platformAdminOnly: false },
   { key: 'documentos', path: '/documentos', title: 'Documentos', inMenu: true, platformAdminOnly: false },
+  { key: 'clientes', path: '/clientes', title: 'Clientes', inMenu: true, platformAdminOnly: false },
+  { key: 'produtos', path: '/produtos', title: 'Produtos e serviços', inMenu: true, platformAdminOnly: false },
+  { key: 'materiais', path: '/materiais', title: 'Materiais comerciais', inMenu: true, platformAdminOnly: false },
+  { key: 'tabelas-de-precos', path: '/tabelas-de-precos', title: 'Tabelas de preços', inMenu: true, platformAdminOnly: false },
+  { key: 'orcamentos', path: '/orcamentos', title: 'Orçamentos', inMenu: true, platformAdminOnly: false },
   { key: 'configuracoes', path: '/configuracoes', title: 'Configurações', inMenu: false, platformAdminOnly: false },
   { key: 'contas', path: '/admin/contas', title: 'Contas habilitadas', inMenu: false, platformAdminOnly: true },
 ];
