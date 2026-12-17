@@ -900,9 +900,9 @@ export const commercialMaterials = tendersSchema.table('material_comercial', {
 export const commercialProducts = tendersSchema.table('produto_comercial', {
   accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
   id: uuid('id').notNull(),
-  code: text('codigo').notNull(),
+  code: text('codigo'),
   name: text('nome').notNull(),
-  profile: jsonb('ficha').$type<import('../services/commercialInput').ProductProfile>().notNull(),
+  profile: jsonb('ficha').$type<import('../services/commercialInput').StoredProductProfile>().notNull(),
   archived: boolean('arquivado').notNull().default(false),
   revision: integer('revisao').notNull().default(1),
 }, t => [

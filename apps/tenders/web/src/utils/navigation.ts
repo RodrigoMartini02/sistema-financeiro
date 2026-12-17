@@ -17,7 +17,6 @@ export type TendersRouteKey =
   | 'preparacao'
   | 'clientes'
   | 'produtos'
-  | 'materiais'
   | 'tabelas-de-precos'
   | 'orcamentos'
   | 'documentos'
@@ -49,8 +48,7 @@ export const TENDERS_ROUTES: readonly TendersRoute[] = [
   { key:'preparacao',path:'/editais/:id/preparacao',title:'Preparar licitação',inMenu:false,platformAdminOnly:false },
   { key: 'documentos', path: '/documentos', title: 'Documentos', inMenu: true, platformAdminOnly: false },
   { key: 'clientes', path: '/clientes', title: 'Clientes', inMenu: true, platformAdminOnly: false },
-  { key: 'produtos', path: '/produtos', title: 'Produtos e serviços', inMenu: true, platformAdminOnly: false },
-  { key: 'materiais', path: '/materiais', title: 'Materiais comerciais', inMenu: true, platformAdminOnly: false },
+  { key: 'produtos', path: '/produtos', title: 'Produtos', inMenu: true, platformAdminOnly: false },
   { key: 'tabelas-de-precos', path: '/tabelas-de-precos', title: 'Tabelas de preços', inMenu: true, platformAdminOnly: false },
   { key: 'orcamentos', path: '/orcamentos', title: 'Orçamentos', inMenu: true, platformAdminOnly: false },
   { key: 'configuracoes', path: '/configuracoes', title: 'Configurações', inMenu: false, platformAdminOnly: false },

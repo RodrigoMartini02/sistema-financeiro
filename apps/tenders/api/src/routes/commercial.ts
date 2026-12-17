@@ -4,23 +4,18 @@ import { tenderAccessOf } from '../middleware/tenderAccess';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 import { RequestInputError } from '../utils/requestInput';
-import {
-  commercialId,
-  parseCommercial,
-  materialInput,
-  productInput,
-  pageFilters,
-  uniqueIds,
-} from '../services/commercialInput';
+import { commercialId, parseCommercial, productInput, pageFilters, uniqueIds } from '../services/commercialInput';
 import {
   listProducts,
   saveProduct,
   selectProducts,
   listMaterials,
-  saveMaterial,
+  getProduct,
+  listCatalog,
   selectMaterials,
 } from '../services/commercialCatalog';
-import { commercialDownload } from '../services/commercialFiles';
+import { contentDispositionFor } from '../services/documentUpload';
+import { commercialDownload, materialPreview } from '../services/commercialFiles';
 import { listSheets, saveSheet, getSheet } from '../services/commercialPrices';
 import { day, sheetInput, simulate, simulationInput } from '../services/commercialPricing';
 import { brasiliaDate } from '../collector/dates';
@@ -60,7 +55,12 @@ export function commercialRoutes(deps: TendersApiDeps) {
   router.get(
     '/prices/:id/:version',
     commercialRoute((account, req) =>
-      getSheet(db, account, routeId(req), parseCommercial(z.coerce.number().int().positive(), req.params['version'])),
+      getSheet(
+        db,
+        account,
+        routeId(req),
+        parseCommercial(z.coerce.number().int().positive(), req.params['version']),
+      ),
     ),
   );
   router.post(
@@ -79,6 +79,14 @@ export function commercialRoutes(deps: TendersApiDeps) {
     }),
   );
   const selection = z.object({ ids: uniqueIds }).strict();
+  router.get(
+    '/products/catalog',
+    commercialRoute((account, req) => listCatalog(db, account, parseCommercial(pageFilters, req.query))),
+  );
+  router.get(
+    '/products/:id',
+    commercialRoute((account, req) => getProduct(db, account, routeId(req))),
+  );
   router.get(
     '/products',
     commercialRoute((account, req) => listProducts(db, account, parseCommercial(pageFilters, req.query))),
@@ -103,23 +111,26 @@ export function commercialRoutes(deps: TendersApiDeps) {
   );
   router.post(
     '/products',
-    commercialRoute((account, req) => saveProduct(db, account, undefined, parseCommercial(productInput, req.body))),
+    commercialRoute((account, req) =>
+      saveProduct(db, userFiles, account, undefined, parseCommercial(productInput, req.body)),
+    ),
   );
   router.put(
     '/products/:id',
-    commercialRoute((account, req) => saveProduct(db, account, routeId(req), parseCommercial(productInput, req.body))),
-  );
-  router.post(
-    '/materials',
     commercialRoute((account, req) =>
-      saveMaterial(db, userFiles, account, undefined, parseCommercial(materialInput, req.body)),
+      saveProduct(db, userFiles, account, routeId(req), parseCommercial(productInput, req.body)),
     ),
   );
-  router.put(
-    '/materials/:id',
-    commercialRoute((account, req) =>
-      saveMaterial(db, userFiles, account, routeId(req), parseCommercial(materialInput, req.body)),
-    ),
+  router.get(
+    '/files/:id/preview',
+    tenderRoute('Material preview failed:', failure, async (req, res) => {
+      res.set('Cache-Control', 'private, no-store');
+      const file = await materialPreview(db, userFiles, tenderAccessOf(req).account.id, routeId(req));
+      res.set('Content-Type', file.mime);
+      res.set('X-Content-Type-Options', 'nosniff');
+      res.set('Content-Disposition', contentDispositionFor(file.name).replace(/^inline/, 'attachment'));
+      res.send(Buffer.from(file.bytes));
+    }),
   );
   router.get(
     '/files/:id',

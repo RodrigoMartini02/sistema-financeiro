@@ -7,7 +7,10 @@ import {
   withRollback,
 } from '../collector/dbTestSupport';
 import { saveCustomer } from './customers';
-import { saveProduct } from './commercialCatalog';
+import { getProduct, saveProduct } from './commercialCatalog';
+import { productInput } from './commercialInput';
+import { createMemoryStorage } from '../objectStorageTestSupport';
+import { commercialProducts } from '../db/schema';
 import { saveSheet, getSheet } from './commercialPrices';
 import { saveQuote, getQuote, listQuotes, changeStatus } from './commercialQuotes';
 import { sampleSheet } from './commercialFixtures.testHelpers';
@@ -44,8 +47,23 @@ describe('Orçamentos por conta e revisão', { skip: databaseTestsSkipReason }, 
         },
       });
       const sheet = sampleSheet();
-      const { id: unused, ...sample } = sheet.products[0]!;
-      const product = await saveProduct(db, a, undefined, { ...sample, revision: 0 });
+      const product = sheet.products[0]!;
+      await db.insert(commercialProducts).values({ accountId: a, ...product });
+      const { storage } = createMemoryStorage();
+      const uploads = [
+        {
+          name: 'Folder.pdf',
+          data: 'data:application/pdf;base64,' + Buffer.from('%PDF-1.4\n%%EOF').toString('base64'),
+        },
+      ];
+      await saveProduct(
+        db,
+        storage,
+        a,
+        product.id,
+        productInput.parse({ name: product.name, revision: 1, uploads }),
+      );
+      const folder = (await getProduct(db, a, product.id)).materials[0]!;
       const { id, version } = await saveSheet(db, a, undefined, {
         name: 'Tabela',
         start: sheet.start,
@@ -67,7 +85,7 @@ describe('Orçamentos por conta e revisão', { skip: databaseTestsSkipReason }, 
         payment: 'Mensal',
         conditions: '',
         population: 15000,
-        materialIds: [],
+        materialIds: [folder.id],
         paperId: 'none',
         lines: [
           {
@@ -88,10 +106,14 @@ describe('Orçamentos por conta e revisão', { skip: databaseTestsSkipReason }, 
       await assert.rejects(saveQuote(db, b, other, input));
       await assert.rejects(changeStatus(db, b, other, first.id, input.date, { ...first, status: 'sent' }));
       assert.equal((await listQuotes(db, b, input.date, { q: '', page: 0 })).length, 0);
+      await saveProduct(db, storage, a, product.id, productInput.parse({ name: 'Outro nome', revision: 2 }));
+      assert.equal((await getProduct(db, a, product.id)).materials.length, 0);
+      assert.deepEqual((await getSheet(db, a, id, version)).products[0]?.materialIds, [folder.id]);
       await saveCustomer(db, a, customer.id, { ...customer, legalName: 'Nome novo' });
       await saveQuote(db, a, user, { ...input, months: 6 }, first);
       await assert.rejects(saveQuote(db, a, user, input, first), { status: 409 });
       const old = await getQuote(db, a, first.id, input.date, 1);
+      assert.deepEqual(old.snapshot.materials, [folder]);
       const current = await getQuote(db, a, first.id, input.date);
       assert.deepEqual([old.customerName, old.total, old.number], [customer.legalName, 3000000, 1]);
       assert.deepEqual(

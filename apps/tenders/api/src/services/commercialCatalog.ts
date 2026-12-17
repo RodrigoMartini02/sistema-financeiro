@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, count, eq, ilike, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import type { ObjectStorage } from '../objectStorage';
 import {
@@ -8,7 +8,6 @@ import {
   productMaterials as links,
   commercialFiles as files,
 } from '../db/schema';
-import { RequestInputError } from '../utils/requestInput';
 import {
   checkedSelection,
   checkRevision,
@@ -18,10 +17,9 @@ import {
   type Product,
   type Material,
   type PageFilters,
-  type MaterialInput,
   type ProductInput,
 } from './commercialInput';
-import { readCommercialFile, withCommercialFiles } from './commercialFiles';
+import { readProductFiles, withCommercialFiles } from './commercialFiles';
 
 const productColumns = {
   id: products.id,
@@ -40,7 +38,11 @@ const materialColumns = {
   file: { id: files.id, name: files.name, mime: files.mime, size: files.size },
 };
 
-async function withLinks(db: TendersDb, account: number, rows: Omit<Product, 'materialIds'>[]): Promise<Product[]> {
+async function withLinks(
+  db: TendersDb,
+  account: number,
+  rows: Omit<Product, 'materialIds'>[],
+): Promise<Product[]> {
   if (!rows.length) return [];
   const matches = await db
     .select({ product: links.productId, material: links.materialId })
@@ -64,6 +66,11 @@ async function withLinks(db: TendersDb, account: number, rows: Omit<Product, 'ma
   return rows.map((row) => ({ ...row, materialIds: ids.get(row.id) ?? [] }));
 }
 
+// O seletor de preços só aceita os produtos que já têm parâmetros de cobrança.
+function configured(row: Omit<typeof products.$inferSelect, 'accountId'>): row is Omit<Product, 'materialIds'> {
+  return row.code !== null && 'billing' in row.profile;
+}
+
 export async function listProducts(db: TendersDb, account: number, filters: PageFilters) {
   const pattern = likeSearch(filters.q);
   const rows = await db
@@ -72,6 +79,7 @@ export async function listProducts(db: TendersDb, account: number, filters: Page
     .where(
       and(
         eq(products.accountId, account),
+        isNotNull(products.code),
         eq(products.archived, filters.archived === 'true'),
         filters.q
           ? or(
@@ -85,7 +93,7 @@ export async function listProducts(db: TendersDb, account: number, filters: Page
     .orderBy(products.name, products.id)
     .limit(21)
     .offset(filters.page * 20);
-  return withLinks(db, account, rows);
+  return withLinks(db, account, rows.filter(configured));
 }
 export async function selectProducts(db: TendersDb, account: number, ids: string[], previous: string[] = []) {
   if (!ids.length) return [];
@@ -93,7 +101,7 @@ export async function selectProducts(db: TendersDb, account: number, ids: string
     .select(productColumns)
     .from(products)
     .where(and(eq(products.accountId, account), inArray(products.id, ids)));
-  return withLinks(db, account, checkedSelection(ids, rows, previous));
+  return withLinks(db, account, checkedSelection(ids, rows.filter(configured), previous));
 }
 function materialQuery(db: TendersDb, account: number) {
   return db
@@ -107,7 +115,9 @@ export async function listMaterials(db: TendersDb, account: number, filters: Pag
       and(
         eq(materials.accountId, account),
         eq(materials.archived, filters.archived === 'true'),
-        filters.q ? ilike(materials.name, likeSearch(filters.q)) : undefined,
+        filters.q
+          ? or(ilike(materials.name, likeSearch(filters.q)), ilike(files.name, likeSearch(filters.q)))
+          : undefined,
       ),
     )
     .orderBy(materials.name, materials.id)
@@ -127,70 +137,104 @@ export async function selectMaterials(
   return checkedSelection(ids, rows, previous);
 }
 
-export async function saveProduct(db: TendersDb, account: number, id: string | undefined, input: ProductInput) {
-  checkRevision(id, input.revision);
-  const { materialIds, revision, ...data } = input;
-  if (id && data.profile.relatedIds.includes(id))
-    throw new RequestInputError('Escolha outros produtos como relacionados.');
-  try {
-    return await db.transaction(async (tx) => {
-      const [before] = id ? await selectProducts(tx, account, [id], [id]) : [];
-      if (id && before?.revision !== revision) throw conflict();
-      await selectProducts(tx, account, data.profile.relatedIds, before?.profile.relatedIds);
-      await selectMaterials(tx, account, materialIds, before?.materialIds);
-      const [saved] = id
-        ? await tx
-            .update(products)
-            .set({ ...data, revision: revision + 1 })
-            .where(and(eq(products.accountId, account), eq(products.id, id), eq(products.revision, revision)))
-            .returning(productColumns)
-        : await tx
-            .insert(products)
-            .values({ ...data, id: randomUUID(), accountId: account })
-            .returning(productColumns);
-      if (!saved) throw conflict();
-      if (id) await tx.delete(links).where(and(eq(links.accountId, account), eq(links.productId, id)));
-      if (materialIds.length)
-        await tx
-          .insert(links)
-          .values(materialIds.map((materialId) => ({ accountId: account, materialId, productId: saved.id })));
-      return { ...saved, materialIds };
-    });
-  } catch (error) {
-    if (error instanceof Error && error.cause instanceof Error && 'code' in error.cause && error.cause.code === '23505')
-      throw new RequestInputError('Código já cadastrado. Confira os produtos arquivados.', 409);
-    throw error;
-  }
+export async function listCatalog(db: TendersDb, account: number, filters: PageFilters) {
+  return db
+    .select({ id: products.id, name: products.name, materialCount: count(links.materialId) })
+    .from(products)
+    .leftJoin(links, and(eq(links.accountId, account), eq(links.productId, products.id)))
+    .where(
+      and(
+        eq(products.accountId, account),
+        eq(products.archived, filters.archived === 'true'),
+        filters.q ? ilike(products.name, likeSearch(filters.q)) : undefined,
+      ),
+    )
+    .groupBy(products.accountId, products.id)
+    .orderBy(products.name, products.id)
+    .limit(21)
+    .offset(filters.page * 20);
 }
-export async function saveMaterial(
+
+export async function getProduct(db: TendersDb, account: number, id: string) {
+  const [product] = await db
+    .select({
+      name: products.name,
+      description: sql<string>`${products.profile}->>'description'`,
+      archived: products.archived,
+      revision: products.revision,
+    })
+    .from(products)
+    .where(and(eq(products.accountId, account), eq(products.id, id)));
+  if (!product) throw unavailable();
+  const attached = await materialQuery(db, account)
+    .innerJoin(links, and(eq(links.accountId, account), eq(links.materialId, materials.id)))
+    .where(and(eq(materials.accountId, account), eq(links.productId, id)))
+    .orderBy(files.name, materials.id);
+  return { id, ...product, materials: attached };
+}
+
+export async function saveProduct(
   db: TendersDb,
   storage: ObjectStorage | null,
   account: number,
   id: string | undefined,
-  input: MaterialInput,
+  input: ProductInput,
 ) {
-  checkRevision(id, input.revision);
-  const { file, revision, ...data } = input;
-  const [previous] = id ? await selectMaterials(db, account, [id], [id]) : [];
-  if (id && previous?.revision !== revision) throw conflict();
-  if (!file && previous?.kind !== input.kind)
-    throw new RequestInputError('Informe o arquivo para este tipo de material.');
-  const upload = file ? await readCommercialFile(file, data.kind) : undefined;
-  const info = upload?.info ?? previous?.file;
-  if (!info) throw unavailable();
-  return withCommercialFiles(db, storage, account, upload ? [upload] : [], async (tx) => {
-    const fields = { ...data, fileId: info.id };
+  const { materialIds, revision, archived, name, description } = input;
+  checkRevision(id, revision);
+  const uploads = await readProductFiles(input.uploads);
+  return withCommercialFiles(db, storage, account, uploads, async (tx) => {
+    const previous = id
+      ? await tx
+          .select({ materialId: links.materialId })
+          .from(links)
+          .where(and(eq(links.accountId, account), eq(links.productId, id)))
+      : [];
+    await selectMaterials(
+      tx,
+      account,
+      materialIds,
+      previous.map((row) => row.materialId),
+    );
+    // A ficha comercial antiga também guarda parâmetros usados em preços e dados técnicos.
     const [saved] = id
       ? await tx
-          .update(materials)
-          .set({ ...fields, revision: revision + 1 })
-          .where(and(eq(materials.accountId, account), eq(materials.id, id), eq(materials.revision, revision)))
-          .returning({ id: materials.id })
+          .update(products)
+          .set({
+            name,
+            archived,
+            revision: revision + 1,
+            profile: sql`${products.profile} || jsonb_build_object('description', ${description}::text)`,
+          })
+          .where(and(eq(products.accountId, account), eq(products.id, id), eq(products.revision, revision)))
+          .returning({ id: products.id })
       : await tx
-          .insert(materials)
-          .values({ ...fields, id: randomUUID(), accountId: account })
-          .returning({ id: materials.id });
+          .insert(products)
+          .values({ accountId: account, id: randomUUID(), name, archived, profile: { description } })
+          .returning({ id: products.id });
     if (!saved) throw conflict();
-    return { ...data, id: saved.id, revision: revision + 1, file: info };
+
+    const added = uploads.map(({ info }) => ({
+      id: randomUUID(),
+      accountId: account,
+      name: info.name,
+      fileId: info.id,
+      kind: 'file' as const,
+    }));
+    if (added.length) await tx.insert(materials).values(added);
+    const removed = previous.map((row) => row.materialId).filter((mid) => !materialIds.includes(mid));
+    if (removed.length)
+      await tx
+        .delete(links)
+        .where(
+          and(eq(links.accountId, account), eq(links.productId, saved.id), inArray(links.materialId, removed)),
+        );
+    const attach = materialIds.filter((mid) => !previous.some((row) => row.materialId === mid));
+    attach.push(...added.map((row) => row.id));
+    if (attach.length)
+      await tx
+        .insert(links)
+        .values(attach.map((materialId) => ({ accountId: account, materialId, productId: saved.id })));
+    return saved;
   });
 }

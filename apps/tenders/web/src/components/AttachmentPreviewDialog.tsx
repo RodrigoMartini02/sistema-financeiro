@@ -8,10 +8,11 @@ import { DocumentIconButton } from './DocumentIconButton';
 
 const PdfAttachmentPreview = lazy(() => import('./PdfAttachmentPreview'));
 
-type PreviewType = 'application/pdf' | 'image/jpeg' | 'image/png';
+type PreviewType = 'application/pdf' | 'image/jpeg' | 'image/png' | 'video/mp4';
 
 async function previewType(blob: Blob): Promise<PreviewType | null> {
   const header = new Uint8Array(await blob.slice(0, 1024).arrayBuffer());
+  if (blob.type === 'video/mp4' && new TextDecoder().decode(header.subarray(4, 8)) === 'ftyp') return 'video/mp4';
   if (new TextDecoder().decode(header).includes('%PDF-')) return 'application/pdf';
   if ([0xff, 0xd8, 0xff].every((byte, index) => header[index] === byte)) return 'image/jpeg';
   if ([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((byte, index) => header[index] === byte)) return 'image/png';
@@ -83,7 +84,9 @@ export function AttachmentPreviewDialog({ path, file, title, onClose }: ({ path:
       </div> : !attachment ? <LoadingBlock label="Carregando arquivo…" />
         : attachment.type === 'application/pdf' ? <Suspense fallback={<LoadingBlock label="Abrindo PDF…" />}>
           <PdfAttachmentPreview blob={attachment.blob} />
-        </Suspense> : attachment.type ? (imageError
+        </Suspense> : attachment.type === 'video/mp4'
+          ? <video controls preload="metadata" src={attachment.url} aria-label={attachment.filename} className="mx-auto max-h-full max-w-full" />
+          : attachment.type ? (imageError
           ? <p role="alert" className="py-6 text-center text-sm text-red-700 dark:text-red-300">Não foi possível exibir a imagem.</p>
           : <img src={attachment.url} alt={attachment.filename} onError={() => setImageError(true)}
             className="mx-auto block max-w-full rounded-lg object-contain" />)
