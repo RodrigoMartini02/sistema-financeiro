@@ -21,10 +21,10 @@ export function createPdf(job: PrintJob) {
     worker.postMessage(job);
   });
 }
-export function download(blob: Blob, title: string) {
+export function download(blob: Blob, title: string, extension = 'pdf') {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = title + '.pdf';
+  link.download = title + '.' + extension;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }

@@ -15,7 +15,40 @@ const image = z.string().regex(/^(logo|[a-f0-9]{64})$/);
 const margin = z.number().min(8).max(75);
 const positive = z.number().int().positive().safe();
 const values = z.record(key, z.string().max(4000));
+const font = z.enum(['Roboto', 'Noto Serif', 'IBM Plex Mono']);
+const marker = z.enum(['alpha', 'decimal', 'roman', 'bullet', 'outline']);
+const styleName = z.enum(['normal', 'title', 'recipient', 'subject', 'item', 'date']);
+const paragraph = z
+  .object({
+    family: font,
+    size: z.number().int().min(6).max(72),
+    leading: z.number().min(1).max(3),
+    before: z.number().min(0).max(120),
+    after: z.number().min(0).max(120),
+    indentLeft: z.number().min(0).max(15),
+    indentRight: z.number().min(0).max(15),
+    indent: z.enum(['none', 'first', 'hanging']),
+    distance: z.number().min(0).max(10),
+    alignment: z.enum(['left', 'center', 'right', 'justify']),
+    heavy: z.boolean(),
+    slanted: z.boolean(),
+    caps: z.boolean(),
+    marker: marker.nullable(),
+    markerBold: z.boolean(),
+    keepNext: z.boolean(),
+    keepLines: z.boolean(),
+    widows: z.boolean(),
+    breakBefore: z.boolean(),
+  })
+  .partial()
+  .strict();
 const layout = z.object({
+  safety: z.number().min(0).max(30).optional(),
+  institutional: z.boolean().optional(),
+  styles: z.record(styleName, paragraph).optional(),
+  signatureSpace: z.number().min(0).max(12).optional(),
+  showSigner: z.boolean().optional(),
+  repeatHeader: z.boolean().optional(),
   top: margin,
   bottom: margin,
   left: margin,
@@ -38,6 +71,7 @@ const piece = z
     bold: z.boolean(),
     align: z.enum(['left', 'center', 'right']),
     opacity: z.number().min(0.03).max(1),
+    zone: z.enum(['auto', 'header', 'footer', 'background']).optional(),
     pages: z.enum(['all', 'first', 'following']),
   })
   .refine((p) => p.x + p.width <= 210.01 && p.y + p.height <= 297.01 && (p.type !== 'image' || !!p.image));
@@ -66,6 +100,8 @@ const nodes = new Set([
 const marks = new Set(['bold', 'italic', 'strike', 'underline', 'textStyle']);
 const attrs = z
   .object({
+    styleName: styleName.nullable(),
+    format: paragraph.nullable(),
     token: key,
     label: z.string().max(120),
     src: image,
@@ -79,7 +115,7 @@ const attrs = z
       .string()
       .regex(/^(#[a-f0-9]{6}|rgb\(\d{1,3}, ?\d{1,3}, ?\d{1,3}\))$/i)
       .nullable(),
-    fontFamily: z.enum(['Roboto', 'Noto Serif', 'IBM Plex Mono']).nullable(),
+    fontFamily: font.nullable(),
     fontSize: z
       .string()
       .regex(/^([6-9]|[1-6]\d|7[0-2])pt$/)

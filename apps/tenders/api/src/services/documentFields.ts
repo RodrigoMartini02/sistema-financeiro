@@ -340,7 +340,7 @@ export function inspect(
   body: EditorNode,
   paper: StudioPaper,
   context: Resolved,
-  _layout?: StudioWriting['layout'],
+  layout?: StudioWriting['layout'],
   extraKeys: string[] = [],
 ) {
   const used = new Set(extraKeys);
@@ -360,7 +360,16 @@ export function inspect(
   scan(paper.watermark);
   function walk(n: EditorNode) {
     if (n.type === 'documentToken') used.add(String(n.attrs?.token));
-    if (n.type === 'signatureBlock') used.add('signer.name');
+    if (n.type === 'signatureBlock') {
+      if (!layout?.institutional || (layout.showSigner ?? true)) {
+        used.add('signer.name');
+        if (layout?.institutional) used.add('signer.role');
+      }
+      if (layout?.institutional) {
+        used.add('company.name');
+        used.add('company.cnpj');
+      }
+    }
     if (n.type === 'image') images.add(String(n.attrs?.src));
     if (n.type === 'text' && /\{\{|\}\}/.test(n.text ?? ''))
       invalid.add('Substitua as chaves digitadas por variáveis do painel.');

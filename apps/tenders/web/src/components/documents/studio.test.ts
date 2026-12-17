@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { amountWords, money } from './money';
+import { paginate, pageSizes } from './pagination';
 import { definition } from './pdfDefinition';
 import { modelBody, models, token } from './models';
 import { companyPaper, emptySettings, newWriting, noPaper } from './studio';
@@ -72,8 +73,23 @@ test('a data e o bloco de assinatura ficam juntos no PDF', () => {
   const writing = newWriting('document', 'company', modelBody(0));
   writing.representativeId = 1;
   const context = resolveFields(emptySettings, company, people, writing);
-  const doc = definition({ writing, paper: companyPaper(false), context, images: {} });
+  const paper = companyPaper(false);
+  const areas = pageSizes(writing.layout, paper);
+  const result = paginate(
+    [
+      { top: 800, bottom: 830, keep: true },
+      { top: 830, bottom: 1000 },
+    ],
+    areas,
+  );
+  assert.equal(result.cuts[0]?.index, 0);
+  const pages = Array.from({ length: result.count }, () => ({ text: [], boxes: [], images: [] }));
+  const doc = definition({ writing, paper, context, images: {}, pages, areas, draft: false });
   assert.ok(Array.isArray(doc.content));
-  assert.equal((doc.content[doc.content.length - 1] as { unbreakable: boolean }).unbreakable, true);
+  assert.equal(
+    doc.content.filter((entry) => typeof entry === 'object' && 'pageBreak' in entry && entry.pageBreak === 'before')
+      .length,
+    1,
+  );
   assert.doesNotMatch(JSON.stringify(doc.content), /documentToken|\{\{[^{}]+\}\}/);
 });

@@ -4,18 +4,21 @@ import { customerKeys, getAssociation, getCustomer } from '../../services/custom
 import { DOCUMENT_TYPES } from '../../../../api/src/domains';
 import { FieldLibrary } from './FieldLibrary';
 import { Overlay } from './Session';
-import { useState, useMemo } from 'react';
+import { useRef, useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { EditorContent, useEditor } from '@tiptap/react';
+import { useEditor } from '@tiptap/react';
 import { ChevronDown, Eye, Plus, Search } from 'lucide-react';
 import { fetchNotice } from '../../services/noticesService';
 import { fetchProposalDraft, fetchProposalDrafts, fetchProposalNotices } from '../../services/proposalDraftService';
 import { cleanHtml, editorBody, extensions } from './extensions';
 import { Toolbar } from './Toolbar';
-import { Canvas, NumberField, Paper } from './Paper';
+import { Pages, type PagesHandle } from './Pages';
+import { ParagraphPanel } from './ParagraphPanel';
+import { capture } from './capture';
+import { NumberField } from './Paper';
 import { token } from './models';
-import { canSign, groups, inspect, isPartner, resolveFields, tables } from './variables';
+import { canSign, groups, inspect, isPartner, previewContext, resolveFields, tables } from './variables';
 import { companyPaper, imageKey, message, noPaper, openItem, readImage, type StudioWriting } from './studio';
 import type { Resources } from './Session';
 import { createPdf } from './print';
@@ -23,14 +26,15 @@ import { Preview } from './Preview';
 
 type Props = {
   writing: StudioWriting;
+  status: string;
   resources: Resources;
   title: string;
   change: (model: StudioWriting) => void;
   notify: (s: string) => void;
   finish: (data: string, blob: Blob) => Promise<void>;
 };
-const panels = ['Dados', 'Variáveis', 'Página'] as const;
-export function WritingEditor({ writing: w, resources, title, change, notify, finish }: Props) {
+const panels = ['Dados', 'Variáveis', 'Parágrafo', 'Página'] as const;
+export function WritingEditor({ writing: w, resources, status, title, change, notify, finish }: Props) {
   const { account, company, people, settings, items, logo } = resources;
   const [panel, setPanel] = useState<(typeof panels)[number]>(resources.showVariables ? 'Variáveis' : 'Dados');
   const [manage, setManage] = useState(false);
@@ -38,6 +42,9 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
   const [pdf, setPdf] = useState<Blob>();
   const [making, make] = useState(false);
   const [actions, setActions] = useState<HTMLElement | null>(null);
+  const pages = useRef<PagesHandle>(null);
+  const [marks, showMarks] = useState(false);
+  const [simulate, examples] = useState(false);
   const client = useQueryClient();
   const custom = items.filter((i) => i.kind === 'letterhead');
   const template = w.kind === 'template';
@@ -49,9 +56,12 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
       transformPastedHTML: cleanHtml,
     },
     onUpdate: ({ editor }) => change({ ...w, body: editorBody(editor.getJSON()) }),
-    onCreate: () => setActions(document.getElementById('studio-preview-action')),
+    immediatelyRender: false,
     shouldRerenderOnTransaction: false,
   });
+  useEffect(() => {
+    setActions(document.getElementById('studio-preview-action'));
+  }, []);
   const patch = (changes: Partial<StudioWriting>) => change({ ...w, ...changes });
   const notices = useQuery({
     queryKey: ['documentNotices', account],
@@ -115,18 +125,25 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
     enabled: !['none', 'company'].includes(w.letterheadId),
     queryFn: () => openItem(w.letterheadId),
   });
-  const paper =
-    w.letterheadId === 'company'
-      ? companyPaper(logo)
-      : selected.data?.payload.kind === 'letterhead'
-        ? selected.data.payload.paper
-        : noPaper;
+  const paper = useMemo(
+    () =>
+      w.letterheadId === 'company'
+        ? companyPaper(logo)
+        : selected.data?.payload.kind === 'letterhead'
+          ? selected.data.payload.paper
+          : noPaper,
+    [w.letterheadId, logo, selected.data],
+  );
   const source = useMemo(
     () => resolveFields(settings, company, people, target, notice.data, proposal.data, customer),
     [settings, company, people, target, notice.data, proposal.data, customer],
   );
   const check = inspect(template && !w.officialModel ? recipientBody(w.body) : w.body, paper, source, w.layout);
-  const context = source;
+  const context = useMemo(
+    () => previewContext(source, check.missing, template && simulate),
+    [source, paper, simulate, template],
+  );
+  const draft = template && check.missing.length > 0;
   const errors = [
     association.error,
     direct.error,
@@ -159,8 +176,8 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase();
-  async function preview() {
-    if (!w.documentType) {
+  async function preview(word = false) {
+    if (!template && !w.documentType) {
       setPanel('Dados');
       return notify('Escolha o tipo documental.');
     }
@@ -174,7 +191,7 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
         customerRevision: customer?.revision,
         proposalRevision: proposal.data?.revision,
       });
-    if (check.invalid.length || check.missing.length) {
+    if (check.invalid.length || (!template && check.missing.length)) {
       setPanel('Dados');
       const missing = check.missing.map((k) => context.fields.find((f) => f.key === k)?.label ?? k).join(', ');
       notify(check.invalid[0] ?? 'Preencha ou remova os campos obrigatórios — ' + missing);
@@ -191,7 +208,22 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
           staleTime: 300000,
         });
       }
-      const blob = await createPdf({ writing: template && !w.officialModel ? { ...target, body: recipientBody(w.body) } : w, paper, context, images });
+      const view = await pages.current!.prepare();
+      const job = {
+        writing: w,
+        paper,
+        context,
+        images,
+        draft,
+        pages: capture(view.host, view.count, view.areas),
+        areas: view.areas,
+      };
+      if (word) {
+        const { downloadWord } = await import('./word');
+        await downloadWord(job, title);
+        return;
+      }
+      const blob = await createPdf(job);
       if (blob.size > 10485760) throw Error('O PDF ultrapassa 10 MB. Reduza o tamanho das imagens.');
       notify('');
       setPdf(blob);
@@ -251,35 +283,35 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
     <>
       {actions &&
         createPortal(
-          <button
-            className="primary"
-            disabled={making || loading || !!selected.error || !!notice.error || !!proposal.error}
-            onClick={() => void preview()}
-          >
-            <Eye size={16} />
-            {making ? 'Gerando…' : 'Prévia em PDF'}
-          </button>,
+          <>
+            <button
+              disabled={making || loading || !!selected.error || !!notice.error || !!proposal.error}
+              onClick={() => void preview(true)}
+            >
+              Baixar Word
+            </button>
+            <button
+              className="primary"
+              disabled={making || loading || !!selected.error || !!notice.error || !!proposal.error}
+              onClick={() => void preview()}
+            >
+              <Eye size={16} />
+              {making ? 'Gerando…' : 'Prévia em PDF'}
+            </button>
+          </>,
           actions,
         )}
       <div className="ds-session" inert={making}>
-        <Toolbar editor={editor} notify={notify} />
+        <Toolbar
+          editor={editor}
+          notify={notify}
+          layout={layout}
+          marks={marks}
+          toggleMarks={() => showMarks(!marks)}
+          update={(layout) => patch({ layout })}
+        />
         <div className="ds-work">
-          <Canvas>
-            <Paper {...{ account, paper, context }}>
-              <div
-                style={
-                  {
-                    padding: [layout.top, layout.right, layout.bottom, layout.left].map((v) => v + 'mm').join(' '),
-                    lineHeight: layout.spacing,
-                    '--ds-after': layout.after + 'pt',
-                  } as React.CSSProperties
-                }
-                className="ds-text"
-              >
-                <EditorContent editor={editor} />
-              </div>
-            </Paper>
-          </Canvas>
+          <Pages {...{ editor, layout, paper, account, context, status, marks }} handle={pages} />
           <aside className="ds-side">
             <div className="ds-switch">
               {panels.map((p) => (
@@ -293,6 +325,21 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
                 {message(e)}
               </p>
             ))}
+            {draft && (
+              <>
+                <p role="status">
+                  Rascunho com {check.missing.length}{' '}
+                  {check.missing.length === 1 ? 'campo pendente' : 'campos pendentes'}. A simulação não é salva.
+                </p>
+                <label className="ds-check">
+                  <input type="checkbox" checked={simulate} onChange={(e) => examples(e.target.checked)} />
+                  Usar dados de exemplo
+                </label>
+              </>
+            )}
+            {panel === 'Parágrafo' && (
+              <ParagraphPanel editor={editor} layout={layout} update={(layout) => patch({ layout })} />
+            )}
             {panel === 'Dados' && (
               <>
                 {w.anonymous && (
@@ -489,7 +536,7 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
                       rows={f.key === 'extra.statement' ? 4 : 2}
                       maxLength={4000}
                       value={
-                        context.values[f.key] && !(f.key in w.values) ? context.values[f.key] : (w.values[f.key] ?? '')
+                        source.values[f.key] && !(f.key in w.values) ? source.values[f.key] : (w.values[f.key] ?? '')
                       }
                       onChange={(e) => patch({ values: { ...w.values, [f.key]: e.target.value } })}
                     />
@@ -498,12 +545,12 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
                 <details>
                   <summary>Conferir valores preenchidos</summary>
                   {check.used
-                    .filter((k) => context.values[k])
+                    .filter((k) => source.values[k])
                     .map((k) => (
                       <p key={k}>
                         <b>{context.fields.find((f) => f.key === k)?.label}</b>
                         <br />
-                        {context.values[k]}
+                        {source.values[k]}
                       </p>
                     ))}
                 </details>
@@ -536,7 +583,7 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
                       {entries.map((f) => (
                         <button
                           key={f.key}
-                          title={context.values[f.key] || f.label}
+                          title={source.values[f.key] || f.label}
                           onClick={() => {
                             editor.chain().focus().insertContent(token(f.key, f.label)).run();
                           }}
@@ -581,7 +628,21 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
                   value={layout.after}
                   change={(after) => patch({ layout: { ...layout, after } })}
                 />
-                <p>A folha de edição é contínua. Confira as páginas e o timbrado na prévia do PDF.</p>
+                <NumberField
+                  label="Distância mínima do timbrado (mm)"
+                  min={0}
+                  max={30}
+                  value={layout.safety ?? 3}
+                  change={(safety) => patch({ layout: { ...layout, safety } })}
+                />
+                <label className="ds-check">
+                  <input
+                    type="checkbox"
+                    checked={layout.repeatHeader !== false}
+                    onChange={(e) => patch({ layout: { ...layout, repeatHeader: e.target.checked } })}
+                  />
+                  Repetir cabeçalhos das tabelas
+                </label>
               </>
             )}
           </aside>
@@ -608,7 +669,8 @@ export function WritingEditor({ writing: w, resources, title, change, notify, fi
           blob={pdf}
           title={title}
           close={() => setPdf(undefined)}
-          finish={template ? undefined : finish}
+          draft={draft}
+          finish={template || check.missing.length || check.invalid.length ? undefined : finish}
         />
       )}
     </>

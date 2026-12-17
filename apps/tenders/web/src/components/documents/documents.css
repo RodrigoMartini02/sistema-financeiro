@@ -438,7 +438,8 @@
 }
 .ds-sheet {
   width: 210mm;
-  min-height: 297mm;
+  height: 297mm;
+  outline: 1px solid #c9d3d9;
   position: relative;
   background: white;
   box-shadow: 0 5px 25px #173e5221;
@@ -451,7 +452,6 @@
 .ds-guide {
   pointer-events: none;
   position: absolute;
-  inset: 42mm 22mm 32mm;
   border: 1px dashed #cad9de;
   display: grid;
   place-items: center;
@@ -483,6 +483,8 @@
 .ds .ds-page-num {
   position: absolute;
   bottom: 3mm;
+  background: white;
+  color: #445962;
   right: 12mm;
   font-size: 8pt;
 }
@@ -498,84 +500,237 @@
   pointer-events: none;
   white-space: nowrap;
 }
-.ds-text {
+.ds-pages {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.ds-viewport {
+  background: #e6ebef;
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  padding: 22px 14px 32px;
+  overflow-anchor: none;
+}
+.ds-scaled {
+  margin: 0 auto;
   position: relative;
-  font-size: 11pt;
+  overflow: clip;
+  overflow-clip-margin: 22px;
+}
+.ds-layout-error .ds-backs {
+  visibility: hidden;
+}
+.ds-layout-error .ds-scaled {
+  overflow: visible;
+}
+.ds-layout-error .ds-text {
+  background: white;
+  outline: 10px solid white;
+}
+.ds-layout-error .ds-flow-gap {
+  display: none !important;
+}
+.ds-stack-pages {
+  width: 210mm;
+  position: relative;
+  transform-origin: top left;
+}
+.ds-backs {
+  pointer-events: none;
+  user-select: none;
+}
+.ds-leaf {
+  position: absolute;
+  left: 0;
+}
+.ds-counter {
+  text-align: center;
+  color: #475c6c;
+  font: 500 11px/24px Roboto;
+}
+.ds-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: auto;
+  font-size: 12px;
+  padding: 4px 12px;
+  background: var(--paper);
+  border-top: 1px solid var(--rule);
+  flex-shrink: 0;
+}
+.ds-status button {
+  min-height: 27px;
+  padding: 4px 5px;
+}
+.ds-status span + span {
+  border-left: 1px solid var(--rule);
+  padding-left: 9px;
+}
+.ds-dirty {
+  margin-right: auto;
+  color: var(--muted);
+}
+.ds .ds-status input[type='range'] {
+  width: clamp(60px, 8vw, 130px);
+  height: 18px;
+  padding: 0;
+  accent-color: var(--highlight);
+}
+.ds-text {
+  position: absolute;
+  font: 11pt/1.3 Roboto;
+  color: #182a36;
 }
 .ds .ds-text .tiptap {
-  min-height: 223mm;
   outline: none;
   overflow-wrap: anywhere;
   cursor: text;
+  white-space: pre-wrap;
+  word-break: normal;
 }
-.ds-text .tiptap :is(p, h1, h2, h3) {
-  margin-bottom: var(--ds-after);
-  font-family: inherit;
+.ds .ds-text .tiptap :is(p, h1, h2, h3) {
+  margin: 0;
+  letter-spacing: normal;
+  font: inherit;
   color: inherit;
-  line-height: inherit;
-  font-size: inherit;
+  position: relative;
 }
-.ds-text .tiptap h1 {
-  font-size: 18pt;
-  font-weight: 700;
-}
-.ds-text .tiptap h2 {
-  font-size: 15pt;
-  font-weight: 700;
-}
-.ds-text .tiptap h3 {
-  font-size: 13pt;
-  font-weight: 700;
-}
-.ds-text ul {
-  list-style: disc;
+.ds-text :is(ul, ol) {
+  list-style: none;
   padding-left: 22px;
+  margin: 0;
 }
-.ds-text ol {
-  list-style: decimal;
-  padding-left: 22px;
+.ds-text blockquote {
+  font-style: italic;
+  padding-inline: 18pt;
 }
-.ds-text .tiptap img {
-  margin: 0 auto var(--ds-after);
+.ds-marker {
+  display: inline-block;
+  text-align: left;
+  text-indent: 0;
+  white-space: nowrap;
+  min-width: max-content;
+  vertical-align: baseline;
+}
+.ds-text li .ds-marker {
+  margin-left: -22px;
+}
+.ds-subject {
+  font-weight: 700;
+}
+.ds-text .tiptap img[data-hash] {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  max-height: var(--ds-max-image);
+  object-fit: contain;
+  margin: 0 auto;
+}
+.ds-text .tiptap hr {
+  height: 1px;
+  border: 0;
+  background: #758791;
+  margin: 0;
 }
 .ds-text table {
   table-layout: fixed;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   width: 100%;
-  margin-bottom: 10pt;
+  text-indent: 0;
+  font: 9pt/1.25 Roboto;
+  text-align: left;
+}
+.ds-text .tableWrapper {
+  overflow: visible;
 }
 .ds-text td,
 .ds-text th {
-  border: 1px solid #b1c2ca;
+  box-shadow: inset 0 0 0 0.5px #a3b8c1;
   padding: 4px;
-  min-width: 26px;
+  min-width: 20px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
 }
 .ds-text th,
 .ds-text .selectedCell {
   background: #e4f1f3;
 }
+.ds-text th {
+  font-weight: bold;
+}
+.ds-text .tiptap .document-token:empty {
+  outline: 1px dotted #187888;
+  padding: 0 2px;
+}
 .ds-text .tiptap .document-token {
-  display: inline-block;
   background: #e0f3f4;
-  color: #076a75;
-  padding: 0 4px;
-  border-radius: 4px;
   cursor: pointer;
+  border-radius: 3px;
 }
 .ds-text .tiptap .signatureBlock {
-  margin: 36pt auto 10pt;
-  width: 65%;
+  font: 10pt/1.35 'Noto Serif';
+  margin: 0 auto;
+  width: 75%;
   text-align: center;
-  border-top: 1px solid #456;
-  color: #455c68;
   cursor: pointer;
 }
+.ds-text .signatureBlock strong {
+  display: block;
+  border-top: 1px solid #546d7b;
+  padding-top: 2pt;
+}
 .ds-text .tiptap .pageBreak {
-  border-bottom: 1px dashed #8ba6b1;
+  height: 0;
+  font-size: 0;
+  position: relative;
+}
+.ds-text .ds-flow-gap {
+  pointer-events: none;
+  user-select: none;
+  overflow-anchor: none;
+}
+.ds-text .ds-flow-gap:not(.ds-repeat) {
+  line-height: 0;
+}
+.ds-text span.ds-flow-gap {
+  display: block;
+}
+.ds-text tr.ds-flow-gap:not(.ds-repeat) td {
+  padding: 0;
+  box-shadow: none;
+  border: 0;
+  background: transparent;
+}
+.ds-measuring .ds-flow-gap {
+  display: none !important;
+}
+.ds-marks .pageBreak::after {
+  content: 'Quebra de página';
+  position: absolute;
+  bottom: -16px;
+  width: 100%;
+  border-top: 1px dashed #789bac;
+  font: 11px/14px Roboto;
   text-align: center;
-  font-size: 10pt;
-  margin: 15pt 0;
-  color: #456;
+  color: #4a7089;
+}
+.ds-marks .ds-text .tiptap :is(p, h1, h2, h3)::after {
+  content: '¶';
+  position: absolute;
+  color: #177f98;
+  font: 10pt Roboto;
+}
+.ds .ds-tools select[aria-label='Estilo'] {
+  max-width: 145px;
+}
+.ds .ds-switch button {
+  padding-inline: 4px;
 }
 .ds-text .ProseMirror-selectednode {
   outline: 2px solid #0c8495;

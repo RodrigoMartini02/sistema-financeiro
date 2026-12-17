@@ -58,12 +58,22 @@ export function fresh(title: string, payload: StudioPayload): Item {
     final: false,
   };
 }
+export const defaultLayout: StudioWriting['layout'] = {
+  top: 30,
+  bottom: 20,
+  left: 30,
+  right: 20,
+  spacing: 1.5,
+  after: 6,
+  safety: 3,
+  institutional: true,
+};
 export function newWriting(kind: StudioWriting['kind'], letterheadId: string, body?: EditorNode): StudioWriting {
   return {
     kind,
     body: body ?? { type: 'doc', content: [{ type: 'paragraph' }] },
     letterheadId,
-    layout: { top: 42, bottom: 32, left: 22, right: 22, spacing: 1.3, after: 8 },
+    layout: { ...defaultLayout },
     values: {},
     noticeId: null,
     proposalId: null,

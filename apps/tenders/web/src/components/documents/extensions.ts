@@ -1,4 +1,5 @@
 import { mergeAttributes, Node, type JSONContent } from '@tiptap/core';
+import { PageExtension } from './pageExtension';
 import StarterKit from '@tiptap/starter-kit';
 import TextAlign from '@tiptap/extension-text-align';
 import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style';
@@ -41,9 +42,10 @@ const PrivateImage = Image.extend({
   addNodeView() {
     return ({ node }) => {
       const dom = document.createElement('img');
+      dom.dataset.hash = node.attrs.src;
       dom.width = Number(node.attrs.width || 300);
       dom.alt = 'Carregando imagem…';
-      if (/^[a-f0-9]{64}$/.test(node.attrs.src)) {
+      if (/^(logo|[a-f0-9]{64})$/.test(node.attrs.src)) {
         void readImage(node.attrs.src)
           .then((src) => {
             dom.src = src;
@@ -58,7 +60,14 @@ const PrivateImage = Image.extend({
   },
 });
 export const extensions = [
-  StarterKit.configure({ heading: { levels: [1, 2, 3] }, code: false, codeBlock: false, link: false }),
+  PageExtension,
+  StarterKit.configure({
+    trailingNode: false,
+    heading: { levels: [1, 2, 3] },
+    code: false,
+    codeBlock: false,
+    link: false,
+  }),
   TextStyle,
   Color,
   FontFamily,
@@ -68,7 +77,7 @@ export const extensions = [
   PrivateImage,
   DocumentToken,
   fixedBlock('signatureBlock', 'Assinatura do representante'),
-  fixedBlock('pageBreak', 'Quebra de página'),
+  fixedBlock('pageBreak', ''),
 ];
 export function cleanHtml(html: string) {
   return DOMPurify.sanitize(html, {
@@ -105,6 +114,17 @@ export function cleanHtml(html: string) {
   });
 }
 export function editorBody(json: JSONContent): EditorNode {
+  // Os valores padrão do esquema não devem consumir o limite dos modelos antigos.
+  function compact(node: JSONContent) {
+    if (node.attrs && (node.type === 'paragraph' || node.type === 'heading')) {
+      const attrs = { ...node.attrs };
+      if (attrs.styleName == null) delete attrs.styleName;
+      if (attrs.format == null) delete attrs.format;
+      node.attrs = attrs;
+    }
+    node.content?.forEach(compact);
+  }
+  compact(json);
   return json as EditorNode;
 }
 export async function readWord(file: File) {

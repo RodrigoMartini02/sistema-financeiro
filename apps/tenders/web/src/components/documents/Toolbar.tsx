@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { type Editor, useEditorState } from '@tiptap/react';
 import {
+  Pilcrow,
   AlignCenter,
   AlignJustify,
   AlignLeft,
@@ -22,9 +23,26 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { addImage, message } from './studio';
+import { insertBreak } from './pageExtension';
+import { applyStyle } from './ParagraphPanel';
+import { names, paragraphFormat, type Layout, type StyleName } from './format';
 import { readWord } from './extensions';
 
-export function Toolbar({ editor, notify }: { editor: Editor; notify: (text: string) => void }) {
+export function Toolbar({
+  editor,
+  notify,
+  layout,
+  marks,
+  toggleMarks,
+  update,
+}: {
+  layout: Layout;
+  marks: boolean;
+  toggleMarks: () => void;
+  update: (l: Layout) => void;
+  editor: Editor;
+  notify: (text: string) => void;
+}) {
   const word = useRef<HTMLInputElement>(null);
   const photo = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -38,8 +56,10 @@ export function Toolbar({ editor, notify }: { editor: Editor; notify: (text: str
       end: e.state.selection.to,
       active: ['bold', 'italic', 'underline', 'strike', 'bulletList', 'orderedList'].filter((key) => e.isActive(key)),
       level: e.getAttributes('heading').level,
+      attrs: e.state.selection.$from.parent.attrs,
     }),
   });
+  const base = paragraphFormat(layout, { type: state.level ? 'heading' : 'paragraph', attrs: state.attrs });
   const chain = () => editor.chain().focus();
   const button = (label: string, Icon: LucideIcon, run: () => unknown, active?: string, caption?: string) => (
     <button
@@ -62,7 +82,9 @@ export function Toolbar({ editor, notify }: { editor: Editor; notify: (text: str
     try {
       if (isWord) {
         const result = await readWord(file);
-        chain().insertContent(result.html).run();
+        chain()
+          .insertContent(result.html, { parseOptions: { preserveWhitespace: true } })
+          .run();
         notify(
           result.warnings
             ? 'Word importado com avisos. Confira imagens, tabelas e estilos.'
@@ -85,17 +107,28 @@ export function Toolbar({ editor, notify }: { editor: Editor; notify: (text: str
       <i />
       <select
         aria-label="Estilo"
-        value={state.level ?? 0}
+        value={state.attrs.styleName ?? state.level ?? 0}
         onChange={(e) => {
+          if (e.target.value in names) return applyStyle(editor, e.target.value as StyleName);
           const level = Number(e.target.value);
           if (level)
             chain()
+              .updateAttributes('paragraph', { styleName: null, format: null })
               .setHeading({ level: level as 1 | 2 | 3 })
               .run();
-          else chain().setParagraph().run();
+          else
+            chain()
+              .setParagraph()
+              .updateAttributes('paragraph', { styleName: null, format: null, textAlign: null })
+              .run();
         }}
       >
         <option value={0}>Corpo</option>
+        {Object.entries(names).map(([id, label]) => (
+          <option key={id} value={id}>
+            {label}
+          </option>
+        ))}
         {[1, 2, 3].map((i) => (
           <option key={i} value={i}>
             Título {i}
@@ -104,7 +137,7 @@ export function Toolbar({ editor, notify }: { editor: Editor; notify: (text: str
       </select>
       <select
         aria-label="Fonte"
-        value={state.marks.fontFamily ?? 'Roboto'}
+        value={state.marks.fontFamily ?? base.family}
         onChange={(e) => chain().setFontFamily(e.target.value).run()}
       >
         {['Roboto', 'Noto Serif', 'IBM Plex Mono'].map((f) => (
@@ -113,7 +146,7 @@ export function Toolbar({ editor, notify }: { editor: Editor; notify: (text: str
       </select>
       <select
         aria-label="Tamanho da fonte"
-        value={state.marks.fontSize ?? '11pt'}
+        value={state.marks.fontSize ?? base.size + 'pt'}
         onChange={(e) => chain().setFontSize(e.target.value).run()}
       >
         {[8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 36, 42, 48, 60, 72].map((n) => (
@@ -142,7 +175,18 @@ export function Toolbar({ editor, notify }: { editor: Editor; notify: (text: str
       {button('Lista numerada', ListOrdered, () => chain().toggleOrderedList().run(), 'orderedList')}
       <i />
       {button('Linha horizontal', Minus, () => chain().setHorizontalRule().run())}
-      {button('Quebra de página', BetweenHorizontalStart, () => chain().insertContent({ type: 'pageBreak' }).run())}
+      {button('Quebra de página', BetweenHorizontalStart, () =>
+        state.table ? notify('Insira a quebra fora da tabela.') : insertBreak(editor),
+      )}
+      <button
+        type="button"
+        title="Marcas de formatação"
+        aria-label="Marcas de formatação"
+        aria-pressed={marks}
+        onClick={toggleMarks}
+      >
+        <Pilcrow size={16} />
+      </button>
       {button('Inserir tabela', Table2, () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run())}
       {button('Inserir imagem', ImagePlus, () => photo.current?.click())}
       {button(
@@ -176,6 +220,14 @@ export function Toolbar({ editor, notify }: { editor: Editor; notify: (text: str
       {state.table && (
         <div className="ds-more">
           <strong>Tabela</strong>
+          <label className="ds-check">
+            <input
+              type="checkbox"
+              checked={layout.repeatHeader !== false}
+              onChange={(e) => update({ ...layout, repeatHeader: e.target.checked })}
+            />
+            Repetir cabeçalho
+          </label>
           <button onClick={() => chain().addRowAfter().run()}>+ Linha</button>
           <button onClick={() => chain().addColumnAfter().run()}>+ Coluna</button>
           <button onClick={() => chain().toggleHeaderRow().run()}>Cabeçalho</button>

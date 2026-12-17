@@ -17,7 +17,11 @@ export const models = [
     'Requisitos e declarações do edital.',
     'Por meio de seu representante, a empresa declara o seguinte.\n{extra.statement}',
   ],
-  ['Declaração de ME ou EPP', 'Porte e enquadramento da empresa.', 'Porte cadastrado · {company.size}\n{extra.statement}'],
+  [
+    'Declaração de ME ou EPP',
+    'Porte e enquadramento da empresa.',
+    'Porte cadastrado · {company.size}\n{extra.statement}',
+  ],
   [
     'Declaração sobre trabalho de menores',
     'Declaração da empresa sobre emprego de menores.',
@@ -40,9 +44,10 @@ export const models = [
   ],
 ] as const;
 export const token = (key: string, label = fieldName(key)) => ({ type: 'documentToken', attrs: { token: key, label } });
-function paragraph(line: string): EditorNode {
+function paragraph(line: string, styleName?: 'date' | 'recipient'): EditorNode {
   return {
     type: 'paragraph',
+    ...(styleName ? { attrs: { styleName } } : {}),
     content: line
       .split(/(\{[a-zA-Z.]+\})/)
       .filter(Boolean)
@@ -54,13 +59,20 @@ export function modelBody(index: number): EditorNode {
   return {
     type: 'doc',
     content: [
-      { type: 'heading', attrs: { level: 1, textAlign: 'center' }, content: [{ type: 'text', text: name.toUpperCase() }] },
+      {
+        type: 'heading',
+        attrs: { level: 1, styleName: 'title' },
+        content: [{ type: 'text', text: name.toUpperCase() }],
+      },
       ...(index
-        ? [paragraph('Ao órgão {notice.agency}'), paragraph('Edital {notice.number}  ·  Processo {notice.process}')]
+        ? [
+            paragraph('Ao órgão {notice.agency}', 'recipient'),
+            paragraph('Edital {notice.number}  ·  Processo {notice.process}', 'recipient'),
+          ]
         : []),
       paragraph('{company.name}  ·  CNPJ {company.cnpj}'),
-      ...content.split('\n').map(paragraph),
-      paragraph('{date.place}'),
+      ...content.split('\n').map((line) => paragraph(line)),
+      paragraph('{date.place}', 'date'),
       { type: 'signatureBlock' },
     ],
   };

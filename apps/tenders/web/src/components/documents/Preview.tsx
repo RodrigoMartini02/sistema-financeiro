@@ -12,12 +12,14 @@ export function Preview({
   close,
   finish,
   final = false,
+  draft = false,
 }: {
   blob: Blob;
   title: string;
   close: () => void;
   finish?: (data: string, blob: Blob) => Promise<void>;
   final?: boolean;
+  draft?: boolean;
 }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -73,7 +75,10 @@ export function Preview({
           {error}
         </div>
       )}
-      {!final && (
+      {draft && (
+        <p className="ds-alert">Rascunho com campos pendentes. Os dados de exemplo não serão usados na emissão.</p>
+      )}
+      {!final && !draft && (
         <p className="ds-hint">
           Confira o conteúdo, o timbre e os poderes de quem assina. A finalização preserva o PDF e não aplica assinatura
           digital.

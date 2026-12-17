@@ -1,7 +1,17 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Copy, ImagePlus, Minus, Trash2, Type } from 'lucide-react';
-import { addImage, imageKey, message, newPiece, readImage, type Piece, type StudioPaper } from './studio';
+import {
+  addImage,
+  defaultLayout,
+  imageKey,
+  message,
+  newPiece,
+  readImage,
+  type Piece,
+  type StudioPaper,
+} from './studio';
+import { visible, zone, pageArea } from './format';
 import { fill, tables, type Resolved } from './variables';
 
 function Picture({ hash, account }: { hash: string; account: number }) {
@@ -19,17 +29,30 @@ type PaperProps = {
   context: Resolved;
   selected?: string;
   following?: boolean;
+  page?: number;
+  count?: number;
   select?: (id: string) => void;
   move?: (piece: Piece) => void;
   children?: ReactNode;
 };
-export function Paper({ account, paper, context, selected, following = false, select, move, children }: PaperProps) {
+export function Paper({
+  account,
+  paper,
+  context,
+  selected,
+  following = false,
+  page,
+  count,
+  select,
+  move,
+  children,
+}: PaperProps) {
   const drag = useRef<{ p: Piece; x: number; y: number; scale: number } | null>(null);
   return (
     <div className={'ds-sheet' + (select ? ' ds-design' : '')}>
       {paper.watermark && <div className="ds-watermark">{fill(paper.watermark, context)}</div>}
       {paper.pieces.map((p) => {
-        if (following ? p.pages === 'first' : p.pages === 'following') return null;
+        if (!visible(p, !following)) return null;
         const style: CSSProperties = {
           left: p.x + 'mm',
           top: p.y + 'mm',
@@ -45,6 +68,7 @@ export function Paper({ account, paper, context, selected, following = false, se
         return (
           <div
             key={p.id}
+            data-piece={p.id}
             style={style}
             className={'ds-piece' + (p.id === selected ? ' picked' : '')}
             onPointerDown={(e) => {
@@ -78,7 +102,7 @@ export function Paper({ account, paper, context, selected, following = false, se
       })}
       {paper.numbers && (
         <small className="ds-page-num">
-          {following ? '2' : '1'} / {following ? '2' : '1'}
+          {page ?? (following ? 2 : 1)} / {count ?? (following ? 2 : 1)}
         </small>
       )}
       {children}
@@ -161,6 +185,8 @@ export function PaperDesigner({
   const pieces = paper.pieces;
   const index = pieces.findIndex((p) => p.id === selected);
   const piece = pieces[index];
+  const layout = defaultLayout;
+  const area = pageArea(layout, paper, !following);
   function insert(p: Piece) {
     if (pieces.length >= 40) return notify('O timbrado pode ter até 40 elementos.');
     update({ ...paper, pieces: [...pieces, p] });
@@ -217,7 +243,10 @@ export function PaperDesigner({
       <div className="ds-work">
         <Canvas>
           <Paper {...{ paper, account, context, following, selected, select }} move={(p) => patch(p, p.id)}>
-            <div className="ds-guide">
+            <div
+              className="ds-guide"
+              style={{ inset: [area.top, layout.right, 297 - area.end, layout.left].map((v) => v + 'mm').join(' ') }}
+            >
               <span>Área de texto sugerida</span>
             </div>
           </Paper>
@@ -247,7 +276,11 @@ export function PaperDesigner({
               {pieces.map((p, i) => (
                 <option key={p.id} value={p.id}>
                   {i + 1} ·{' '}
-                  {p.type === 'image' ? 'Imagem' : p.type === 'line' ? 'Linha' : fill(p.text, context) || p.text || 'Texto'}
+                  {p.type === 'image'
+                    ? 'Imagem'
+                    : p.type === 'line'
+                      ? 'Linha'
+                      : fill(p.text, context) || p.text || 'Texto'}
                 </option>
               ))}
             </select>
@@ -263,7 +296,9 @@ export function PaperDesigner({
                 </button>
                 <button
                   title="Duplicar elemento"
-                  onClick={() => insert({ ...piece, id: crypto.randomUUID(), y: rounded(piece.y + 5, 297 - piece.height) })}
+                  onClick={() =>
+                    insert({ ...piece, id: crypto.randomUUID(), y: rounded(piece.y + 5, 297 - piece.height) })
+                  }
                 >
                   <Copy size={15} />
                   Duplicar
@@ -387,6 +422,18 @@ export function PaperDesigner({
                   change={(height) => patch({ height })}
                 />
               </div>
+              <label>
+                Função na página
+                <select value={piece.zone ?? 'auto'} onChange={(e) => patch({ zone: e.target.value as Piece['zone'] })}>
+                  <option value="auto">
+                    Automática ·{' '}
+                    {{ header: 'cabeçalho', footer: 'rodapé', background: 'fundo' }[zone({ ...piece, zone: 'auto' })]}
+                  </option>
+                  <option value="header">Cabeçalho</option>
+                  <option value="footer">Rodapé</option>
+                  <option value="background">Fundo decorativo</option>
+                </select>
+              </label>
               <label>
                 Mostrar em
                 <select value={piece.pages} onChange={(e) => patch({ pages: e.target.value as Piece['pages'] })}>

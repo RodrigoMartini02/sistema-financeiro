@@ -24,7 +24,7 @@ async function render(job: PrintJob) {
   const vfs: Record<string, string> = {};
   await Promise.all(
     ['Roboto', 'Noto Serif', 'IBM Plex Mono'].map(async (name, index) => {
-      if (index && !JSON.stringify(job.writing.body).includes(name)) return;
+      if (index && !job.pages.some((page) => page.text.some((run) => run.font === name))) return;
       const [normal, bold, italics, bolditalics] = await Promise.all(
         sources[index].map(async (url, i) => {
           const file = name + i + '.woff';

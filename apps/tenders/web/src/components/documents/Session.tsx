@@ -199,6 +199,7 @@ export default function Session({
             <Suspense fallback={<p className="ds-hint">Carregando editor…</p>}>
               <WritingEditor
                 writing={item.payload}
+                status={status}
                 resources={resources}
                 title={item.title}
                 change={(payload) => change({ payload })}
