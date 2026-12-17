@@ -123,6 +123,11 @@ export async function saveCustomer(
       const current = rows.find((r) => r.id === id);
       if (id && (!current || current.revision !== revision))
         throw new RequestInputError('Ficha indisponível ou modificada. Reabra para continuar.', 409);
+      // Abas anteriores omitem os campos novos. Apenas null explícito os limpa.
+      if (current) {
+        const { revenueCents, fleetSize, employees } = current.profile;
+        data.profile = { revenueCents, fleetSize, employees, ...data.profile };
+      }
       if (current?.cnpj && current.cnpj !== data.cnpj)
         throw new RequestInputError('O CNPJ já registrado não pode ser substituído.');
       if (current?.profile.municipalityCode && !data.profile.municipalityCode)

@@ -13,7 +13,8 @@ import {
   insertTestNotice,
   withRollback,
 } from '../collector/dbTestSupport';
-import { saveCustomer } from './customers';
+import { priceSelection, saveRule } from './pricingStore';
+import { getCustomer, saveCustomer } from './customers';
 import { getProduct, saveProduct } from './commercialCatalog';
 import { productInput } from './commercialInput';
 import { commercialPreview } from './commercialFiles';
@@ -54,6 +55,7 @@ describe('Orçamentos por conta e revisão', { skip: databaseTestsSkipReason }, 
           email: '',
           phone: '',
           website: '',
+          employees: 500,
           departments: ['Compras'],
           contacts: [],
         },
@@ -258,16 +260,14 @@ describe('Orçamentos por conta e revisão', { skip: databaseTestsSkipReason }, 
       assert.deepEqual(free.events, []);
       assert.deepEqual(await db.select().from(quoteEvents).where(eq(quoteEvents.id, free.id)), []);
       // Eventos de rascunho anteriores à simplificação não entram no histórico.
-      await db
-        .insert(quoteEvents)
-        .values({
-          accountId: a,
-          id: free.id,
-          revision: free.revision,
-          change: free.change,
-          actorId: user,
-          action: 'draft',
-        });
+      await db.insert(quoteEvents).values({
+        accountId: a,
+        id: free.id,
+        revision: free.revision,
+        change: free.change,
+        actorId: user,
+        action: 'draft',
+      });
       assert.equal(free.snapshot.input.items?.[0]?.total, '215.95');
       assert.equal(free.snapshot.input.items?.[1]?.unitPrice, '33.333333');
       assert.equal(free.snapshot.template?.grids['proposal.items']?.[1]?.[1], 'Descrição livre');
@@ -381,5 +381,61 @@ describe('Orçamentos por conta e revisão', { skip: databaseTestsSkipReason }, 
         ['Nome novo', 1500000, 1, 0, 0],
       );
       assert.equal((await getQuote(db, a, next.id, input.date)).number, 2);
+
+      // Nenhuma tabela fictícia ou material em propostas novas.
+      const freeInput = { ...manual, tableId: undefined, version: undefined, materialIds: [] };
+      assert.ok(!quoteInput.safeParse({ ...freeInput, version: 1 }).success);
+      assert.ok(!quoteInput.safeParse({ ...freeInput, tableId: id }).success);
+      assert.ok(!quoteInput.safeParse({ ...freeInput, materialIds: [folder.id] }).success);
+      const simple = await saveQuote(db, a, user, quoteInput.parse(freeInput));
+      const standalone = await getQuote(db, a, simple.id, input.date);
+      assert.equal(standalone.total, 31595);
+      assert.equal(standalone.snapshot.input.tableId, undefined);
+      assert.deepEqual(standalone.snapshot.materials, []);
+      await issueQuote(db, storage, a, user, simple.id, input.date, { ...request, change: simple.change });
+      const rule = {
+        name: 'Colaboradores atendidos',
+        criterion: 'employees' as const,
+        active: true,
+        version: 0,
+        bands: [{ min: 0, max: 30, factor: 13000 }],
+        products: [{ productId: product.id, baseCents: 170000 }],
+      };
+      const savedRule = await saveRule(db, a, undefined, rule);
+      const selection = { productIds: [product.id], measures: { employees: 30 } };
+      const { reference } = await priceSelection(db, a, selection);
+      const pricing = { ...selection, reference, manual: false };
+      const calculated = quoteInput.parse({
+        ...freeInput,
+        pricing,
+        items: [{ ...manual.items![0], unitPrice: '2210' }, manual.items![1]],
+      });
+      await assert.rejects(saveQuote(db, a, user, { ...freeInput, pricing }), { status: 412 });
+      const priced = await saveQuote(db, a, user, calculated);
+      await saveRule(db, a, savedRule.id, {
+        ...rule,
+        version: savedRule.version,
+        bands: [{ min: 0, max: null, factor: 15000 }],
+      });
+      await assert.rejects(saveQuote(db, a, user, calculated), { status: 412 });
+      await issueQuote(db, storage, a, user, priced.id, input.date, { ...request, change: priced.change });
+      const frozen = await getQuote(db, a, priced.id, input.date);
+      assert.equal(frozen.snapshot.pricing?.unitCents, 221000);
+      assert.equal(frozen.snapshot.pricing?.products[0]?.owner?.version, 1);
+      assert.equal(frozen.snapshot.pricing?.measures.employees, 30);
+      assert.equal((await getCustomer(db, a, customer.id)).profile.employees, 500);
+      assert.equal(frozen.snapshot.input.items?.[0]?.quantity, '12');
+      assert.equal(frozen.snapshot.input.items?.[1]?.total, '100.00');
+      assert.equal(frozen.total, 2396800);
+      assert.ok(frozen.pdfId);
+      const updatedReference = await priceSelection(db, a, selection);
+      const negotiated = await saveQuote(db, a, user, {
+        ...freeInput,
+        pricing: { ...pricing, reference: updatedReference.reference, manual: true },
+      });
+      const offer = await getQuote(db, a, negotiated.id, input.date);
+      assert.equal(offer.total, 31595);
+      assert.equal(offer.snapshot.pricing?.unitCents, 255000);
+      assert.equal(offer.snapshot.pricing?.manual, true);
     }));
 });

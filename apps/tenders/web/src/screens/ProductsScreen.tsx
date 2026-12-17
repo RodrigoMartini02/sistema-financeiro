@@ -44,7 +44,7 @@ function Products({ account }: { account: number }) {
   const [message, notify] = useState('');
   const list = useQuery({
     queryKey: [...commercialKey(account), 'products', 'catalog', q, page, archived],
-    queryFn: ({ signal }) => catalogPage('products/catalog', q, page, archived, signal),
+    queryFn: ({ signal }) => catalogPage(q, page, archived, signal),
     enabled: !editing,
   });
   const detail = useQuery({
@@ -218,9 +218,9 @@ function ProductForm({
       submitting.current = false;
     },
     onSuccess: () => {
-      for (const kind of ['products', 'materials']) {
-        void client.invalidateQueries({ queryKey: [...commercialKey(account), kind] });
-      }
+      const keys = commercialKey(account);
+      void client.invalidateQueries({ queryKey: [...keys, 'products'] });
+      void client.invalidateQueries({ queryKey: [...keys, 'pricing', 'catalog'] });
     },
   });
   const busy = save.isPending || save.isSuccess;

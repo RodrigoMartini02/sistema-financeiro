@@ -114,6 +114,19 @@ describe('Clientes por conta', { skip: databaseTestsSkipReason }, () => {
         },
       };
       const works = await saveCustomer(db, accountId, undefined, input);
+      const measured = await saveCustomer(db, accountId, works.id, {
+        ...input, revision: works.revision,
+        profile: { ...input.profile, employees: 500, fleetSize: 0, revenueCents: 15000001 },
+      });
+      const legacy = await saveCustomer(db, accountId, works.id, { ...input, revision: measured.revision });
+      assert.equal(legacy.profile.employees, 500);
+      assert.equal(legacy.profile.fleetSize, 0);
+      assert.equal(legacy.profile.revenueCents, 15000001);
+      const cleared = await saveCustomer(db, accountId, works.id, {
+        ...input, revision: legacy.revision, profile: { ...input.profile, employees: null },
+      });
+      assert.equal(cleared.profile.employees, null);
+      assert.equal(cleared.profile.fleetSize, 0);
       const education = await saveCustomer(db, accountId, undefined, {
         ...input,
         profile: { ...input.profile, displayName: 'Educação', street: 'Rua B' },

@@ -231,9 +231,9 @@ export async function issueQuote(
   if (template?.missing.length) throw new RequestInputError('Complete os campos do modelo antes de emitir.');
   if (!values['company.name'] || !values['company.cnpj'])
     throw new RequestInputError('Complete o cadastro da empresa e crie uma nova revisão.');
-  const sheet = await getSheet(db, account, input.tableId, input.version);
+  // A emissão usa os itens congelados. Apenas o formato legado depende da tabela.
   const calculated = input.items ? calculateProposal(input.items).prices :
-    quotePrices(sheet, input.population ?? null, input.months, input.lines);
+    quotePrices(await getSheet(db, account, input.tableId!, input.version!), input.population ?? null, input.months, input.lines);
   checkIssue(calculated, prices);
   const pdf = await readCommercialFile(body.pdf, 'pdf');
   return withCommercialFiles(db, files, account, [pdf], async (tx) => {

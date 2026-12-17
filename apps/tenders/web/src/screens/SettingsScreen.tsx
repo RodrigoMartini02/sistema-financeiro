@@ -1,3 +1,4 @@
+import { PricingRules } from './PricingRules';
 import type { TenderAccess } from '../hooks/useTenderAccess';
 import type { SettingsPage } from '../utils/settings';
 import { CompanyWorkspace } from '../components/settings/CompanyWorkspace';
@@ -10,6 +11,8 @@ export default function SettingsScreen({ page, access }: { page: SettingsPage; a
   const accountId = access.account.id;
   const permissions = access.permissions;
   switch (page) {
+    case 'regras-de-precificacao':
+      return permissions.manageCompany ? <PricingRules key={accountId} account={accountId} /> : null;
     case 'assinatura':
       return <BillingPanel accountId={accountId} />;
     case 'integracoes-ia':

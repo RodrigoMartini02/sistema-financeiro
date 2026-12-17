@@ -1,3 +1,4 @@
+import { canManageCompany } from '../services/access';
 import { Router } from 'express';
 import { desc, eq } from 'drizzle-orm';
 import { MUNICIPAL_SPHERE } from '../config/coverage';
@@ -125,7 +126,7 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
           permissions: {
             manageTeam: access.role === 'TITULAR',
             viewCompany: true,
-            manageCompany: true,
+            manageCompany: canManageCompany(access.role),
             // Assinatura (pagar e cancelar): só o titular (as rotas de cobrança conferem de novo).
             manageBilling: access.role === 'TITULAR',
             manageProposalAi: access.role === 'TITULAR',

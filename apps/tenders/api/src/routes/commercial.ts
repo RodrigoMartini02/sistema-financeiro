@@ -1,10 +1,19 @@
 import { Router, type Request } from 'express';
 import { z } from 'zod';
+import { listRules, getRule, pricingCatalog, saveRule, priceSelection } from '../services/pricingStore';
+import { ruleInput, suggestionInput } from '../services/pricingRules';
+import { canManageCompany } from '../services/access';
 import { tenderAccessOf } from '../middleware/tenderAccess';
 import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 import { RequestInputError } from '../utils/requestInput';
-import { commercialId, parseCommercial, productInput, pageFilters, uniqueIds } from '../services/commercialInput';
+import {
+  commercialId,
+  parseCommercial,
+  productInput,
+  pageFilters,
+  uniqueIds,
+} from '../services/commercialInput';
 import {
   listProducts,
   saveProduct,
@@ -48,9 +57,41 @@ const routeId = (req: Request) => parseCommercial(commercialId, req.params['id']
 export function commercialRoutes(deps: TendersApiDeps) {
   const { db, userFiles } = deps;
   const router = Router();
+  const management = (handler: (account: number, req: Request) => Promise<unknown>) =>
+    commercialRoute((account, req) => {
+      if (!canManageCompany(tenderAccessOf(req).role))
+        throw new RequestInputError('Sem permissão para configurar preços.', 403);
+      return handler(account, req);
+    });
+  router.get(
+    '/pricing/catalog',
+    commercialRoute((account, req) => pricingCatalog(db, account, parseCommercial(pageFilters, req.query))),
+  );
+  router.post(
+    '/pricing/suggest',
+    commercialRoute((account, req) => priceSelection(db, account, parseCommercial(suggestionInput, req.body))),
+  );
+  router.get(
+    '/pricing/rules',
+    management((account, req) => listRules(db, account, parseCommercial(pageFilters, req.query))),
+  );
+  router.get(
+    '/pricing/rules/:id',
+    management((account, req) => getRule(db, account, routeId(req))),
+  );
+  router.post(
+    '/pricing/rules',
+    management((account, req) => saveRule(db, account, undefined, parseCommercial(ruleInput, req.body))),
+  );
+  router.put(
+    '/pricing/rules/:id',
+    management((account, req) => saveRule(db, account, routeId(req), parseCommercial(ruleInput, req.body))),
+  );
   router.get(
     '/prices',
-    commercialRoute((account, req) => listSheets(db, account, parseCommercial(day.optional(), req.query['date']))),
+    commercialRoute((account, req) =>
+      listSheets(db, account, parseCommercial(day.optional(), req.query['date'])),
+    ),
   );
   router.get(
     '/prices/:id/:version',
@@ -69,7 +110,9 @@ export function commercialRoutes(deps: TendersApiDeps) {
   );
   router.post(
     '/prices/:id',
-    commercialRoute((account, req) => saveSheet(db, account, routeId(req), parseCommercial(sheetInput, req.body))),
+    commercialRoute((account, req) =>
+      saveSheet(db, account, routeId(req), parseCommercial(sheetInput, req.body)),
+    ),
   );
   router.post(
     '/prices/:id/simulate',
@@ -139,7 +182,9 @@ export function commercialRoutes(deps: TendersApiDeps) {
   const today = () => brasiliaDate(deps.now());
   router.get(
     '/quotes',
-    commercialRoute((account, req) => listQuotes(db, account, today(), parseCommercial(quoteFilters, req.query))),
+    commercialRoute((account, req) =>
+      listQuotes(db, account, today(), parseCommercial(quoteFilters, req.query)),
+    ),
   );
   router.get(
     '/quotes/:id',
@@ -195,7 +240,14 @@ export function commercialRoutes(deps: TendersApiDeps) {
   router.post(
     '/quotes/:id/status',
     commercialRoute((account, req) =>
-      changeStatus(db, account, req.tendersUser!.id, routeId(req), today(), parseCommercial(stateInput, req.body)),
+      changeStatus(
+        db,
+        account,
+        req.tendersUser!.id,
+        routeId(req),
+        today(),
+        parseCommercial(stateInput, req.body),
+      ),
     ),
   );
   return router;

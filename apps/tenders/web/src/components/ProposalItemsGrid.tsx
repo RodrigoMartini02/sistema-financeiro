@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@ui/components/button';
-import { Textarea } from '@ui/components/form';
+import { Select, Textarea } from '@ui/components/form';
 import {
   MAX_PROPOSAL_ITEMS,
   priceProposalLine,
@@ -11,6 +11,26 @@ import {
 type NumericField = 'quantity' | 'unitPrice' | 'discount' | 'total';
 type TextField = 'number' | 'description' | 'unit';
 type EditorLine = Omit<ProposalLine, NumericField> & Record<NumericField, string> & { key: string };
+
+const UNITS = [
+  'mês',
+  'ano',
+  'unidade',
+  'serviço',
+  'hora',
+  'hora técnica',
+  'diária',
+  'licença',
+  'usuário',
+  'pacote',
+  'lote',
+  'visita técnica',
+  'turma',
+  'documento',
+  'página',
+  'GB',
+];
+const QUANTITIES = Array.from({ length: 12 }, (_, index) => String(index + 1));
 
 const COLUMNS = [
   ['number', 'Item', 'w-14'],
@@ -37,6 +57,10 @@ export function emptyLine(number: string): EditorLine {
     total: '',
     basis: 'price',
   };
+}
+
+export function emptyQuoteLine(number: string): EditorLine {
+  return { ...emptyLine(number), unit: 'mês', quantity: '12' };
 }
 
 export function localized(value: string | null): string {
@@ -106,15 +130,73 @@ export function useProposalItems(initial: () => EditorLine[] = () => [emptyLine(
   return { lines, setLines, removed, setRemoved, calculations };
 }
 
+function QuoteChoice({
+  field,
+  onChange,
+  ...input
+}: {
+  field: 'unit' | 'quantity';
+  id: string;
+  'aria-label': string;
+  value: string;
+  disabled: boolean;
+  onKeyDown: React.KeyboardEventHandler<HTMLElement>;
+  onChange: (value: string) => void;
+}) {
+  const [typing, setTyping] = useState(false);
+  const numeric = field === 'quantity';
+  const options = numeric ? QUANTITIES : UNITS;
+  const alignment = numeric ? 'text-right tabular-nums' : '';
+
+  if (typing) {
+    return (
+      <input
+        {...input}
+        autoFocus
+        inputMode={numeric ? 'decimal' : undefined}
+        maxLength={numeric ? 28 : TEXT_LIMITS.unit}
+        className={'ui-field w-full border bg-transparent px-2 text-sm ' + alignment}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => onChange(event.target.value)}
+        onBlur={() => setTyping(false)}
+      />
+    );
+  }
+  return (
+    <Select
+      {...input}
+      className={'font-normal ' + alignment}
+      title={input.value}
+      onChange={(event) => {
+        const value = event.target.value;
+        if (value === '__other__') setTyping(true);
+        else onChange(value);
+      }}
+    >
+      {!options.includes(input.value) && <option value={input.value}>{input.value}</option>}
+      {options.map((option) => (
+        <option key={option} value={option}>
+          {option.charAt(0).toUpperCase() + option.slice(1)}
+        </option>
+      ))}
+      <option value="__other__">Outra…</option>
+    </Select>
+  );
+}
+
 export function ProposalItemsGrid({
   items,
+  quote = false,
   busy,
   markChanged,
+  onPriceEdit,
   children,
 }: {
   items: ReturnType<typeof useProposalItems>;
+  quote?: boolean;
   busy: boolean;
   markChanged: () => void;
+  onPriceEdit?: (key: string) => void;
   children?: ReactNode;
 }) {
   const idPrefix = useId();
@@ -123,6 +205,7 @@ export function ProposalItemsGrid({
   const rowFieldClass = 'ui-field w-full border bg-transparent px-2 text-sm outline-none focus:border-brand-600';
   function editLine(key: string, field: NumericField | TextField, value: string) {
     markChanged();
+    if (field === 'unitPrice' || field === 'total') onPriceEdit?.(key);
     setLines((rows) =>
       rows.map((row) =>
         row.key === key
@@ -142,7 +225,7 @@ export function ProposalItemsGrid({
     let number = lines.length + 1;
     const existing = new Set(lines.map((line) => line.number));
     while (existing.has(String(number))) number++;
-    const line = emptyLine(String(number));
+    const line = quote ? emptyQuoteLine(String(number)) : emptyLine(String(number));
     setLines((rows) => [...rows, line]);
     requestAnimationFrame(() => document.getElementById(idPrefix + line.key + '-number')?.focus());
   }
@@ -197,11 +280,11 @@ export function ProposalItemsGrid({
       >
         <table
           aria-label="Itens da proposta"
-          className="w-full min-w-[740px] table-fixed border-collapse text-left"
+          className={'w-full table-fixed border-collapse text-left ' + (quote ? 'min-w-[820px]' : 'min-w-[740px]')}
         >
           <colgroup>
             {COLUMNS.map(([field, , width]) => (
-              <col key={field} className={width} />
+              <col key={field} className={quote && field === 'unit' ? 'w-40' : width} />
             ))}
             <col className="w-14" />
           </colgroup>
@@ -261,6 +344,12 @@ export function ProposalItemsGrid({
                             maxLength={1200}
                             className={rowFieldClass + ' min-h-9 resize-y align-middle !py-1.5'}
                             onChange={(event) => editLine(item.key, field, event.target.value)}
+                          />
+                        ) : quote && (field === 'unit' || field === 'quantity') ? (
+                          <QuoteChoice
+                            {...input}
+                            field={field}
+                            onChange={(next) => editLine(item.key, field, next)}
                           />
                         ) : (
                           <input

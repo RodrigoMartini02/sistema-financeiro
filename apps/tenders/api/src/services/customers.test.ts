@@ -161,3 +161,13 @@ test('aceita prospecção sem CNPJ, exige município e identifica o contato prin
     true,
   );
 });
+
+test('medidas opcionais respeitam zero, centavos inteiros e limpeza explícita', () => {
+  for (const key of ['revenueCents', 'fleetSize', 'employees'] as const) {
+    const data = (value: unknown) => ({ ...input, profile: { ...profile, [key]: value } });
+    for (const value of [undefined, null, 0, 500])
+      assert.equal(customerInput.parse(data(value)).profile[key], value);
+    for (const value of ['', '1', 1.25, -1, Number.MAX_SAFE_INTEGER])
+      assert.equal(customerInput.safeParse(data(value)).success, false);
+  }
+});

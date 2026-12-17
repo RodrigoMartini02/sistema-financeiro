@@ -88,7 +88,7 @@ test('clonar mantém dados comuns, mas cria outra ficha sem histórico, contato 
     mainContactId: 'pessoa',
     phone: '11',
     email: 'a@example.invalid',
-    population: 12000,
+    population: 12000, revenueCents: 8790, fleetSize: 0, employees: 500,
   });
   const copy = cloneCustomer(source);
   assert.equal('id' in copy, false);
@@ -99,6 +99,9 @@ test('clonar mantém dados comuns, mas cria outra ficha sem histórico, contato 
   assert.equal(copy.legalName, source.legalName);
   assert.equal(copy.profile.municipalityCode, '4204202');
   assert.equal(copy.profile.population, 12000);
+  assert.equal(copy.profile.revenueCents, undefined);
+  assert.equal(copy.profile.fleetSize, undefined);
+  assert.equal(copy.profile.employees, undefined);
   assert.equal(copy.profile.displayName, '');
   assert.equal(copy.profile.mainContactId, undefined);
   assert.deepEqual(copy.profile.contacts, []);
@@ -135,7 +138,7 @@ test('o CNPJ preenche a ficha e corrigir o número preserva alterações manuais
 });
 test('os dados do CNPJ só completam campos vazios da própria entidade', () => {
   const start = initialCustomer();
-  Object.assign(start.profile, { city: 'São Brás', state: 'AL', phone: '123' });
+  Object.assign(start.profile, { city: 'São Brás', state: 'AL', phone: '123', fleetSize: 0, revenueCents: 200, employees: 30 });
   const company = {
     city: 'Sao Bras',
     state: 'AL',
@@ -148,6 +151,9 @@ test('os dados do CNPJ só completam campos vazios da própria entidade', () => 
   const hall = applyContractor(start, '00000000000191', company);
   assert.equal(hall.profile.tradeName, company.tradeName);
   assert.equal(hall.profile.phone, '123');
+  assert.equal(hall.profile.fleetSize, 0);
+  assert.equal(hall.profile.revenueCents, 200);
+  assert.equal(hall.profile.employees, 30);
   assert.equal(hall.profile.email, company.email);
   assert.equal(hall.profile.street, company.street);
   assert.equal(hall.profile.contractorAddress?.street, company.street);

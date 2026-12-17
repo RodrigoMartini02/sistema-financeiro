@@ -1,3 +1,4 @@
+import { quotePricingInput, type Suggestion } from './pricingRules';
 import { z } from 'zod';
 import { RequestInputError } from '../utils/requestInput';
 import { commercialId, label, revision, uniqueIds, upload } from './commercialInput';
@@ -53,8 +54,9 @@ const quoteFields = z
     date: day,
     validDays: z.number().int().min(1).max(3650),
     months: duration,
-    tableId: commercialId,
-    version: revision.min(1),
+    tableId: commercialId.optional(),
+    version: revision.min(1).optional(),
+    pricing: quotePricingInput.optional(),
     presentation: z.string().trim().max(8000),
     object: z.string().trim().max(8000).default(''),
     payment: z.string().trim().max(4000).default(''),
@@ -69,11 +71,14 @@ const quoteFields = z
   })
   .strict();
 // O contrato anterior continua válido para documentos sem modelo e revisões antigas.
-export const quoteInput = quoteFields.refine((input) =>
-  input.items
-    ? !!input.template && !input.lines.length
-    : !!input.lines.length && (!!input.template || !!(input.object && input.payment && input.salesperson)),
-);
+export const quoteInput = quoteFields.refine((input) => {
+  const legacy = !!input.tableId && !!input.version;
+  if (!!input.tableId !== !!input.version) return false;
+  if (input.pricing && (legacy || !input.items)) return false;
+  if (input.items)
+    return !!input.template && !input.lines.length && (legacy || !input.materialIds.length);
+  return legacy && !!input.lines.length && (!!input.template || !!(input.object && input.payment && input.salesperson));
+});
 export type QuoteInput = z.infer<typeof quoteInput>;
 const lock = z.object({ revision: revision.min(1), change: revision.min(1) }).strict();
 export const editInput = lock.extend({ input: quoteInput });
@@ -183,12 +188,11 @@ export function quotePrices(table: PriceSheet, people: number | null, months: nu
 }
 export const quoteCalculation = quoteFields
   .pick({
-    tableId: true,
-    version: true,
     months: true,
     lines: true,
     population: true,
   })
+  .extend({ tableId: commercialId, version: revision.min(1) })
   .refine((input) => input.lines.length > 0);
 export type QuotePrices = ReturnType<typeof quotePrices>;
 // A proposta digitada usa exatamente as regras de precisão e arredondamento do edital.
@@ -244,6 +248,7 @@ export type QuoteSnapshot = {
   prices: QuotePrices;
   materials: Material[];
   tableName: string;
+  pricing?: Suggestion & { manual: boolean };
   paper: StudioPaper | null;
   values: Record<string, string>;
   solutions: { id: string; name: string; description: string; features: string[] }[];

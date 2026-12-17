@@ -5,6 +5,7 @@ export const settingsPages = [
   ['documentos-empresa', 'Documentos da empresa', 'viewCompany'],
   ['modelos-documentos', 'Modelos de documentos', 'manageCompany'],
   ['timbrados', 'Timbrados', 'manageCompany'],
+  ['regras-de-precificacao', 'Regras de precificação', 'manageCompany'],
   ['integracoes-ia', 'Integrações de IA', 'manageProposalAi'],
   ['assinatura', 'Assinatura', 'manageBilling'],
   ['contas', 'Contas habilitadas', 'manageEnabledAccounts'],

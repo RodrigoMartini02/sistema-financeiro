@@ -12,7 +12,7 @@ const member = {
 };
 test('menu separa administração, titularidade e configurações básicas', () => {
   assert.deepEqual(visibleSettingsItems(member).map(({ id }) => id), [
-    'empresa', 'dependentes', 'documentos-empresa', 'modelos-documentos', 'timbrados',
+    'empresa', 'dependentes', 'documentos-empresa', 'modelos-documentos', 'timbrados', 'regras-de-precificacao',
   ]);
   assert.equal(
     visibleSettingsItems({
@@ -22,7 +22,7 @@ test('menu separa administração, titularidade e configurações básicas', () 
       manageEnabledAccounts: true,
       viewCollectionRuns: true,
     }).length,
-    9,
+    10,
   );
   assert.deepEqual(visibleSettingsItems({ ...member, manageCompany: false, manageVaultPeople: false }), []);
 });

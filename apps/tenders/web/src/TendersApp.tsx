@@ -28,7 +28,6 @@ const ContractScreen = lazy(() =>
 );
 const DocumentsScreen = lazy(() => import('./screens/DocumentsScreen'));
 const QuotesScreen = lazy(() => import('./screens/QuotesScreen'));
-const PriceTablesScreen = lazy(() => import('./screens/PriceTablesScreen'));
 const ProductsScreen = lazy(() => import('./screens/ProductsScreen'));
 const SettingsScreen = lazy(() => import('./screens/SettingsScreen'));
 const PreparationScreen = lazy(() => import('./screens/PreparationScreen'));
@@ -120,7 +119,9 @@ export function TendersApp() {
             <Route path="clientes" element={<CustomersScreen />} />
             <Route path="produtos" element={<ProductsScreen />} />
             <Route path="materiais" element={<Navigate replace to="/produtos" />} />
-            <Route path="tabelas-de-precos" element={<PriceTablesScreen />} />
+            <Route path="tabelas-de-precos" element={
+              <Navigate replace to={activeAccess.permissions.manageCompany ? '/configuracoes/regras-de-precificacao' : '/orcamentos'} />
+            } />
             <Route path="orcamentos" element={<QuotesScreen />} />
             <Route path="documentos" element={<DocumentsScreen />} />
             <Route path="editais/:id/preparacao" element={<PreparationScreen />} />

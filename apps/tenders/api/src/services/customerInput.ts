@@ -12,6 +12,8 @@ export const cnpj = z
 const contact = z
   .object({ id: customerId, name: text.min(1), role: text, department: text, email: text, phone: text })
   .strict();
+export const count = z.number().int().min(0).max(2147483647);
+export const revenueCents = z.number().int().min(0).max(999999999999999);
 export const profile = z
   .object({
     displayName: text.min(1).optional(),
@@ -32,7 +34,10 @@ export const profile = z
       .strict()
       .optional(),
     mainContactId: customerId.optional(),
-    population: z.number().int().min(0).max(2147483647).optional(),
+    population: count.optional(),
+    revenueCents: revenueCents.nullish(),
+    fleetSize: count.nullish(),
+    employees: count.nullish(),
     populationYear: z.number().int().min(1000).max(9999).optional(),
     populationSource: text.optional(),
     tradeName: text,
@@ -78,6 +83,13 @@ export type CustomerInput = z.infer<typeof customerInput>;
 export type Customer = CustomerInput & { id: string };
 export function parseCustomer<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   const result = schema.safeParse(input);
+  if (
+    !result.success &&
+    result.error.issues.some((issue) =>
+      ['population', 'revenueCents', 'fleetSize', 'employees'].includes(String(issue.path.at(-1))),
+    )
+  )
+    throw new RequestInputError('Confira população, receita anual, frota e colaboradores.');
   if (!result.success) throw new RequestInputError('Confira o município, o nome, o CNPJ e os contatos.');
   return result.data;
 }

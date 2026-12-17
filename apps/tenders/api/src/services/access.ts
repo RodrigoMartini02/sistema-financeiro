@@ -12,6 +12,10 @@ import type { TenderRole } from '../domains';
 // A conta nunca vem livre do app: o `accountId` enviado é só uma escolha,
 // validada aqui contra as contas da pessoa.
 
+export function canManageCompany(role: TenderRole) {
+  return role === 'TITULAR' || role === 'COLABORADOR';
+}
+
 export interface TenderAccount {
   id: number;
   name: string;

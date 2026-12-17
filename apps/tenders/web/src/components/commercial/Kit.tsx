@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { focusRow, rowActionProps } from '../listActions';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@ui/components/button';
 import { Download } from 'lucide-react';
@@ -13,16 +12,10 @@ export const row = 'flex flex-wrap items-center gap-3';
 export const grid = 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3';
 export const muted = 'text-sm text-slate-500 dark:text-slate-300';
 export const control = customerControl + ' font-normal';
-export const primary =
-  'ui-button tenders-primary-link inline-flex items-center justify-center gap-2 text-white';
-export const linkText = 'text-sm font-semibold text-brand-700 underline underline-offset-4 dark:text-cyan-300';
-export const link = 'tenders-text-action ' + linkText;
+export const link =
+  'tenders-text-action text-sm font-semibold text-brand-700 underline underline-offset-4 dark:text-cyan-300';
 export const listRow =
   'flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 py-3 dark:border-slate-700';
-
-export function actionableRow(label: string, open: () => void) {
-  return { className: listRow + ' ' + focusRow, role: 'group', ...rowActionProps<HTMLDivElement>(label, open) };
-}
 
 export function Workspace({ children }: { children: (account: number) => ReactNode }) {
   const access = useTenderAccess(true);
@@ -34,20 +27,17 @@ export function Workspace({ children }: { children: (account: number) => ReactNo
     </section>
   );
 }
-export function Heading({ title, children, note }: { title: string; children?: ReactNode; note?: string }) {
+export function Heading({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <header className={row + ' justify-between'}>
-      <div className="min-w-0">
-        <h1 className="break-words text-2xl font-bold tracking-tight">{title}</h1>
-        {note && <p className={muted + ' mt-1'}>{note}</p>}
-      </div>
+      <h1 className="min-w-0 break-words text-2xl font-bold tracking-tight">{title}</h1>
       <div className={row}>{children}</div>
     </header>
   );
 }
-export function Field({ label, children, wide = false }: { label: string; children: ReactNode; wide?: boolean }) {
+export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <label className={'block min-w-0 text-sm font-medium ' + (wide ? 'col-span-full' : '')}>
+    <label className="block min-w-0 text-sm font-medium">
       {label}
       {children}
     </label>

@@ -16,8 +16,9 @@ import { commercialKey, commercialPost } from '../../services/commercial';
 import { listItems, openItem, type EditorNode } from '../documents/studio';
 import { getBrasiliaTodayIso } from '../../utils/dates';
 import { card, control, Field, Feedback, row } from './Kit';
-import { useSheets, sheetKey, sheetLabel } from './Pricing';
-import { ProposalItemsGrid, useProposalItems, emptyLine, asEditorLine } from '../ProposalItemsGrid';
+import { useQuotePricing } from './QuotePricing';
+import { TendersApiError } from '../../services/tendersApiError';
+import { ProposalItemsGrid, useProposalItems, emptyQuoteLine, asEditorLine } from '../ProposalItemsGrid';
 import { QuotePdfDialog, reference } from './QuotePdf';
 import { quoteIssueProblem } from './quoteDocument';
 import type { QuoteInput, QuoteDetail } from './QuoteList';
@@ -39,8 +40,6 @@ function emptyQuote(customerId: string): QuoteInput {
     date: getBrasiliaTodayIso(),
     validDays: 60,
     months: 12,
-    tableId: '',
-    version: 0,
     presentation: '',
     object: '',
     payment: '',
@@ -87,6 +86,7 @@ function CustomerSelect({
     <Field label="Cliente">
       <select
         className={control}
+        title={current ? customerLabel(current) : undefined}
         value={id ?? ''}
         required
         disabled={disabled || customers.isLoading}
@@ -141,10 +141,6 @@ export default function QuoteForm({
   const unit = useCustomer(account, form.unitId);
   const profile = (form.unitId ? unit : customer).data?.profile;
   const invalidUnit = !!unit.data && unit.data.parentId !== form.customerId;
-  const population =
-    form.population === undefined
-      ? (profile?.population ?? customer.data?.profile.population ?? null)
-      : form.population;
   const keys = commercialKey(account);
   const notices = useQuery({
     queryKey: ['tenders', 'proposal-notices', account],
@@ -183,18 +179,19 @@ export default function QuoteForm({
           basis: 'price',
         }),
       );
-    return [{ ...emptyLine('1'), unit: 'mês', quantity: '12' }];
+    return [emptyQuoteLine('1')];
   });
   const items = editor.calculations.flatMap((result) => ('line' in result ? [result.line] : []));
   const duration = Number(items.find((item) => /^(mês|mes|meses)$/i.test(item.unit.trim()))?.quantity);
   const saving = useRef(false);
-  const { date } = form;
-  const tables = useSheets(account, date);
-  const onlyTable = tables.data?.length === 1 ? tables.data[0] : undefined;
-  const tableId = form.tableId || onlyTable?.id || '';
-  const version = form.version || onlyTable?.version || 0;
-  const key = tableId ? sheetKey({ id: tableId, version }) : '';
-  const active = tables.data?.find((table) => sheetKey(table) === key);
+  const pricing = useQuotePricing({
+    account,
+    customerId: form.customerId,
+    profile,
+    saved: source?.snapshot.pricing,
+    editor,
+    markChanged,
+  });
   const navigate = useNavigate();
   const { state } = useLocation();
   const client = useQueryClient();
@@ -207,9 +204,11 @@ export default function QuoteForm({
         lines: [],
         items,
         months: Number.isInteger(duration) && duration >= 1 && duration <= 1200 ? duration : form.months,
-        tableId,
-        version,
-        population,
+        tableId: undefined,
+        version: undefined,
+        population: undefined,
+        materialIds: [],
+        pricing: pricing.input,
         paperId: template?.letterheadId ?? form.paperId,
         presentation: '',
         object: '',
@@ -225,8 +224,9 @@ export default function QuoteForm({
           })
         : commercialPost<Saved>('quotes', input);
     },
-    onError: () => {
+    onError: (error) => {
       saving.current = false;
+      if (error instanceof TendersApiError && error.status === 412) pricing.review();
     },
     onSuccess: async (result) => {
       navigate('/orcamentos?id=' + result.id, {
@@ -241,7 +241,7 @@ export default function QuoteForm({
     (!source || changed || (!source.pdfId && !!quoteIssueProblem(source))) &&
     !(unlistedNotice && notices.data) &&
     hasTable &&
-    !!active &&
+    !pricing.pending &&
     !!customer.data &&
     !customer.data.archived &&
     !invalidUnit &&
@@ -304,13 +304,16 @@ export default function QuoteForm({
           </h1>
         </header>
         <fieldset disabled={locked} className={card + ' min-w-0'}>
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.85fr)]">
             <CustomerSelect
               account={account}
               id={form.customerId}
               current={customer.data}
               disabled={!!previous}
-              onChange={(customerId) => patch({ ...reset, customerId, unitId: undefined })}
+              onChange={(customerId) => {
+                pricing.resetCustomer();
+                patch({ ...reset, customerId, unitId: undefined });
+              }}
             />
             <Field label="Modelo">
               <select
@@ -359,38 +362,17 @@ export default function QuoteForm({
                 ))}
               </select>
             </Field>
-            {!!tables.data?.length && (tables.data.length > 1 || (key && !active)) && (
-              <Field label="Tabela vigente">
-                <select
-                  className={control}
-                  value={key}
-                  required
-                  onChange={(e) => {
-                    const selected = tables.data?.find((t) => sheetKey(t) === e.target.value);
-                    patch({
-                      tableId: selected?.id ?? '',
-                      version: selected?.version ?? 0,
-                      lines: [],
-                    });
-                  }}
-                >
-                  {!onlyTable && <option value="">Selecione a versão</option>}
-                  {key && !active && <option value={key}>Versão fora de vigência</option>}
-                  {tables.data?.map((t) => (
-                    <option key={sheetKey(t)} value={sheetKey(t)}>
-                      {sheetLabel(t)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            )}
+            {pricing.selector}
           </div>
+          {pricing.details}
           <Feedback
-            pending={templates.isLoading || model.isLoading || tables.isLoading}
-            error={customer.error || unit.error || templates.error || model.error || tables.error || notices.error}
+            pending={templates.isLoading || model.isLoading}
+            error={customer.error || unit.error || templates.error || model.error || notices.error}
           />
           {unlistedNotice && notices.data && !historical && (
-            <p role="alert">O edital saiu de Vou participar. Escolha outro ou selecione Sem edital para salvar.</p>
+            <p role="alert">
+              O edital saiu de Vou participar. Escolha outro ou selecione Sem edital para salvar.
+            </p>
           )}
           {templates.data?.length === 0 && (
             <p role="status">Cadastre um modelo em Modelos de documentos com a variável Tabela de itens.</p>
@@ -398,14 +380,18 @@ export default function QuoteForm({
           {model.data && !hasTable && (
             <p role="alert">Escolha um modelo com a variável Tabela de itens da proposta.</p>
           )}
-          {tables.data?.length === 0 && <p role="alert">Não há tabela de preços vigente para esta data.</p>}
-          {key && !!tables.data?.length && !active && <p role="alert">Selecione uma tabela vigente.</p>}
           {invalidUnit && <p role="alert">Confira a unidade vinculada ao cliente.</p>}
           {(customer.data?.archived || unit.data?.archived) && (
             <p role="alert">Reative o cadastro arquivado antes de continuar.</p>
           )}
         </fieldset>
-        <ProposalItemsGrid items={editor} busy={locked} markChanged={markChanged} />
+        <ProposalItemsGrid
+          quote
+          items={editor}
+          busy={locked}
+          markChanged={markChanged}
+          onPriceEdit={pricing.negotiate}
+        />
         <Feedback error={save.error} />
         {problem && (
           <p className="text-red-700 dark:text-red-300" role="alert">

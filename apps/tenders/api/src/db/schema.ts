@@ -936,6 +936,35 @@ export const commercialPrices = tendersSchema.table('tabela_comercial', {
   index('ix_tabela_comercial_vigencia').on(t.accountId, t.start, t.end, t.id, t.version),
 ]);
 
+export const pricingRules = tendersSchema.table('regra_preco', {
+  accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  id: uuid('id').notNull(),
+  version: integer('versao').notNull(),
+  current: boolean('atual').notNull(),
+  active: boolean('ativa').notNull(),
+  name: text('nome').notNull(),
+  criterion: text('criterio').$type<import('../services/pricingRules').Criterion>().notNull(),
+  bands: jsonb('faixas').$type<import('../services/pricingRules').PriceBand[]>().notNull(),
+}, t => [
+  primaryKey({ columns: [t.accountId, t.id, t.version] }),
+  uniqueIndex('regra_preco_atual').on(t.accountId, t.id).where(sql`${t.current}`),
+  index('regra_preco_lista').on(t.accountId, t.active, t.name, t.id).where(sql`${t.current}`),
+]);
+
+export const pricingProducts = tendersSchema.table('regra_preco_produto', {
+  accountId: integer('conta_id').notNull(),
+  ruleId: uuid('regra_id').notNull(),
+  version: integer('versao').notNull(),
+  productId: uuid('produto_id').notNull(),
+  baseCents: bigint('base_centavos', { mode: 'number' }).notNull(),
+  live: boolean('vigente').notNull(),
+}, t => [
+  primaryKey({ columns: [t.accountId, t.ruleId, t.version, t.productId] }),
+  foreignKey({ columns: [t.accountId, t.ruleId, t.version], foreignColumns: [pricingRules.accountId, pricingRules.id, pricingRules.version] }).onDelete('cascade'),
+  foreignKey({ columns: [t.accountId, t.productId], foreignColumns: [commercialProducts.accountId, commercialProducts.id] }),
+  uniqueIndex('regra_produto_vigente').on(t.accountId, t.productId).where(sql`${t.live}`),
+]);
+
 export const quoteSequences = tendersSchema.table('orcamento_sequencia', {
   accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
   year: integer('ano').notNull(),
@@ -960,8 +989,8 @@ export const quoteRevisions = tendersSchema.table('orcamento_revisao', {
   revision: integer('revisao').notNull(),
   customerId: uuid('cliente_id').notNull(),
   unitId: uuid('unidade_id'),
-  tableId: uuid('tabela_id').notNull(),
-  version: integer('versao').notNull(),
+  tableId: uuid('tabela_id'),
+  version: integer('versao'),
   date: date('data').notNull(),
   expires: date('vencimento').notNull(),
   title: text('titulo').notNull(),
@@ -976,6 +1005,7 @@ export const quoteRevisions = tendersSchema.table('orcamento_revisao', {
   foreignKey({ columns: [t.accountId, t.id], foreignColumns: [commercialQuotes.accountId, commercialQuotes.id] }).onDelete('cascade'),
   foreignKey({ columns: [t.accountId, t.customerId], foreignColumns: [customers.accountId, customers.id] }),
   foreignKey({ columns: [t.accountId, t.unitId], foreignColumns: [customers.accountId, customers.id] }),
+  check('orcamento_tabela_par', sql`(${t.tableId} IS NULL) = (${t.version} IS NULL)`),
   foreignKey({ columns: [t.accountId, t.tableId, t.version], foreignColumns: [commercialPrices.accountId, commercialPrices.id, commercialPrices.version] }),
   foreignKey({ columns: [t.accountId, t.pdfId], foreignColumns: [commercialFiles.accountId, commercialFiles.id] }),
   foreignKey({ columns: [t.accountId, t.wordId], foreignColumns: [commercialFiles.accountId, commercialFiles.id] }),

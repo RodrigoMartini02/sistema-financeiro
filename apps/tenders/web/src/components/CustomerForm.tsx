@@ -24,6 +24,7 @@ import {
   changeCnpj,
   type Address,
 } from '../utils/customerForm';
+import { MeasureField } from './commercial/MeasureField';
 import { MunicipalityPicker } from './MunicipalityPicker';
 import { card, control, Feedback, Field, muted, row } from './commercial/Kit';
 
@@ -142,9 +143,7 @@ export function CustomerForm({
   }
   const disabled = save.isPending || company.isPending;
   const [validation, setValidation] = useState('');
-  const cityText = [selected?.name || profile.city, selected?.state || profile.state]
-    .filter(Boolean)
-    .join('/');
+  const cityText = [selected?.name || profile.city, selected?.state || profile.state].filter(Boolean).join('/');
   const hasCity = !!code || !!customer;
 
   function submit(archived: boolean) {
@@ -298,18 +297,11 @@ export function CustomerForm({
           </Field>
         </div>
         <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-[minmax(7rem,1fr)_minmax(8.5rem,1fr)_minmax(0,2fr)] lg:grid-cols-[minmax(8rem,1fr)_minmax(9rem,1fr)_minmax(0,2fr)_minmax(0,3fr)]">
-          <Field label="População">
-            <input
-              className={control}
-              type="number"
-              min={0}
-              max={2147483647}
-              value={profile.population ?? ''}
-              onChange={(e) =>
-                update({ population: e.target.value === '' ? undefined : e.target.valueAsNumber })
-              }
-            />
-          </Field>
+          <MeasureField
+            label="População"
+            value={profile.population}
+            change={(population) => update({ population: population ?? undefined })}
+          />
           <Field label="Ano de referência">
             <input
               className={control}
@@ -322,10 +314,26 @@ export function CustomerForm({
               }
             />
           </Field>
-          <div className="col-span-2 sm:col-span-1">
-            {textField('populationSource', 'Fonte da população')}
-          </div>
+          <div className="col-span-2 sm:col-span-1">{textField('populationSource', 'Fonte da população')}</div>
           <div className="col-span-full lg:col-span-1">{textField('website', 'Site')}</div>
+        </div>
+        <div className="grid gap-x-4 gap-y-2 sm:grid-cols-3">
+          <MeasureField
+            label="Receita anual (R$)"
+            digits={2}
+            value={profile.revenueCents}
+            change={(revenueCents) => update({ revenueCents })}
+          />
+          <MeasureField
+            label="Frota de veículos"
+            value={profile.fleetSize}
+            change={(fleetSize) => update({ fleetSize })}
+          />
+          <MeasureField
+            label="Número de colaboradores"
+            value={profile.employees}
+            change={(employees) => update({ employees })}
+          />
         </div>
         <div className={row + ' border-t border-slate-200 pt-2 dark:border-slate-700'}>
           <h2 className="font-semibold">Endereço e atendimento</h2>
@@ -390,7 +398,8 @@ export function CustomerForm({
             type="button"
             variant="secondary"
             disabled={disabled || postal.isPending}
-            onClick={() => {
+            onClick={(event) => {
+              if (!event.currentTarget.form?.reportValidity()) return;
               if (customer.archived || window.confirm('Arquivar este cliente e preservar seu histórico?'))
                 submit(!customer.archived);
             }}

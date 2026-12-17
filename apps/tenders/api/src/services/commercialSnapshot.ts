@@ -10,6 +10,7 @@ import { readProfile } from './profile';
 import { SETTINGS_ID, type StudioWriting } from './documentInput';
 import { fieldName, inspect, resolveDocumentFields } from './documentFields';
 import { selectMaterials, selectProducts } from './commercialCatalog';
+import { priceSelection } from './pricingStore';
 import { getSheet } from './commercialPrices';
 import {
   calculateProposal,
@@ -108,14 +109,33 @@ export async function captureQuote(
     if (link.customer && ![customerId, unitId].includes(link.customer.id))
       throw new RequestInputError('O edital está associado a outro cliente.');
   }
-  const sheet = await getSheet(db, account, tableId, version, date);
+  const sheet = tableId && version ? await getSheet(db, account, tableId, version, date) : undefined;
   const manual = input.items && calculateProposal(input.items);
   if (manual) input.items = manual.items;
-  const prices = manual?.prices ?? quotePrices(sheet, input.population ?? null, input.months, input.lines);
+  if (!manual && !sheet) throw new RequestInputError('Informe os itens da proposta.');
+  const prices = manual?.prices ?? quotePrices(sheet!, input.population ?? null, input.months, input.lines);
+  let pricing: QuoteSnapshot['pricing'];
+  if (input.pricing) {
+    const suggestion = await priceSelection(db, account, input.pricing, true);
+    const first = manual?.items[0];
+    // calculateProposal já normaliza o unitário em seis casas decimais.
+    const automatic =
+      first?.basis === 'price' &&
+      suggestion.unitCents !== null &&
+      first.unitPrice !== null &&
+      BigInt(first.unitPrice.replace('.', '')) === BigInt(suggestion.unitCents) * 10000n;
+    if (input.pricing.reference !== suggestion.reference || (!input.pricing.manual && !automatic))
+      throw new RequestInputError(
+        'A referência de preço mudou. Confira a nova sugestão e salve novamente.',
+        412,
+      );
+    pricing = { ...suggestion, manual: input.pricing.manual };
+    input.pricing = { ...input.pricing, measures: pricing.measures };
+  }
   const ids = [...new Set(input.lines.flatMap((l) => l.components.map((c) => c.productId)))];
-  await selectProducts(db, account, ids);
+  if (ids.length) await selectProducts(db, account, ids);
   const solutions = ids.map((id) => {
-    const { name, profile } = sheet.products.find((p) => p.id === id)!;
+    const { name, profile } = sheet!.products.find((p) => p.id === id)!;
     return { id, name, description: profile.description, features: profile.features };
   });
   const materials = await selectMaterials(db, account, materialIds);
@@ -230,6 +250,7 @@ export async function captureQuote(
     solutions,
     paper,
     values,
-    tableName: sheet.name,
+    tableName: sheet?.name ?? '',
+    pricing,
   };
 }

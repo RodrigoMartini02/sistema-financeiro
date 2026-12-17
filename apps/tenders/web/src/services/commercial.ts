@@ -1,7 +1,7 @@
 import { tendersRequest } from './tendersApi';
 import { readFileAsDataUrl } from '../utils/vault';
 import type { Product, Material } from '../../../api/src/services/commercialInput';
-export type { ProductInput, ProductProfile, Material } from '../../../api/src/services/commercialInput';
+export type { ProductInput, Material } from '../../../api/src/services/commercialInput';
 
 export function commercialGet<T>(path: string, signal?: AbortSignal) {
   return tendersRequest<T>('/commercial/' + path, { signal });
@@ -19,9 +19,6 @@ export type ProductDetail = Pick<Product, 'id' | 'name' | 'revision' | 'archived
   description: string;
   materials: Material[];
 };
-export type Catalog = { products: Product; materials: Material };
-type CatalogPages = Catalog & { 'products/catalog': ProductSummary };
-export type Resource = keyof Catalog;
 export function commercialData(file: File) {
   const types: Record<string, string> = {
     docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -40,20 +37,11 @@ export function commercialData(file: File) {
 export function commercialKey(account: number) {
   return ['commercial', account] as const;
 }
-export function catalogPage<R extends keyof CatalogPages>(
-  kind: R,
-  q: string,
-  page: number,
-  archived: boolean,
-  signal?: AbortSignal,
-) {
-  return commercialGet<CatalogPages[R][]>(
-    kind + '?' + new URLSearchParams({ q, page: String(page), archived: String(archived) }),
+export function catalogPage(q: string, page: number, archived: boolean, signal?: AbortSignal) {
+  return commercialGet<ProductSummary[]>(
+    'products/catalog?' + new URLSearchParams({ q, page: String(page), archived: String(archived) }),
     signal,
   );
-}
-export function catalogSelection<R extends Resource>(kind: R, ids: string[], signal?: AbortSignal) {
-  return commercialPost<Catalog[R][]>(kind + '/selection', { ids }, 'POST', signal);
 }
 export async function downloadCommercialFile(id: string) {
   const { url, name } = await commercialGet<{ url: string; name: string }>('files/' + encodeURIComponent(id));
