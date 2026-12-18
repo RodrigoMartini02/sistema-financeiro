@@ -3,8 +3,8 @@ import type { ObjectStorage } from '../objectStorage';
 
 export const DIARY_ORIGINALS = 'diarios-oficiais/originais/v1/';
 export const DIARY_WORK = 'diarios-oficiais/incorporacao/v1/';
-const pdfKey = /^((diario|sigpub)-([a-z]{2})-(20\d{2}))\/edicoes\/([a-f0-9]{64})\/(20\d\d-\d{2}-\d{2})[-\w.]+\.pdf$/i;
-const zipKey = /^(dom-sc-(20\d{2})-(?:0[1-9]|1[0-2]))\/([a-f0-9]{64})\/dom-sc-publicacoes-(20\d{2}-\d{2}-\d{2})[-\w.]+\.zip$/i;
+const pdfKey = /^((diario|sigpub)-([a-z]{2})-(20\d{2}))\/edicoes\/([a-f0-9]{64})\/(20\d\d-\d{2}-\d{2})[-\w.]*\.pdf$/i;
+const zipKey = /^(dom-sc-(20\d{2})-(?:0[1-9]|1[0-2]))\/([a-f0-9]{64})\/dom-sc-publicacoes-(20\d{2}-\d{2}-\d{2})[-\w.]*\.zip$/i;
 const day = z.iso.date();
 
 export function diaryArchiveOf(key: string) {

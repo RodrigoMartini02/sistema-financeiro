@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { crc32 } from 'node:zlib';
 import express from 'express';
 import { Pool } from 'pg';
-import { diaryArchiveOf, DIARY_ORIGINALS, publishDiaryNoticeFiles, readDiaryNoticeFiles, storedOfficialFileSchema } from '../contractStore/diaryArchives';
+import { diaryArchiveOf, DIARY_ORIGINALS, DIARY_WORK, publishDiaryNoticeFiles, readDiaryNoticeFiles, storedOfficialFileSchema } from '../contractStore/diaryArchives';
 import { publishMunicipalCatalog, readMunicipalCatalog } from '../contractStore/municipalRecords';
 import { createMemoryStorage } from '../objectStorageTestSupport';
 import { openTestContractStore, publishWith, simplePhrases, withTempDirectory } from '../contractStore/storeTestSupport';
@@ -25,6 +25,7 @@ import { diaryRunOptions } from './diaryArchiveCli';
 import { diaryPdfPage, flushDiaryPdfContext, type DiaryEvidence, type DiaryPdfContext } from './diaryEvidence';
 import { chooseDiaryContract, diaryAttachment, newDiaryContract, publishContractDiary, publishNoticeDiary } from './diaryPublication';
 import { extractDomScDiary, readDiaryArchive } from './diaryRead';
+import { payloadHash } from './mapping';
 import type { CollectorContext } from './runs';
 
 const hash = (body: Buffer) => createHash('sha256').update(body).digest('hex');
@@ -94,6 +95,10 @@ test('valida caminho, formato, data e identidade do original', () => {
   const file = diaryArchiveOf(key)!;
   assert.equal(file.state, 'MS');
   assert.equal(file.date, '2025-06-16');
+  assert.equal(diaryArchiveOf(key.replace('-16-1.pdf', '-16.pdf'))?.date, '2025-06-16');
+  const zipKey = DIARY_ORIGINALS + 'dom-sc-2021-01/' + 'a'.repeat(64) + '/dom-sc-publicacoes-2021-01-22.zip';
+  assert.equal(diaryArchiveOf(zipKey)?.format, 'zip');
+  assert.equal(diaryArchiveOf(zipKey)?.date, '2021-01-22');
   assert.equal(diaryArchiveOf(key.replace('originais/v1', 'arquivos-privados')), null);
   assert.equal(diaryArchiveOf(key.replace('2025-06-16', '2025-02-30')), null);
   assert.equal(storedOfficialFileSchema.safeParse({
@@ -204,6 +209,16 @@ test('descobre novos objetos, confirma o processamento recuperável e preserva a
   assert.equal(resumed.reviewed, 1);
   const review = await runDiaryArchiveCycle(context, options, AbortSignal.timeout(10_000));
   assert.equal(review.started, 0);
+
+  const legacy = `${DIARY_ORIGINALS}dom-sc-2021-01/${hash(body)}/dom-sc-publicacoes-2021-01-22.zip`;
+  objects.set(legacy, body);
+  objects.set(`${DIARY_WORK}progresso/${payloadHash(legacy)}.json`, Buffer.from(JSON.stringify({
+    key: legacy, examined: 0, cursor: 0, incorporated: [], failures: {},
+    reasons: ['Formato ou origem do arquivo ainda sem adaptador.'], retryAt: Date.now() + 86_400_000,
+  })));
+  const recognized = await runDiaryArchiveCycle(context, options, AbortSignal.timeout(10_000));
+  assert.equal(recognized.started, 1);
+  assert.equal(recognized.completed, 1);
 });
 
 test('mantém o órgão entre páginas, ignora índice e lê número agrupado de contrato do exercício anterior', () => {

@@ -19,6 +19,7 @@ import { withCollectionRun, type CollectorContext } from './runs';
 const MAX_ACTS_PER_FILE = 80;
 const REVIEW_DELAY = 24 * 60 * 60_000;
 const RETRY_DELAY = 5 * 60_000;
+const UNSUPPORTED_ARCHIVE = 'Formato ou origem do arquivo ainda sem adaptador.';
 const scheduling = new WeakMap<ObjectStorage, {
   seen: Set<string>; recent: Set<string>; active: Set<string>; retryAt: Map<string, number>; cursor: number;
 }>();
@@ -250,15 +251,16 @@ export async function runDiaryArchiveCycle(context: CollectorContext, options: D
     }
     const progress = begun.has(progressKey(key)) ? await readJson<DiaryProgress>(storage, progressKey(key)) ?? freshProgress(key) : freshProgress(key);
     if (progress.key !== key) throw new Error('A reserva do acervo diverge do original.');
-    if (!options.retryPending && progress.retryAt > Date.now()) {
+    const archive = diaryArchiveOf(key);
+    const nowSupported = archive && progress.reasons.includes(UNSUPPORTED_ARCHIVE);
+    if (!options.retryPending && !nowSupported && progress.retryAt > Date.now()) {
       schedule.retryAt.set(key, progress.retryAt);
       continue;
     }
     totals.started++;
-    const archive = diaryArchiveOf(key);
     try {
       if (!archive) {
-        progress.reasons = ['Formato ou origem do arquivo ainda sem adaptador.'];
+        progress.reasons = [UNSUPPORTED_ARCHIVE];
         progress.retryAt = Date.now() + REVIEW_DELAY;
         totals.reviewed++;
       } else {
