@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod/v4';
 import { domScContractEvidence } from '../collector/domScRecord';
 import type { ObjectStorage } from '../objectStorage';
+import { storedOfficialFileSchema } from './diaryArchives';
 import { isContractKey } from './layout';
 import type { TenderContractRow } from '../collector/contractMapping';
+import { payloadHash } from '../collector/mapping';
 
 const PREFIX = 'contratos/complementos-municipais';
 export const MUNICIPAL_RECORDS_KEY = `${PREFIX}/catalogo.json`;
@@ -31,6 +33,7 @@ const termFields = {
   pncpSequence: sequence.optional(),
   kind: z.enum(MunicipalActKind),
   label: number,
+  description: z.string().trim().max(4000).optional(),
   number: number.optional(),
   signedAt: date.optional(),
   publishedAt: date.optional(),
@@ -49,6 +52,7 @@ const termFields = {
 
 const contractFields = {
   contractKey: z.string().refine(isContractKey),
+  sphere: z.enum(['F', 'E', 'M', 'D']).optional(),
   supplierCnpj: cnpj,
   agencyCnpj: cnpj.optional(),
   contractNumber: number.optional(),
@@ -60,17 +64,16 @@ const contractFields = {
   sourceRevision: z.string().max(80).optional(),
 };
 
-const fileSchema = z.object({
-  digest, name: number, typeName: number.optional(), contentType: z.string().regex(/^[\w.+-]+\/[\w.+-]+$/),
-  bytes: z.number().int().positive(), sourceUrl: provenance.optional(),
-});
+const fileSchema = storedOfficialFileSchema;
 const termSchema = z.object({ ...termFields, files: z.array(fileSchema).default([]) });
 const recordSchema = z.object({
   ...contractFields,
+  supplierCnpj: cnpj.nullable(),
+  supplierIdentity: digest.optional(),
   files: z.array(fileSchema).default([]),
   originFiles: z.array(fileSchema).default([]),
   terms: z.array(termSchema).default([]),
-});
+}).refine((record) => record.supplierCnpj !== null || Boolean(record.supplierIdentity), 'Identidade do fornecedor pendente.');
 const catalogSchema = z.object({ version: z.literal(1), revision: z.string().min(1), records: z.array(recordSchema) });
 
 const fileInput = z.object({
@@ -118,7 +121,7 @@ function catalogIndex(catalog: MunicipalCatalog) {
   const contracts = new Map(catalog.records.map((record) => [record.contractKey, record]));
   const suppliers = new Map<string, { count: number; checked: number }>();
   for (const record of catalog.records) {
-    if (!record.checkedAt && !record.terms.length) continue;
+    if (!record.supplierCnpj || (!record.checkedAt && !record.terms.length)) continue;
     const summary = suppliers.get(record.supplierCnpj) ?? { count: 0, checked: 0 };
     summary.count += record.terms.filter(isFinancialAmendment).length;
     if (record.complete) summary.checked += 1;
@@ -136,7 +139,7 @@ interface CachedCatalog {
 const cache = new WeakMap<ObjectStorage, CachedCatalog>();
 const REFRESH_MS = 30_000;
 
-export async function municipalCatalogIndex(storage: ObjectStorage | null | undefined): Promise<CatalogIndex | undefined> {
+export async function municipalCatalogIndex(storage: ObjectStorage | null | undefined, waitForRefresh = false): Promise<CatalogIndex | undefined> {
   if (!storage) return undefined;
   let state = cache.get(storage);
   if (!state) {
@@ -146,12 +149,12 @@ export async function municipalCatalogIndex(storage: ObjectStorage | null | unde
   if (!state.pending && state.nextRead <= Date.now()) {
     const entry = state;
     entry.nextRead = Date.now() + REFRESH_MS;
-    entry.pending = readMunicipalCatalog(storage, AbortSignal.timeout(1_000)).then(catalogIndex).then((index) => {
+    entry.pending = readMunicipalCatalog(storage, AbortSignal.timeout(waitForRefresh ? 5_000 : 1_000)).then(catalogIndex).then((index) => {
       entry.index = index;
       return index;
     }).catch(() => entry.index).finally(() => { delete entry.pending; });
   }
-  return state.index ?? state.pending;
+  return waitForRefresh && state.pending ? state.pending : state.index ?? state.pending;
 }
 
 export function isFinancialAmendment(term: MunicipalArchiveTerm): boolean {
@@ -170,6 +173,8 @@ export function municipalFilesFor(record: MunicipalArchiveRecord | undefined, sc
 }
 
 export function municipalRecordMatchesContract(record: MunicipalArchiveRecord, contract: TenderContractRow): boolean {
-  return contract.governmentSphere === 'M' && contract.supplierDocument === record.supplierCnpj
+  const sameSupplier = record.supplierCnpj !== null ? contract.supplierDocument === record.supplierCnpj
+    : record.supplierIdentity === payloadHash(contract.supplierDocument) || record.supplierIdentity === payloadHash(null);
+  return record.contractKey === contract.pncpControlNumber && contract.governmentSphere === (record.sphere ?? 'M') && sameSupplier
     && contract.contractYear === record.year && (!record.agencyCnpj || record.agencyCnpj === contract.agencyCnpj);
 }

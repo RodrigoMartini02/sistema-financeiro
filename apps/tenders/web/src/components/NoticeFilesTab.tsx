@@ -9,8 +9,6 @@ import { formatIsoDateTime } from '../utils/dates';
 import { LoadError, LoadingBlock } from './LoadStates';
 import { TenderDocumentList } from './TenderDocumentList';
 
-const DETAIL_STALE_MS = 5 * 60 * 1000;
-
 function Notice({ tone, icon, children }: { tone: 'info' | 'warning'; icon: ReactNode; children: ReactNode }) {
   const classes =
     tone === 'warning'
@@ -50,7 +48,8 @@ export function NoticeFilesTab({ noticeId, sourceLink }: { noticeId: number; sou
   const files = useQuery<NoticeDetailList<NoticeFile>, TendersApiError>({
     queryKey: tendersQueryKeys.noticeFiles(noticeId),
     queryFn: () => fetchNoticeFiles(noticeId),
-    staleTime: DETAIL_STALE_MS,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 
   if (files.isPending) return <LoadingBlock label="Buscando os arquivos…" />;

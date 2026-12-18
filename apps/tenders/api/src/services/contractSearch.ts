@@ -16,6 +16,8 @@ import { listNoticePurchaseReferences, numberGroupsOf, termsQuery, type ListResp
 import { untimedRead, type MeasureRead } from '../utils/serverTiming';
 import { pageLookahead, paginationTotals, type ListRead } from '../utils/listRead';
 import type { SearchNumberReference } from './searchText';
+import type { ObjectStorage } from '../objectStorage';
+import { contractDocumentMatches } from './contractDiarySearch';
 
 // Busca de contratos da tela "Contratos a vencer" (planos
 // .plans/licitacoes-contratos-a-vencer.md, Parte B, e
@@ -36,6 +38,7 @@ export interface ContractContext {
   coverage?: TenderReadScope;
   contractStore: ContractStoreAccess;
   pncpLiveFetch?: typeof fetch;
+  userFiles?: ObjectStorage | null;
   now: () => Date;
 }
 
@@ -265,6 +268,7 @@ export async function searchContracts(
   const query: Parameters<typeof queryContractPage>[1] = {
       dataset: contractListDataset(phrased, { allContracts, numberGroups: filters.numberGroups, spheres, supplierSearch: supplierText }),
       phrased,
+      documentMatches: await contractDocumentMatches(context.userFiles, filters),
       activeOn: allContracts ? null : today,
       keys,
       contractTypes: filters.contractTypes,

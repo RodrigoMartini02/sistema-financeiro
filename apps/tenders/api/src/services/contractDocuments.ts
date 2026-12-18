@@ -30,7 +30,7 @@ const fileSchema = z.object({
 });
 
 export async function readArchivedMunicipalContract(context: DocumentContext, key: string, known?: TenderContractRow) {
-  const record = (await municipalCatalogIndex(context.userFiles))?.contracts.get(key);
+  const record = (await municipalCatalogIndex(context.userFiles, true))?.contracts.get(key);
   if (!record) return undefined;
   const contract = known ?? await readRequiredContract(context, key);
   return municipalRecordMatchesContract(record, contract) ? record : undefined;
@@ -40,9 +40,9 @@ export async function sendArchivedMunicipalFile(res: Response, storage: ObjectSt
   const controller = new AbortController();
   const stop = () => controller.abort();
   res.once('close', stop);
-  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(45_000)]);
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(file.archiveKey ? 300_000 : 45_000)]);
   try {
-    const key = municipalFileKey(file.digest);
+    const key = file.archiveKey ?? municipalFileKey(file.digest);
     const stream = storage.openObject ? await storage.openObject(key, signal) : undefined;
     const bytes = stream === undefined ? await storage.getObject(key) : null;
     if (!stream && !bytes) throw new RequestInputError('Arquivo oficial indisponível.', 404);
@@ -171,6 +171,7 @@ export async function getCurrentContractAmendments(context: DocumentContext, key
   try {
     terms = await createPncpDetailSource().fetchContractTerms(reference, () => deadline - Date.now());
   } catch {
+    if (municipal?.terms.length) return mergeMunicipalAmendments(contract.amendments?.map(toAmendmentView) ?? [], municipal);
     throw new RequestInputError('Não foi possível consultar os aditivos da fonte oficial agora.', 503);
   }
   return mergeMunicipalAmendments(contractExpiryFromTerms(contract.originalTermEnd, terms ?? []).amendments.map(toAmendmentView), municipal);

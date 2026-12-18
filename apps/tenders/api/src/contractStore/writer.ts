@@ -338,6 +338,48 @@ export class ContractStoreWriter {
     }>;
   }
 
+  /** Narrow candidates for a diary act. Compare the issuing authority and all explicit identifiers before linking. */
+  async readDiaryEvidenceTargets(keys: string[], references: { city: string; year: number; number: string }[]) {
+    this.assertWorkReady();
+    if (!keys.length && !references.length) return [];
+    const columns = 'numero_controle_pncp, contrato.numero_contrato, ano_contrato, orgao_cnpj, orgao_razao_social, esfera, uf, municipio_ibge, fornecedor_documento, link_fonte';
+    const targetColumns = 'numero_controle_pncp, numero_contrato, ano_contrato, orgao_cnpj, orgao_razao_social, esfera, uf, municipio_ibge, fornecedor_documento, link_fonte';
+    const predicates = [];
+    if (keys.length) predicates.push(`contrato.numero_controle_pncp IN (${keys.map(sqlLiteral).join(', ')})`);
+    if (references.length) {
+      const tuples = references.map(({ city, year, number }) => `(${sqlLiteral(city)}, ${Math.trunc(year)}, ${sqlLiteral(number)})`).join(', ');
+      predicates.push(`EXISTS (SELECT 1 FROM (VALUES ${tuples}) AS ref(municipio, ano, numero)
+        WHERE ref.municipio = contrato.municipio_ibge AND ref.ano = contrato.ano_contrato
+        AND ref.numero = ltrim(replace(regexp_replace(trim(coalesce(contrato.numero_contrato, '')), '/[0-9]{4}$', ''), '.', ''), '0'))`);
+    }
+    const result = await this.connection.runAndReadAll(
+      `SELECT ${columns} FROM ${this.currentRows(targetColumns)} AS contrato WHERE ${predicates.join(' OR ')}`);
+    return result.getRowObjectsJson() as unknown as Array<{
+      numero_controle_pncp: string; numero_contrato: string | null; ano_contrato: number;
+      orgao_cnpj: string | null; orgao_razao_social: string | null; esfera: string | null; uf: string | null;
+      municipio_ibge: string | null; fornecedor_documento: string | null; link_fonte: string | null;
+    }>;
+  }
+
+  /** Update a confirmed expiry from a diary without marking PNCP terms as checked. */
+  async saveDiaryExpiry(changes: { key: string; expiresOn: string }[]) {
+    this.assertWorkReady();
+    if (!changes.length) return;
+    await this.prepareWork('diary-expiry');
+    const values = changes.map(({ key, expiresOn }) => `(${sqlLiteral(key)}, CAST(${sqlLiteral(expiresOn)} AS DATE))`).join(', ');
+    const select = columnsOf('contratos').map((column) =>
+      `${column.column === 'vencimento' ? 'd.vencimento' : `b.${column.column}`} AS ${column.column}`).join(', ');
+    await this.connection.run(`
+      CREATE OR REPLACE TEMP TABLE diario_vencimentos AS
+      SELECT ${select} FROM ${this.currentRows(columnList('contratos'))} b
+      JOIN (VALUES ${values}) AS d(chave, vencimento) ON d.chave = b.numero_controle_pncp`);
+    try {
+      await this.connection.run(`INSERT OR REPLACE INTO mudancas SELECT ${columnList('contratos')} FROM diario_vencimentos`);
+    } finally {
+      await this.connection.run('DROP TABLE IF EXISTS diario_vencimentos');
+    }
+  }
+
   /** Estado já gravado dos contratos, numa consulta só: das mudanças da execução ou dos arquivos. */
   async readStates(controlNumbers: readonly string[]): Promise<Map<string, ContractStoreState>> {
     this.assertWorkReady();

@@ -7,6 +7,10 @@ import { tenderAccessOf } from '../middleware/tenderAccess';
 import { addContractFavorite, getContractDetail, parseContractKey, removeContractFavorite } from '../services/contractDetail';
 import { getContractDocuments, getContractOriginDocuments, getCurrentContractAmendments, readArchivedMunicipalContract, sendArchivedMunicipalFile } from '../services/contractDocuments';
 import { municipalFilesFor, municipalTermId, type MunicipalFileScope } from '../contractStore/municipalRecords';
+import { unifiedTenderSearch } from '../services/unifiedTenderSearch';
+import { contractDocumentMatches } from '../services/contractDiarySearch';
+import { readContractCurrentDates } from '../contractStore/queries';
+import type { ContractListItem } from '../services/contractSearch';
 import { officialDocumentDownloadId, officialDocumentOrThrow, parseOfficialDocumentId, sendOfficialDocument } from '../services/officialDocuments';
 import { contractSavedSearchCriteria, findOwnContractSavedSearch, listDefaultContractTerms } from '../services/contractSavedSearches';
 import { protectNoticeTerms } from '../services/noticeInterests';
@@ -64,8 +68,28 @@ export function contractRoutes(deps: TendersApiDeps): Router {
       !filters.favoritesOnly && !filters.supplierSearch && req.query['expiryCountsOnly'] !== 'true';
     const officialRequirements = canUseLive && source === 'auto' ? contractOfficialRequirements(filters) : [];
     const live = canUseLive && (source === 'pncp' || (source === 'auto' && officialRequirements.length === 0));
-    const search = live
-      ? timing.measure('pncp', () => searchPncpLiveContracts(deps.db, requester,
+    const search = live && source === 'auto'
+      ? unifiedTenderSearch<ContractListItem>({
+        page: filters.page, perPage: filters.perPage, sort: filters.sort,
+        until: (item) => item.expiresOn, value: (item) => item.globalValue,
+        reconcile: (stored, official) => ({
+          ...official, isFavorite: stored.isFavorite, highlightedExcerpt: stored.highlightedExcerpt,
+          ...(stored.isExtended ? { expiresOn: stored.expiresOn, originalTermEnd: stored.originalTermEnd, isExtended: true } : {}),
+        }),
+      }, () => timing.measure('pncp', () => searchPncpLiveContracts(deps.db, requester, {
+        ...filters, criteria, excludeCommitments: req.query['excludeCommitments'] === 'true', page: 1, perPage: Number.MAX_SAFE_INTEGER,
+      }, coverage, deps.now(), deps.pncpLiveFetch, true,
+      (keys) => deps.contractStore.query((connection) => readContractCurrentDates(connection, keys)))).then(async (result) => {
+        if (!criteria.excludedTerms.length) return result;
+        const supplemental = await contractDocumentMatches(deps.userFiles, { ...filters, criteria });
+        const excluded = new Set(supplemental?.excluded.flat() ?? []);
+        return { ...result, items: result.items.filter((item) => !excluded.has(item.pncpControlNumber)) };
+      }), (page, perPage) => searchContracts({ ...deps, coverage }, requester, {
+        ...filters, criteria, page, perPage, excludeCommitments: req.query['excludeCommitments'] === 'true',
+        expiryCountsOnly: false, allowInitialPage: false, expandPositiveTerms: true,
+      }, timing.measure, 'page'))
+      : live
+        ? timing.measure('pncp', () => searchPncpLiveContracts(deps.db, requester,
         { ...filters, criteria, excludeCommitments: req.query['excludeCommitments'] === 'true' },
         coverage, deps.now(), deps.pncpLiveFetch, source === 'auto'))
       : searchContracts({ ...deps, coverage }, requester, {
@@ -118,37 +142,38 @@ export function contractRoutes(deps: TendersApiDeps): Router {
     }
     const record = await readArchivedMunicipalContract(deps, key);
     if (!record && termId !== undefined) throw new RequestInputError('Termo indisponível.', 404);
-    if (!record || (origin && record.originFiles.length === 0)) return null;
+    if (!record || (origin && record.originFiles.length === 0)) return { files: [], exclusive: false };
     const scope: MunicipalFileScope = termId !== undefined ? { termId } : term !== undefined
       ? { pncpSequence: Number(term) } : origin ? 'origin' : 'contract';
-    return municipalFilesFor(record, scope);
+    return { files: municipalFilesFor(record, scope), exclusive: termId !== undefined || record.complete === true };
   }
   const files = tenderRoute('Tender contract files failed:', 'Não foi possível consultar os arquivos agora.', async (req, res) => {
     const archived = await archivedFilesFor(req);
-    if (archived) {
-      res.json({ success: true, data: archived.map((file, index) => ({
-        sequence: index + 1, title: file.name, typeName: file.typeName ?? null, publishedAt: null, downloadId: file.digest,
-      })) });
-      return;
-    }
-    const documents = await documentsFor(req);
+    const stored = archived.files.map((file, index) => ({
+      sequence: 1000000 + index, title: file.name, typeName: file.typeName ?? null, publishedAt: null, downloadId: file.digest,
+    }));
+    const documents = archived.exclusive ? [] : await documentsFor(req).catch((error: unknown) => {
+      if (!stored.length) throw error;
+      return [];
+    });
+    const urls = new Set(archived.files.map((file) => file.sourceUrl));
     res.json({
       success: true,
-      data: documents.flatMap(({ url, ...file }) => {
+      data: [...documents.filter((file) => !urls.has(file.url)).flatMap(({ url, ...file }) => {
         const downloadId = officialDocumentDownloadId(url);
         return downloadId ? [{ ...file, downloadId }] : [];
-      }),
+      }), ...stored],
     });
   });
   const download = tenderRoute('Tender contract download failed:', 'Não foi possível baixar o arquivo agora.', async (req, res) => {
     const documentId = parseOfficialDocumentId(req.params['documentId']);
     const archived = await archivedFilesFor(req);
-    if (archived) {
-      const file = archived.find((entry) => entry.digest === documentId);
-      if (!file || !deps.userFiles) throw new RequestInputError('Arquivo oficial indisponível.', 404);
+    const file = archived.files.find((entry) => entry.digest === documentId);
+    if (file && deps.userFiles) {
       await sendArchivedMunicipalFile(res, deps.userFiles, file);
       return;
     }
+    if (archived.exclusive) throw new RequestInputError('Arquivo oficial indisponível.', 404);
     const documents = await documentsFor(req);
     await sendOfficialDocument(res, officialDocumentOrThrow(documents, documentId));
   });

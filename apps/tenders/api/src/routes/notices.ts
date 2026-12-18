@@ -19,6 +19,11 @@ import {
 import { changeNoticeInterests, protectNoticeTerms, readNoticeInterests } from '../services/noticeInterests';
 import { readTrackingBoard, searchNotices } from '../services/noticeSearch';
 import { getNoticeFiles, getNoticeItems } from '../services/pncpDetails';
+import { assertNoticeExists } from '../services/noticeDetail';
+import { readDiaryNoticeFiles } from '../contractStore/diaryArchives';
+import { sendArchivedMunicipalFile } from '../services/contractDocuments';
+import { unifiedTenderSearch } from '../services/unifiedTenderSearch';
+import type { NoticeListItem } from '../services/noticeSearch';
 import { officialDocumentDownloadId, officialDocumentOrThrow, parseOfficialDocumentId, sendOfficialDocument } from '../services/officialDocuments';
 import { findOwnSavedSearch, savedSearchCriteria } from '../services/savedSearches';
 import { noticeOfficialRequirements, resolvePncpNotice, searchPncpLiveNotices } from '../services/pncpLiveSearch';
@@ -59,8 +64,18 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
       !filters.favoritesOnly && filters.trackingStatuses.length === 0;
     const officialRequirements = canUseLive && source === 'auto' ? noticeOfficialRequirements(filters) : [];
     const live = canUseLive && (source === 'pncp' || (source === 'auto' && officialRequirements.length === 0));
-    const search = live
-      ? timing.measure('pncp', () => searchPncpLiveNotices(deps.db, requester, { ...filters, criteria }, scope, deps.now(), deps.pncpLiveFetch))
+    const search = live && source === 'auto'
+      ? unifiedTenderSearch<Omit<NoticeListItem, 'id'> & { id: number | null }>({
+        page: filters.page, perPage: filters.perPage, sort: filters.sort,
+        until: (item) => item.proposalClosesAt, value: (item) => item.estimatedTotalValue,
+      }, () => timing.measure('pncp', () => searchPncpLiveNotices(deps.db, requester, {
+        ...filters, criteria, page: 1, perPage: Number.MAX_SAFE_INTEGER,
+      }, scope, deps.now(), deps.pncpLiveFetch)),
+      (page, perPage) => searchNotices(deps.db, requester, {
+        ...filters, criteria, page, perPage, newInMySearches: false, expandPositiveTerms: true,
+      }, scope, timing.measure, 'page'))
+      : live
+        ? timing.measure('pncp', () => searchPncpLiveNotices(deps.db, requester, { ...filters, criteria }, scope, deps.now(), deps.pncpLiveFetch))
       : searchNotices(deps.db, requester, {
       ...filters, criteria, newInMySearches, expandPositiveTerms: savedSearchId === null && !newInMySearches,
     },
@@ -139,14 +154,35 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
     }),
   );
 
+  async function diaryFiles(noticeId: number) {
+    if (!deps.userFiles) return [];
+    const files = await readDiaryNoticeFiles(deps.userFiles, noticeId);
+    if (files.length) await assertNoticeExists(deps.db, noticeId);
+    return files;
+  }
   router.get(
     '/:id/files',
     [idParam(), validate],
     tenderRoute('Tender notice files failed:', 'Não foi possível carregar os arquivos agora.', async (req, res) => {
-      const files = await getNoticeFiles(deps.db, deps.pncpDetails, Number(req.params['id']));
+      const noticeId = Number(req.params['id']);
+      const [standard, archived] = await Promise.allSettled([
+        getNoticeFiles(deps.db, deps.pncpDetails, noticeId), diaryFiles(noticeId),
+      ]);
+      const stored = archived.status === 'fulfilled' ? archived.value : [];
+      if (archived.status === 'rejected') console.warn('Arquivos arquivados do edital indisponíveis.', { noticeId });
+      if (standard.status === 'rejected' && !stored.length) throw standard.reason;
+      if (archived.status === 'rejected' && standard.status === 'fulfilled' && !standard.value.records.length) throw archived.reason;
+      const files = standard.status === 'fulfilled' ? standard.value : {
+        records: [], foundOnPncp: false, pncpLink: null, fetchedAt: null, stale: false, hasMore: false,
+      };
+      const storedUrls = new Set(stored.map((file) => file.sourceUrl));
       res.json({
         success: true,
-        data: { ...files, records: files.records.map((file) => ({ ...file, downloadId: officialDocumentDownloadId(file.url) })) },
+        data: { ...files, foundInSource: stored.length > 0 || ('foundInSource' in files && files.foundInSource), records: [
+          ...files.records.filter((file) => !storedUrls.has(file.url)).map((file) => ({ ...file, downloadId: officialDocumentDownloadId(file.url) })),
+          ...stored.map((file, index) => ({ sequence: 1000000 + index, title: file.name, typeName: file.typeName ?? null,
+            url: file.sourceUrl ?? null, publishedAt: null, downloadId: file.digest })),
+        ] },
       });
     }),
   );
@@ -156,6 +192,14 @@ export function noticeRoutes(deps: TendersApiDeps): Router {
     [idParam(), validate],
     tenderRoute('Tender notice download failed:', 'Não foi possível baixar o arquivo agora.', async (req, res) => {
       const documentId = parseOfficialDocumentId(req.params['documentId']);
+      const archived = (await diaryFiles(Number(req.params['id'])).catch(() => {
+        console.warn('Arquivos arquivados do edital indisponíveis durante o download.');
+        return [];
+      })).find((file) => file.digest === documentId);
+      if (archived && deps.userFiles) {
+        await sendArchivedMunicipalFile(res, deps.userFiles, archived);
+        return;
+      }
       const files = await getNoticeFiles(deps.db, deps.pncpDetails, Number(req.params['id']));
       await sendOfficialDocument(res, officialDocumentOrThrow(files.records, documentId));
     }),

@@ -262,7 +262,7 @@ function tceRsNoticeId(window: MunicipalWindow, raw: SourceRow): string | null {
 
 export function parseMunicipalNoticeReference(value: string | null) {
   const [source, nativeId, extra] = value?.split(':') ?? [];
-  if ((source !== MunicipalSource.TceRs && source !== MunicipalSource.TceCe && source !== MunicipalSource.TceMa && source !== MunicipalSource.TceMaSacop) ||
+  if ((source !== MunicipalSource.TceRs && source !== MunicipalSource.TceCe && source !== MunicipalSource.TceMa && source !== MunicipalSource.TceMaSacop && source !== 'diario-oficial') ||
     !nativeId || !/^[a-f0-9]{64}$/.test(nativeId) || extra !== undefined) return null;
   return { source, nativeId };
 }

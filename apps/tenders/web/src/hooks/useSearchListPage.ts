@@ -31,6 +31,7 @@ export function useSearchListPage<Page extends ApiPaging & { items: unknown[]; t
     enabled,
     ...(new URLSearchParams(query).has('source') ? { retry: false } : tenderForegroundRetry),
     staleTime: 30_000,
+    refetchOnMount: 'always',
     placeholderData: (previous, previousQuery) => {
       const previousKey = previousQuery?.queryKey;
       const previousSearch = previousKey?.[3];

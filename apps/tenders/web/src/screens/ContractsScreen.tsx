@@ -81,7 +81,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   const searchQuery = new URLSearchParams(apiQuery);
   const source = params.get('fonte');
   const canUseLive = !supplierCnpj && state.savedSearchId === null && !state.favoritesOnly;
-  const tryOfficial = canUseLive && source !== 'acervo' && (source !== null || toContractSearchParams(state).size > 0);
+  const tryOfficial = canUseLive && (source !== null || toContractSearchParams(state).size > 0);
   if (tryOfficial) searchQuery.set('source', 'auto');
   if (!state.contractTypes.length && !state.favoritesOnly) searchQuery.set('excludeCommitments', 'true');
   const contractKey = contractKeyFromParam(params.get(CONTRACT_URL_PARAM));
@@ -110,7 +110,7 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
   }, [setParams, source, sphere, supplierCnpj, perPage]);
   const officialRequirements = data?.officialRequirements ?? [];
   const sourceButton = tryOfficial && (data?.partial || isPncpLiveUnavailable(results.error)) && <Button type="button" variant="secondary"
-    size="sm" onClick={() => applyState(state, 'acervo')}>Buscar no acervo</Button>;
+    size="sm" onClick={() => source === 'auto' ? void results.refetch() : applyState(state, 'auto')}>Atualizar busca</Button>;
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const closeContract = useCallback(() => {
     if ((location.state as ContractDrawerNavigation | null)?.contractDrawer) {
@@ -173,9 +173,8 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
     content = (
       <EmptyState
         icon={SearchX}
-        title={page > 1 ? 'Esta página está vazia.' : data?.source === 'pncp'
-          ? data.partial ? 'A consulta parcial não encontrou resultados.' : 'Nenhum resultado na fonte oficial para este recorte.'
-          : 'Nenhum resultado no acervo para este recorte.'}
+        title={page > 1 ? 'Esta página está vazia.' : data?.partial
+          ? 'A consulta parcial não encontrou resultados.' : 'Nenhum resultado para este recorte.'}
         action={(
           <>
             {page > 1 && <Button type="button" variant="secondary" size="sm" onClick={() => changePaging({ page: 1, perPage })}>Primeira página</Button>}
@@ -282,17 +281,17 @@ export function ContractsScreen({ supplierCnpj }: { supplierCnpj?: string } = {}
           <div ref={resultsHeader} tabIndex={supplierCnpj ? undefined : -1}
             className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
-              {data?.source === 'pncp' ? 'Contratos da fonte oficial' : data && (officialRequirements.length > 0 || source === 'acervo') ? 'Contratos do acervo' : 'Contratos'}
+              Contratos
               {results.isFetching && !results.isPending && <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />}
             </p>
             {sourceButton}
           </div>
 
           {data?.partial && <p className="text-sm text-slate-600 dark:text-slate-300">
-            Consulta parcial à fonte oficial. Um período menor pode ajudar a consultar todos os registros do recorte.
+            Consulta parcial. Atualize a busca ou tente um período menor para consultar mais resultados.
           </p>}
           {data?.termDates === 'original' && items.length > 0 && <p className="text-sm text-slate-600 dark:text-slate-300">
-            A lista usa a vigência original. Consulte os aditivos no detalhe do contrato.
+            Algumas vigências ainda podem estar atualizadas até o termo original. Consulte os aditivos na ficha do contrato.
           </p>}
           {showingLastResult && <RetainedListNotice
             message={isContractStoreUpdating(results.error)

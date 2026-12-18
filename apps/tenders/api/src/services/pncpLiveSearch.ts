@@ -339,12 +339,19 @@ async function readLiveContractRows(filters: ContractSearchFilters, today: strin
 }
 
 export async function searchPncpLiveContracts(db: TendersDb, requester: SearchRequester, filters: ContractSearchFilters,
-  scope: TenderReadScope | undefined, now: Date, fetcher: typeof fetch = fetch, bounded = false) {
+  scope: TenderReadScope | undefined, now: Date, fetcher: typeof fetch = fetch, bounded = false,
+  readCurrentDates?: (keys: string[]) => Promise<Map<string, Pick<TenderContractRow, 'expiresOn' | 'originalTermEnd' | 'termStart'>>>) {
   const today = brasiliaDate(now);
   const { rows, partial } = await readLiveContractRows(filters, today, fetcher, bounded);
   const { criteria } = filters;
   const found = new Map<string, TenderContractRow>();
-  for (const row of rows) {
+  const dates = readCurrentDates ? await readCurrentDates(rows.map((row) => row.pncpControlNumber)).catch(() => {
+    console.warn('Vigências complementares indisponíveis durante a consulta.');
+    return new Map();
+  }) : new Map();
+  for (const remote of rows) {
+    const stored = dates.get(remote.pncpControlNumber);
+    const row = stored ? { ...remote, ...stored } : remote;
     if ((!filters.includeClosed && (!row.expiresOn || row.expiresOn < today)) ||
       (filters.excludeCommitments && !filters.contractTypes.length && row.contractTypeId === COMMITMENT_CONTRACT_TYPE)) continue;
     if (matchesCommon(criteria, row, row.contractObject, row.globalValue, scope, filters.spheres) &&
@@ -363,7 +370,7 @@ export async function searchPncpLiveContracts(db: TendersDb, requester: SearchRe
     contractTypeId: row.contractTypeId, contractTypeName: contractTypeLabel(row.contractTypeId, row.contractTypeName),
     supplierName: row.supplierName, supplierDocument: row.supplierDocument, globalValue: row.globalValue === null ? null : Number(row.globalValue),
     termStart: row.termStart, originalTermEnd: row.originalTermEnd, expiresOn: row.expiresOn, publishedAt: toBrasiliaIso(row.publishedAt),
-    isExtended: false, isFavorite: favorites.has(row.pncpControlNumber), highlightedExcerpt: null,
+    isExtended: row.expiresOn !== row.originalTermEnd, isFavorite: favorites.has(row.pncpControlNumber), highlightedExcerpt: null,
     pncpLink: contractPncpLink(row.pncpControlNumber, row.agencyCnpj, row.contractYear, row.contractSequence),
   }));
   const response = pageOf(sortLive(items, filters.sort, (item) => item.expiresOn, (item) => item.globalValue), filters.page, filters.perPage, partial);

@@ -42,7 +42,7 @@ export function ContractFiltersPanel({ state, onChange, domains, lookups, todayI
       </p>}
 
       <FilterSection title="CNPJ do órgão" requiredHint={officialRequirements.includes('agency')
-        ? 'Para consultar a fonte oficial, informe o CNPJ de um órgão.' : undefined}>
+        ? 'Informe o CNPJ de um órgão para ampliar a busca.' : undefined}>
         <TagInput label="CNPJ do órgão" inputMode="numeric" values={state.agencyCnpjs} onChange={(agencyCnpjs) => update({ agencyCnpjs })}
           parse={parseCnpj} format={formatCnpj} linkFor={cnpjLinkPath} linkLabel={CNPJ_PAGE_LINK_LABEL}
           placeholder="00.000.000/0000-00 e Enter" maxItems={MAX_AGENCIES} maxItemsMessage={`Até ${MAX_AGENCIES} órgãos.`} disabled={locked} />

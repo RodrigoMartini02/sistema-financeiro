@@ -137,7 +137,8 @@ function ContractDetailContent({ contract }: { contract: ContractDetail }) {
   const terms = useQuery({
     queryKey: tendersQueryKeys.contractAmendments(key),
     queryFn: needsTerms ? () => fetchCurrentContractAmendments(key) : skipToken,
-    staleTime: DETAIL_STALE_MS,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
   const entries = contractHistoryEntries(contract, notice.data, terms.data ?? contract.amendments ?? []);
   const openAttachments = (title: string, source: ContractAttachmentSource) => setAttachments({ title, source });

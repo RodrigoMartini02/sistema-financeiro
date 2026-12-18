@@ -203,7 +203,7 @@ export async function getContractDetail(
   context: ContractContext & { userFiles?: ObjectStorage | null }, requester: SearchRequester, key: string, preferPncp = false,
 ): Promise<ContractDetail> {
   const [data, catalog] = await Promise.all([
-    readRequiredContract(context, key, preferPncp), municipalCatalogIndex(context.userFiles),
+    readRequiredContract(context, key, preferPncp), municipalCatalogIndex(context.userFiles, true),
   ]);
   const stored = catalog?.contracts.get(key);
   const municipal = stored && municipalRecordMatchesContract(stored, data) ? stored : undefined;

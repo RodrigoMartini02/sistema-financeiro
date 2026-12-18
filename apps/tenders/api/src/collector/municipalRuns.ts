@@ -121,8 +121,8 @@ const ARCHIVES = {
   },
 } as const satisfies Record<MunicipalSource, Record<MunicipalDataset, ArchiveDataset>>;
 
-async function upsertMunicipalNotices(
-  db: TendersDb, source: MunicipalSource, notices: readonly MunicipalNotice[], archiveChanges?: (ids: string[]) => Promise<void>,
+export async function upsertMunicipalNotices(
+  db: TendersDb, source: MunicipalSource | 'diario-oficial', notices: readonly MunicipalNotice[], archiveChanges?: (ids: string[]) => Promise<void>,
 ) {
   if (notices.length === 0) return { inserted: 0, updated: 0 };
 

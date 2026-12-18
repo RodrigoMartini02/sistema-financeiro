@@ -584,6 +584,21 @@ O arquivo bruto (`collector/archive.ts`): o que as coletas leem do PNCP fica gua
 
 Ordem histórica já concluída: deploy do código da parte 2, exportação, conferência e só então a 0088. Não repetir essa operação na base atual. A remoção não tem volta: o JSON fica só no R2.
 
+### Incorporação dos Diários Oficiais
+
+O comando `diaries` lê os originais de `diarios-oficiais/originais/v1/` e incorpora os atos identificados às buscas e anexos atuais de Licitações. A descoberta do histórico e das novas entradas, os resultados da extração e os estados de processamento usam o prefixo `diarios-oficiais/incorporacao/v1/`. O SHA-256 do original é conferido durante a leitura. Cada lote concluído é retomável e usa a trava do catálogo de destino.
+
+```powershell
+# Inventário de um recorte, somente leitura
+npm run diaries -- --state MS --from 2021-01-01 --to 2026-12-31
+# Depois de confirmar o ambiente de destino, iniciar o acompanhamento contínuo
+npm run diaries -- --apply --follow --ocr --max-files 5
+```
+
+O modo contínuo concilia o R2 periodicamente e prioriza os objetos novos e os recortes em andamento. O executor também verifica a folga de memória e disco antes de ler os originais. Para reconhecer páginas digitalizadas, instale Poppler (`pdftoppm`) e Tesseract com o pacote de idioma português na máquina coletora. O parâmetro `--ocr` usa esses executáveis com arquivos temporários e limites por lote. Páginas ainda ilegíveis, formatos desconhecidos, referências ambíguas e falhas de extração ficam registradas para retomada e conferência. O parâmetro `--retry-pending` adianta a revisão dos objetos pendentes.
+
+O catálogo de editais reaproveita as referências nativas já existentes. Os contratos e seus termos usam o armazém e o catálogo de anexos existentes. Quando a edição inteira é um PDF confirmado, os anexos referenciam diretamente o objeto original. Os ZIPs do DOM/SC fornecem os metadados dos atos, e os PDFs oficiais correspondentes são arquivados no processamento. A busca padrão combina o catálogo incorporado com a consulta ao vivo do PNCP.
+
 ## Armazém de contratos no R2
 
 O armazém (`contractStore/`): os contratos saem do Postgres e ficam em arquivos Parquet no R2, consultados pelo DuckDB (`@duckdb/node-api`). O coletor grava no armazém, e a API e as telas leem dele; `licitacoes.contrato` não existe mais (migration 0087b). No Postgres ficam só os dados de cada conta (favoritos, buscas salvas e avisos, que guardam o número de controle do contrato) e os dias da carga.

@@ -14,7 +14,8 @@ function ContractFiles({ path, portalUrl }: { path: string; portalUrl: string | 
   const files = useQuery({
     queryKey: tendersQueryKeys.contractFiles(path),
     queryFn: () => fetchContractFiles(path),
-    staleTime: 5 * 60_000,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
   if (files.isPending) return <LoadingBlock label="Buscando os arquivos…" />;
   if (files.isError) {

@@ -41,6 +41,7 @@ export interface ContractListQuery {
   /** Relação de arquivos da revisão em uso, já restringida ao CNPJ. */
   source?: string;
   phrased: PhrasedContractCriteria;
+  documentMatches?: import('../services/contractDiarySearch').ContractDocumentMatches;
   /** Dia (AAAA-MM-DD, Brasília) a partir do qual o contrato é vigente; null = sem filtro de vigência. */
   activeOn: string | null;
   /** Só estes contratos (os favoritos da pessoa); null = qualquer um. */
@@ -139,7 +140,7 @@ function keyLiterals(keys: readonly string[]): string {
 }
 
 function listConditions(query: ContractListQuery, params: SqlParameters): string[] {
-  const conditions = [contractCriteriaCondition(query.phrased, params)];
+  const conditions = [contractCriteriaCondition(query.phrased, params, query.documentMatches)];
   const prune = supplierPruneCondition(query.phrased.criteria);
   if (prune !== null) {
     conditions.push(prune);
@@ -161,7 +162,9 @@ function listConditions(query: ContractListQuery, params: SqlParameters): string
     conditions.push(`list_contains(${params.add(listValue([...query.spheres]))}, upper(trim(esfera)))`);
   }
   if (query.numberGroups.length > 0) {
-    conditions.push(contractNumberCondition(query, params));
+    const number = contractNumberCondition(query, params);
+    const documentKeys = query.documentMatches?.numbers ?? [];
+    conditions.push(documentKeys.length ? `(${number} OR list_contains(${params.add(listValue(documentKeys))}, numero_controle_pncp))` : number);
   }
   if (query.supplierSearch) {
     const { text, numberGroups, originReferences } = query.supplierSearch;
@@ -316,6 +319,21 @@ export async function readContract(connection: DuckDBConnection, key: string): P
   );
   const row = result.getRowObjectsJson()[0];
   return row ? fromStoreRecord(row) : null;
+}
+
+/** Latest confirmed dates from the published store, in one read for the live PNCP candidates. */
+export async function readContractCurrentDates(connection: DuckDBConnection, keys: string[]) {
+  const unique = [...new Set(keys)].filter(isContractKey);
+  if (!unique.length) return new Map<string, { expiresOn: string | null; originalTermEnd: string | null; termStart: string | null }>();
+  const result = await connection.runAndReadAll(
+    `SELECT numero_controle_pncp, vencimento, vigencia_fim_original, vigencia_inicio
+      FROM contratos WHERE numero_controle_pncp IN (${unique.map(sqlLiteral).join(', ')})
+      AND vencimento IS DISTINCT FROM vigencia_fim_original`,
+  );
+  return new Map((result.getRowObjectsJson() as unknown as Array<{ numero_controle_pncp: string; vencimento: string | null;
+    vigencia_fim_original: string | null; vigencia_inicio: string | null }>).map((row) => [row.numero_controle_pncp, {
+    expiresOn: row.vencimento, originalTermEnd: row.vigencia_fim_original, termStart: row.vigencia_inicio,
+  }]));
 }
 
 export async function contractExists(connection: DuckDBConnection, key: string): Promise<boolean> {

@@ -38,7 +38,8 @@ export function startContractStore(settings: StorageSettings | null, logger: Col
   const storage = createR2Storage(settings);
   let reader: ContractStoreReader | null = null;
   let closed = false;
-  const starting = ContractStoreReader.create({ storage, directory, logger, datasets: WEB_STORE_DATASETS, maxConcurrentQueries: 1 })
+  const starting = ContractStoreReader.create({ storage, directory, logger, datasets: WEB_STORE_DATASETS,
+    maxConcurrentQueries: 1, pollIntervalMs: 60_000 })
     .then(async (created) => {
       if (closed) {
         await created.close();

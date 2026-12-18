@@ -100,8 +100,9 @@ test('Editais e Contratos exibem as etiquetas explícitas e abrem sem aplicar pa
         items: [{ id: null, pncpControlNumber: '82892373000189-1-000015/2024', procurementObject: 'Gestão tributária' }],
       });
       const live = render(`${path}?${params}`);
-      assert.match(live, /Consulta parcial à fonte oficial/);
-      assert.match(live, /Buscar no acervo/);
+      assert.match(live, /Consulta parcial\. Atualize a busca/);
+      assert.match(live, /Atualizar busca/);
+      assert.doesNotMatch(live, /Buscar no acervo|Consultar fonte oficial/);
       assert.match(live, /editalPncp=82892373000189-1-000015%2F2024/);
 
       const broad = new URLSearchParams('numero=90030%2F2024');
@@ -110,12 +111,12 @@ test('Editais e Contratos exibem as etiquetas explícitas e abrem sem aplicar pa
       const broadKey = tendersQueryKeys.noticeList(withPaging(broadApi.toString(), { page: 1, perPage: 30 }));
       client.setQueryData([...broadKey, null, null], { items: [], page: 1, perPage: 30, officialRequirements: ['location'] });
       const broadResult = render(`${path}?${broad}`);
-      assert.match(broadResult, /Para consultar a fonte oficial, selecione uma UF ou um município/);
-      assert.match(broadResult, /Nenhum resultado no acervo/);
+      assert.match(broadResult, /Selecione uma UF ou um município, ou informe o CNPJ do órgão para ampliar a busca/);
+      assert.match(broadResult, /Nenhum resultado para este recorte/);
 
       params.set('fonte', 'acervo');
       for (const page of [1, 2]) {
-        const key = tendersQueryKeys.noticeList(withPaging(query, { page, perPage: 30 }));
+        const key = tendersQueryKeys.noticeList(withPaging(liveQuery.toString(), { page, perPage: 30 }));
         client.setQueryData([...key, null, null], { items: [], page, perPage: 30, total: 0, hasNext: false });
       }
       client.setQueryData(tendersQueryKeys.searchCoverage('dataset=notices&municipality=4206009&year=2024&state=SC&modality=6&catalogSphere=M'), {
@@ -123,7 +124,7 @@ test('Editais e Contratos exibem as etiquetas explícitas e abrem sem aplicar pa
           period: { from: '2024-01-01', to: '2024-12-31' } }],
       });
       const empty = render(`${path}?${params}`);
-      assert.match(empty, /Nenhum resultado no acervo para este recorte/);
+      assert.match(empty, /Nenhum resultado para este recorte/);
       assert.match(empty, /Portal oficial do PNCP/);
       assert.match(empty, /Cobertura parcial/);
       assert.match(empty, /01\/01\/2024 a 31\/12\/2024/);

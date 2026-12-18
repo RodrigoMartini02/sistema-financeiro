@@ -80,7 +80,7 @@ export function SearchScreen() {
   const newInMySearches = params.get('minhasBuscas') === '1';
   const source = params.get('fonte');
   const canUseLive = !newInMySearches && state.savedSearchId === null && !state.favoritesOnly && state.trackingStatuses.length === 0;
-  const tryOfficial = canUseLive && source !== 'acervo' && (source !== null || toSearchParams(state).size > 0);
+  const tryOfficial = canUseLive && (source !== null || toSearchParams(state).size > 0);
   // A API recebe o estado com o prazo mínimo (hoje + 3 dias), salvo as exceções da regra.
   const { apiQuery, minimumFilterApplied } = useMemo(() => {
     const effective = newInMySearches ? { ...state, openOnly: true, hideDiscarded: false, includeClosingSoon: true } : withMinimumDeadline(state, todayIso);
@@ -129,7 +129,7 @@ export function SearchScreen() {
   }, [setParams, source, sphere, perPage, newInMySearches]);
   const officialRequirements = data?.officialRequirements ?? [];
   const sourceButton = tryOfficial && (data?.partial || isPncpLiveUnavailable(results.error)) && <Button type="button" variant="secondary"
-    size="sm" onClick={() => applyState(state, 'acervo')}>Buscar no acervo</Button>;
+    size="sm" onClick={() => source === 'auto' ? void results.refetch() : applyState(state, 'auto')}>Atualizar busca</Button>;
 
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const closeNotice = useCallback(() => {
@@ -207,9 +207,8 @@ export function SearchScreen() {
     content = (
       <EmptyState
         icon={SearchX}
-        title={page > 1 ? 'Esta página está vazia.' : data.source === 'pncp'
-          ? data.partial ? 'A consulta parcial não encontrou resultados.' : 'Nenhum resultado na fonte oficial para este recorte.'
-          : 'Nenhum resultado no acervo para este recorte.'}
+        title={page > 1 ? 'Esta página está vazia.' : data.partial
+          ? 'A consulta parcial não encontrou resultados.' : 'Nenhum resultado para este recorte.'}
         action={(
           <>
             <div className="flex flex-wrap items-center justify-center gap-2">
@@ -301,7 +300,7 @@ export function SearchScreen() {
 
           <div ref={resultsHeader} tabIndex={-1} className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
-              {data?.source === 'pncp' ? 'Editais da fonte oficial' : data && (officialRequirements.length > 0 || source === 'acervo') ? 'Editais do acervo' : 'Editais'}
+              Editais
               {results.isFetching && !results.isPending && (
                 <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />
               )}
@@ -323,7 +322,7 @@ export function SearchScreen() {
 
           <ListScrollArea label="Editais" resetKey={`${apiQuery}:${page}:${perPage}`} className="flex flex-col gap-2">
             {data?.partial && <p className="text-sm text-slate-600 dark:text-slate-300">
-              Consulta parcial à fonte oficial. Um período menor pode ajudar a consultar todos os registros do recorte.
+              Consulta parcial. Atualize a busca ou tente um período menor para consultar mais resultados.
             </p>}
             {minimumFilterApplied && (
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">

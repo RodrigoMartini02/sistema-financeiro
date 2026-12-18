@@ -84,19 +84,26 @@ function inList(column: string, values: readonly (string | number)[], params: Sq
  * - UF, município, órgão, categoria e fornecedor: lista vazia = sem filtro;
  * - faixa de valor: contrato sem valor global só entra com "incluir sem valor".
  */
-export function contractCriteriaCondition(phrased: PhrasedContractCriteria, params: SqlParameters): string {
+export function contractCriteriaCondition(phrased: PhrasedContractCriteria, params: SqlParameters,
+  documentMatches?: Pick<import('../services/contractDiarySearch').ContractDocumentMatches, 'terms' | 'excluded'>): string {
   const { criteria } = phrased;
   const conditions: string[] = [];
 
   if (phrased.termPhrases.length > 0) {
-    const terms = phrased.termPhrases.filter((phrases) => phrases.length > 0);
+    const terms = phrased.termPhrases.map((phrases, index) => ({ phrases, keys: documentMatches?.terms[index] ?? [] }))
+      .filter(({ phrases, keys }) => phrases.length > 0 || keys.length > 0);
     const joiner = criteria.termsMode === 'E' ? ' AND ' : ' OR ';
-    conditions.push(terms.length === 0 ? 'false' : `(${terms.map((phrases) => termMatches(phrases, params)).join(joiner)})`);
+    conditions.push(terms.length === 0 ? 'false' : `(${terms.map(({ phrases, keys }) => {
+      const text = phrases.length ? termMatches(phrases, params) : 'false';
+      return keys.length ? `(${text} OR ${inList('numero_controle_pncp', keys, params)})` : text;
+    }).join(joiner)})`);
   }
   const excluded = phrased.excludedPhrases.filter((phrases) => phrases.length > 0);
   if (excluded.length > 0) {
     conditions.push(`NOT (${excluded.map((phrases) => termMatches(phrases, params)).join(' OR ')})`);
   }
+  const excludedDocuments = documentMatches?.excluded.flat() ?? [];
+  if (excludedDocuments.length) conditions.push(`NOT ${inList('numero_controle_pncp', excludedDocuments, params)}`);
 
   const lists: Array<[string, readonly (string | number)[]]> = [
     ['uf', criteria.states],

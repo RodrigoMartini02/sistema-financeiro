@@ -74,27 +74,42 @@ async function readZipEntry(zip: ZipFile, entry: Entry, limit: number): Promise<
 }
 
 /** Reads only the requested entry and never extracts files to disk. */
-export function readMunicipalZipEntry(buffer: Buffer, name: string, limit: number): Promise<Buffer> {
+export async function readMunicipalZipEntry(buffer: Buffer, name: string, limit: number): Promise<Buffer> {
+  let contents: Buffer | undefined;
+  await visitMunicipalZipEntries(buffer, (entry) => entry.toLowerCase() === name.toLowerCase(), limit, (data) => {
+    if (contents) throw new Error('O pacote da fonte municipal contém uma tabela duplicada.');
+    contents = data;
+  });
+  if (!contents) throw new Error(`O pacote da fonte municipal está sem ${name}.`);
+  return contents;
+}
+
+/** Processes matching entries one at a time inside a shared decompressed byte budget. */
+export function visitMunicipalZipEntries(
+  buffer: Buffer,
+  matchesName: (name: string) => boolean,
+  limit: number,
+  visit: (data: Buffer) => void,
+): Promise<number> {
   return new Promise((resolve, reject) => {
     fromBuffer(buffer, { lazyEntries: true }, (error, zip) => {
       if (error || !zip) return reject(error ?? new Error('ZIP da fonte municipal inválido.'));
-      let contents: Buffer | undefined;
+      let total = 0;
+      let entries = 0;
       const fail = (cause: Error) => {
         zip.close();
         reject(cause);
       };
       zip.on('error', fail);
-      zip.once('end', () => {
-        if (contents) resolve(contents);
-        else fail(new Error(`O pacote da fonte municipal está sem ${name}.`));
-      });
+      zip.once('end', () => resolve(entries));
       zip.on('entry', (entry) => {
-        if (entry.fileName.toLowerCase() !== name.toLowerCase()) return zip.readEntry();
-        if (contents) return fail(new Error('O pacote da fonte municipal contém uma tabela duplicada.'));
-        readZipEntry(zip, entry, limit).then((data) => {
-          contents = data;
+        if (!matchesName(entry.fileName)) return zip.readEntry();
+        readZipEntry(zip, entry, limit - total).then((data) => {
+          total += data.length;
+          entries++;
+          visit(data);
           zip.readEntry();
-        }, fail);
+        }).catch(fail);
       });
       zip.readEntry();
     });

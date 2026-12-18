@@ -261,7 +261,7 @@ export async function refreshDueMunicipalRecords(
   if (!context.storage || !writer.canContinue || Date.now() + 10_000 >= stopAt) return;
   try {
     let catalog = await readMunicipalCatalog(context.storage);
-    const suppliers = [...new Set(catalog.records.map((record) => record.supplierCnpj))];
+    const suppliers = [...new Set(catalog.records.flatMap((record) => record.supplierCnpj ?? []))];
     if (!suppliers.length) return;
     const existing = new Map(catalog.records.map((record) => [record.contractKey, record]));
     const now = Date.now();

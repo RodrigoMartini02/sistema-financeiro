@@ -80,7 +80,7 @@ async function readFile(input: MunicipalFileInput, options: IngestOptions) {
   };
 }
 
-function mergeFiles(previous: MunicipalArchiveFile[], next: MunicipalArchiveFile[]) {
+export function mergeFiles(previous: MunicipalArchiveFile[], next: MunicipalArchiveFile[]) {
   return [...new Map([...previous, ...next].map((file) => [file.digest, file])).values()];
 }
 
@@ -97,7 +97,7 @@ function linkedPncpFile(
   return Boolean(reference && reference.agencyCnpj === match[1] && reference.year === Number(match[3]) && reference.sequence === Number(match[4]));
 }
 
-function mergeTerms(previous: MunicipalArchiveTerm[], next: MunicipalArchiveTerm[]) {
+export function mergeTerms(previous: MunicipalArchiveTerm[], next: MunicipalArchiveTerm[]) {
   const terms = [...previous];
   for (const incoming of next) {
     let indexes = terms.flatMap((term, index) => term.id === incoming.id || (

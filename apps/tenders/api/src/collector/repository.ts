@@ -26,6 +26,7 @@ export const COLLECTOR_LOCK_KEYS = {
   contracts: 7_274_003,
   noticesExport: 7_274_004,
   orchestration: 7_274_005,
+  diaryArchives: 7_274_006,
 } as const;
 
 export interface CollectorLock {

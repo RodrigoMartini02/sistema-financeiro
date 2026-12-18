@@ -45,7 +45,7 @@ export function FilterLocation({ lists, lookups, value, onChange, locked, requir
 }) {
   return (
     <FilterSection title="Localidade"
-      requiredHint={required ? 'Para consultar a fonte oficial, selecione uma UF ou um município, ou informe o CNPJ do órgão.' : undefined}>
+      requiredHint={required ? 'Selecione uma UF ou um município, ou informe o CNPJ do órgão para ampliar a busca.' : undefined}>
       <StatePicker label="UF" states={lists.states} selected={value.states} onChange={(states) => onChange({ states })}
         disabled={locked} compact />
       <MunicipalityPicker label="Município" municipalities={lists.municipalities} restrictToStates={value.states}
@@ -85,7 +85,7 @@ export function FilterPeriod({ yearLabel, year, years, onYearChange, publication
 }) {
   return (
     <FilterSection title="Período"
-      requiredHint={required ? 'Para consultar a fonte oficial, informe o ano ou um intervalo de publicação de até um ano.' : undefined}>
+      requiredHint={required ? 'Informe o ano ou um intervalo de publicação de até um ano para ampliar a busca.' : undefined}>
       <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-300">
         {yearLabel}
         <Select aria-label={yearLabel} value={year ?? ''}
