@@ -332,3 +332,11 @@ test('papéis por extenso: na ordem da lista padrão; código desconhecido apare
   assert.equal(personRolesText(['SOCIO'], undefined), 'SOCIO', 'lista ainda carregando');
   assert.equal(personRolesText([], roles), '');
 });
+test('históricos de um mesmo tipo e titular ficam separados por edital de origem', () => {
+  const current = document({ type: 'CERTIDAO_FGTS', originNoticeId: 42 });
+  const general = document({ type: 'CERTIDAO_FGTS' });
+  const previous = document({ type: 'CERTIDAO_FGTS', originNoticeId: 42, current: false });
+  const other = document({ type: 'CERTIDAO_FGTS', originNoticeId: 43, current: false });
+  const entries = buildDocumentEntries([current, general, previous, other], TYPES);
+  assert.deepEqual(entries.map(row => row.history.map(file => file.id)), [[previous.id], []]);
+});

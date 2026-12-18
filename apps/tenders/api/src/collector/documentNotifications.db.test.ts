@@ -235,7 +235,7 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
       const day = (days: number) => inDays(days).split('-').reverse().join('/');
       assert.deepEqual(
         { title: of(company)?.title, message: of(company)?.message, link: of(company)?.link },
-        { title: `Atestado de Capacidade Técnica vence em ${day(10)}`, message: 'Prefeitura de Imperatriz', link: '/contratos' },
+        { title: `Atestado de Capacidade Técnica vence em ${day(10)}`, message: 'Prefeitura de Imperatriz', link: '/documentos?aba=habilitacao' },
       );
       assert.deepEqual(
         { title: of(generic)?.title, message: of(generic)?.message },
@@ -243,7 +243,7 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
       );
       assert.deepEqual(
         { title: of(personal)?.title, link: of(personal)?.link },
-        { title: `Documento Pessoal de Ana Souza vence em ${day(12)}`, link: '/pessoas' },
+        { title: `Documento Pessoal de Ana Souza vence em ${day(12)}`, link: '/documentos?aba=habilitacao' },
       );
     });
   });

@@ -84,7 +84,7 @@ export interface DocumentEntry {
  * histórico. A API já diz o que é vigente e devolve cada grupo do mais recente ao mais antigo; aqui só se junta e se ordena.
  */
 export function buildDocumentEntries(documents: readonly VaultDocument[], types: readonly DocumentTypeInfo[] | undefined): DocumentEntry[] {
-  const groupOf = (document: VaultDocument) => `${document.type}:${document.personId ?? ''}`;
+  const groupOf = (document: VaultDocument) => `${document.originNoticeId ?? ''}:${document.type}:${document.personId ?? ''}`;
   const history = new Map<string, VaultDocument[]>();
   for (const document of documents) {
     if (!document.current) history.set(groupOf(document), [...(history.get(groupOf(document)) ?? []), document]);

@@ -7,6 +7,7 @@ import { Field, Input, Select } from '@ui/components/form';
 import { formatCep } from '@ui/utils/brazilDocuments';
 import { findDocumentType, isAccountingDocument } from '../../../../api/src/domains';
 import { useDomainLists } from '../../hooks/useDomainLists';
+import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import { useOwnerProfile } from '../../hooks/useOwnerProfile';
 import { useAddVaultAccountingYear, useVaultDocuments } from '../../hooks/useVault';
 import type { CompanyProfile } from '../../types';
@@ -191,14 +192,16 @@ export function CompanyProfileSection({ company, canManageCompany, canManageTeam
 }
 
 
-export function CompanyDocuments({ company, canManageCompany }: { company: CompanyProfile; canManageCompany: boolean }) {
+export function QualificationTools({ canManageCompany, onPending }: {
+  canManageCompany: boolean;
+  onPending: (pending: boolean) => void;
+}) {
+  const company = useCompanyProfile().data?.company;
   const [accounting, setAccounting] = useState(false);
+  if (!company) return null;
   return <div className={panelClass}>
-    {canManageCompany && <DocumentIntake company={company} />}
+    {canManageCompany && <DocumentIntake company={company} onPending={onPending} />}
     <Sanctions/>
-    <DocumentationFilesTab section="qualification" />
-    <details open={new URLSearchParams(window.location.search).get('area')==='declaracoes'}><summary className="cursor-pointer py-3 font-semibold">Declarações do acervo</summary><DocumentationFilesTab section="qualification" declarations /></details>
-    <DocumentationFilesTab section="supplier" />
     <ProfileBlock icon={Files} label="Habilitação econômico-financeira" action={
       <Button type="button" size="sm" variant="secondary" onClick={() => setAccounting(true)}>Ver exercícios e certidão</Button>
     } />

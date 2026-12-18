@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Plus, Search } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Input, Select } from '@ui/components/form';
@@ -30,6 +31,7 @@ export function DependentsSection({ accountId, canManageTeam }: { accountId: num
   const [target, setTarget] = useState<PersonFormTarget | null>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
+  const [savedPersonId, setSavedPersonId] = useState<number>();
   const [warning, setWarning] = useState<string | null>(null);
 
   if (team.isPending || people.isPending || lists.isPending) return <LoadingBlock label="Carregando os dependentes…" />;
@@ -78,6 +80,7 @@ export function DependentsSection({ accountId, canManageTeam }: { accountId: num
     if (!partnerNameKey(searchable).includes(partnerNameKey(search))) return false;
     return filter === 'all' || (filter === 'active' ? hasAccess(row) : filter === 'expired' ? expired(row) : !hasAccess(row));
   });
+  const savedPerson = profiles.find(person => person.id === savedPersonId);
   const atLimit = profiles.length >= people.data.limit;
 
   return <section aria-label="Dependentes" className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
@@ -86,6 +89,10 @@ export function DependentsSection({ accountId, canManageTeam }: { accountId: num
         <h2 className="font-semibold">Pessoas e acessos</h2>
         <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-300">{rows.length} no total · {rows.filter(hasAccess).length} com acesso · {rows.filter(expired).length} com procuração vencida</p>
       </div>
+      {savedPerson && <Link className="ml-auto text-sm font-semibold text-brand-700 underline underline-offset-4 dark:text-cyan-300"
+        to={'/documentos?aba=habilitacao&pessoa=' + savedPerson.id + '&anexar=1'}>
+        Anexar documento · {savedPerson.name}
+      </Link>}
       <Button type="button" className="max-sm:w-full" icon={<Plus size={16} aria-hidden="true" />} disabled={atLimit} onClick={() => setTarget({})}>
         Adicionar dependente
       </Button>
@@ -138,6 +145,7 @@ export function DependentsSection({ accountId, canManageTeam }: { accountId: num
     </p>}
     {target && <PersonFormDialog target={target} accountId={accountId} canManageTeam={canManageTeam}
       roles={lists.data.personRoles}
+      onSaved={id => { setSavedPersonId(id); setTarget(null); }}
       onClose={() => setTarget(null)} onWarning={(message) => { if (message) setWarning(message); }} />}
   </section>;
 }

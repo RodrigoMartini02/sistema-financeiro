@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { amountWords, money } from './money';
 import { signature } from './format';
 import { paginate, pageSizes } from './pagination';
-import { definition } from './pdfDefinition';
+import { definition, proposalPreviewDefinition } from './pdfDefinition';
 import { modelBody, models, token } from './models';
 import { companyPaper, emptySettings, newWriting, noPaper } from './studio';
 import { fill, inspect, previewContext, resolveFields } from './variables';
@@ -83,6 +83,21 @@ test('valores da proposta respeitam os centavos do servidor, descontos e preços
   assert.equal(pending.values['proposal.total'], '');
   assert.ok(inspect(modelBody(1), noPaper, pending).missing.includes('proposal.items'));
 });
+test('prévia da proposta usa os preços salvos e não inclui dados de identificação da empresa', () => {
+  const proposal = { items: [{ number: '7', description: 'Licença', quantity: '12', unit: 'mês',
+    unitPrice: '33', discount: '0', total: '396.00', basis: 'price' }] } as ProposalDraft;
+  const fields = resolveFields(emptySettings, company, people, undefined, undefined, proposal);
+  const pdf = proposalPreviewDefinition({ kind: 'proposal-preview', notice: '033/2026', adapted: true,
+    rows: fields.grids['proposal.items'], total: fields.values['proposal.total'] });
+  const content = JSON.stringify(pdf.content);
+  assert.match(content, /Proposta de preços readequada/);
+  assert.match(content, /033\/2026/);
+  assert.match(content, /Licença/);
+  assert.match(content, /Total da proposta +R\$ 396,00/);
+  assert.doesNotMatch(content, /Exemplo|Pessoa 1|12345678000100/);
+  assert.equal(typeof pdf.footer, 'function');
+});
+
 test('extenso usa singular, plural, milhão e centavos sem arredondar', () => {
   assert.equal(amountWords(0n), 'zero reais');
   assert.equal(amountWords(1n), 'um centavo');

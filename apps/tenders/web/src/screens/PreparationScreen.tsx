@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ChevronDown, Download, FileText, Plus, Sparkles } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
 import { findDocumentType, isDeclarationType } from '../../../api/src/domains';
 import type { PreparationView, PreparationCommand } from '../../../api/src/services/preparations';
 import type { ProposalSource } from '../../../api/src/services/proposalAnalysisTypes';
+import { documentsOrigin } from '../utils/documentTabs';
 import { useTenderAccess } from '../hooks/useTenderAccess';
 import { useDomainLists } from '../hooks/useDomainLists';
 import { useVaultPeople } from '../hooks/useVault';
@@ -52,6 +53,9 @@ export default function PreparationScreen() {
 }
 function Workspace({ id, account, canConfigure }: { id: number; account: number; canConfigure: boolean }) {
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const origin = documentsOrigin(params);
+  const returnState = origin ? location.state : null;
   const client = useQueryClient();
   const [dialog, show] = useState<'edit' | 'files' | 'package' | 'review' | 'official'>();
   const [active, focus] = useState<string>();
@@ -141,7 +145,11 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
           ? r.item.category === 'Declarações'
           : area === 'habilitacao' && r.item.category.includes('jurídica'),
       )?.item.id;
-    if (target) document.getElementById('requirement-' + target)?.scrollIntoView({ block: 'center' });
+    if (target) {
+      const requirement = document.getElementById('requirement-' + target);
+      requirement?.scrollIntoView({ block: 'center' });
+      if (position) requirement?.focus({ preventScroll: true });
+    }
   }, [position, area, !!data]);
   const failure = query.error ?? notice.error;
   if (failure)
@@ -198,10 +206,16 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
     const next = new URLSearchParams(params);
     next.set('area', 'proposta');
     if (target) next.set('exigencia', target);
-    setParams(next);
+    setParams(next, { state: returnState });
   }
   function back() {
-    setParams(selectedProposal ? { foco: selectedProposal } : {}, { replace: true });
+    const next = new URLSearchParams();
+    if (origin) {
+      next.set('origem', 'documentos');
+      next.set('aba', origin);
+    }
+    if (selectedProposal) next.set('foco', selectedProposal);
+    setParams(next, { replace: true, state: returnState });
     void query.refetch();
   }
   function upload(r: Row) {
@@ -224,6 +238,10 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
   function createLink(r: Row) {
     const item = r.item;
     const search = new URLSearchParams({ edital: String(id), preparacao: '1', exigencia: item.id, nome: item.label });
+    if (origin) {
+      search.set('origem', 'documentos');
+      search.set('aba', origin);
+    }
     if (item.type) search.set('tipo', item.type);
     if (item.officialModel) {
       search.set('oficial', item.officialModel);
@@ -247,6 +265,7 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
     return (
       <div
         id={'requirement-' + item.id}
+        tabIndex={-1}
         key={item.id}
         className={
           'grid min-w-0 gap-2 border-t border-slate-100 px-4 py-3 dark:border-slate-700 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_9rem_minmax(14rem,1fr)] ' +
@@ -374,7 +393,7 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
                       Preparar proposta
                     </button>
                   ) : canWrite && (
-                    <Link className={link} to={createLink(r)}>
+                    <Link className={link} state={returnState} to={createLink(r)}>
                       {r.draft ? 'Continuar edição' : 'Criar documento'}
                     </Link>
                   )}
@@ -410,8 +429,9 @@ function Workspace({ id, account, canConfigure }: { id: number; account: number;
   return (
     <section className="grid min-w-0 gap-4 text-sm text-slate-800 dark:text-slate-100">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link className={link + ' flex items-center gap-1'} to="/acompanhamento">
-          <ArrowLeft size={15} /> Meus editais
+        <Link className={link + ' flex items-center gap-1'} state={returnState}
+          to={origin ? '/documentos?aba=' + origin + '&edital=' + id : '/acompanhamento'}>
+          <ArrowLeft size={15} /> {origin ? 'Documentos' : 'Meus editais'}
         </Link>
         <Button size="sm" variant="secondary" icon={<FileText size={16} />} onClick={() => show('official')}>
           Arquivos oficiais

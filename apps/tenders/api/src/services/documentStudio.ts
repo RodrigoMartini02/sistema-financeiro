@@ -2,10 +2,10 @@ import { getCustomer, noticeCustomer } from './customers';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { brasiliaDate } from '../collector/dates';
-import { findDocumentType } from '../domains';
+import { DOCUMENT_TYPES, documentGroup, documentGroups, findDocumentType, type DocumentGroup } from '../domains';
 import { MAX_DOCUMENTS_PER_ACCOUNT } from './vaultDocuments';
 import { createHash, randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, sql, ilike, isNull, isNotNull, gte, lt, count } from 'drizzle-orm';
+import { and, desc, eq, inArray, notInArray, or, sql, ilike, isNull, isNotNull, gte, lt, count } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import {
   studioVersions as records,
@@ -47,16 +47,26 @@ function storage(files: ObjectStorage | null) {
   return files;
 }
 
+// Os tipos ausentes ou antigos continuam visíveis em Habilitação para conferência.
+const proposalTypes = DOCUMENT_TYPES.filter(t => documentGroup(t.id) === 'proposta').map(t => t.id);
+const declarationTypes = DOCUMENT_TYPES.filter(t => documentGroup(t.id) === 'declaracoes').map(t => t.id);
+function groupCondition(group: DocumentGroup) {
+  if (group === 'proposta') return inArray(fields.documentType, proposalTypes);
+  if (group === 'declaracoes') return inArray(fields.documentType, declarationTypes);
+  return or(isNull(fields.documentType), notInArray(fields.documentType, [...proposalTypes, ...declarationTypes]));
+}
+
 export const studioFilters = z.object({
+  group: z.enum(documentGroups).optional(),
   kind: z.enum(['document', 'template', 'letterhead', 'settings']).optional(),
   q: z.string().max(150).optional(),
-  type: z.string().max(30).optional(),
+  type: z.string().max(100).optional(),
   status: z.enum(['draft', 'final']).optional(),
   notice: z.coerce.number().int().positive().safe().optional(),
   from: z.string().date().optional(),
   to: z.string().date().optional(),
-});
-export async function listStudio(
+}).refine((value) => !value.group || value.kind === 'document');
+export function listStudio(
   db: TendersDb,
   accountId: number,
   page: number,
@@ -64,7 +74,7 @@ export async function listStudio(
   filters: z.infer<typeof studioFilters> = {},
 ) {
   const size = filters.kind ? 20 : 100;
-  const rows = await db
+  return db
     .select(fields)
     .from(records)
     .where(
@@ -72,6 +82,7 @@ export async function listStudio(
         eq(records.accountId, accountId),
         historyId ? eq(records.id, historyId) : eq(records.current, true),
         filters.kind ? eq(records.kind, filters.kind) : undefined,
+        !historyId && filters.group ? groupCondition(filters.group) : undefined,
         filters.q ? ilike(records.title, '%' + filters.q + '%') : undefined,
         filters.type ? eq(fields.documentType, filters.type) : undefined,
         filters.status ? (filters.status === 'final' ? isNotNull(records.pdfId) : isNull(records.pdfId)) : undefined,
@@ -85,7 +96,6 @@ export async function listStudio(
     .orderBy(desc(records.updatedAt), records.id, desc(records.revision))
     .offset(page * size)
     .limit(size);
-  return rows;
 }
 export async function openStudio(db: TendersDb, accountId: number, id: string, revision?: number) {
   const [row] = await db

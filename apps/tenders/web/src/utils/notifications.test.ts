@@ -69,3 +69,10 @@ test('coleta: erros guardados em texto, com o total dos que ficaram de fora', ()
   );
   assert.deepEqual(runErrorLines({ details: {} }), []);
 });
+
+test('alertas antigos de vencimento abrem habilitação sem alterar o destino dos atalhos comuns', () => {
+  for (const link of ['/pessoas', '/contratos', '/?config=perfil', '/documentacao?aba=pessoas']) {
+    assert.equal(notificationTarget({ link, noticeId: null, type: 'DOCUMENTO_VENCE_7D' }), '/documentos?aba=habilitacao');
+  }
+  assert.equal(notificationTarget({ link: '/contratos', noticeId: null }), '/contratos');
+});

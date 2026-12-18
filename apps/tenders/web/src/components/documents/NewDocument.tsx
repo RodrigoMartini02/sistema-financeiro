@@ -4,7 +4,7 @@ import { recipientBody } from './recipient';
 import { useState } from 'react';
 import { Dialog } from '@ui/components/dialog';
 import { downloadPreparationFile } from '../PreparationFiles';
-import { DOCUMENT_TYPES, findDocumentType } from '../../../../api/src/domains';
+import { DOCUMENT_TYPES, documentGroup, findDocumentType, type DocumentGroup } from '../../../../api/src/domains';
 import { models, modelBody } from './models';
 import { fresh, newWriting, openItem, type Item, type Summary } from './studio';
 import { canSign } from './variables';
@@ -50,6 +50,7 @@ export function DocumentOwner({
 
 export function NewDocument({
   account,
+  group,
   people,
   params,
   modelsList,
@@ -60,6 +61,7 @@ export function NewDocument({
   create,
 }: {
   account: number;
+  group?: DocumentGroup;
   people: VaultPerson[];
   params: URLSearchParams;
   modelsList: Summary[];
@@ -95,7 +97,8 @@ export function NewDocument({
       : [
           ...modelsList.map((t) => ({ id: t.id, name: t.title, type: t.documentType })),
           ...models.map(([name], i) => ({ id: 'base-' + i, name, type: modelTypes[i] })),
-        ].filter((o) => !expected || !o.type || expected === o.type);
+        ].filter((o) => (!expected || !o.type || expected === o.type) &&
+          (!group || !o.type || documentGroup(o.type) === group));
   function choose(id: string) {
     setSource(id);
     const model = options.find((m) => m.id === id);
@@ -155,7 +158,7 @@ export function NewDocument({
     }
   }
   return (
-    <Dialog portal centered open title="Novo documento" size="sm" onClose={close}>
+    <Dialog portal centered open title={group === 'declaracoes' ? 'Nova declaração' : 'Novo documento'} size="sm" onClose={close}>
       <form
         className="ds grid gap-3 p-1"
         onSubmit={(e) => {
@@ -216,7 +219,7 @@ export function NewDocument({
             onChange={(e) => setType(e.target.value)}
           >
             <option value="">Selecione</option>
-            {types.map((t) => (
+            {types.filter(t => !group || documentGroup(t.id) === group).map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
               </option>

@@ -13,19 +13,17 @@ import { fetchBilling } from '../services/billingService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { getUser, logout } from '../services/session';
 import { TendersApiError } from '../services/tendersApiError';
-import { createVaultDocument, saveDependent } from '../services/vaultService';
+import { saveDependent } from '../services/vaultService';
 import type { VaultPerson, VaultPersonDetails } from '../types';
 import { formatCents, priceNote, usersLabel } from '../utils/billing';
 import { rememberLoggedUserName } from '../utils/loggedUser';
 import { MIN_PASSWORD_LENGTH } from '../utils/teamMembers';
 import {
   MAX_PERSON_EMAIL_LENGTH, MAX_PERSON_NAME_LENGTH, MAX_PERSON_PHONE_LENGTH,
-  buildNewPerson, personFormFrom, readFileAsDataUrl, validatePersonForm,
+  buildNewPerson, personFormFrom, validatePersonForm,
   type PersonFormErrors, type PersonFormValues,
 } from '../utils/vault';
 import { PhotoControl } from './settings/PhotoControl';
-import type { DocumentDraft } from './DocumentFormDialog';
-import { DocumentationFilesTab } from './DocumentationFilesTab';
 
 export interface PersonFormTarget {
   person?: VaultPerson;
@@ -41,6 +39,7 @@ interface PersonFormDialogProps {
   canManageTeam: boolean;
   roles: ReadonlyArray<{ id: string; name: string }>;
   onClose: () => void;
+  onSaved: (personId: number) => void;
   onWarning: (warning: string | null) => void;
 }
 
@@ -58,7 +57,7 @@ type DetailField = typeof civilFields[number] | typeof addressFields[number];
 const sectionClass = 'grid min-w-0 gap-3 border-t border-slate-200 pt-3 dark:border-slate-700';
 const legendClass = 'pr-2 text-sm font-medium text-slate-800 dark:text-slate-100';
 
-export function PersonFormDialog({ target, accountId, canManageTeam, roles, onClose, onWarning }: PersonFormDialogProps) {
+export function PersonFormDialog({ target, accountId, canManageTeam, roles, onClose, onSaved, onWarning }: PersonFormDialogProps) {
   const client = useQueryClient();
   const confirm = useConfirm();
   const removePerson = useDeleteVaultPerson();
@@ -81,17 +80,11 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, onCl
   const [errors, setErrors] = useState<PersonFormErrors & { password?: string }>({});
   const [saveError, setSaveError] = useState<Error | null>(null);
   const [saving, setSaving] = useState(false);
-  const [attachmentError, setAttachmentError] = useState<string | null>(null);
-  const [pending, setPending] = useState<DocumentDraft[]>([]);
   const initialPasswordRequired = canManageTeam && userId === undefined && personId === undefined;
   const loginRequired = initialPasswordRequired || (canManageTeam && userId !== undefined);
   const busy = saving || access.isPending || removePerson.isPending || photo.isPending;
   const setField = <K extends keyof PersonFormValues>(field: K, value: PersonFormValues[K]) =>
     setValues((current) => ({ ...current, [field]: value }));
-
-  function saveDraft(draft: DocumentDraft) {
-    setPending((current) => [...current.filter(({ id }) => id !== draft.id), draft]);
-  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -108,7 +101,6 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, onCl
     running.current = true;
     setSaving(true);
     setSaveError(null);
-    setAttachmentError(null);
     try {
       const result = await saveDependent({ personId, userId, person: { ...buildNewPerson(values), ...details }, password });
       const saved = result.person;
@@ -119,32 +111,14 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, onCl
       if (result.ownerName) rememberLoggedUserName(result.ownerName.name, result.ownerName.lastName);
       onWarning(result.warning);
 
-      let attachmentFailed = false;
-      for (const attachment of pending) {
-        try {
-          const { id, values, file } = attachment;
-          await createVaultDocument({
-            type: values.type, description: values.description.trim() || undefined,
-            issuedOn: values.issuedOn || undefined, validUntil: values.validUntil || undefined,
-            personId: saved.id, uploadId: id, file: { name: file.name, data: await readFileAsDataUrl(file) },
-          });
-          setPending((current) => current.filter((item) => item.id !== id));
-        } catch (error) {
-          attachmentFailed = true;
-          setPending((current) => current.map((item) => item.id !== attachment.id ? item : {
-            ...item, error: error instanceof Error ? error.message : 'Não foi possível enviar o arquivo.',
-          }));
-        }
-      }
-      void client.invalidateQueries({ queryKey: tendersQueryKeys.vault });
+      await client.invalidateQueries({ queryKey: tendersQueryKeys.vault });
       if (result.ownerName) void client.invalidateQueries({ queryKey: tendersQueryKeys.ownerProfile });
       if (saved.userId != null) void client.invalidateQueries({ queryKey: tendersQueryKeys.team });
       if (result.accessCreated) {
         void client.invalidateQueries({ queryKey: tendersQueryKeys.billingAll });
         void client.invalidateQueries({ queryKey: tendersQueryKeys.access });
       }
-      if (attachmentFailed) setAttachmentError('A ficha foi salva. Clique em Salvar para tentar novamente as alterações de documentos pendentes.');
-      else onClose();
+      onSaved(saved.id);
     } catch (error) {
       setSaveError(error instanceof Error ? error : new Error('Não foi possível salvar o dependente.'));
     } finally {
@@ -249,17 +223,10 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, onCl
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">{addressFields.map(detailInput)}</div>
         </fieldset>
 
-        <fieldset className={sectionClass} disabled={saving}>
-          <legend className={legendClass}>Documentos pessoais</legend>
-          <DocumentationFilesTab section="personal" person={{
-            id: personId, disabled: busy, drafts: pending, onSaveDraft: saveDraft,
-            onDiscardDraft: (draftId) => setPending((current) => current.filter(({ id }) => id !== draftId)),
-          }} />
-        </fieldset>
       </div>
       <div className="grid shrink-0 gap-2 border-t border-slate-200 px-[var(--dialog-px)] py-3 dark:border-slate-700">
-        {(saveError || attachmentError || access.error || removePerson.error) && <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-          {saveError?.message ?? attachmentError ?? access.error?.message ?? removePerson.error?.message}
+        {(saveError || access.error || removePerson.error) && <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+          {saveError?.message ?? access.error?.message ?? removePerson.error?.message}
         </p>}
         <div className="flex flex-wrap justify-end gap-2">
           {personId !== undefined && <Button type="button" variant="ghost" className="mr-auto" disabled={busy}

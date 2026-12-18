@@ -1056,6 +1056,7 @@ export interface VaultDocument {
 
 export interface VaultDocumentList {
   items: VaultDocument[];
+  editorDocumentIds?: number[];
   technicalEvidence?: Array<{ certificateId: number; contractId: number }>;
   publicTechnicalEvidence?: Array<{ certificateId: number; contractKey: string }>;
   accountingYears?: number[];

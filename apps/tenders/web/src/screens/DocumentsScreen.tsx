@@ -1,7 +1,14 @@
-import { useState, useEffect } from 'react';
-import { Link, useSearchParams, useNavigate } from 'react-router-dom';
+import { TabPanel, Tabs } from '../components/Tabs';
+import { DocumentationFilesTab, type DocumentFilesActions } from '../components/DocumentationFilesTab';
+import { QualificationTools } from '../components/settings/CompanyProfileSection';
+import type { ProposalGuard } from '../components/ProposalDraftsTab';
+import { DocumentContext } from '../components/documents/DocumentContext';
+import { activeDocumentTab, documentTabs, documentTabSearch, preparationReturn } from '../utils/documentTabs';
+import { documentGroup, type DocumentGroup } from '../../../api/src/domains';
+import { useState, useEffect, useRef } from 'react';
+import { Link, useLocation, useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { History, Copy, Plus, Star, X, FilePenLine, Eye } from 'lucide-react';
+import { History, Copy, Plus, Star, X, FilePenLine, Eye, FileCheck } from 'lucide-react';
 import { DocumentIconButton } from '../components/DocumentIconButton';
 import { Button } from '@ui/components/button';
 import { focusRow, rowActionProps } from '../components/listActions';
@@ -12,7 +19,7 @@ import { tendersSummaryRequest } from '../services/tendersApi';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { useTenderAccess } from '../hooks/useTenderAccess';
 import { useCompanyLogo, useCompanyProfile } from '../hooks/useCompanyProfile';
-import { useVaultPeople } from '../hooks/useVault';
+import { useVaultDocuments, useVaultPeople } from '../hooks/useVault';
 import { fetchTenderDownload } from '../services/tendersApi';
 import { formatIsoDateTime } from '../utils/dates';
 import { LoadingBlock, LoadError } from '../components/LoadStates';
@@ -39,12 +46,44 @@ import '../components/documents/documents.css';
 
 type Mode = 'document' | 'template' | 'letterhead';
 export default function DocumentsScreen({ mode = 'document' }: { mode?: Mode }) {
-  const access = useTenderAccess(true);
-  return access.data ? (
-    <Library mode={mode} key={access.data.account.id + mode} account={access.data.account.id} />
-  ) : null;
+  const access = useTenderAccess(true).data;
+  const [params, setParams] = useSearchParams();
+  const proposalGuard = useRef<ProposalGuard>(null);
+  const [intakePending, setIntakePending] = useState(false);
+  if (!access) return null;
+  const account = access.account.id;
+  if (mode !== 'document') return <Library key={account + mode} account={account} mode={mode} />;
+  const group = activeDocumentTab(params);
+  return (
+    <section className="grid min-w-0 gap-3">
+      <h1 className="text-2xl font-bold tracking-tight">Documentos</h1>
+      <div className="min-w-0">
+        <Tabs label="Documentos" tabs={documentTabs} active={group} idPrefix="documents"
+          onChange={async tab => {
+            if (tab === group || (proposalGuard.current && !await proposalGuard.current.canLeave())) return;
+            setParams(documentTabSearch(params, tab));
+          }} />
+        <TabPanel idPrefix="documents" tabId={group}>
+          <Library key={account + group} account={account} mode={mode} group={group} proposalGuard={proposalGuard} />
+          {/* Manter a seleção local de arquivos durante a troca de aba. */}
+          {(group === 'habilitacao' || intakePending) && (
+            <div hidden={group !== 'habilitacao'} className="mt-4">
+              <QualificationTools key={account} canManageCompany={access.permissions.manageCompany}
+                onPending={setIntakePending} />
+            </div>
+          )}
+        </TabPanel>
+      </div>
+    </section>
+  );
 }
-function Library({ account, mode }: { account: number; mode: Mode }) {
+
+function Library({ account, mode, group, proposalGuard }: {
+  proposalGuard?: React.RefObject<ProposalGuard | null>;
+  account: number;
+  mode: Mode;
+  group?: DocumentGroup;
+}) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -55,16 +94,48 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
   const [busy, loading] = useState(false);
   const [initial, showInitial] = useState(false);
   const [creating, setCreating] = useState(params.has('novo') || (params.has('variaveis') && !params.has('editar')));
-  const [page, setPage] = useState(0);
-  const [filters, setFilters] = useState<Record<string, string>>({});
+  const location = useLocation();
+  const files = useRef<DocumentFilesActions>(null);
+  const lastRow = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (editing || preview || history || busy || !lastRow.current) return;
+    document.getElementById('studio-' + lastRow.current)?.focus();
+    lastRow.current = undefined;
+  }, [editing, preview, history, busy]);
+  const vault = useVaultDocuments(!!group);
+  const listKey = account + ':' + (group ?? mode);
+  const previous = location.state?.documentList;
+  const restored = previous?.key === listKey ? previous : undefined;
+  const [page, changePage] = useState<number>(restored?.page ?? 0);
+  const [filters, setFilters] = useState<Record<string, string>>(restored?.filters ?? {});
+  const notice = Number(params.get('edital'));
+  const noticeId = group && Number.isSafeInteger(notice) && notice > 0 ? notice : undefined;
+  const queryFilters: Record<string, string> = { ...filters, kind: mode, page: String(page) };
+  if (group) queryFilters.group = group;
+  if (noticeId) queryFilters.notice = String(noticeId);
+  function remember(nextPage: number, nextFilters = filters, nextParams = params, filesFilter = restored?.filesFilter) {
+    changePage(nextPage);
+    setFilters(nextFilters);
+    setParams(nextParams, { replace: true, state: {
+      ...location.state, documentList: { key: listKey, page: nextPage, filters: nextFilters, filesFilter },
+    } });
+  }
+  async function chooseNotice(id: string, draft?: string) {
+    if (proposalGuard?.current && !await proposalGuard.current.canLeave()) return;
+    const next = documentTabSearch(params, group!);
+    if (id) next.set('edital', id);
+    else next.delete('edital');
+    if (draft) next.set('proposta', draft);
+    remember(0, filters, next);
+  }
   const profile = useCompanyProfile();
   const logo = useCompanyLogo(account);
   const people = useVaultPeople(true);
   const grid = useQuery({
-    queryKey: ['studio', account, mode, filters, page],
+    queryKey: ['studio', account, mode, queryFilters],
     queryFn: ({ signal }) =>
       tendersSummaryRequest<Summary[]>(
-        path + '?' + new URLSearchParams({ ...filters, kind: mode, page: String(page) }),
+        path + '?' + new URLSearchParams(queryFilters),
         signal,
       ),
   });
@@ -101,14 +172,7 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
     queryFn: () => openItem(settingsId),
   });
   const settings = options.data?.payload.kind === 'settings' ? options.data.payload : emptySettings;
-  const notice = Number(params.get('edital'));
-  const back =
-    params.has('preparacao') && Number.isSafeInteger(notice) && notice > 0
-      ? '/editais/' +
-        notice +
-        '/preparacao' +
-        (params.has('exigencia') ? '?foco=' + encodeURIComponent(params.get('exigencia')!) : '')
-      : '';
+  const back = preparationReturn(params);
   const resume = params.get('editar');
   useEffect(() => {
     if (!resume) return;
@@ -127,11 +191,12 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
   }, [resume, mode, notice, back]);
   function leave() {
     if (back) {
-      navigate(back, { replace: true });
+      navigate(back, { replace: true, state: location.state });
       return;
     }
     setCreating(false);
-    if (params.size) setParams({}, { replace: true });
+    if (group) remember(page, filters, documentTabSearch(params, group));
+    else if (params.size) setParams({}, { replace: true });
   }
   function refresh() {
     void client.invalidateQueries({ queryKey: ['studio', account] });
@@ -150,6 +215,7 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
   }
   async function open(row: Summary, action: 'edit' | 'copy' | 'history' = 'edit') {
     if (busy) return;
+    lastRow.current = row.id;
     loading(true);
     report('');
     try {
@@ -202,18 +268,13 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
     templatesPage = mode === 'template';
   const label = documents ? 'documento' : templatesPage ? 'modelo' : 'timbrado';
   function filter(field: string, value: string) {
-    setPage(0);
     const next = { ...filters };
     if (value) next[field] = value;
     else delete next[field];
-    setFilters(next);
+    remember(0, next);
   }
   function start(index?: number) {
     showInitial(false);
-    if (documents) {
-      setCreating(true);
-      return;
-    }
     if (!templatesPage) {
       edit(
         fresh('Timbrado de ' + (company.tradeName || company.legalName || 'Empresa'), {
@@ -230,9 +291,18 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
       }),
     );
   }
+  const attachment = group === 'habilitacao' && params.get('anexar') === '1';
+  const person = attachment ? people.data.items.find(item => item.id === Number(params.get('pessoa'))) : undefined;
+  const vaultById = new Map(vault.data?.items.map(file => [file.id, file]));
+  const showLibrary = !group || !!grid.data?.length || page > 0 || Object.keys(filters).length > 0;
   return (
-    <div className="ds grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="grid min-w-0 gap-4">
+      {group ? <>
+        <DocumentContext group={group} account={account} notices={notices.data ?? []} noticeId={noticeId}
+          guard={proposalGuard} choose={chooseNotice} create={() => setCreating(true)} />
+        {notices.isError && <LoadError message={notices.error.message} onRetry={() => void notices.refetch()} />}
+        {attachment && !person && <p role="alert">Pessoa indisponível nesta conta. Confira o cadastro em Dependentes.</p>}
+      </> : <div className="ds flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight">
           {documents ? 'Documentos' : templatesPage ? 'Modelos de documentos' : 'Timbrados'}
         </h1>
@@ -242,25 +312,29 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
             Novo {label}
           </Button>
         </div>
-      </div>
+      </div>}
       {error && (
         <p role="alert" className="ds-alert">
           {error}
         </p>
       )}
-      <div className={documents
-        ? 'grid grid-cols-2 items-end gap-3 md:grid-cols-3 xl:grid-cols-[minmax(0,1fr)_12rem_9rem_11rem_auto_auto]'
+      {showLibrary && <>
+      {group && <h2 className="text-sm font-semibold">Documentos do editor</h2>}
+      <div className="ds grid min-w-0 gap-4">
+      <div className={group === 'proposta'
+        ? 'grid grid-cols-2 items-end gap-3 xl:grid-cols-[minmax(0,1fr)_9rem_auto_auto]'
+        : documents ? 'grid grid-cols-2 items-end gap-3 md:grid-cols-3 xl:grid-cols-[minmax(0,1fr)_12rem_9rem_auto_auto]'
         : 'flex flex-wrap items-end gap-3'}>
         <label className="min-w-0 flex-1 basis-56 max-md:col-span-full">
           Buscar
-          <input type="search" placeholder={'Buscar ' + label} onChange={(e) => filter('q', e.target.value)} />
+          <input type="search" value={filters.q ?? ''} placeholder={group ? 'Buscar no editor' : 'Buscar ' + label} onChange={(e) => filter('q', e.target.value)} />
         </label>
-        {mode !== 'letterhead' && (
+        {mode !== 'letterhead' && group !== 'proposta' && (
           <label className={documents ? 'min-w-0' : 'w-full sm:w-60'}>
             Tipo
-            <select onChange={(e) => filter('type', e.target.value)}>
+            <select value={filters.type ?? ''} onChange={(e) => filter('type', e.target.value)}>
               <option value="">Todos</option>
-              {types.map((t) => (
+              {types.filter(t => !group || documentGroup(t.id) === group).map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
                 </option>
@@ -272,30 +346,19 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
           <>
             <label>
               Situação
-              <select onChange={(e) => filter('status', e.target.value)}>
+              <select value={filters.status ?? ''} onChange={(e) => filter('status', e.target.value)}>
                 <option value="">Todas</option>
                 <option value="draft">Rascunho</option>
                 <option value="final">Finalizado</option>
               </select>
             </label>
-            <label className="max-md:col-span-full">
-              Edital
-              <select onChange={(e) => filter('notice', e.target.value)}>
-                <option value="">Todos</option>
-                {notices.data?.map((n) => (
-                  <option key={n.id} value={n.id}>
-                    {n.number ?? n.id} · {n.agency}
-                  </option>
-                ))}
-              </select>
-            </label>
             <label>
               De
-              <input type="date" onChange={(e) => filter('from', e.target.value)} />
+              <input type="date" value={filters.from ?? ''} onChange={(e) => filter('from', e.target.value)} />
             </label>
             <label>
               Até
-              <input type="date" onChange={(e) => filter('to', e.target.value)} />
+              <input type="date" value={filters.to ?? ''} onChange={(e) => filter('to', e.target.value)} />
             </label>
           </>
         )}
@@ -320,6 +383,7 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
             {grid.data?.map((row) => (
               <tr
                 key={row.id}
+                id={'studio-' + row.id}
                 className={'border-t border-slate-100 dark:border-slate-700 ' + (busy ? '' : focusRow)}
                 {...(!busy && rowActionProps<HTMLTableRowElement>('Abrir ' + row.title, () => void open(row)))}
               >
@@ -344,7 +408,9 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
                     </td>
                     <td>
                       <span className={'ds-badge ' + (row.final ? 'done' : '')}>
-                        {row.final ? 'Finalizado' : 'Rascunho'}
+                        {!row.final ? 'Rascunho' : group === 'declaracoes' && row.documentId && vaultById.has(row.documentId)
+                          ? vaultById.get(row.documentId)?.signatureConfirmedAt ? 'Assinatura registrada' : 'Assinatura pendente'
+                          : 'Finalizado'}
                       </span>
                     </td>
                   </>
@@ -361,6 +427,13 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
                         onClick={() => void updateSettings({ ...settings, defaultId: row.id }).catch(() => undefined)}
                       />
                     )}
+                    {group && row.documentId && vaultById.has(row.documentId) && (
+                      <DocumentIconButton label={group === 'declaracoes' ? 'Dados e assinatura' : 'Dados do arquivo'}
+                        icon={FileCheck} tone="neutral" onClick={() => {
+                          const file = row.documentId && vaultById.get(row.documentId);
+                          if (file) files.current?.editFile(file);
+                        }} />
+                    )}
                     <DocumentIconButton
                       label={row.final ? 'Abrir PDF' : 'Editar'}
                       tone={row.final ? 'preview' : 'edit'}
@@ -371,7 +444,7 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
                     <DocumentIconButton
                       label="Duplicar" tone="neutral" icon={Copy} disabled={busy} onClick={() => void open(row, 'copy')}
                     />
-                    <DocumentIconButton label="Histórico" tone="neutral" icon={History} onClick={() => showHistory(row)} />
+                    <DocumentIconButton label="Histórico" tone="neutral" icon={History} onClick={() => { lastRow.current = row.id; showHistory(row); }} />
                   </div>
                 </td>
               </tr>
@@ -386,15 +459,29 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
       </div>
       {(page > 0 || grid.data?.length === 20) && (
         <nav aria-label="Paginação" className="flex flex-wrap items-center justify-end gap-2">
-          <Button variant="secondary" size="sm" disabled={!page} onClick={() => setPage(page - 1)}>
+          <Button variant="secondary" size="sm" disabled={!page} onClick={() => remember(page - 1)}>
             Anterior
           </Button>
           <span aria-live="polite">Página {page + 1}</span>
-          <Button variant="secondary" size="sm" disabled={grid.data?.length !== 20} onClick={() => setPage(page + 1)}>
+          <Button variant="secondary" size="sm" disabled={grid.data?.length !== 20} onClick={() => remember(page + 1)}>
             Próxima
           </Button>
         </nav>
       )}
+      </div>
+      </>}
+      {group && <>
+        <div className={group === 'proposta' ? 'contents' : 'grid min-w-0 gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800'}>
+          {group !== 'proposta' && <h2 className="text-sm font-semibold">Acervo</h2>}
+          <DocumentationFilesTab key={person?.id ?? 'files'} section={group === 'proposta' ? 'supplier' : 'qualification'}
+            declarations={group === 'declaracoes'}
+            workspace={{ actions: files, personId: person?.id, noticeId, filters: restored?.filesFilter,
+              onFilter: next => remember(page, filters, params, next), onClose: () => {
+              if (attachment) remember(page, filters, documentTabSearch(params, group));
+            } }} />
+        </div>
+      </>}
+      <div className="ds contents">
       {initial && (
         <Dialog open portal title="Modelos iniciais" onClose={() => showInitial(false)}>
           <div className="ds grid">
@@ -409,6 +496,7 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
       {creating && templates.data && (
         <NewDocument
           account={account}
+          group={params.has('novo') || params.has('variaveis') ? undefined : group}
           people={resources.people}
           params={params}
           modelsList={templates.data}
@@ -465,9 +553,10 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
           onFinished={(row, blob) => {
             edit(undefined);
             if (back) {
-              navigate(back, { replace: true });
+              navigate(back, { replace: true, state: location.state });
               return;
             }
+            if (group) leave();
             view({ row, blob });
           }}
           close={() => {
@@ -485,6 +574,7 @@ function Library({ account, mode }: { account: number; mode: Mode }) {
           close={() => view(undefined)}
         />
       )}
+      </div>
     </div>
   );
 }

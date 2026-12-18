@@ -1,6 +1,6 @@
-import type { PrintJob } from './pdfDefinition';
+import type { PrintJob, ProposalPreviewJob } from './pdfDefinition';
 
-export function createPdf(job: PrintJob) {
+export function createPdf(job: PrintJob | ProposalPreviewJob) {
   return new Promise<Blob>((resolve, reject) => {
     const worker = new Worker(new URL('./pdf.worker.ts', import.meta.url), { type: 'module' });
     const timer = setTimeout(fail, 45000);

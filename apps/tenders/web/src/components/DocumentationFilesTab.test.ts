@@ -21,13 +21,13 @@ const declaracao: VaultDocument = {
 type TabProps = React.ComponentProps<typeof DocumentationFilesTab>;
 
 function render(declarations: boolean, items = [atestado, declaracao], section?: TabProps['section'],
-  options?: Pick<TabProps, 'year' | 'person'>) {
+  options?: Pick<TabProps, 'year' | 'person' | 'workspace'>, editorDocumentIds: number[] = []) {
   const client = new QueryClient();
   const previousReact = Object.getOwnPropertyDescriptor(globalThis, 'React');
   Object.defineProperty(globalThis, 'React', { configurable: true, value: React });
   const { createElement } = React;
   client.setQueryData(tendersQueryKeys.domains, { documentTypes: DOCUMENT_TYPES });
-  client.setQueryData(tendersQueryKeys.vaultDocuments, { items, storageAvailable: true });
+  client.setQueryData(tendersQueryKeys.vaultDocuments, { items, editorDocumentIds, storageAvailable: true });
   try {
     return renderToStaticMarkup(createElement(QueryClientProvider, { client },
       createElement(ConfirmProvider, { children: createElement(DocumentationFilesTab, { declarations, section, ...options }) })));
@@ -129,4 +129,38 @@ test('exercício novo tem todos os tipos contábeis em uma grade com a certidão
   assert.equal([...html.matchAll(/>Sem arquivo<\/span>/g)].length, 8);
   assert.doesNotMatch(html, /balanco-legado.pdf|Buscar documento|Todas as categorias|Adicionar documento/);
   assert.match(render(false, [legacy], 'accounting'), /Pré-visualizar balanco-legado.pdf/);
+});
+const workspace = { actions: { current: null }, onClose: () => {}, noticeId: 44 };
+
+test('acervo omite só a emissão já no editor e respeita o edital inclusive com nomes iguais', () => {
+  const items = [declaracao, { ...declaracao, id: 3, originNoticeId: 44 },
+    { ...declaracao, id: 4, originNoticeId: 45 }, { ...declaracao, id: 5, originNoticeId: 44 }];
+  const html = render(true, items, 'qualification', { workspace }, [3]);
+  assert.match(html, /2 de 3 declarações anexadas/);
+  assert.match(html, /Anexar declaração/);
+  assert.match(render(true, items, 'qualification', { workspace: { ...workspace, noticeId: undefined } }, [3]),
+    /3 de 3 declarações anexadas/);
+  assert.match(render(true, items, 'qualification', { workspace }, [3, 5]), /1 de 2 declarações anexadas/);
+});
+
+test('habilitação reúne procurações da mesma pessoa e mantém anexo sem tipo conhecido para conferência', () => {
+  const power = { ...atestado, type: 'PROCURACAO', personId: 7, fileName: 'p1.pdf' };
+  const html = render(false, [power, { ...power, id: 2, fileName: 'p2.pdf' },
+    { ...atestado, type: 'TIPO_ANTIGO', id: 3, fileName: 'legado.pdf' }, declaracao], 'qualification', { workspace });
+  assert.match(html, /p1\.pdf/);
+  assert.match(html, /p2\.pdf/);
+  assert.match(html, /legado\.pdf · A classificar/);
+  assert.match(html, /3 de 3 documentos anexados/);
+  assert.doesNotMatch(html, /Declaração Conjunta/);
+});
+
+test('proposta anexa fica disponível sem repetir a emissão ou exibir a ficha do fornecedor', () => {
+  const proposal = { ...atestado, type: 'PROPOSTA_COMERCIAL' };
+  const html = render(false, [proposal, { ...proposal, id: 2 }, declaracao], 'supplier', { workspace }, [2]);
+  assert.match(html, /1 de 1 documentos anexados/);
+  assert.match(html, /Propostas anexadas/);
+  assert.doesNotMatch(html, /Declaração Conjunta|Ficha Cadastral do Fornecedor/);
+  const ficha = { ...atestado, type: 'FICHA_CADASTRAL_FORNECEDOR' };
+  assert.equal(render(false, [ficha], 'supplier', { workspace }), '');
+  assert.match(render(false, [ficha], 'supplier'), /Ficha Cadastral do Fornecedor/);
 });

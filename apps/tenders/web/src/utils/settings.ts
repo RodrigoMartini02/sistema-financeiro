@@ -1,8 +1,8 @@
+import { documentGroups } from '../../../api/src/domains';
 import type { TendersPermissions } from './navigation';
 export const settingsPages = [
   ['empresa', 'Empresa', 'viewCompany'],
   ['dependentes', 'Dependentes', 'manageVaultPeople'],
-  ['documentos-empresa', 'Documentos da empresa', 'viewCompany'],
   ['modelos-documentos', 'Modelos de documentos', 'manageCompany'],
   ['timbrados', 'Timbrados', 'manageCompany'],
   ['regras-de-precificacao', 'Regras de precificação', 'manageCompany'],
@@ -26,7 +26,11 @@ export function legacyTarget(path: string, search: string, permissions: TendersP
   const pages = visibleSettingsItems(permissions);
   const settings = (key: string) => pages.find((page) => page.id === key)?.path ?? pages[0]?.path ?? '/';
   let to = path;
-  if (config === 'oportunidades' || (path === '/configuracoes/oportunidades' && config === null)) {
+  if (config === 'documentos-empresa' || path === '/configuracoes/documentos-empresa') {
+    p.delete('config');
+    p.set('aba', p.get('area') === 'declaracoes' ? 'declaracoes' : 'habilitacao');
+    to = '/documentos';
+  } else if (config === 'oportunidades' || (path === '/configuracoes/oportunidades' && config === null)) {
     p.delete('config');
     to = '/buscar';
   } else if (config !== null) {
@@ -45,21 +49,19 @@ export function legacyTarget(path: string, search: string, permissions: TendersP
   else if (path === '/documentacao' || path === '/sancoes') {
     p.delete('aba');
     if (tab === 'pessoas') to = settings('dependentes');
-    else if (tab === 'cofre') to = settings('documentos-empresa');
-    else if (id && /^[1-9]\d*$/.test(id)) {
+    else if (tab !== 'cofre' && id && /^[1-9]\d*$/.test(id)) {
       to = '/editais/' + id + '/preparacao';
       p.delete('edital');
       if (tab) p.set('area', tab);
     } else {
-      to =
-        tab === 'habilitacao' || tab === 'sancoes' || path === '/sancoes' || tab === 'declaracoes'
-          ? settings('documentos-empresa')
-          : '/acompanhamento';
+      to = '/documentos';
+      const area = tab === 'declaracoes' || p.get('area') === 'declaracoes' ? 'declaracoes'
+        : tab === 'proposta' || (!tab && path !== '/sancoes') ? 'proposta' : 'habilitacao';
+      p.set('aba', area);
       if (path === '/sancoes' || tab === 'sancoes') p.set('area', 'sancoes');
-      if (tab === 'declaracoes') p.set('area', tab);
-      if (tab === 'proposta') p.set('propostas', '1');
     }
   } else if (path === '/documentos' && tab) {
+    if (documentGroups.some(group => group === tab)) return null;
     p.delete('aba');
     if (tab === 'modelos') {
       if (id || p.has('proposta')) p.set('novo', '1');

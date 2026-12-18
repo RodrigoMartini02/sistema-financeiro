@@ -1,5 +1,6 @@
 import { Router, type Request, type RequestHandler } from 'express';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import { studioVersions } from '../db/schema';
 import { accounts } from '../db/identity';
 import { tenderAccessOf } from '../middleware/tenderAccess';
 import { userRateLimiter } from '../middleware/userRateLimiter';
@@ -75,10 +76,21 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
         listPublicTechnicalEvidence(deps.db, actor.accountId),
       ]);
       const visible = new Set(documents.items.map(({ id }) => id));
+      // Uma emissão também está no acervo. O vínculo independe da página e dos filtros do editor.
+      const issued = visible.size ? await deps.db
+        .select({ id: studioVersions.documentId })
+        .from(studioVersions)
+        .where(and(
+          eq(studioVersions.accountId, actor.accountId),
+          eq(studioVersions.kind, 'document'),
+          eq(studioVersions.current, true),
+          isNotNull(studioVersions.pdfId),
+          inArray(studioVersions.documentId, [...visible]),
+        )) : [];
       const technicalEvidence = evidence.filter(({ certificateId, contractId }) => visible.has(certificateId) && visible.has(contractId));
       const publicTechnicalEvidence = publicEvidence.filter(({ certificateId }) => visible.has(certificateId));
       res.set('Cache-Control', 'private, no-store').json({
-        success: true, data: { ...documents, technicalEvidence, publicTechnicalEvidence, ...formData },
+        success: true, data: { ...documents, editorDocumentIds: issued.map(({ id }) => id), technicalEvidence, publicTechnicalEvidence, ...formData },
       });
     }),
   );

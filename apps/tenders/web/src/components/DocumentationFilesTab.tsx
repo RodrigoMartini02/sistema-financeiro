@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useImperativeHandle, useState, type Ref } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
@@ -12,7 +12,7 @@ import { useDeleteVaultDocument, useOpenVaultDocument, useRecordDeclarationSigna
 import { fetchContracts } from '../services/contractsService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import type { VaultDocument } from '../types';
-import { CONSTITUTION_DOCUMENT_TYPES, DOCUMENT_CATEGORIES, isAccountingDocument, isDeclarationType } from '../../../api/src/domains';
+import { CONSTITUTION_DOCUMENT_TYPES, DOCUMENT_CATEGORIES, documentGroup, isAccountingDocument, isDeclarationType } from '../../../api/src/domains';
 import { formatIsoDate, formatIsoDateTime } from '../utils/dates';
 import {
   DOCUMENT_STATUS_LABELS, DOCUMENT_STATUS_TONES, buildDocumentEntries,
@@ -169,7 +169,17 @@ function PublicContractPicker({ certificateId, linkedKeys }: { certificateId: nu
   </section>;
 }
 
-export function DocumentationFilesTab({ declarations = false, section = 'registry', year, person }: {
+export type DocumentFilesActions = { editFile: (document: VaultDocument) => void };
+
+export function DocumentationFilesTab({ declarations = false, section = 'registry', year, person, workspace }: {
+  workspace?: {
+    actions: Ref<DocumentFilesActions>;
+    filters?: { search: string; category: string };
+    onFilter?: (filters: { search: string; category: string }) => void;
+    personId?: number;
+    noticeId?: number;
+    onClose: () => void;
+  };
   declarations?: boolean;
   section?: DocumentSection;
   year?: number;
@@ -184,15 +194,17 @@ export function DocumentationFilesTab({ declarations = false, section = 'registr
   const documents = useVaultDocuments();
   const lists = useDomainLists();
   const qualification = section === 'qualification' && !declarations;
+  const proposalsOnly = !!workspace && section === 'supplier';
   const inProfile = section === 'corporate' || section === 'accounting' || section === 'personal';
   const people = useVaultPeople(qualification);
   const opener = useOpenVaultDocument();
   const signature = useRecordDeclarationSignature();
   const remove = useDeleteVaultDocument();
   const confirm = useConfirm();
-  const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('');
-  const [form, setForm] = useState<DocumentFormTarget | null>(null);
+  const [search, setSearch] = useState(workspace?.filters?.search ?? '');
+  const [category, setCategory] = useState(workspace?.filters?.category ?? '');
+  const [form, setForm] = useState<DocumentFormTarget | null>(() => workspace?.personId
+    ? { mode: 'create', owner: 'PESSOA', personId: workspace.personId } : null);
   const [draftPreview, setDraftPreview] = useState<File | null>(null);
   const types = lists.data?.documentTypes.filter((type) => {
     if (qualification) return !isDeclarationType(type.id) && type.category !== DOCUMENT_CATEGORIES.proposal;
@@ -205,16 +217,20 @@ export function DocumentationFilesTab({ declarations = false, section = 'registr
       case 'corporate': return type.category === DOCUMENT_CATEGORIES.corporate;
       case 'accounting': return type.category === DOCUMENT_CATEGORIES.financial;
       case 'contracts': return type.category === DOCUMENT_CATEGORIES.technical;
-      case 'supplier': return type.id === 'FICHA_CADASTRAL_FORNECEDOR';
+      case 'supplier': return type.id === (proposalsOnly ? 'PROPOSTA_COMERCIAL' : 'FICHA_CADASTRAL_FORNECEDOR');
     }
   });
 
   const storageAvailable = documents.data?.storageAvailable === true;
   const typeIds = new Set(types?.map(({ id }) => id));
   const allFiles = documents.data?.items ?? [];
+  // Uma emissão tem ações de PDF e histórico na grade do editor. Os dados e a assinatura
+  // continuam acessíveis pelo mesmo formulário do acervo, inclusive fora da página atual.
+  const issued = new Set(workspace ? documents.data?.editorDocumentIds : []);
   const scopedFiles = qualification ? allFiles : section === 'personal'
     ? allFiles.filter(({ personId }) => personId === person?.id) : companyDocuments(allFiles);
-  const files = scopedFiles.filter((document) => typeIds.has(document.type)
+  const files = scopedFiles.filter((document) => (typeIds.has(document.type)
+    || (workspace && qualification && documentGroup(document.type) === 'habilitacao'))
     && (section !== 'accounting' || document.type === 'CERTIDAO_FALENCIA' || (document.accountingYear ?? undefined) === year));
   const constitutionFiles = files.filter((document) => CONSTITUTION_DOCUMENT_TYPES.includes(document.type));
   const mainConstitution = constitutionFiles.find(({ type, current }) => current && type === 'CONTRATO_SOCIAL_INDIVIDUAL')
@@ -232,6 +248,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'registr
   const peopleById = new Map(people.data?.items.map(({ id, name }) => [id, name]));
   const holderOf = (document: VaultDocument) => document.personId === null ? undefined : peopleById.get(document.personId);
   const titleOf = (document: VaultDocument) => {
+    if (workspace && !findDocumentTypeInfo(types, document.type)) return document.fileName + ' · A classificar';
     const title = documentTitle(document, types);
     return document.type === 'ATESTADO_CAPACIDADE' || document.type === 'CONTRATO_ATESTADO'
       ? title + ' · ' + (document.description || document.fileName)
@@ -253,7 +270,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'registr
     if (type) rows.push({ type: type.id, title: type.name, category: 'Documentos pessoais', draft });
   }
   for (const type of types ?? []) {
-    if (type.legacy || type.descriptionRequired || withAttachment.has(type.id) || CONSTITUTION_DOCUMENT_TYPES.includes(type.id)
+    if ((workspace && type.id === 'PROPOSTA_COMERCIAL') || type.legacy || type.descriptionRequired || withAttachment.has(type.id) || CONSTITUTION_DOCUMENT_TYPES.includes(type.id)
       || (qualification && (type.owner !== 'EMPRESA' || (type.category !== DOCUMENT_CATEGORIES.company && type.id !== 'OUTRO_EMPRESA')))
       || (section === 'accounting' && year === undefined && isAccountingDocument(type))) continue;
     rows.push({ type: type.id, title: type.name, category: type.category ?? 'Outros documentos' });
@@ -276,21 +293,24 @@ export function DocumentationFilesTab({ declarations = false, section = 'registr
   });
   const categories = [...new Set(rows.map((row) => row.category))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const query = normalizeSearchText(search);
-  const visible = rows.filter((row) => (!category || row.category === category) &&
+  const visible = rows.filter((row) => (!row.document || !issued.has(row.document.id)) &&
+    (!row.document?.originNoticeId || !workspace?.noticeId || row.document.originNoticeId === workspace.noticeId) &&
+    (!category || row.category === category) &&
     normalizeSearchText([row.title, row.category, row.holder, row.document?.fileName, row.document?.description, row.document?.accountingYear,
       ...(row.constitution ? constitutionFiles.flatMap(({ fileName, description }) => [fileName, description]) : []),
     ].filter(Boolean).join(' ')).includes(query));
   const visibleFiles = visible.filter((row) => row.document && !row.constitution).length
     + (visible.some((row) => row.constitution) ? constitutionFiles.length : 0);
-  const totalFiles = entries.length + constitutionFiles.length;
-  const label = declarations ? 'Declarações' : sectionLabels[section];
-  const showCategory = !inProfile && !declarations;
+  const totalFiles = entries.filter(({document}) => !issued.has(document.id)).length + constitutionFiles.filter(d => !issued.has(d.id)).length;
+  const label = proposalsOnly ? 'Propostas anexadas' : declarations ? 'Declarações' : sectionLabels[section];
+  const showCategory = !inProfile && !declarations && !proposalsOnly;
   const selected = form?.mode === 'edit' ? files.find(({ id }) => id === form.document.id) ?? form.document : undefined;
   const draft = form?.mode === 'create' ? form.draft : undefined;
   const formType = form?.mode === 'edit' ? form.document.type : form?.type;
   const constitutionOpen = formType !== undefined && CONSTITUTION_DOCUMENT_TYPES.includes(formType);
   const history = entries.find(({ document }) => document.id === selected?.id)?.history ?? [];
-  const readOnly = Boolean(selected && (!selected.current || selected.supersededAt));
+  const readOnly = Boolean(selected && (!selected.current || selected.supersededAt ||
+    (workspace && !findDocumentTypeInfo(types, selected.type))));
   const stage = form?.mode === 'create' && (person?.id === undefined || draft) ? person?.onSaveDraft : undefined;
 
   function openForm(target: DocumentFormTarget) {
@@ -298,10 +318,15 @@ export function DocumentationFilesTab({ declarations = false, section = 'registr
     remove.reset();
     setForm(target);
   }
+  useImperativeHandle(workspace?.actions, () => ({
+    editFile: (document: VaultDocument) => openForm({ mode: 'edit', document }),
+  }));
 
   function createDocument(type?: string, pending?: DocumentDraft) {
     openForm({ mode: 'create', owner: section === 'personal' ? 'PESSOA' : 'EMPRESA', type,
-      personId: person?.id, declaration: declarations, accountingYear: type === 'CERTIDAO_FALENCIA' ? undefined : year, draft: pending });
+      byType: !!workspace && qualification && !type, personId: person?.id, declaration: declarations,
+      originNoticeId: declarations ? workspace?.noticeId : undefined,
+      accountingYear: type === 'CERTIDAO_FALENCIA' ? undefined : year, draft: pending });
   }
 
   async function removeFile(document: VaultDocument) {
@@ -328,20 +353,30 @@ export function DocumentationFilesTab({ declarations = false, section = 'registr
     </li>;
   }
 
+  if (proposalsOnly && !visible.length && !form && !query && !documents.isError && !lists.isError) return null;
   return (
     <section className="tenders-documents-grid flex min-h-0 min-w-0 flex-1 flex-col gap-3" aria-label={label}>
-      {!inProfile && <div className="flex shrink-0 flex-wrap items-center gap-2">
+      {proposalsOnly && !!visible.length && <h2 className="text-sm font-semibold">{label}</h2>}
+      {!inProfile && (!proposalsOnly || totalFiles > 1 || !!search) &&
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
         <div className="min-w-48 flex-1">
           <Input type="search" aria-label={declarations ? 'Buscar declaração' : 'Buscar documento'} placeholder={declarations ? 'Buscar declaração' : 'Buscar documento'}
-            value={search} onChange={(event) => setSearch(event.target.value)} />
+            value={search} onChange={(event) => {
+              setSearch(event.target.value);
+              workspace?.onFilter?.({ search: event.target.value, category });
+            }} />
         </div>
-        {showCategory && <Select aria-label="Categoria" className="w-auto max-w-full" value={category} onChange={(event) => setCategory(event.target.value)}>
+        {showCategory && <Select aria-label="Categoria" className="w-auto max-w-full" value={category}
+          onChange={(event) => {
+            setCategory(event.target.value);
+            workspace?.onFilter?.({ category: event.target.value, search });
+          }}>
           <option value="">Todas as categorias</option>
           {categories.map((value) => <option key={value} value={value}>{value}</option>)}
         </Select>}
         {section !== 'supplier' && <Button type="button" icon={<Plus size={16} aria-hidden="true" />}
           disabled={!storageAvailable || !types?.some((type) => !type.legacy && type.owner === 'EMPRESA')} onClick={() => createDocument()}>
-          {declarations ? 'Adicionar declaração' : 'Adicionar documento'}
+          {declarations ? (workspace ? 'Anexar declaração' : 'Adicionar declaração') : 'Adicionar documento'}
         </Button>}
       </div>}
       {lists.isError && <LoadError title="Não foi possível carregar os tipos de documento" message={lists.error.message}
@@ -353,7 +388,8 @@ export function DocumentationFilesTab({ declarations = false, section = 'registr
         <LoadError message={documents.error.message} onRetry={() => void documents.refetch()} retrying={documents.isFetching} />
       ) : visible.length === 0 ? (
         <p role="status" className="rounded-xl border border-slate-200 px-4 py-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-          {rows.length ? 'Nenhum resultado para os filtros selecionados.' : 'Nenhum tipo de documento disponível.'}
+          {workspace && !query && !category ? 'Nenhum anexo para exibir.'
+            : rows.length ? 'Nenhum resultado para os filtros selecionados.' : 'Nenhum tipo de documento disponível.'}
         </p>
       ) : (
         <CompactTable scrollRows={!inProfile} label={label} items={visible} getKey={(row) => row.document?.id ?? row.draft?.id ?? row.type}
@@ -369,7 +405,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'registr
           columns={[
             { key: 'title', label: declarations ? 'Declaração' : 'Documento', render: (row) => <div className="min-w-0 break-words [overflow-wrap:anywhere]">
               {row.title}
-              {section === 'personal' && (row.document || row.draft) && <p className="text-xs text-slate-500">
+              {(section === 'personal' || (workspace && row.document?.type === 'PROCURACAO')) && (row.document || row.draft) && <p className="text-xs text-slate-500">
                 {(row.document?.description || row.draft?.values.description) || (row.document?.fileName ?? row.draft?.file.name)}
               </p>}
               {(row.holder || (section !== 'accounting' && row.document?.accountingYear)) && <p className="text-xs text-slate-500">
@@ -408,11 +444,11 @@ export function DocumentationFilesTab({ declarations = false, section = 'registr
         {visibleFiles} de {totalFiles} {declarations ? 'declarações anexadas' : 'documentos anexados'}
       </p>}
       <DocumentFormDialog target={selected ? { mode: 'edit', document: selected } : form}
-        types={qualification && form?.mode === 'create' && !form.type
+        types={!workspace && qualification && form?.mode === 'create' && !form.type
           ? types?.filter(({ category, id }) => category === DOCUMENT_CATEGORIES.company || id === 'OUTRO_EMPRESA') : types}
         people={people.data?.items ?? []} storageAvailable={storageAvailable} readOnly={readOnly} removing={remove.isPending}
         companyCnpj={section === 'personal' ? undefined : documents.data?.companyCnpj}
-        accountingYears={documents.data?.accountingYears} onSaveDraft={stage} onClose={() => setForm(null)}
+        accountingYears={documents.data?.accountingYears} onSaveDraft={stage} onClose={() => { setForm(null); workspace?.onClose(); }}
         fileActions={selected ? <>
           <FilePreviewButton filename={selected.fileName} compact disabled={!storageAvailable} onClick={() => opener.open(selected)} />
           <DocumentIconButton label="Excluir arquivo" tone="delete" disabled={remove.isPending}

@@ -30,6 +30,42 @@ export type PrintJob = {
   areas: ReturnType<typeof pageSizes>;
   draft: boolean;
 };
+export type ProposalPreviewJob = {
+  kind: 'proposal-preview';
+  notice: string;
+  adapted: boolean;
+  rows: string[][];
+  total: string;
+};
+
+// Conferência da tabela salva. A emissão oficial usa o editor e as exigências da preparação.
+export function proposalPreviewDefinition(job: ProposalPreviewJob): TDocumentDefinitions {
+  return {
+    pageSize: 'A4',
+    pageMargins: [32, 44, 32, 48],
+    defaultStyle: { font: 'Roboto', fontSize: 9, color: '#102d41' },
+    footer: (page, count) => ({
+      text: 'Rascunho   ·   ' + page + ' / ' + count,
+      alignment: 'right', margin: [32, 12], color: '#526879',
+    }),
+    content: [
+      { text: job.adapted ? 'Proposta de preços readequada' : 'Proposta de preços', bold: true, fontSize: 16 },
+      { text: job.notice, margin: [0, 6, 0, 18], fontSize: 10 },
+      {
+        table: {
+          headerRows: 1,
+          widths: [28, '*', 38, 45, 69, 42, 72],
+          body: job.rows.map((row, i) => row.map((text, j) => ({
+            text, bold: !i, alignment: j > 2 ? 'right' : 'left', fillColor: !i ? '#dceff2' : undefined,
+          }))),
+        },
+        layout: 'lightHorizontalLines',
+      },
+      { text: 'Total da proposta   ' + job.total, bold: true, alignment: 'right', margin: [0, 14, 0, 0], fontSize: 11 },
+    ],
+  };
+}
+
 const mm = (value: number) => (value * 72) / 25.4;
 
 export function definition({ paper, context, images, pages, draft }: PrintJob): TDocumentDefinitions {

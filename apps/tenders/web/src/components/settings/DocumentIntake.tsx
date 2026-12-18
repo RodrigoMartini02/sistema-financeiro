@@ -40,7 +40,10 @@ function problem(draft: Draft, people: VaultPerson[], drafts: Draft[]) {
     && (type.owner === 'EMPRESA' || other.personId === draft.personId))) return 'Escolha somente uma versão para ficar vigente.';
 }
 
-export function DocumentIntake({ company }: { company: CompanyProfile }) {
+export function DocumentIntake({ company, onPending }: {
+  company: CompanyProfile;
+  onPending: (pending: boolean) => void;
+}) {
   const vault = useVaultDocuments();
   const profiles = useVaultPeople(true);
   const client = useQueryClient();
@@ -51,6 +54,14 @@ export function DocumentIntake({ company }: { company: CompanyProfile }) {
   const task = useRef<AbortController | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   useEffect(() => () => task.current?.abort(), []);
+  const pending = !!busy || drafts.length > 0;
+  useEffect(() => onPending(pending), [onPending, pending]);
+  useEffect(() => {
+    if (!pending) return;
+    const guard = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [pending]);
   const people = profiles.data?.items ?? [];
   const docs = vault.data?.items ?? [];
   const ready = drafts.filter(row => row.selected && !problem(row, people, drafts));

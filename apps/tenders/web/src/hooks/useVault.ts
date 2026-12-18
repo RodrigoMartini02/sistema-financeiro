@@ -33,8 +33,8 @@ import { AttachmentPreviewDialog } from '../components/AttachmentPreviewDialog';
 // documento ou uma pessoa lê as duas de novo (a pessoa mostra quantos documentos tem, e apagá-la leva os documentos).
 
 /** Documentos da conta autenticada. */
-export function useVaultDocuments() {
-  return useQuery<VaultDocumentList, TendersApiError>({ queryKey: tendersQueryKeys.vaultDocuments, queryFn: fetchVaultDocuments });
+export function useVaultDocuments(enabled = true) {
+  return useQuery<VaultDocumentList, TendersApiError>({ queryKey: tendersQueryKeys.vaultDocuments, queryFn: fetchVaultDocuments, enabled });
 }
 
 /** As pessoas do cofre da conta, quando a tela precisa dos cadastros. */

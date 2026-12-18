@@ -42,7 +42,7 @@ export interface DocumentDraft {
 }
 
 export type DocumentFormTarget =
-  | { mode: 'create'; originNoticeId?: number; owner: DocumentOwner; personId?: number; type?: string; declaration?: boolean; accountingYear?: number; draft?: DocumentDraft }
+  | { mode: 'create'; originNoticeId?: number; owner: DocumentOwner; byType?: boolean; personId?: number; type?: string; declaration?: boolean; accountingYear?: number; draft?: DocumentDraft }
   | { mode: 'edit'; document: VaultDocument };
 
 interface DocumentFormDialogProps {
@@ -98,7 +98,6 @@ function DocumentForm({
   const create = useCreateVaultDocument();
   const update = useUpdateVaultDocument();
   const mode = target.mode;
-  const owner: DocumentOwner = target.mode === 'edit' ? (findDocumentTypeInfo(types, target.document.type)?.owner ?? 'EMPRESA') : target.owner;
   const fileInput = useRef<HTMLInputElement>(null);
   const [values, setValues] = useState<DocumentFormValues>(() => initialValues(target));
   const latestValues = useRef(values);
@@ -116,6 +115,8 @@ function DocumentForm({
 
   const documentType = values.type;
   const type = findDocumentTypeInfo(types, documentType);
+  const byType = target.mode === 'create' && target.byType;
+  const owner: DocumentOwner = target.mode === 'edit' || byType ? type?.owner ?? 'EMPRESA' : target.owner;
   const saving = reading || create.isPending || update.isPending;
   const busy = saving || removing;
   const submitError = (create.error ?? update.error)?.message ?? null;
@@ -301,11 +302,11 @@ function DocumentForm({
   };
 
   const isProcurator = people.some(({ id, roles }) => String(id) === values.personId && roles.includes('PROCURADOR'));
-  const typeOptions = typesOfOwner(types, owner).filter((entry) => !entry.legacy && (!entry.procuratorOnly || isProcurator))
+  const typeOptions = (byType ? types ?? [] : typesOfOwner(types, owner)).filter((entry) => !entry.legacy && (!entry.procuratorOnly || isProcurator))
     .sort((left, right) => left.name.localeCompare(right.name, 'pt-BR'));
   const optionsByCategory = new Map<string, DocumentTypeInfo[]>();
   for (const entry of typeOptions) {
-    const category = entry.category ?? (owner === 'PESSOA' ? 'Documentos pessoais' : 'Outros documentos');
+    const category = entry.category ?? (entry.owner === 'PESSOA' ? 'Documentos pessoais' : 'Outros documentos');
     const group = optionsByCategory.get(category) ?? [];
     group.push(entry);
     optionsByCategory.set(category, group);
@@ -344,6 +345,9 @@ function DocumentForm({
           </Select>
         </Field>}
 
+        {owner === 'PESSOA' && fixedPerson && <p className="text-sm font-medium">
+          {people.find(person => String(person.id) === values.personId)?.name}
+        </p>}
         {owner === 'PESSOA' && mode === 'create' && !fixedPerson && !onSaveDraft && (
           <Field
             label="Pessoa"

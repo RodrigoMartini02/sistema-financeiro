@@ -326,6 +326,16 @@ export function isDeclarationType(type: string): boolean {
   return type === 'DECLARACAO' || type.startsWith('DECLARACAO_');
 }
 
+export const documentGroups = ['proposta', 'habilitacao', 'declaracoes'] as const;
+export type DocumentGroup = typeof documentGroups[number];
+
+export function documentGroup(type?: string | null): DocumentGroup {
+  const entry = type ? findDocumentType(type) : undefined;
+  if (entry?.category === DOCUMENT_CATEGORIES.proposal) return 'proposta';
+  if (entry && isDeclarationType(entry.id)) return 'declaracoes';
+  return 'habilitacao';
+}
+
 export const DEFAULT_DOCUMENT_REVIEW_DAYS = 60;
 
 export function isAccountingDocument(type: { category?: string | null; id: string }): boolean {
