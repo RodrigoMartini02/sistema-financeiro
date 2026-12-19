@@ -1,7 +1,7 @@
 import { addCalendarDays } from '../collector/dates';
 import {
-  DEFAULT_DOCUMENT_REVIEW_DAYS, findDocumentType, isAccountingDocument, isCompanyPartnerRole, PERSON_ROLE_IDS,
-  type CompanyPartnerRole, type DocumentCatalogEntry, type DocumentTypeDefinition, type PersonRole,
+  DEFAULT_DOCUMENT_REVIEW_DAYS, isAccountingDocument, isCompanyPartnerRole, PERSON_ROLE_IDS,
+  type CompanyPartnerRole, type DocumentTypeDefinition, type PersonRole,
 } from '../domains';
 import { isValidCpf } from '../middleware/validation';
 import { RequestInputError, isValidIsoDate, readOptionalPositiveId, readOptionalText, readRecord } from '../utils/requestInput';
@@ -181,7 +181,7 @@ export interface DocumentFields {
 
 export interface NewDocumentInput extends DocumentFields {
   originNoticeId?: number | null;
-  type: DocumentCatalogEntry;
+  type: DocumentTypeDefinition;
   /** A pessoa do documento (tipos de pessoa); nulo nos tipos da empresa. */
   personId: number | null;
 }
@@ -189,9 +189,10 @@ export interface NewDocumentInput extends DocumentFields {
 /** Na edição, campo ausente mantém; vazio limpa. O tipo e a pessoa não mudam. */
 export type DocumentChanges = Partial<DocumentFields> & { confirmNoValidity?: true };
 
-function readDocumentTypeCode(value: unknown): DocumentCatalogEntry {
-  const type = typeof value === 'string' ? findDocumentType(value) : undefined;
-  if (!type) {
+/** O tipo ativo da conta. Orçamento não vai para o acervo: fica no Comercial. */
+function readDocumentTypeCode(value: unknown, catalog: readonly DocumentTypeDefinition[]): DocumentTypeDefinition {
+  const type = typeof value === 'string' ? catalog.find((entry) => entry.id === value) : undefined;
+  if (!type || type.archived || type.page === 'orcamento') {
     throw new RequestInputError('Tipo de documento inválido');
   }
   return type;
@@ -253,14 +254,11 @@ export function reviewDateWithoutValidity(fields: Pick<DocumentFields, 'issuedOn
 
 /**
  * As regras do tipo sobre os campos (na criação e, com os campos já mesclados, na edição): a validade é obrigatória nos
- * tipos que vencem, a descrição nos tipos genéricos, e a emissão não pode ser depois da validade.
+ * tipos que vencem e a emissão não pode ser depois da validade.
  */
 export function assertDocumentFields(type: DocumentTypeDefinition, fields: DocumentFields): void {
   if (fields.accountingYear != null && !isAccountingDocument(type)) {
     throw new RequestInputError('O exercício só pode ser informado em documentos contábeis.');
-  }
-  if (type.descriptionRequired && fields.description === null) {
-    throw new RequestInputError('Descreva o documento');
   }
   if (fields.reviewOn && (fields.validUntil !== null || !fields.issuedOn || fields.reviewOn < fields.issuedOn)) {
     throw new RequestInputError('A revisão exige um documento sem validade expressa e uma data de revisão a partir da emissão.');
@@ -274,9 +272,9 @@ export function assertDocumentFields(type: DocumentTypeDefinition, fields: Docum
 }
 
 /** Corpo de `POST /vault/documents` sem o arquivo: o tipo, a pessoa (tipos de pessoa), a descrição e as datas. */
-export function readNewDocumentInput(body: unknown): NewDocumentInput {
+export function readNewDocumentInput(body: unknown, catalog: readonly DocumentTypeDefinition[]): NewDocumentInput {
   const record = readRecord(body, 'Pedido inválido');
-  const type = readDocumentTypeCode(record['type']);
+  const type = readDocumentTypeCode(record['type'], catalog);
   const input: NewDocumentInput = {
     ...(record['originNoticeId']!==undefined?{originNoticeId:readOptionalPositiveId(record['originNoticeId'],'Edital inválido')}:{}),
     type,

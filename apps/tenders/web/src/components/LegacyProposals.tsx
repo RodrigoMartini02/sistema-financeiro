@@ -40,7 +40,7 @@ export function LegacyProposals() {
       void client.invalidateQueries({ queryKey: key });
       if (location.pathname === '/documentos') {
         navigate('/documentos?aba=proposta&edital=' + noticeId + '&proposta=' + id);
-      } else navigate('/editais/' + noticeId + '/preparacao?area=proposta&proposta=' + id);
+      } else navigate('/documentos?' + new URLSearchParams({ aba: 'proposta', edital: String(noticeId), proposta: id }));
     },
   });
   if (!legacy?.length) return null;

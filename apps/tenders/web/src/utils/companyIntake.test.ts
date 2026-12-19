@@ -4,11 +4,27 @@ import { analyzeCompanyFile } from './companyIntake';
 import { companyReadiness, suggestedTerms } from './companyReadiness';
 import { parseSearchSubmission } from './searchKeywords';
 import { matchContract, preparePartners } from './partnerImport';
-import type { CompanyProfile, VaultDocument } from '../types';
+import type { CompanyProfile, DocumentTypeInfo, VaultDocument } from '../types';
 
+const type = (id: string, name: string, overrides: Partial<DocumentTypeInfo> = {}): DocumentTypeInfo => ({
+  id, name, page: 'habilitacao', owner: 'EMPRESA', validityRequired: false, defaultValidityDays: null, latestOnly: true,
+  accountingYear: false, linksContract: false, issuerUrl: null, archived: false, ...overrides,
+});
+const TYPES = [
+  type('CERTIDAO_TRABALHISTA', 'CNDT', { validityRequired: true }),
+  type('CERTIDAO_FEDERAL', 'Certidão Negativa de Débitos Federais', { validityRequired: true }),
+  type('CERTIDAO_ESTADUAL', 'CND Estadual', { validityRequired: true }),
+  type('CERTIDAO_MUNICIPAL', 'CND Municipal', { validityRequired: true }),
+  type('CERTIDAO_FGTS', 'Certificado de Regularidade do FGTS', { validityRequired: true }),
+  type('BALANCO', 'Balanço patrimonial', { accountingYear: true }),
+  type('ATESTADO_CAPACIDADE', 'Atestado de capacidade técnica', { linksContract: true, latestOnly: false }),
+  type('CONTRATO_SOCIAL', 'Contrato social e alterações'),
+  type('CNH', 'Documento de identidade', { owner: 'PESSOA' }),
+  type('ANTIGO', 'Certidão estadual antiga', { archived: true }),
+];
 const company = { document: '11222333000181', legalName: 'Exemplo Ltda.' };
 const pages = (text: string) => [{ page: 1, text }];
-const inspect = (text: string) => analyzeCompanyFile('arquivo.pdf', pages(text), company, []);
+const inspect = (text: string) => analyzeCompanyFile('arquivo.pdf', pages(text), company, [], TYPES);
 const header = 'CNPJ 11.222.333/0001-81 Exemplo Ltda. ';
 
 test('datas impressas, divergências de nome e documentos de outra empresa', () => {
@@ -25,7 +41,8 @@ test('datas impressas, divergências de nome e documentos de outra empresa', () 
 
 test('documentos pessoais só recebem sugestão com nome e CPF de uma única pessoa', () => {
   const people = [{ id: 1, name: 'João Garcia', cpf: '12345678909' }, { id: 2, name: 'Alice Ferreira', cpf: '52998224725' }];
-  const read = (value: string) => analyzeCompanyFile('arquivo.pdf', pages('CARTEIRA NACIONAL DE HABILITAÇÃO ' + value), company, people);
+  const read = (value: string) => analyzeCompanyFile('arquivo.pdf', pages('CARTEIRA NACIONAL DE HABILITAÇÃO ' + value), company, people, TYPES);
+  assert.equal(read('JOAO GARCIA CPF 123.456.789-09').type, 'CNH');
   assert.equal(read('JOAO GARCIA CPF 123.456.789-09').personId, '1');
   assert.equal(read('Alice Ferreira CPF 123.456.789-09').personId, '');
   assert.equal(read('João Garcia CPF 123.456.789-09 Alice Ferreira CPF 52998224725').personId, '');
@@ -37,6 +54,7 @@ test('distingue certidões, exercício, dados financeiros e serviços dos atesta
     assert.equal(inspect(header + title).type, 'CERTIDAO_' + id);
   }
   const balance = inspect(header + 'Balanço patrimonial. Exercício 2025. Ativo total R$ 90.000,00');
+  assert.equal(balance.type, 'BALANCO');
   assert.equal(balance.year, '2025');
   assert.ok(balance.summary.includes('ATIVO TOTAL 90.000,00'));
   const evidence = inspect(header + 'Atestado de capacidade técnica. Contratante Município. Objeto: Manutenção elétrica. Serviços de pintura.');
@@ -60,14 +78,25 @@ test('não mistura as qualificações de sócios do mesmo contrato', () => {
   assert.deepEqual(inspect(text).summary, ['NIRE 12345678901', 'Capital 90.000,00']);
 });
 
+test('leitura só sugere tipos ativos da conta e, sem tipo compatível, deixa a escolha para a pessoa', () => {
+  assert.equal(inspect(header + 'Contrato social consolidado. NIRE 12345678901.').type, 'CONTRATO_SOCIAL');
+  assert.equal(analyzeCompanyFile('arquivo.pdf', pages(header + 'Certidão Estadual'), company, []).type, '');
+  assert.equal(inspect(header + 'Certidão de falência e recuperação judicial').type, '', 'a conta não tem esse tipo');
+});
+
 test('checklist ignora via vencida ou histórica e buscas combinam atividades e atestado', () => {
   const profile = { ...company, mainCnae: { code: '7112000', description: 'Serviços de engenharia' },
     secondaryCnaes: [{ code: '7111100', description: 'Serviços de arquitetura' }] } as CompanyProfile;
   const docs = [{ type: 'ATESTADO_CAPACIDADE', status: 'VALID', current: true, description: 'Objeto Manutenção elétrica' },
-    { type: 'BALANCO_PATRIMONIAL_AVULSO', status: 'EXPIRED', current: true },
-    { type: 'BALANCO_PATRIMONIAL_AVULSO', status: 'VALID', current: false }] as VaultDocument[];
-  assert.equal(companyReadiness(profile, [], docs).progress, 17);
-  assert.deepEqual(suggestedTerms(profile, docs), ['engenharia', 'manutenção elétrica', 'arquitetura']);
+    { type: 'BALANCO', status: 'EXPIRED', current: true },
+    { type: 'BALANCO', status: 'VALID', current: false }] as VaultDocument[];
+  const readiness = companyReadiness(profile, [], docs, TYPES);
+  assert.equal(readiness.progress, 17);
+  assert.equal(readiness.checks.find(check => check.label === 'Regularidade fiscal')?.hint, '0 de 5 certidões vigentes');
+  assert.equal(companyReadiness(profile, [], docs, []).checks.find(check => check.label === 'Regularidade fiscal')?.hint,
+    'Cadastre os tipos de certidão com validade');
+  assert.deepEqual(suggestedTerms(profile, docs, TYPES), ['engenharia', 'manutenção elétrica', 'arquitetura']);
+  assert.deepEqual(suggestedTerms(profile, docs), ['engenharia', 'arquitetura'], 'sem o catálogo, não há atestado');
 });
 
 test('sugestões não repetem palavras, ignoram atestados anteriores e entram na pesquisa só por escolha', () => {
@@ -77,7 +106,7 @@ test('sugestões não repetem palavras, ignoram atestados anteriores e entram na
     { type: 'ATESTADO_CAPACIDADE', current: false, description: 'Atividade antiga' },
     { type: 'ATESTADO_CAPACIDADE', current: true, description: 'Objeto Desenvolvimento' },
   ] as VaultDocument[];
-  const suggestions = suggestedTerms(profile, docs);
+  const suggestions = suggestedTerms(profile, docs, TYPES);
   assert.deepEqual(suggestions, ['programação', 'desenvolvimento', 'consultoria']);
   const selected = [suggestions[1]!];
   assert.deepEqual(parseSearchSubmission('Software, desenvolvimento', selected), {

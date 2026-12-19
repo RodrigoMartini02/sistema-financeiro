@@ -3,17 +3,18 @@ import { DocumentationFilesTab, type DocumentFilesActions } from '../components/
 import { QualificationTools } from '../components/settings/CompanyProfileSection';
 import type { ProposalGuard } from '../components/ProposalDraftsTab';
 import { DocumentContext } from '../components/documents/DocumentContext';
-import { activeDocumentTab, documentTabs, documentTabSearch, preparationReturn } from '../utils/documentTabs';
-import { documentGroup, type DocumentGroup } from '../../../api/src/domains';
+import { activeDocumentTab, documentTabs, documentTabSearch } from '../utils/documentTabs';
+import { DOCUMENT_PAGES, DOCUMENT_PAGE_NAMES, documentGroup, findDocumentType, type DocumentGroup } from '../../../api/src/domains';
+import { useDocumentTypes } from '../hooks/useDocumentTypes';
 import { useState, useEffect, useRef } from 'react';
-import { Link, useLocation, useSearchParams, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { History, Copy, Plus, Star, X, FilePenLine, Eye, FileCheck } from 'lucide-react';
 import { DocumentIconButton } from '../components/DocumentIconButton';
 import { Button } from '@ui/components/button';
 import { focusRow, rowActionProps } from '../components/listActions';
 import { Dialog } from '@ui/components/dialog';
-import { types, modelTypes, NewDocument } from '../components/documents/NewDocument';
+import { baseModelType, NewDocument } from '../components/documents/NewDocument';
 import { fetchProposalNotices } from '../services/proposalDraftService';
 import { tendersSummaryRequest } from '../services/tendersApi';
 import { tendersQueryKeys } from '../services/queryKeys';
@@ -50,10 +51,11 @@ export default function DocumentsScreen({ mode = 'document' }: { mode?: Mode }) 
   const [params, setParams] = useSearchParams();
   const proposalGuard = useRef<ProposalGuard>(null);
   const [intakePending, setIntakePending] = useState(false);
+  const documentTypes = useDocumentTypes();
   if (!access) return null;
   const account = access.account.id;
   if (mode !== 'document') return <Library key={account + mode} account={account} mode={mode} />;
-  const group = activeDocumentTab(params);
+  const group = activeDocumentTab(params, documentTypes);
   return (
     <section className="grid min-w-0 gap-3">
       <h1 className="text-2xl font-bold tracking-tight">Documentos</h1>
@@ -64,7 +66,8 @@ export default function DocumentsScreen({ mode = 'document' }: { mode?: Mode }) 
             setParams(documentTabSearch(params, tab));
           }} />
         <TabPanel idPrefix="documents" tabId={group}>
-          <Library key={account + group} account={account} mode={mode} group={group} proposalGuard={proposalGuard} />
+          <Library key={account + group} account={account} mode={mode} group={group} proposalGuard={proposalGuard}
+            canConfigureAi={!!access.permissions.manageProposalAi} />
           {/* Manter a seleção local de arquivos durante a troca de aba. */}
           {(group === 'habilitacao' || intakePending) && (
             <div hidden={group !== 'habilitacao'} className="mt-4">
@@ -78,15 +81,16 @@ export default function DocumentsScreen({ mode = 'document' }: { mode?: Mode }) 
   );
 }
 
-function Library({ account, mode, group, proposalGuard }: {
+function Library({ account, mode, group, proposalGuard, canConfigureAi = false }: {
   proposalGuard?: React.RefObject<ProposalGuard | null>;
   account: number;
   mode: Mode;
   group?: DocumentGroup;
+  canConfigureAi?: boolean;
 }) {
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
   const client = useQueryClient();
+  const catalog = useDocumentTypes();
   const [editing, edit] = useState<Item>();
   const [history, showHistory] = useState<Summary>();
   const [preview, view] = useState<{ blob: Blob; row: Summary }>();
@@ -172,14 +176,13 @@ function Library({ account, mode, group, proposalGuard }: {
     queryFn: () => openItem(settingsId),
   });
   const settings = options.data?.payload.kind === 'settings' ? options.data.payload : emptySettings;
-  const back = preparationReturn(params);
   const resume = params.get('editar');
   useEffect(() => {
     if (!resume) return;
     let active = true;
     openItem(resume).then(
       (item) => {
-        if (active && item.kind === mode && !item.final && (!back || item.noticeId === notice)) edit(item);
+        if (active && item.kind === mode && !item.final) edit(item);
       },
       (e) => {
         if (active) report(message(e));
@@ -188,12 +191,8 @@ function Library({ account, mode, group, proposalGuard }: {
     return () => {
       active = false;
     };
-  }, [resume, mode, notice, back]);
+  }, [resume, mode]);
   function leave() {
-    if (back) {
-      navigate(back, { replace: true, state: location.state });
-      return;
-    }
     setCreating(false);
     if (group) remember(page, filters, documentTabSearch(params, group));
     else if (params.size) setParams({}, { replace: true });
@@ -287,7 +286,7 @@ function Library({ account, mode, group, proposalGuard }: {
     edit(
       fresh(index === undefined ? 'Novo modelo' : models[index][0], {
         ...newWriting('template', settings.defaultId, index === undefined ? undefined : modelBody(index)),
-        documentType: index === undefined ? undefined : modelTypes[index],
+        documentType: index === undefined ? undefined : baseModelType(catalog, index),
       }),
     );
   }
@@ -299,7 +298,12 @@ function Library({ account, mode, group, proposalGuard }: {
     <div className="grid min-w-0 gap-4">
       {group ? <>
         <DocumentContext group={group} account={account} notices={notices.data ?? []} noticeId={noticeId}
-          guard={proposalGuard} choose={chooseNotice} create={() => setCreating(true)} />
+          guard={proposalGuard} choose={chooseNotice} create={() => setCreating(true)} canConfigureAi={canConfigureAi}
+          openProposal={() => {
+            const next = documentTabSearch(params, 'proposta');
+            if (noticeId) next.set('edital', String(noticeId));
+            remember(0, filters, next);
+          }} />
         {notices.isError && <LoadError message={notices.error.message} onRetry={() => void notices.refetch()} />}
         {attachment && !person && <p role="alert">Pessoa indisponível nesta conta. Confira o cadastro em Dependentes.</p>}
       </> : <div className="ds flex flex-wrap items-center justify-between gap-3">
@@ -334,11 +338,21 @@ function Library({ account, mode, group, proposalGuard }: {
             Tipo
             <select value={filters.type ?? ''} onChange={(e) => filter('type', e.target.value)}>
               <option value="">Todos</option>
-              {types.filter(t => !group || documentGroup(t.id) === group).map((t) => (
+              {(catalog ?? []).filter(t => (!t.archived || t.id === filters.type)
+                && (group ? documentGroup(t) === group : documents ? t.page !== 'orcamento' : true)).map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.name}
+                  {t.name}{group ? '' : ' · ' + DOCUMENT_PAGE_NAMES[t.page]}
                 </option>
               ))}
+            </select>
+          </label>
+        )}
+        {templatesPage && (
+          <label className="w-full sm:w-52">
+            Destino
+            <select value={filters.destination ?? ''} onChange={(e) => filter('destination', e.target.value)}>
+              <option value="">Todos</option>
+              {DOCUMENT_PAGES.map((page) => <option key={page} value={page}>{DOCUMENT_PAGE_NAMES[page]}</option>)}
             </select>
           </label>
         )}
@@ -369,6 +383,7 @@ function Library({ account, mode, group, proposalGuard }: {
             <tr>
               <th>Nome</th>
               <th>{mode === 'letterhead' ? 'Padrão' : 'Tipo'}</th>
+              {templatesPage && <th>Destino</th>}
               {documents && (
                 <>
                   <th>Edital</th>
@@ -393,8 +408,15 @@ function Library({ account, mode, group, proposalGuard }: {
                     ? row.id === settings.defaultId
                       ? 'Padrão'
                       : '—'
-                    : (row.customType ?? types.find((t) => t.id === row.documentType)?.name ?? 'A classificar')}
+                    : findDocumentType(catalog, row.documentType)?.name ?? row.customType
+                      ?? <span className="ds-badge">A classificar</span>}
                 </td>
+                {templatesPage && <td>
+                  {(() => {
+                    const page = findDocumentType(catalog, row.documentType)?.page;
+                    return page ? DOCUMENT_PAGE_NAMES[page] : '—';
+                  })()}
+                </td>}
                 {documents && (
                   <>
                     <td>
@@ -473,7 +495,7 @@ function Library({ account, mode, group, proposalGuard }: {
       {group && <>
         <div className={group === 'proposta' ? 'contents' : 'grid min-w-0 gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800'}>
           {group !== 'proposta' && <h2 className="text-sm font-semibold">Acervo</h2>}
-          <DocumentationFilesTab key={person?.id ?? 'files'} section={group === 'proposta' ? 'supplier' : 'qualification'}
+          <DocumentationFilesTab key={person?.id ?? 'files'} section={group === 'proposta' ? 'proposal' : 'qualification'}
             declarations={group === 'declaracoes'}
             workspace={{ actions: files, personId: person?.id, noticeId, filters: restored?.filesFilter,
               onFilter: next => remember(page, filters, params, next), onClose: () => {
@@ -552,10 +574,6 @@ function Library({ account, mode, group, proposalGuard }: {
           newSession={edit}
           onFinished={(row, blob) => {
             edit(undefined);
-            if (back) {
-              navigate(back, { replace: true, state: location.state });
-              return;
-            }
             if (group) leave();
             view({ row, blob });
           }}

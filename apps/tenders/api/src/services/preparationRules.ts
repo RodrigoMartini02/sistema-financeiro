@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { addCalendarDays } from '../collector/dates';
-import { DOCUMENT_CATEGORIES, findDocumentType, isDeclarationType, isPrivateDocumentType } from '../domains';
+import { DOCUMENT_PAGE_NAMES, findDocumentType, isDeclaration, isPrivateDocument, type DocumentTypeDefinition } from '../domains';
 import type { AnalyzedRequirement, ProposalAnalysisResult, ProposalSource } from './proposalAnalysisTypes';
 import type { DocumentView } from './vaultDocuments';
 
@@ -42,32 +42,28 @@ export interface Preparation {
   ready?: boolean;
   noticeVersion: string;
   provider?: string;
-  package?: { id: number; name: string; version: string }[];
 }
+type Catalog = readonly DocumentTypeDefinition[];
 export type Candidate = DocumentView & { requirementId?: string; outdated?: boolean; proposalId?: string | null };
 export type WorkFile = { id: string; type: string | null; requirementId: string | null; title: string };
-export function categoryOf(type: string | null) {
-  const category = type && findDocumentType(type)?.category;
-  if (type === 'PROCURACAO' || category === DOCUMENT_CATEGORIES.corporate) return 'Habilitação jurídica';
-  if (category === DOCUMENT_CATEGORIES.company) return 'Regularidade fiscal e trabalhista';
-  if (category === DOCUMENT_CATEGORIES.financial) return 'Qualificação econômico-financeira';
-  if (category === DOCUMENT_CATEGORIES.technical) return 'Qualificação técnica';
-  if (category === DOCUMENT_CATEGORIES.proposal) return 'Proposta comercial';
-  return category || 'Obrigações complementares';
+/** O grupo da exigência: a página do tipo da conta ou, sem tipo, a página sugerida pela análise. */
+export function categoryOf(type: string | null, catalog: Catalog, suggested?: AnalyzedRequirement['suggestedType']) {
+  const page = findDocumentType(catalog, type)?.page ?? suggested?.page;
+  return page && page !== 'orcamento' ? DOCUMENT_PAGE_NAMES[page] : 'Obrigações complementares';
 }
-export function newRequirement(label: string, type: string | null): ChecklistItem {
+export function newRequirement(label: string, type: string | null, catalog: Catalog): ChecklistItem {
   return {
     id: randomUUID(),
     label,
     type,
-    category: categoryOf(type),
+    category: categoryOf(type, catalog),
     phase: '',
     lot: '',
     due: '',
     reference: '',
     condition: '',
     notes: '',
-    signature: !!type && isDeclarationType(type),
+    signature: isDeclaration(findDocumentType(catalog, type)),
     anonymous: false,
     officialModel: '',
     maxAgeDays: null,
@@ -76,8 +72,8 @@ export function newRequirement(label: string, type: string | null): ChecklistIte
   };
 }
 
-function fromAnalysis(row: AnalyzedRequirement) {
-  const item = newRequirement(row.label, row.type);
+function fromAnalysis(row: AnalyzedRequirement, catalog: Catalog) {
+  const item = { ...newRequirement(row.label, row.type, catalog), category: categoryOf(row.type, catalog, row.suggestedType) };
   const phase = row.phase ?? '';
   const future = /vencedor|contratação|execução contratual|adjudicação/i.test(phase);
   return {
@@ -97,11 +93,11 @@ function fromAnalysis(row: AnalyzedRequirement) {
 }
 
 // Não usar a posição na lista como identidade: uma errata pode reordenar as cláusulas.
-export function mergeAnalysis(state: Preparation, result: ProposalAnalysisResult) {
+export function mergeAnalysis(state: Preparation, result: ProposalAnalysisResult, catalog: Catalog) {
   const remaining = new Set(state.items.filter((i) => i.source));
   const next: ChecklistItem[] = state.items.filter((i) => !i.source);
   for (const row of result.requirements) {
-    const fresh = fromAnalysis(row);
+    const fresh = fromAnalysis(row, catalog);
     const candidates = [...remaining].filter(
       (i) => i.source?.type === row.type && (i.source.lot ?? '') === (row.lot ?? ''),
     );
@@ -155,7 +151,14 @@ export function mergeAnalysis(state: Preparation, result: ProposalAnalysisResult
   state.ready = false;
 }
 
-export function evaluate(item: ChecklistItem, all: Candidate[], drafts: WorkFile[], deadline: string) {
+/** A exigência pede um documento cuja conta ainda não tem tipo: a análise sugeriu criar um. */
+export function typeToCreate(item: ChecklistItem, catalog: Catalog) {
+  if (item.type && findDocumentType(catalog, item.type)) return null;
+  return item.source?.suggestedType ?? null;
+}
+
+export function evaluate(item: ChecklistItem, all: Candidate[], drafts: WorkFile[], deadline: string, catalog: Catalog) {
+  const type = findDocumentType(catalog, item.type);
   const date = item.due || deadline;
   const matches = all.filter(
     (f) =>
@@ -176,26 +179,26 @@ export function evaluate(item: ChecklistItem, all: Candidate[], drafts: WorkFile
     !item.detached &&
     candidates.length === 1 &&
     (specific.length ||
-      (item.type && !item.type.startsWith('OUTRO_') && (!isPrivateDocumentType(item.type) || item.personId))) &&
+      (type && (!isPrivateDocument(type) || item.personId))) &&
     (!item.officialModel || specific.length);
   const files = item.files.length ? selected : auto ? candidates : [];
   const versions = files.map((f) => f.id + ':' + f.version);
   const signature =
     item.signature &&
     files.some(
-      (f, i) => !(isDeclarationType(f.type) && f.signatureConfirmedAt) && !item.signed?.includes(versions[i] ?? ''),
+      (f, i) => !(isDeclaration(findDocumentType(catalog, f.type)) && f.signatureConfirmedAt) && !item.signed?.includes(versions[i] ?? ''),
     );
   const checked = !!item.review && JSON.stringify(item.review.versions) === JSON.stringify(versions);
-  const special =
-    item.type &&
-    (['PROCURACAO', 'ATESTADO_CAPACIDADE', 'CONTRATO_ATESTADO'].includes(item.type) ||
-      findDocumentType(item.type)?.category === DOCUMENT_CATEGORIES.financial);
+  // Documentos de pessoa, atestados e contábeis dependem de titular, contrato ou exercício: sempre pedem conferência.
+  const special = !!type && (type.owner === 'PESSOA' || type.linksContract || type.accountingYear);
+  const missingType = typeToCreate(item, catalog);
   function status() {
     if (item.removed || item.scope === 'excluded') return 'Não aplicável';
     if (item.scope === 'future') return 'Exigência futura';
     if (item.scope === 'evaluate') return 'Necessita conferência';
     if (!files.length && !item.type && !item.signature && item.notes && !item.files.length)
       return checked ? 'Conferido' : 'Necessita conferência';
+    if (!files.length && missingType) return 'Tipo a criar';
     if (!files.length) return draft ? 'Rascunho' : candidates.length ? 'Necessita conferência' : 'Pendente';
     if (
       selected.length !== item.files.length ||
@@ -223,9 +226,8 @@ export function evaluate(item: ChecklistItem, all: Candidate[], drafts: WorkFile
     if (checked) return 'Conferido';
     if (
       special ||
-      !item.type ||
-      item.type.startsWith('OUTRO_') ||
-      (item.type?.startsWith('CERTIDAO_') && files.some((f) => !f.validUntil)) ||
+      !type ||
+      (type.validityRequired && files.some((f) => !f.validUntil)) ||
       item.officialModel ||
       item.review ||
       (item.source && !item.source.evidence.verified) ||
@@ -234,7 +236,7 @@ export function evaluate(item: ChecklistItem, all: Candidate[], drafts: WorkFile
       return 'Necessita conferência';
     return 'Disponível';
   }
-  return { item, files, versions, draft, status: status(), candidates };
+  return { item, files, versions, draft, status: status(), candidates, missingType };
 }
 export function progress(rows: ReturnType<typeof evaluate>[], coverage: boolean) {
   const active = rows.filter((r) => !r.item.removed && r.item.scope !== 'future' && r.item.scope !== 'excluded');

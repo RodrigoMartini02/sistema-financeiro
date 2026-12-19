@@ -12,6 +12,7 @@ import { fetchProposalAiSettings, fetchProposalAnalysis, proposalAiSettingsKey, 
   type ProposalDocument, type ProposalRequirement } from '../services/proposalDraftService';
 import { formatIsoDateTime } from '../utils/dates';
 import { matchProposalDocuments } from '../utils/proposalDocuments';
+import { useDocumentTypes } from '../hooks/useDocumentTypes';
 
 import { AttachmentPreviewDialog, FilePreviewButton } from './AttachmentPreviewDialog';
 import { LoadError } from './LoadStates';
@@ -61,7 +62,8 @@ export function ProposalAnalysisPanel({
     onSuccess: (data) => queryClient.setQueryData(['tenders', 'proposal-analysis', accountId, noticeId, data.provider], data),
   });
   const result = analysis.data?.result;
-  const matches = result ? matchProposalDocuments(result.requirements, documents, selected, referenceDate, representativeId) : [];
+  const types = useDocumentTypes();
+  const matches = result ? matchProposalDocuments(result.requirements, documents, selected, referenceDate, representativeId, types) : [];
   const running = start.isPending || analysis.data?.status === 'running';
   const items = result?.items.filter((item) => !item.differsFromStructured && (!item.evidence || item.evidence.verified)) ?? [];
   const evidenceItems = result?.items.filter((item) => item.evidence) ?? [];

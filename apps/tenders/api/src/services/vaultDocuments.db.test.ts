@@ -15,7 +15,8 @@ import { createMemoryStorage } from '../objectStorageTestSupport';
 import { RequestInputError } from '../utils/requestInput';
 import { addAccountMember, requesterOf, testCpf, type TestAccount } from './apiTestSupport';
 import { DOCUMENT_LINK_TTL_SECONDS, type DocumentUpload } from './documentUpload';
-import { createProposalAdaptation, getProposalDraft, readProposalDraftInput, saveProposalDraft } from './proposalDrafts';
+import { createProposalAdaptation, getProposalDraft, readProposalDraftInput as readDraft, saveProposalDraft } from './proposalDrafts';
+import { TEST_DOCUMENT_TYPES } from './documentTypesTestSupport';
 import {
   MAX_DOCUMENTS_PER_ACCOUNT,
   addAccountingYear,
@@ -36,6 +37,9 @@ import {
 } from './vaultDocuments';
 import { readNewDocumentInput, readPersonInput } from './vaultInput';
 import { createPerson, updatePerson } from './vaultPeople';
+
+const readProposalDraftInput = (body: unknown) => readDraft(body, TEST_DOCUMENT_TYPES);
+const readTypedDocumentInput = (body: unknown) => readNewDocumentInput(body, TEST_DOCUMENT_TYPES);
 
 // Documentos do cofre (item 5, migration 0006): guardar com o arquivo no R2 (simulado), a situação pelo dia, o documento
 // vigente de cada tipo, o isolamento dos arquivos por conta, o limite por conta, as falhas do R2 e do
@@ -67,7 +71,7 @@ function actorOf(account: TestAccount, role: TenderRole = 'TITULAR', userId = ac
 }
 
 function newDocument(type: string, overrides: Record<string, unknown> = {}) {
-  return readNewDocumentInput({ type, ...overrides });
+  return readTypedDocumentInput({ type, ...overrides });
 }
 
 async function rejectedWith(run: Promise<unknown>): Promise<RequestInputError> {

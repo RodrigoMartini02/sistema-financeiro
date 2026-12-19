@@ -1,12 +1,9 @@
+import type { DocumentPage } from '../../types';
 import type { EditorNode } from './studio';
 import { fieldName } from './variables';
 
+/** Modelos iniciais: nome, resumo e texto. O tipo de cada um é escolhido entre os da conta, na página de `modelPages`. */
 export const models = [
-  [
-    'Ficha cadastral',
-    'Identificação da empresa e quadro societário.',
-    'Nome fantasia · {company.trade}\nPorte · {company.size}\nAtividade principal · {company.cnae}\nEndereço · {company.address}\nContato · {company.contact}\n{partner.list}',
-  ],
   [
     'Proposta comercial',
     'Itens da proposta, valores e condições de entrega.',
@@ -43,6 +40,10 @@ export const models = [
     'Indicamos {extra.technical}, registro {extra.registration}, como responsável técnico por {notice.object}.\nAceite do profissional ____________________________',
   ],
 ] as const;
+/** A página de cada modelo inicial, na mesma ordem de `models`: credenciamento e procuração emitidos vão para Declarações. */
+export const modelPages: readonly DocumentPage[] = [
+  'proposta', 'declaracoes', 'declaracoes', 'declaracoes', 'declaracoes', 'declaracoes', 'declaracoes',
+];
 export const token = (key: string, label = fieldName(key)) => ({ type: 'documentToken', attrs: { token: key, label } });
 function paragraph(line: string, styleName?: 'date' | 'recipient'): EditorNode {
   return {
@@ -64,12 +65,8 @@ export function modelBody(index: number): EditorNode {
         attrs: { level: 1, styleName: 'title' },
         content: [{ type: 'text', text: name.toUpperCase() }],
       },
-      ...(index
-        ? [
-            paragraph('Ao órgão {notice.agency}', 'recipient'),
-            paragraph('Edital {notice.number}  ·  Processo {notice.process}', 'recipient'),
-          ]
-        : []),
+      paragraph('Ao órgão {notice.agency}', 'recipient'),
+      paragraph('Edital {notice.number}  ·  Processo {notice.process}', 'recipient'),
       paragraph('{company.name}  ·  CNPJ {company.cnpj}'),
       ...content.split('\n').map((line) => paragraph(line)),
       paragraph('{date.place}', 'date'),

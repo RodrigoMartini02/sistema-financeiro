@@ -1,82 +1,62 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  DEFAULT_DOCUMENT_TYPES,
   DOCUMENT_OWNERS,
+  DOCUMENT_PAGES,
   DOCUMENT_STATUSES,
-  DOCUMENT_TYPES,
+  DOCUMENT_TYPE_CODE,
   PERSON_ROLES,
   PERSON_ROLE_IDS,
   TENDER_NOTIFICATION_TYPES,
   findDocumentType,
+  isAccountingDocument,
+  isPrivateDocument,
 } from './domains';
+import { readDocumentTypeInput, requireActiveType } from './services/documentTypes';
+import { TEST_DOCUMENT_TYPES } from './services/documentTypesTestSupport';
 
-// Invariantes do catálogo do cofre (item 5): códigos únicos e estáveis (são gravados no banco), dono válido, regras de
-// validade coerentes e links só onde o órgão emissor é um só.
+// Os tipos são da conta (migration 0031). Aqui ficam os exemplos iniciais e as regras de entrada do cadastro.
 
-test('tipos de documento: códigos únicos, em maiúsculas, e cabem na coluna (30 caracteres)', () => {
-  const ids = DOCUMENT_TYPES.map((type) => type.id);
-  assert.equal(new Set(ids).size, ids.length, 'códigos repetidos');
-  for (const id of ids) {
-    assert.match(id, /^[A-Z_]+$/);
-    assert.ok(id.length <= 30, `${id} não cabe em documento.tipo`);
+test('exemplos iniciais: um por página, códigos válidos e nomes únicos', () => {
+  assert.deepEqual(DEFAULT_DOCUMENT_TYPES.map((type) => type.page), [...DOCUMENT_PAGES]);
+  for (const type of DEFAULT_DOCUMENT_TYPES) {
+    assert.match(type.id, DOCUMENT_TYPE_CODE);
+    assert.ok((DOCUMENT_OWNERS as readonly string[]).includes(type.owner));
+    assert.equal(type.archived, false);
+    if (type.defaultValidityDays !== null) assert.ok(type.validityRequired);
   }
-  assert.equal(new Set(DOCUMENT_TYPES.map((type) => type.name)).size, DOCUMENT_TYPES.length, 'nomes repetidos');
+  assert.equal(new Set(DEFAULT_DOCUMENT_TYPES.map((type) => type.name)).size, DEFAULT_DOCUMENT_TYPES.length);
 });
 
-test('tipos de documento: todo dono é válido e existem tipos da empresa e de pessoa', () => {
-  for (const type of DOCUMENT_TYPES) {
-    assert.ok((DOCUMENT_OWNERS as readonly string[]).includes(type.owner), `${type.id}: dono inválido`);
-  }
-  assert.ok(DOCUMENT_TYPES.some((type) => type.owner === 'EMPRESA'));
-  assert.ok(DOCUMENT_TYPES.some((type) => type.owner === 'PESSOA'));
+test('cadastro de tipo: página obrigatória, prazo só com validade e regras por página e titular', () => {
+  assert.throws(() => readDocumentTypeInput({ name: 'Certidão do CREA' }), /Confira/);
+  assert.throws(() => readDocumentTypeInput({ name: ' ', page: 'habilitacao' }), /Confira/);
+  assert.throws(() => readDocumentTypeInput({ name: 'X', page: 'outra' }), /Confira/);
+  const crea = readDocumentTypeInput({ name: ' Certidão do CREA ', page: 'habilitacao', validityRequired: true, defaultValidityDays: 365 });
+  assert.equal(crea.name, 'Certidão do CREA');
+  assert.equal(crea.owner, 'EMPRESA');
+  assert.equal(crea.defaultValidityDays, 365);
+  assert.equal(readDocumentTypeInput({ name: 'Y', page: 'habilitacao', defaultValidityDays: 30 }).defaultValidityDays, null);
+  assert.throws(() => readDocumentTypeInput({ name: 'Orçamento', page: 'orcamento', owner: 'PESSOA' }), /empresa/);
+  assert.throws(() => readDocumentTypeInput({ name: 'Decl', page: 'declaracoes', accountingYear: true }), /exercício/);
+  assert.throws(() => readDocumentTypeInput({ name: 'RG', page: 'habilitacao', owner: 'PESSOA', linksContract: true }), /pessoa/);
+  assert.equal(readDocumentTypeInput({ name: 'Z', page: 'habilitacao', issuerUrl: '' }).issuerUrl, null);
+  assert.throws(() => readDocumentTypeInput({ name: 'Z', page: 'habilitacao', issuerUrl: 'ftp://x.gov.br' }), /Confira/);
+  assert.throws(() => readDocumentTypeInput({ name: 'Z', page: 'habilitacao', extra: true }), /Confira/);
 });
 
-test('tipos de documento: a validade padrão só existe onde a validade é obrigatória, e é um número de dias positivo', () => {
-  for (const type of DOCUMENT_TYPES) {
-    if (type.defaultValidityDays !== null) {
-      assert.ok(type.validityRequired, `${type.id}: tem validade padrão, mas a validade não é obrigatória`);
-      assert.ok(Number.isInteger(type.defaultValidityDays) && type.defaultValidityDays > 0, `${type.id}: validade padrão inválida`);
-    }
-    if (type.validityRequired) {
-      assert.notEqual(type.defaultValidityDays, null, `${type.id}: validade obrigatória sem sugestão de prazo`);
-    }
-  }
-});
-
-test('tipos de documento: os genéricos exigem descrição; os que convivem (vários documentos) não substituem o anterior', () => {
-  assert.equal(findDocumentType('OUTRO_EMPRESA')?.descriptionRequired, true);
-  assert.equal(findDocumentType('OUTRO_PESSOA')?.descriptionRequired, true);
-  for (const type of DOCUMENT_TYPES) {
-    if (type.descriptionRequired) {
-      assert.equal(type.latestOnly, false, `${type.id}: genérico não pode esconder o anterior no histórico`);
-    }
-  }
-  for (const id of ['CERTIDAO_FEDERAL', 'CERTIDAO_ESTADUAL', 'CERTIDAO_MUNICIPAL', 'CERTIDAO_FGTS', 'CERTIDAO_TRABALHISTA', 'CERTIDAO_FALENCIA']) {
-    assert.equal(findDocumentType(id)?.latestOnly, true, `${id}: a certidão nova substitui a antiga`);
-  }
-  for (const id of ['ATESTADO_CAPACIDADE', 'BALANCO_PATRIMONIAL', 'PROCURACAO']) {
-    assert.equal(findDocumentType(id)?.latestOnly, false, `${id}: vários convivem`);
-  }
-});
-
-test('tipos de documento: o site do órgão emissor, quando há, é um endereço https só de tipos da empresa que não são genéricos', () => {
-  for (const type of DOCUMENT_TYPES) {
-    if (type.issuerUrl !== null) {
-      assert.match(type.issuerUrl, /^https:\/\/[a-z0-9.-]+\//, `${type.id}: endereço inválido`);
-      assert.equal(type.owner, 'EMPRESA');
-      assert.equal(type.descriptionRequired, false);
-    }
-  }
-  // Estadual, municipal e falência variam por estado, município e tribunal: sem endereço único.
-  for (const id of ['CERTIDAO_ESTADUAL', 'CERTIDAO_MUNICIPAL', 'CERTIDAO_FALENCIA']) {
-    assert.equal(findDocumentType(id)?.issuerUrl, null, `${id}: não há um site único`);
-  }
-});
-
-test('tipo pelo código: o que existe volta, o que não existe é undefined', () => {
-  assert.equal(findDocumentType('CERTIDAO_FGTS')?.name, 'Certificado de Regularidade do FGTS');
-  assert.equal(findDocumentType('NAO_EXISTE'), undefined);
-  assert.equal(findDocumentType(''), undefined);
+test('tipo pelo código e tipo ativo: arquivado e desconhecido não servem para novos documentos', () => {
+  assert.equal(findDocumentType(TEST_DOCUMENT_TYPES, 'CERTIDAO_FGTS')?.name, 'Certificado de Regularidade do FGTS');
+  assert.equal(findDocumentType(TEST_DOCUMENT_TYPES, 'NAO_EXISTE'), undefined);
+  assert.equal(findDocumentType(TEST_DOCUMENT_TYPES, ''), undefined);
+  assert.equal(requireActiveType(TEST_DOCUMENT_TYPES, 'PROCURACAO').owner, 'PESSOA');
+  const archived = TEST_DOCUMENT_TYPES.map((type) => type.id === 'PROCURACAO' ? { ...type, archived: true } : type);
+  assert.throws(() => requireActiveType(archived, 'PROCURACAO'), /tipo/);
+  assert.throws(() => requireActiveType(TEST_DOCUMENT_TYPES, 'NAO_EXISTE'), /tipo/);
+  assert.equal(isAccountingDocument(findDocumentType(TEST_DOCUMENT_TYPES, 'BALANCO_PATRIMONIAL')), true);
+  assert.equal(isPrivateDocument(findDocumentType(TEST_DOCUMENT_TYPES, 'DOCUMENTO_IDENTIDADE')), true);
+  assert.equal(isPrivateDocument(undefined), false);
 });
 
 test('papéis da pessoa, situações do documento e avisos de vencimento', () => {

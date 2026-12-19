@@ -2,7 +2,8 @@ import { getCustomer, noticeCustomer } from './customers';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { brasiliaDate } from '../collector/dates';
-import { DOCUMENT_TYPES, documentGroup, documentGroups, findDocumentType, type DocumentGroup } from '../domains';
+import { DOCUMENT_PAGES, documentGroups, findDocumentType, type DocumentGroup, type DocumentTypeDefinition } from '../domains';
+import { listDocumentTypes } from './documentTypes';
 import { MAX_DOCUMENTS_PER_ACCOUNT } from './vaultDocuments';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, notInArray, or, sql, ilike, isNull, isNotNull, gte, lt, count } from 'drizzle-orm';
@@ -47,17 +48,23 @@ function storage(files: ObjectStorage | null) {
   return files;
 }
 
-// Os tipos ausentes ou antigos continuam visíveis em Habilitação para conferência.
-const proposalTypes = DOCUMENT_TYPES.filter(t => documentGroup(t.id) === 'proposta').map(t => t.id);
-const declarationTypes = DOCUMENT_TYPES.filter(t => documentGroup(t.id) === 'declaracoes').map(t => t.id);
-function groupCondition(group: DocumentGroup) {
-  if (group === 'proposta') return inArray(fields.documentType, proposalTypes);
-  if (group === 'declaracoes') return inArray(fields.documentType, declarationTypes);
-  return or(isNull(fields.documentType), notInArray(fields.documentType, [...proposalTypes, ...declarationTypes]));
+// A aba sai da página do tipo da conta. Documentos sem tipo ou com tipo desconhecido ficam em Habilitação para conferência.
+const codesOf = (catalog: readonly DocumentTypeDefinition[], page: string) =>
+  catalog.filter((type) => type.page === page).map((type) => type.id);
+function pageCondition(catalog: readonly DocumentTypeDefinition[], page: string) {
+  const codes = codesOf(catalog, page);
+  return codes.length ? inArray(fields.documentType, codes) : sql`false`;
+}
+function groupCondition(catalog: readonly DocumentTypeDefinition[], group: DocumentGroup) {
+  if (group !== 'habilitacao') return pageCondition(catalog, group);
+  const elsewhere = catalog.filter((type) => type.page !== 'habilitacao').map((type) => type.id);
+  return elsewhere.length ? or(isNull(fields.documentType), notInArray(fields.documentType, elsewhere)) : undefined;
 }
 
 export const studioFilters = z.object({
   group: z.enum(documentGroups).optional(),
+  /** Modelos de uma página (ex.: só os de orçamento, no Comercial). */
+  destination: z.enum(DOCUMENT_PAGES).optional(),
   kind: z.enum(['document', 'template', 'letterhead', 'settings']).optional(),
   q: z.string().max(150).optional(),
   type: z.string().max(100).optional(),
@@ -65,13 +72,26 @@ export const studioFilters = z.object({
   notice: z.coerce.number().int().positive().safe().optional(),
   from: z.string().date().optional(),
   to: z.string().date().optional(),
-}).refine((value) => !value.group || value.kind === 'document');
-export function listStudio(
+}).refine((value) => (!value.group || value.kind === 'document') && (!value.destination || value.kind === 'template'));
+export async function listStudio(
   db: TendersDb,
   accountId: number,
   page: number,
   historyId?: string,
   filters: z.infer<typeof studioFilters> = {},
+) {
+  const catalog = filters.group || filters.destination ? await listDocumentTypes(db, accountId) : [];
+  return studioQuery(db, accountId, page, historyId, filters, catalog);
+}
+
+/** A consulta da lista com os tipos da conta já carregados (a aba e a página saem deles). */
+export function studioQuery(
+  db: TendersDb,
+  accountId: number,
+  page: number,
+  historyId: string | undefined,
+  filters: z.infer<typeof studioFilters>,
+  catalog: readonly DocumentTypeDefinition[],
 ) {
   const size = filters.kind ? 20 : 100;
   return db
@@ -82,7 +102,8 @@ export function listStudio(
         eq(records.accountId, accountId),
         historyId ? eq(records.id, historyId) : eq(records.current, true),
         filters.kind ? eq(records.kind, filters.kind) : undefined,
-        !historyId && filters.group ? groupCondition(filters.group) : undefined,
+        !historyId && filters.group ? groupCondition(catalog, filters.group) : undefined,
+        !historyId && filters.destination ? pageCondition(catalog, filters.destination) : undefined,
         filters.q ? ilike(records.title, '%' + filters.q + '%') : undefined,
         filters.type ? eq(fields.documentType, filters.type) : undefined,
         filters.status ? (filters.status === 'final' ? isNotNull(records.pdfId) : isNull(records.pdfId)) : undefined,
@@ -117,9 +138,12 @@ async function checkLinks(db: TendersDb, accountId: number, payload: StudioPaylo
     if (!paper) throw new RequestInputError('Timbrado não encontrado.');
   }
   if (payload.kind !== 'document' && payload.kind !== 'template') return;
-  if (payload.documentType && !findDocumentType(payload.documentType))
-    throw new RequestInputError('Tipo documental inválido.');
-  if (!payload.documentType?.startsWith('OUTRO_')) delete payload.customType;
+  // Modelo e documento sempre têm tipo da conta: é ele que decide a aba, a assinatura e onde o modelo aparece.
+  const type = findDocumentType(await listDocumentTypes(db, accountId), payload.documentType);
+  if (!type) throw new RequestInputError('Escolha o tipo do documento.');
+  if (payload.kind === 'document' && type.page === 'orcamento')
+    throw new RequestInputError('Orçamentos são emitidos no Comercial.');
+  delete payload.customType;
   if (payload.kind === 'template') {
     payload.values = Object.fromEntries(
       Object.entries(payload.values).filter(([key]) => !key.startsWith('notice.') && !key.startsWith('customer.')),
@@ -352,8 +376,8 @@ export async function saveStudio(
       }
       let documentId: number | null = null;
       if (pdfId && payload.kind === 'document') {
-        const type = findDocumentType(payload.documentType ?? 'OUTRO_EMPRESA');
-        if (!type) throw missing();
+        const type = findDocumentType(await listDocumentTypes(tx, accountId), payload.documentType);
+        if (!type) throw new RequestInputError('Escolha o tipo do documento.');
         const personId = type.owner === 'PESSOA' ? (payload.representativeId ?? payload.partnerId) : null;
         if (type.owner === 'PESSOA' && !personId) throw new RequestInputError('Selecione a pessoa do documento.');
         const [total] = await tx

@@ -6,6 +6,7 @@ import { ProposalAiSettingsPanel } from '../components/settings/ProposalAiSettin
 import { BillingPanel } from '../components/BillingPanel';
 import { CollectionPanel } from '../components/CollectionPanel';
 import { AdminAccountsScreen } from './AdminAccountsScreen';
+import { DocumentTypesSettings } from '../components/settings/DocumentTypesSettings';
 
 export default function SettingsScreen({ page, access }: { page: SettingsPage; access: TenderAccess }) {
   const accountId = access.account.id;
@@ -21,6 +22,8 @@ export default function SettingsScreen({ page, access }: { page: SettingsPage; a
       return <AdminAccountsScreen />;
     case 'coleta':
       return <CollectionPanel />;
+    case 'tipos-documento':
+      return <DocumentTypesSettings key={accountId} />;
     default:
       return (
         <CompanyWorkspace

@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import { tenderDocuments, tenderEnabledAccounts, tenderNotifications, tenderPeople, tenderUsersWithAccess } from '../db/schema';
-import { DOCUMENT_TYPES, documentGroup, findDocumentType, isPrivateDocumentType, type DocumentTypeId, type TenderNotificationType, type TenderRole } from '../domains';
+import { tenderDocuments, tenderDocumentTypes, tenderEnabledAccounts, tenderNotifications, tenderPeople, tenderUsersWithAccess } from '../db/schema';
+import { documentGroup, type DocumentOwner, type DocumentPage, type TenderNotificationType, type TenderRole } from '../domains';
 import { documentRecencyOrder } from '../services/documentRecency';
 import { DOCUMENT_WARNING_DAYS, calendarDaysBetween, expiryNoticeType } from '../services/documentStatus';
 import type { TendersDb } from './database';
@@ -24,9 +24,6 @@ export function expiryReference(date: string, remaining: number): string {
 
 const INSERT_BATCH_SIZE = 500;
 
-/** Os tipos em que vários documentos convivem: todos são vigentes, sem histórico. */
-const COEXISTING_TYPE_IDS: DocumentTypeId[] = DOCUMENT_TYPES.filter((type) => !type.latestOnly).map((type) => type.id);
-
 /** Contas com o módulo valendo: a mesma regra da trava de acesso. */
 const accessibleAccount = alias(tenderEnabledAccounts, 'h');
 const hasAccess = sql`licitacoes.fn_conta_com_acesso(${sql.identifier('h')})`;
@@ -42,7 +39,11 @@ export interface DocumentNoticeSummary {
 interface ExpiringDocument {
   id: number;
   accountId: number;
-  type: DocumentTypeId;
+  type: string;
+  /** Nome, página e titular do tipo da conta (`tipo_documento`). */
+  typeName: string | null;
+  page: DocumentPage | null;
+  owner: DocumentOwner | null;
   personId: number | null;
   description: string | null;
   /** AAAA-MM-DD. */
@@ -59,17 +60,14 @@ function formatDay(day: string): string {
 
 /** O texto e o destino do aviso de um documento (puro, para ter teste). */
 export function documentNoticeContent(
-  document: Pick<ExpiringDocument, 'type' | 'personId' | 'description' | 'validUntil' | 'personName' | 'review'>,
+  document: Pick<ExpiringDocument, 'typeName' | 'page' | 'personId' | 'description' | 'validUntil' | 'personName' | 'review'>,
 ): { title: string; message: string | null; link: string } {
-  const entry = findDocumentType(document.type);
-  // Nos tipos genéricos ("Outro documento"), a descrição é o nome do documento; nos outros, ela vai na mensagem.
-  const usesDescriptionAsName = entry?.descriptionRequired === true && document.description !== null;
-  const name = usesDescriptionAsName ? (document.description as string) : (entry?.name ?? 'Documento');
+  const name = document.typeName ?? 'Documento';
   const owner = document.personName === null ? '' : ` de ${document.personName}`;
   return {
     title: document.review ? `Revisar ${name}${owner} até ${formatDay(document.validUntil)}` : `${name}${owner} vence em ${formatDay(document.validUntil)}`,
-    message: usesDescriptionAsName ? null : document.description,
-    link: '/documentos?aba=' + documentGroup(document.type),
+    message: document.description,
+    link: '/documentos?aba=' + (documentGroup(document.page ? { page: document.page } : undefined) ?? 'habilitacao'),
   };
 }
 
@@ -86,6 +84,10 @@ async function readExpiringDocuments(db: TendersDb, today: string): Promise<Expi
       id: tenderDocuments.id,
       accountId: tenderDocuments.accountId,
       type: tenderDocuments.type,
+      typeName: tenderDocumentTypes.name,
+      page: tenderDocumentTypes.page,
+      owner: tenderDocumentTypes.owner,
+      latestOnly: tenderDocumentTypes.latestOnly,
       personId: tenderDocuments.personId,
       description: tenderDocuments.description,
       validUntil: sql<string | null>`coalesce(${tenderDocuments.validUntil}, ${tenderDocuments.reviewOn})`.as('prazo_documento'),
@@ -94,6 +96,8 @@ async function readExpiringDocuments(db: TendersDb, today: string): Promise<Expi
     })
     .from(tenderDocuments)
     .innerJoin(accessibleAccount, eq(accessibleAccount.accountId, tenderDocuments.accountId))
+    .leftJoin(tenderDocumentTypes, and(eq(tenderDocumentTypes.accountId, tenderDocuments.accountId),
+      eq(tenderDocumentTypes.id, tenderDocuments.type)))
     .where(and(hasAccess, isNull(tenderDocuments.supersededAt)))
     .as('ranked');
 
@@ -102,6 +106,9 @@ async function readExpiringDocuments(db: TendersDb, today: string): Promise<Expi
       id: ranked.id,
       accountId: ranked.accountId,
       type: ranked.type,
+      typeName: ranked.typeName,
+      page: ranked.page,
+      owner: ranked.owner,
       personId: ranked.personId,
       description: ranked.description,
       validUntil: ranked.validUntil,
@@ -115,7 +122,8 @@ async function readExpiringDocuments(db: TendersDb, today: string): Promise<Expi
         isNotNull(ranked.validUntil),
         gte(ranked.validUntil, today),
         lte(ranked.validUntil, addCalendarDays(today, DOCUMENT_WARNING_DAYS)),
-        or(eq(ranked.rank, 1), inArray(ranked.type, COEXISTING_TYPE_IDS)),
+        // Nos tipos em que vários documentos convivem, todos são vigentes.
+        or(eq(ranked.rank, 1), sql`not coalesce(${ranked.latestOnly}, false)`),
       ),
     );
   return rows.flatMap((row) => (row.validUntil === null ? [] : [{ ...row, validUntil: row.validUntil }]));
@@ -155,7 +163,7 @@ export async function notifyExpiringDocuments(db: TendersDb, today: string): Pro
     const content = documentNoticeContent(document);
     // Documento de pessoa: só o titular. Documento da empresa: o titular e os colaboradores com acesso.
     const recipients = (usersByAccount.get(document.accountId) ?? [])
-      .filter((user) => user.role === 'TITULAR' || (document.personId === null && !isPrivateDocumentType(document.type)));
+      .filter((user) => user.role === 'TITULAR' || (document.personId === null && document.owner !== 'PESSOA'));
     return recipients.map((user) => ({
       accountId: document.accountId,
       userId: user.userId,

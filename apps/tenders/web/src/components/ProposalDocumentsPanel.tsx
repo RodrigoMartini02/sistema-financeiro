@@ -9,7 +9,7 @@ import { useOpenVaultDocument } from '../hooks/useVault';
 import type { ProposalDocument, ProposalRequirement } from '../services/proposalDraftService';
 import { formatIsoDate } from '../utils/dates';
 import { proposalDocumentIssue, proposalRequirementIssue } from '../utils/proposalDocuments';
-import { documentTypeName } from '../utils/vault';
+import { attachableTypes, documentTypeName } from '../utils/vault';
 import { LoadError } from './LoadStates';
 import { FilePreviewButton } from './AttachmentPreviewDialog';
 import { DocumentDateField } from './DocumentDateField';
@@ -70,7 +70,7 @@ export function ProposalDocumentsPanel({
       {needsReferenceDate && <p id={idPrefix + '-date-hint'} className="text-xs text-slate-600 dark:text-slate-300">Informe a data para conferir as validades.</p>}
       <div className="grid min-w-0 gap-2">
         {requirements.map((requirement, index) => {
-          const issue = proposalRequirementIssue(requirement, selected, referenceDate);
+          const issue = proposalRequirementIssue(requirement, selected, referenceDate, types);
           const label = documentTypeName(types, requirement.type);
           return <div key={requirement.type} className="flex flex-wrap items-end gap-2 border-b border-slate-100 pb-2 text-sm dark:border-slate-700">
             <div className="mr-auto min-w-0 basis-full break-words">
@@ -98,7 +98,7 @@ export function ProposalDocumentsPanel({
           <Field label="Tipo exigido" htmlFor={idPrefix + '-type'}>
             <Select id={idPrefix + '-type'} className="min-w-0 text-ellipsis" value={newType} onChange={(event) => setNewType(event.target.value)}>
               <option value="">Selecione um tipo</option>
-              {(types ?? []).filter(({ id, legacy }) => !legacy && !requirements.some((item) => item.type === id)).map(({ id, name }) =>
+              {attachableTypes(types).filter(({ id }) => !requirements.some((item) => item.type === id)).map(({ id, name }) =>
                 <option key={id} value={id}>{name}</option>)}
             </Select>
           </Field>
@@ -116,12 +116,12 @@ export function ProposalDocumentsPanel({
           const document = saved ?? row;
           const older = document.supersededAt || recordsById.get(document.id)?.current === false;
           const requirement = requirements.find(({ type }) => type === document.type);
-          const issue = proposalDocumentIssue(document, referenceDate, requirement?.maxAgeDays ?? null);
+          const issue = proposalDocumentIssue(document, referenceDate, requirement?.maxAgeDays ?? null, types);
           const visibleIssue = needsReferenceDate && issue === 'Informe a data de conferência' ? null : issue;
-          const canRenew = saved && older && findDocumentType(document.type)?.latestOnly;
+          const canRenew = saved && older && findDocumentType(types, document.type)?.latestOnly;
           const replacement = canRenew && available.find((candidate) => candidate.type === document.type
             && candidate.personId === document.personId && !selectedIds.has(candidate.id)
-            && !proposalDocumentIssue(candidate, referenceDate, requirement?.maxAgeDays ?? null));
+            && !proposalDocumentIssue(candidate, referenceDate, requirement?.maxAgeDays ?? null, types));
           return <li key={document.id} className="flex items-center gap-2 py-2 text-sm">
             <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
               <input type="checkbox" checked={selectedIds.has(document.id)} onChange={(event) =>

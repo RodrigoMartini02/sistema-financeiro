@@ -28,6 +28,7 @@ import { savedSearchRoutes } from './savedSearches';
 import { teamRoutes } from './team';
 import { idParam } from './validators';
 import { vaultRoutes } from './vault';
+import { documentTypeRoutes } from './documentTypes';
 
 export { createTendersAuth } from './auth';
 export { tendersApiDepsFromPool, tendersAuthDepsFromEnv, type TendersApiDeps, type TendersAuthDeps } from './deps';
@@ -63,6 +64,7 @@ export function createTendersRoutes(deps: TendersApiDeps, authConfig: TendersAut
   routes.use('/profile', profileRoutes(deps, authConfig, sendProfileEmailChange));
   routes.use('/company', companyRoutes(deps, authConfig.jwtSecret));
   routes.use('/vault', vaultRoutes(deps, authConfig));
+  routes.use('/document-types', documentTypeRoutes(deps));
   routes.use('/customers', customerRoutes(deps));
   routes.use('/commercial', commercialRoutes(deps));
   routes.use('/document-studio', documentStudioRoutes(deps));

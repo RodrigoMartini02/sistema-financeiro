@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileText, Upload } from 'lucide-react';
+import { Upload } from 'lucide-react';
 import { Button } from '@ui/components/button';
-import { Input, Select } from '@ui/components/form';
+import { Input } from '@ui/components/form';
 import { formatCpf, onlyDigits } from '@ui/utils/brazilDocuments';
-import { CONSTITUTION_DOCUMENT_TYPES, type PartnerSuggestion } from '../../../../api/src/domains';
-import { useVaultDocuments } from '../../hooks/useVault';
+import type { PartnerSuggestion } from '../../../../api/src/domains';
 import { tendersQueryKeys } from '../../services/queryKeys';
-import { fetchPartnerSuggestions, fetchVaultDocumentFile, savePartners } from '../../services/vaultService';
+import { fetchPartnerSuggestions, savePartners } from '../../services/vaultService';
 import type { VaultPersonList } from '../../types';
 import { matchContract, partnerReview, preparePartners, type PartnerRow } from '../../utils/partnerImport';
 import { analyzeCompanyFile } from '../../utils/companyIntake';
@@ -47,10 +46,6 @@ export function PartnerSuggestions(props: Props) {
 function PartnerReview({ cnpj, legalName, people, suggestions, onSaved }: Props & { suggestions: PartnerSuggestion[] }) {
   const [saving, setSaving] = useState(false);
   const client = useQueryClient();
-  const docs = useVaultDocuments();
-  const contracts = (docs.data?.items ?? []).filter(doc => doc.personId === null && CONSTITUTION_DOCUMENT_TYPES.includes(doc.type));
-  contracts.sort((a, b) => (b.issuedOn || b.createdAt || '').localeCompare(a.issuedOn || a.createdAt || ''));
-  const [documentId, setDocumentId] = useState('');
   const [rows, setRows] = useState(() => preparePartners(suggestions, people.items));
   const [reading, setReading] = useState(false);
   const [summary, setSummary] = useState<string[]>([]);
@@ -65,23 +60,15 @@ function PartnerReview({ cnpj, legalName, people, suggestions, onSaved }: Props 
   const exceeded = people.items.length + creating > people.limit;
   const busy = reading || saving;
   const canSubmit = included.length > 0 && !exceeded && !busy;
-  const selectedDocument = contracts.find(doc => String(doc.id) === documentId)
-    ?? contracts.find(doc => doc.current);
-  const automaticId = !documentId && selectedDocument?.current ? selectedDocument.id : null;
-  useEffect(() => {
-    if (!automaticId) return;
-    // Adia até a montagem efetiva, inclusive no StrictMode.
-    const timer = window.setTimeout(() => { void readContract(); }, 0);
-    return () => window.clearTimeout(timer);
-  }, [automaticId]);
 
   function edit(index: number, changes: Partial<PartnerRow>) {
     setError('');
     setRows(current => current.map((row, i) => index === i ? { ...row, ...changes } : row));
   }
 
-  async function readContract(file?: File) {
-    if (busy || (!file && !selectedDocument)) return;
+  /** Lê no navegador um arquivo escolhido pela pessoa; o acervo não é lido sozinho. */
+  async function readContract(file: File) {
+    if (busy) return;
     const controller = new AbortController();
     reader.current = controller;
     setReading(true);
@@ -91,11 +78,6 @@ function PartnerReview({ cnpj, legalName, people, suggestions, onSaved }: Props 
     setMessage('');
     setSummary([]);
     try {
-      if (!file) {
-        if (!selectedDocument) return;
-        const { blob, filename } = await fetchVaultDocumentFile(selectedDocument.id, controller.signal);
-        file = new File([blob], filename, { type: blob.type });
-      }
       const { readContractPages } = await import('../../utils/certificateReader');
       const pages = await readContractPages(file, controller.signal);
       controller.signal.throwIfAborted();
@@ -133,21 +115,13 @@ function PartnerReview({ cnpj, legalName, people, suggestions, onSaved }: Props 
     <div className="grid min-w-0 gap-2 rounded-xl border border-teal-600/15 bg-teal-50/60 p-3 dark:bg-teal-950/25">
       <p className="text-sm"><strong>Dados da Receita Federal</strong> · Complete os CPFs pelo contrato social ou digite os números.</p>
       <div className="flex flex-wrap items-center gap-2">
-        {selectedDocument && <>
-          <Select className="min-w-0 flex-1 sm:min-w-44" aria-label="Contrato da empresa"
-            value={selectedDocument.id} onChange={event => setDocumentId(event.target.value)} disabled={busy}>
-            {contracts.map(doc => <option key={doc.id} value={doc.id}>{doc.fileName}{doc.current ? '' : ' (histórico)'}</option>)}
-          </Select>
-          <Button type="button" variant="secondary" icon={<FileText size={15} />} disabled={busy}
-            onClick={() => void readContract()}>Ler contrato</Button>
-        </>}
         <input ref={fileInput} type="file" hidden accept=".pdf,.png,.jpg,.jpeg" onChange={event => {
           const file = event.target.files?.[0];
           event.target.value = '';
           if (file) void readContract(file);
         }} />
         <Button type="button" variant="secondary" icon={<Upload size={15} />} disabled={busy}
-          onClick={() => fileInput.current?.click()}>Escolher arquivo</Button>
+          onClick={() => fileInput.current?.click()}>Ler contrato social</Button>
       </div>
       <p role="status" className={muted + ' break-words'}>{reading ? 'Lendo o contrato…' : message || 'Leitura local, sem anexar o arquivo. PDF, JPG ou PNG de até 10 MB.'}</p>
       {!!summary.length && <details className="text-xs">

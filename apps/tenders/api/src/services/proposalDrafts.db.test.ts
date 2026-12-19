@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, describe, test } from 'node:test';
 import { closeLocalTestDatabase, createTestAccount, databaseTestsSkipReason, withRollback } from '../collector/dbTestSupport';
-import { createProposalAdaptation, getProposalDraft, listProposalDrafts, readProposalDraftInput, saveProposalDraft } from './proposalDrafts';
+import { createProposalAdaptation, getProposalDraft, listProposalDrafts, readProposalDraftInput as readDraft, saveProposalDraft } from './proposalDrafts';
+import { TEST_DOCUMENT_TYPES } from './documentTypesTestSupport';
+
+const readProposalDraftInput = (body: unknown) => readDraft(body, TEST_DOCUMENT_TYPES);
 
 describe('rascunhos de propostas (banco local)', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);

@@ -134,6 +134,7 @@ describe('Orçamentos por conta e revisão', { skip: databaseTestsSkipReason }, 
       ];
       const payload = {
         kind: 'template',
+        documentType: 'ORCAMENTO',
         letterheadId: 'none',
         layout: {
           top: 30,

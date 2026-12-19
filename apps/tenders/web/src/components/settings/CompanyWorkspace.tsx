@@ -6,6 +6,7 @@ import { useVaultDocuments, useVaultPeople } from '../../hooks/useVault';
 import type { CompanyProfile } from '../../types';
 import { registrationStatusView } from '../../utils/companyProfile';
 import { companyReadiness } from '../../utils/companyReadiness';
+import { useDocumentTypes } from '../../hooks/useDocumentTypes';
 import { formatCnpj } from '../../utils/labels';
 import { LoadError, LoadingBlock } from '../LoadStates';
 import { CompanyProfileSection } from './CompanyProfileSection';
@@ -17,12 +18,14 @@ function Checklist({ company }: { company: CompanyProfile }) {
   const [open, setOpen] = useState(false);
   const people = useVaultPeople(true);
   const documents = useVaultDocuments();
+  const types = useDocumentTypes();
   const registry = useCompanyRegistry(company.document);
-  if (!people.data || !documents.data) return null;
+  if (!people.data || !documents.data || !types) return null;
   const { checks, progress } = companyReadiness(
     company,
     people.data.items,
     documents.data.items,
+    types,
     registry.data?.partners,
   );
   return (

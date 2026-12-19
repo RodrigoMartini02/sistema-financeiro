@@ -11,6 +11,7 @@ import { listCollectionRuns, readCollectionOverview } from '../services/collecti
 import { readDashboard, readDashboardActivity, readDashboardInsights, readDashboardMain } from '../services/dashboard';
 import { readExpiringContracts } from '../services/dashboardContracts';
 import { readDomainLists } from '../services/domainLists';
+import { listDocumentTypes } from '../services/documentTypes';
 import { readSearchCoverage } from '../services/searchCoverage';
 import { readSubscription } from '../services/subscription';
 import { tenderTiming } from '../utils/serverTiming';
@@ -53,8 +54,10 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
 
   router.get(
     '/domains',
-    tenderRoute('Tender domains failed:', 'Não foi possível carregar as listas agora.', async (_req, res) => {
-      res.json({ success: true, data: readDomainLists(deps.coverage) });
+    tenderRoute('Tender domains failed:', 'Não foi possível carregar as listas agora.', async (req, res) => {
+      const documentTypes = await listDocumentTypes(deps.db, tenderAccessOf(req).account.id);
+      res.set('Cache-Control', 'private, no-store');
+      res.json({ success: true, data: { ...readDomainLists(deps.coverage), documentTypes } });
     }),
   );
 

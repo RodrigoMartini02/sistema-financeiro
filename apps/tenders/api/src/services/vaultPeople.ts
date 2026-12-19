@@ -1,7 +1,7 @@
-import { and, asc, count, eq, exists, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, exists, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import { accountMembers, accounts, users } from '../db/identity';
-import { tenderDocuments, tenderPeople, tenderSanctionChecks } from '../db/schema';
+import { tenderDocuments, tenderDocumentTypes, tenderPeople, tenderSanctionChecks } from '../db/schema';
 import { COMPANY_PARTNER_ROLES, isCompanyPartnerRole, type CompanyPartnerRole, type PersonRole } from '../domains';
 import type { ObjectStorage } from '../objectStorage';
 import { isValidCpf } from '../middleware/validation';
@@ -207,7 +207,11 @@ async function latestPowerOfAttorneyByPerson(db: TendersDb, accountId: number) {
     personId: tenderDocuments.personId,
     validUntil: tenderDocuments.validUntil,
   }).from(tenderDocuments)
-    .where(and(eq(tenderDocuments.accountId, accountId), eq(tenderDocuments.type, 'PROCURACAO'),
+    // Os tipos são da conta: a validade da procuração vem dos tipos de pessoa cujo nome fala em procuração.
+    .innerJoin(tenderDocumentTypes, and(eq(tenderDocumentTypes.accountId, tenderDocuments.accountId),
+      eq(tenderDocumentTypes.id, tenderDocuments.type), eq(tenderDocumentTypes.owner, 'PESSOA'),
+      ilike(tenderDocumentTypes.name, '%procura%')))
+    .where(and(eq(tenderDocuments.accountId, accountId),
       isNotNull(tenderDocuments.personId), isNull(tenderDocuments.supersededAt)))
     .orderBy(asc(tenderDocuments.personId), ...documentRecencyOrder);
   return new Map(rows.map(({ personId, validUntil }) => [personId, validUntil]));

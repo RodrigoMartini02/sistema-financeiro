@@ -1,20 +1,19 @@
 import type { Ref } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useLocation } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Select } from '@ui/components/form';
 import type { DocumentGroup } from '../../../../api/src/domains';
 import type { ProposalNoticeOption } from '../../../../api/src/services/proposalAnalysisTypes';
 import { fetchProposalDrafts } from '../../services/proposalDraftService';
-import { preparationLink } from '../../utils/documentTabs';
 import { formatIsoDateTime } from '../../utils/dates';
 import { LegacyProposals } from '../LegacyProposals';
 import { ProposalDraftsTab, type ProposalGuard } from '../ProposalDraftsTab';
 import { CompactTable } from '../ListView';
 import { LoadError, LoadingBlock } from '../LoadStates';
+import { RequirementsPanel } from './RequirementsPanel';
 
-export function DocumentContext({ group, account, notices, noticeId, choose, create, guard }: {
+export function DocumentContext({ group, account, notices, noticeId, choose, create, guard, canConfigureAi, openProposal }: {
   group: DocumentGroup;
   account: number;
   notices: ProposalNoticeOption[];
@@ -22,8 +21,9 @@ export function DocumentContext({ group, account, notices, noticeId, choose, cre
   choose: (id: string, draft?: string) => void;
   guard?: Ref<ProposalGuard>;
   create: () => void;
+  canConfigureAi: boolean;
+  openProposal: () => void;
 }) {
-  const location = useLocation();
   const current = notices.find(n => n.id === noticeId);
   return <>
     <div className="flex flex-wrap items-end gap-3">
@@ -37,11 +37,9 @@ export function DocumentContext({ group, account, notices, noticeId, choose, cre
       </label>
       {group === 'proposta' && !noticeId && <LegacyProposals />}
       {group === 'declaracoes' && <Button icon={<Plus size={16} />} onClick={create}>Nova declaração</Button>}
-      {group !== 'proposta' && noticeId && <Link className="ui-button tenders-primary-link inline-flex items-center justify-center rounded-xl px-4 text-sm font-semibold"
-        state={{ documentList: location.state?.documentList }} to={preparationLink(noticeId, group)}>
-        Preparar licitação
-      </Link>}
     </div>
+    {group !== 'proposta' && noticeId && <RequirementsPanel key={noticeId} account={account} noticeId={noticeId} group={group}
+      canConfigure={canConfigureAi} onOpenProposal={openProposal} />}
     {group === 'proposta' && (noticeId
       ? <ProposalDraftsTab key={noticeId} accountId={account} noticeId={noticeId} inline choice={current} guard={guard} />
       : <ProposalList account={account} notices={notices} choose={choose} />)}

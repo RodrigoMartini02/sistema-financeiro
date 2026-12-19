@@ -12,7 +12,7 @@ const member = {
 };
 test('menu separa administração, titularidade e configurações básicas', () => {
   assert.deepEqual(visibleSettingsItems(member).map(({ id }) => id), [
-    'empresa', 'dependentes', 'modelos-documentos', 'timbrados', 'regras-de-precificacao',
+    'empresa', 'dependentes', 'tipos-documento', 'modelos-documentos', 'timbrados', 'regras-de-precificacao',
   ]);
   assert.equal(
     visibleSettingsItems({
@@ -22,7 +22,7 @@ test('menu separa administração, titularidade e configurações básicas', () 
       manageEnabledAccounts: true,
       viewCollectionRuns: true,
     }).length,
-    9,
+    10,
   );
   assert.deepEqual(visibleSettingsItems({ ...member, manageCompany: false, manageVaultPeople: false }), []);
 });
@@ -35,8 +35,8 @@ test('Oportunidades abre Editais pelos dois links antigos e mantém filtros da p
 
 test('rotas antigas preservam edital, identificação de proposta e parâmetros de cobrança', () => {
   assert.deepEqual(legacyTarget('/documentacao', '?edital=49&aba=proposta&proposta=a', member), {
-    pathname: '/editais/49/preparacao',
-    search: 'proposta=a&area=proposta',
+    pathname: '/documentos',
+    search: 'edital=49&proposta=a&aba=proposta',
   });
   assert.equal(legacyTarget('/', '?config=pessoas', member)?.pathname, '/configuracoes/dependentes');
   assert.deepEqual(legacyTarget('/configuracoes', '?status=ok', { ...member, manageBilling: true }), {

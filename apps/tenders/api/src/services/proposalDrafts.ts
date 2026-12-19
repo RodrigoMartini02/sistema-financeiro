@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { TendersDb } from '../collector/database';
 import { tenderDocuments as documents, tenderNotices as notices, tenderProposalDocuments as selections,
   tenderPeople as people, tenderProposalDrafts as drafts, tenderProposalItems as items, tenderTrackings as trackings } from '../db/schema';
-import { findDocumentType } from '../domains';
+import { findDocumentType, type DocumentTypeDefinition } from '../domains';
 import { RequestInputError } from '../utils/requestInput';
 import { toBrasiliaIso } from './dates';
 import { priceProposalLine, type ProposalLine } from './proposalPricing';
@@ -34,7 +34,7 @@ const draftInput = z.object({
   items: proposalItemsInput,
 });
 
-export function readProposalDraftInput(body: unknown) {
+export function readProposalDraftInput(body: unknown, catalog: readonly DocumentTypeDefinition[]) {
   const result = draftInput.safeParse(body);
   if (!result.success) throw new RequestInputError('Confira o nome da proposta e os valores, quantidades e limites dos itens.');
   const input = result.data;
@@ -44,7 +44,7 @@ export function readProposalDraftInput(body: unknown) {
     return result.line;
   });
   const requirements = input.requirements?.map(({ type, maxAgeDays }) => {
-    const entry = findDocumentType(type);
+    const entry = findDocumentType(catalog, type);
     if (!entry) throw new RequestInputError('Confira o tipo exigido para a habilitação.');
     return { type: entry.id, maxAgeDays };
   });

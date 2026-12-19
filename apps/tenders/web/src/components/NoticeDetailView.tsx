@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Circle, CircleCheck, FileSearch } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { EmptyState } from '@ui/components/EmptyState';
-import { usePreparationProgress } from '../hooks/usePreparationProgress';
+import { noticeDocumentsLink } from '../utils/documentTabs';
 import { useNow } from '../hooks/useNow';
 import { fetchNotice } from '../services/noticesService';
 import { tendersQueryKeys } from '../services/queryKeys';
@@ -82,7 +82,6 @@ function NoticeTimeline({ notice }: { notice: NoticeDetail }) {
 }
 
 function NoticeDetailContent({ notice }: { notice: NoticeDetail }) {
-  const preparationFor = usePreparationProgress(notice.tracking?.status === 'PARTICIPAR' ? [notice.id] : []);
   const [tab, setTab] = useState<TabId>('arquivos');
   const idPrefix = useId();
   const city = [notice.cityName, notice.state].filter(Boolean).join('/');
@@ -96,9 +95,9 @@ function NoticeDetailContent({ notice }: { notice: NoticeDetail }) {
           <Link to={'/clientes?edital=' + notice.id} data-button-variant="secondary" data-button-size="sm"
             className="ui-button inline-flex items-center border">Vincular cliente</Link>
           {notice.tracking?.status === 'PARTICIPAR' && (
-            <Link to={'/editais/'+notice.id+'/preparacao'}
+            <Link to={noticeDocumentsLink(notice.id)}
               className="rounded-md border border-brand-600 px-3 py-2 text-sm text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-slate-800">
-              {preparationFor(notice.id)}
+              Documentos do edital
             </Link>
           )}
         </div>

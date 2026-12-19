@@ -8,6 +8,7 @@ import { toBrasiliaIso } from './dates';
 import { getNoticeFiles, getNoticeItems } from './pncpDetails';
 import { getProposalAiKey } from './proposalAiSettings';
 import { extractProposal, type ProposalExtraction, type ProposalAiPart } from './proposalAiProvider';
+import { listDocumentTypes } from './documentTypes';
 import { collectProposalSources, resolveProposalExtraction } from './proposalAnalysisSources';
 import type { ProposalAnalysis, ProposalAnalysisResult, ProposalProvider } from './proposalAnalysisTypes';
 
@@ -101,7 +102,10 @@ async function runProposalAnalysis(
       .map(({ number, description, unit, quantity }) => ({ number, description, unit, quantity })) : [];
     stages.set(executionId,'read');
     const official = await collectProposalSources(files.status === 'fulfilled' ? files.value.records : [], signal, deps.proposalOfficialFetch ?? fetch);
-    const sourceVersion = createHash('sha256').update(JSON.stringify([2,version, official.version, structured,
+    // Os tipos da conta entram na versão: com um tipo novo, a próxima análise casa de novo as exigências.
+    const catalog = await listDocumentTypes(deps.db, accountId);
+    const typeVersion = catalog.filter((type) => !type.archived).map(({ id, name, page }) => [id, name, page]);
+    const sourceVersion = createHash('sha256').update(JSON.stringify([3,version, official.version, structured, typeVersion,
       files.status === 'fulfilled' && !files.value.hasMore && !files.value.stale,
       items.status === 'fulfilled' && !items.value.hasMore && !items.value.stale,
     ])).digest('hex');
@@ -111,13 +115,13 @@ async function runProposalAnalysis(
       stages.set(executionId,'extract');
       const output:ProposalExtraction={items:[],requirements:[],complete:official.parts.length>0};
       for(const parts of sourceBatches(official.parts)){
-        const part=await extractProposal(provider,apiKey,parts,signal,deps.proposalProviderFetch);
+        const part=await extractProposal(provider,apiKey,parts,signal,deps.proposalProviderFetch,undefined,catalog);
         output.items.push(...part.items);
         output.requirements.push(...part.requirements);
         output.complete &&= part.complete;
       }
       stages.set(executionId,'compare');
-      const resolved = resolveProposalExtraction(output, structured, official.checkEvidence);
+      const resolved = resolveProposalExtraction(output, structured, official.checkEvidence, catalog);
       result = {
         ...resolved, sources: official.sources, sourcesChanged: Boolean(priorVersion),
         complete: resolved.complete && files.status === 'fulfilled' && !files.value.hasMore && !files.value.stale

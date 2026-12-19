@@ -15,6 +15,7 @@ import { addAccountingYear, createDocument, createPersonDocumentOnce, deleteDocu
   listAccountingYears, listDocuments, listPublicTechnicalEvidence, listTechnicalEvidence, readVaultDocumentFile, recordDeclarationSignature,
   setPublicTechnicalEvidence, setTechnicalEvidence, updateDocument, type VaultActor, type VaultDeps } from '../services/vaultDocuments';
 import { createPerson, deletePerson, listPeople, updatePerson } from '../services/vaultPeople';
+import { listDocumentTypes } from '../services/documentTypes';
 import { RequestInputError, readRecord } from '../utils/requestInput';
 import type { TendersApiDeps } from './deps';
 import { authRoute } from './authHandler';
@@ -135,9 +136,9 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
     limitUploads,
     tenderRoute('Tender vault document create failed:', 'Não foi possível guardar o documento agora.', async (req, res) => {
       const body = readRecord(req.body, 'Pedido inválido');
-      const input = readNewDocumentInput(body);
-      const upload = readDocumentUpload(body['file']);
       const actor = actorOf(req);
+      const input = readNewDocumentInput(body, await listDocumentTypes(deps.db, actor.accountId));
+      const upload = readDocumentUpload(body['file']);
       const document = body['uploadId'] === undefined
         ? await createDocument(vaultDeps(), actor, input, upload)
         : await createPersonDocumentOnce(vaultDeps(), actor, input, upload, body['uploadId']);

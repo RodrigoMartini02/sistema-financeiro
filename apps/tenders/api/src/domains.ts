@@ -192,168 +192,96 @@ export type BillingCancelOrigin = (typeof BILLING_CANCEL_ORIGINS)[number];
 export const DOCUMENT_OWNERS = ['EMPRESA', 'PESSOA'] as const;
 export type DocumentOwner = (typeof DOCUMENT_OWNERS)[number];
 
-/** Um tipo de documento do catálogo. O `id` é o código gravado em `documento.tipo` e o `name`, o texto da tela. */
+/**
+ * Página em que o tipo aparece: as três abas de Documentos ou o Comercial (orçamento). Os tipos são cadastrados por conta
+ * (`tipo_documento`, migration 0031); a página decide a aba, a assinatura (só declarações) e onde o modelo pode ser usado.
+ */
+export const DOCUMENT_PAGES = ['proposta', 'habilitacao', 'declaracoes', 'orcamento'] as const;
+export type DocumentPage = (typeof DOCUMENT_PAGES)[number];
+export const DOCUMENT_PAGE_NAMES: Readonly<Record<DocumentPage, string>> = {
+  proposta: 'Proposta de preço',
+  habilitacao: 'Documentos de habilitação',
+  declaracoes: 'Declarações',
+  orcamento: 'Orçamento',
+};
+
+/** Um tipo de documento da conta. O `id` é o código gravado em `documento.tipo` e o `name`, o texto da tela. */
 export interface DocumentTypeDefinition {
   id: string;
   name: string;
+  page: DocumentPage;
   owner: DocumentOwner;
-  category: string | null;
-  legacy?: boolean;
-  holderOnly?: boolean;
-  procuratorOnly?: boolean;
   /** Certidões e registros que vencem: sem a data de validade o documento não tem situação, então ela é obrigatória. */
   validityRequired: boolean;
   /** Dias de validade a partir da emissão, só para a tela sugerir a data (o prazo real varia e vale o do documento). */
   defaultValidityDays: number | null;
-  /** A descrição é obrigatória: o tipo é genérico ("Outro documento"), e ela diz do que se trata. */
-  descriptionRequired: boolean;
-  /**
-   * Um documento novo do mesmo tipo (e da mesma pessoa) substitui o anterior, que vai para o histórico: certidões, cartão do
-   * CNPJ, contrato social, documento de identificação. Nos outros tipos vários convivem (atestados, balanços, procurações,
-   * "outro"), cada um por si.
-   */
+  /** Um documento novo do mesmo tipo (e da mesma pessoa) substitui o anterior, que vai para o histórico. */
   latestOnly: boolean;
-  /** O site oficial para emitir o documento, quando há um único para o país todo; senão nulo (estadual, municipal...). */
+  /** Balanços e demonstrações: o documento pertence a um exercício contábil. */
+  accountingYear: boolean;
+  /** Atestados: o documento pode ser vinculado a contratos que o comprovam. */
+  linksContract: boolean;
+  /** O site para emitir o documento, quando houver. */
   issuerUrl: string | null;
+  /** Arquivado: continua nos documentos já gravados, mas não é oferecido para novos. */
+  archived: boolean;
 }
 
-/**
- * Catálogo de tipos do cofre, na ordem da tela. Fica no código (como as outras listas do módulo): a API valida o código e a
- * lista cresce sem migration. Os prazos são só sugestões de preenchimento.
- */
-export const DOCUMENT_CATEGORIES = {
-  company: 'Cadastros, licenças e certidões',
-  corporate: 'Dados societários',
-  financial: 'Habilitação econômico-financeira',
-  technical: 'Contratos e habilitação técnica',
-  proposal: 'Proposta de Preço',
-  declarations: 'Declarações',
-} as const;
+/** Código de tipo aceito em `documento.tipo` e nos modelos. */
+export const DOCUMENT_TYPE_CODE = /^[A-Z0-9_]{1,30}$/;
 
-function documentType<Id extends string>(
-  id: Id, name: string, category: string | null,
-  options: Partial<Omit<DocumentTypeDefinition, 'id' | 'name' | 'category'>> = {},
-): DocumentTypeDefinition & { id: Id } {
-  return {
-    id, name, category, owner: 'EMPRESA', validityRequired: false, defaultValidityDays: null,
-    descriptionRequired: false, latestOnly: false, issuerUrl: null, ...options,
-  };
-}
+/** Os exemplos com que cada conta começa, um por página. A conta edita ou arquiva como quiser. */
+export const DEFAULT_DOCUMENT_TYPES: readonly DocumentTypeDefinition[] = [
+  {
+    id: 'PROPOSTA_COMERCIAL', name: 'Proposta comercial', page: 'proposta', owner: 'EMPRESA', validityRequired: false,
+    defaultValidityDays: null, latestOnly: false, accountingYear: false, linksContract: false, issuerUrl: null, archived: false,
+  },
+  {
+    id: 'CERTIDAO_FEDERAL', name: 'Certidão Negativa de Débitos Federais', page: 'habilitacao', owner: 'EMPRESA',
+    validityRequired: true, defaultValidityDays: 180, latestOnly: true, accountingYear: false, linksContract: false,
+    issuerUrl: 'https://www.gov.br/pt-br/servicos/emitir-certidao-de-regularidade-fiscal', archived: false,
+  },
+  {
+    id: 'DECLARACAO_ME_EPP', name: 'Declaração de ME/EPP', page: 'declaracoes', owner: 'EMPRESA', validityRequired: false,
+    defaultValidityDays: null, latestOnly: false, accountingYear: false, linksContract: false, issuerUrl: null, archived: false,
+  },
+  {
+    id: 'ORCAMENTO', name: 'Orçamento', page: 'orcamento', owner: 'EMPRESA', validityRequired: false,
+    defaultValidityDays: null, latestOnly: false, accountingYear: false, linksContract: false, issuerUrl: null, archived: false,
+  },
+];
 
-export const DOCUMENT_TYPES = [
-  documentType('DECLARACAO', 'Declaração', DOCUMENT_CATEGORIES.declarations,
-    { legacy: true, descriptionRequired: true }),
-  documentType('CONTRATO_SOCIAL', 'Contrato social ou estatuto, com alterações', DOCUMENT_CATEGORIES.corporate,
-    { legacy: true, latestOnly: true }),
-  documentType('BALANCO_PATRIMONIAL', 'Balanço patrimonial e demonstrações contábeis', DOCUMENT_CATEGORIES.financial,
-    { legacy: true }),
-  documentType('CARTAO_CNPJ', 'Cartão CNPJ', DOCUMENT_CATEGORIES.company,
-    { latestOnly: true, issuerUrl: 'https://solucoes.receita.fazenda.gov.br/servicos/cnpjreva/cnpjreva_solicitacao.asp' }),
-  documentType('INSCRICAO_ESTADUAL', 'Inscrição Estadual', DOCUMENT_CATEGORIES.company),
-  documentType('INSCRICAO_MUNICIPAL', 'Inscrição Municipal', DOCUMENT_CATEGORIES.company),
-  documentType('CADASTRO_CONTRIBUINTE', 'Comprovante de Cadastro de Contribuinte', DOCUMENT_CATEGORIES.company, { legacy: true }),
-  documentType('ALVARA_FUNCIONAMENTO', 'Alvará de Funcionamento ou Autorização para Exercício da Atividade', DOCUMENT_CATEGORIES.company),
-  documentType('CERTIFICADO_INPI', 'Certificado de Registro de Programa de Computador no INPI', DOCUMENT_CATEGORIES.company),
-  documentType('CONTRATO_SOCIAL_INDIVIDUAL', 'Contrato Social', DOCUMENT_CATEGORIES.corporate),
-  documentType('ALTERACAO_CONTRATUAL', 'Alteração Contratual', DOCUMENT_CATEGORIES.corporate),
-  documentType('CONTRATO_SOCIAL_CONSOLIDADO', 'Contrato Social Consolidado', DOCUMENT_CATEGORIES.corporate),
-  documentType('CERTIDAO_SIMPLIFICADA', 'Certidão Simplificada da Junta Comercial', DOCUMENT_CATEGORIES.company),
-  documentType('CERTIDAO_ESPECIFICA', 'Certidão Específica da Junta Comercial', DOCUMENT_CATEGORIES.company),
-  documentType('IDENTIFICACAO_SOCIO', 'Documento de Identificação do Sócio', DOCUMENT_CATEGORIES.corporate,
-    { holderOnly: true }),
-  documentType('CPF_SOCIO', 'CPF do Sócio', DOCUMENT_CATEGORIES.corporate,
-    { holderOnly: true }),
-  documentType('IDENTIFICACAO_ADMINISTRADOR', 'Documento de Identificação do Administrador', DOCUMENT_CATEGORIES.corporate,
-    { holderOnly: true }),
-  documentType('CERTIDAO_FEDERAL', 'Certidão de Regularidade Fiscal Federal', DOCUMENT_CATEGORIES.company,
-    { validityRequired: true, defaultValidityDays: 180, latestOnly: true, issuerUrl: 'https://www.gov.br/pt-br/servicos/emitir-certidao-de-regularidade-fiscal' }),
-  documentType('CERTIDAO_ESTADUAL', 'Certidão de Regularidade Fiscal Estadual', DOCUMENT_CATEGORIES.company,
-    { validityRequired: true, defaultValidityDays: 90, latestOnly: true }),
-  documentType('CERTIDAO_MUNICIPAL', 'Certidão de Regularidade Fiscal Municipal', DOCUMENT_CATEGORIES.company,
-    { validityRequired: true, defaultValidityDays: 90, latestOnly: true }),
-  documentType('CERTIDAO_FGTS', 'Certificado de Regularidade do FGTS', DOCUMENT_CATEGORIES.company,
-    { validityRequired: true, defaultValidityDays: 30, latestOnly: true, issuerUrl: 'https://consulta-crf.caixa.gov.br/consultacrf/pages/consultaEmpregador.jsf' }),
-  documentType('CERTIDAO_TRABALHISTA', 'Certidão Negativa de Débitos Trabalhistas', DOCUMENT_CATEGORIES.company,
-    { validityRequired: true, defaultValidityDays: 180, latestOnly: true, issuerUrl: 'https://cndt-certidao.tst.jus.br/' }),
-  documentType('CERTIDAO_CORRECIONAL_CGU', 'Certidão Negativa Correcional da CGU', DOCUMENT_CATEGORIES.company),
-  documentType('CERTIDAO_FALENCIA', 'Certidão Negativa de Falência', DOCUMENT_CATEGORIES.financial,
-    { validityRequired: true, defaultValidityDays: 90, latestOnly: true }),
-  documentType('BALANCO_PATRIMONIAL_AVULSO', 'Balanço Patrimonial', DOCUMENT_CATEGORIES.financial),
-  documentType('DRE', 'Demonstração do Resultado do Exercício', DOCUMENT_CATEGORIES.financial),
-  documentType('DEMONSTRACAO_CONTABIL', 'Demais Demonstrações Contábeis', DOCUMENT_CATEGORIES.financial),
-  documentType('ECD', 'Escrituração Contábil Digital', DOCUMENT_CATEGORIES.financial),
-  documentType('RECIBO_ECD', 'Recibo de Entrega da ECD', DOCUMENT_CATEGORIES.financial),
-  documentType('TERMOS_ECD', 'Termos de Abertura e Encerramento da ECD', DOCUMENT_CATEGORIES.financial),
-  documentType('COEFICIENTES_ANALISE', 'Demonstrativo de Coeficientes e Índices Econômico-Financeiros', DOCUMENT_CATEGORIES.financial),
-  documentType('REGISTRO_CONSELHO', 'Registro no conselho profissional (CREA, CAU, CRA...)', DOCUMENT_CATEGORIES.technical,
-    { legacy: true, validityRequired: true, defaultValidityDays: 365, latestOnly: true }),
-  documentType('ATESTADO_CAPACIDADE', 'Atestado de Capacidade Técnica', DOCUMENT_CATEGORIES.technical),
-  documentType('CONTRATO_ATESTADO', 'Contrato da Própria Empresa', DOCUMENT_CATEGORIES.technical),
-  documentType('OUTRO_EMPRESA', 'Outro documento da empresa', null,
-    { descriptionRequired: true }),
-  documentType('DOCUMENTO_IDENTIDADE', 'Documento Pessoal', null,
-    { owner: 'PESSOA', latestOnly: true }),
-  documentType('CPF_PESSOA', 'CPF', null, { owner: 'PESSOA', latestOnly: true, legacy: true }),
-  documentType('PROCURACAO', 'Procuração', null,
-    { owner: 'PESSOA' }),
-  documentType('CPF_PROCURADOR', 'CPF do Procurador', null,
-    { owner: 'PESSOA', procuratorOnly: true, latestOnly: true, legacy: true }),
-  documentType('REGISTRO_PROFISSIONAL', 'Registro profissional do responsável técnico', null,
-    { owner: 'PESSOA', latestOnly: true, legacy: true }),
-  documentType('OUTRO_PESSOA', 'Outro documento da pessoa', null,
-    { owner: 'PESSOA', descriptionRequired: true, legacy: true }),
-  documentType('PROPOSTA_COMERCIAL','Proposta comercial',DOCUMENT_CATEGORIES.proposal),
-  documentType('DECLARACAO_ME_EPP','Declaração de ME/EPP',DOCUMENT_CATEGORIES.declarations),
-  documentType('DECLARACAO_UNIFICADA','Declaração unificada',DOCUMENT_CATEGORIES.declarations),
-  documentType('CREDENCIAMENTO','Credenciamento',DOCUMENT_CATEGORIES.corporate),
-  documentType('RESPONSAVEL_TECNICO','Indicação de responsável técnico',DOCUMENT_CATEGORIES.technical),
-  documentType('DECLARACAO_CONJUNTA', 'Declaração Conjunta', DOCUMENT_CATEGORIES.declarations),
-  documentType('DECLARACAO_ISENCAO', 'Declaração de Isenção Tributária', DOCUMENT_CATEGORIES.declarations),
-  documentType('DECLARACAO_INDICES', 'Declaração de Atendimento aos Índices Econômico-Financeiros', DOCUMENT_CATEGORIES.declarations),
-  documentType('DECLARACAO_TECNICA_POC', 'Declaração de Atendimento às Especificações Técnicas e Submissão à Prova de Conceito', DOCUMENT_CATEGORIES.declarations),
-  documentType('DECLARACAO_HABILITACAO', 'Declaração de Cumprimento dos Requisitos de Habilitação', DOCUMENT_CATEGORIES.declarations),
-  documentType('DECLARACAO_MENORES', 'Declaração de Não Emprego de Menores', DOCUMENT_CATEGORIES.declarations),
-  documentType('DECLARACAO_PREPOSTO', 'Declaração de Indicação do Preposto ou Responsável Técnico', DOCUMENT_CATEGORIES.declarations),
-  documentType('DECLARACAO_RESERVA_CARGOS', 'Declaração de Cumprimento da Reserva de Cargos para Pessoas com Deficiência e Reabilitados da Previdência Social', DOCUMENT_CATEGORIES.declarations),
-  documentType('DECLARACAO_CUSTOS_TRABALHISTAS', 'Declaração de Inclusão dos Custos Trabalhistas na Proposta', DOCUMENT_CATEGORIES.declarations),
-  documentType('FICHA_CADASTRAL_FORNECEDOR', 'Ficha Cadastral do Fornecedor', DOCUMENT_CATEGORIES.proposal),
-] as const;
-
-export type DocumentTypeId = (typeof DOCUMENT_TYPES)[number]['id'];
-export type DocumentCatalogEntry = (typeof DOCUMENT_TYPES)[number];
-
-export function isDeclarationType(type: string): boolean {
-  return type === 'DECLARACAO' || type.startsWith('DECLARACAO_');
-}
-
+/** As três abas de Documentos. O orçamento fica no Comercial. */
 export const documentGroups = ['proposta', 'habilitacao', 'declaracoes'] as const;
-export type DocumentGroup = typeof documentGroups[number];
+export type DocumentGroup = (typeof documentGroups)[number];
 
-export function documentGroup(type?: string | null): DocumentGroup {
-  const entry = type ? findDocumentType(type) : undefined;
-  if (entry?.category === DOCUMENT_CATEGORIES.proposal) return 'proposta';
-  if (entry && isDeclarationType(entry.id)) return 'declaracoes';
-  return 'habilitacao';
+/** O tipo da lista da conta pelo código; código fora da lista, undefined. */
+export function findDocumentType<T extends Pick<DocumentTypeDefinition, 'id'>>(
+  types: readonly T[] | undefined, id: string | null | undefined,
+): T | undefined {
+  return id ? types?.find((type) => type.id === id) : undefined;
+}
+
+/** A aba do tipo. Tipo desconhecido fica em Habilitação para conferência; orçamento não tem aba (nulo). */
+export function documentGroup(type: Pick<DocumentTypeDefinition, 'page'> | undefined): DocumentGroup | null {
+  if (!type) return 'habilitacao';
+  return type.page === 'orcamento' ? null : type.page;
+}
+
+/** Só as declarações registram assinatura. */
+export function isDeclaration(type: Pick<DocumentTypeDefinition, 'page'> | undefined): boolean {
+  return type?.page === 'declaracoes';
 }
 
 export const DEFAULT_DOCUMENT_REVIEW_DAYS = 60;
 
-export function isAccountingDocument(type: { category?: string | null; id: string }): boolean {
-  return type.category === DOCUMENT_CATEGORIES.financial && type.id !== 'CERTIDAO_FALENCIA';
+export function isAccountingDocument(type: Pick<DocumentTypeDefinition, 'accountingYear'> | undefined): boolean {
+  return type?.accountingYear === true;
 }
 
-export const CONSTITUTION_DOCUMENT_TYPES: readonly string[] = [
-  'CONTRATO_SOCIAL', 'CONTRATO_SOCIAL_INDIVIDUAL', 'ALTERACAO_CONTRATUAL', 'CONTRATO_SOCIAL_CONSOLIDADO',
-];
-
-/** O tipo do catálogo pelo código; código fora do catálogo, undefined. */
-export function findDocumentType(id: string): DocumentCatalogEntry | undefined {
-  return DOCUMENT_TYPES.find((type) => type.id === id);
-}
-
-export function isPrivateDocumentType(id: string): boolean {
-  const type = findDocumentType(id);
-  return type?.owner === 'PESSOA' || type?.holderOnly === true;
+/** Documento da pessoa (identidade, procuração): só quem pode ver documentos pessoais o recebe. */
+export function isPrivateDocument(type: Pick<DocumentTypeDefinition, 'owner'> | undefined): boolean {
+  return type?.owner === 'PESSOA';
 }
 
 /** Papéis da pessoa na empresa (item 5), gravados em `pessoa.papeis`: a pessoa pode ter mais de um. */

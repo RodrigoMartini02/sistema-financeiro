@@ -14,13 +14,13 @@ import {
 import { createMemoryStorage } from '../objectStorageTestSupport';
 import { saveStudio, studioPdf } from './documentStudio';
 import { newRequirement } from './preparationRules';
-import { changePreparation, readPreparation, preparationSummaries } from './preparations';
+import { changePreparation, readPreparation } from './preparations';
 import { readVaultDocumentFile } from './vaultDocuments';
-import { streamPackage } from './preparationZip';
+import { TEST_DOCUMENT_TYPES as catalog } from './documentTypesTestSupport';
 
-describe('Preparação de licitação por conta', { skip: databaseTestsSkipReason }, () => {
+describe('Exigências do edital por conta', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
-  test('mantém uma via do PDF, isola editais e contas, controla revisão, assinatura e pacote', () =>
+  test('mantém uma via do PDF, isola editais e contas, controla revisão, assinatura e conclusão', () =>
     withRollback(async (db) => {
       const { accountId, ownerId: userId } = await createTestAccount(db, 'prep');
       const actor = { accountId, userId, role: 'TITULAR' as const };
@@ -36,7 +36,7 @@ describe('Preparação de licitação por conta', { skip: databaseTestsSkipReaso
         readPreparation(db, { ...actor, accountId: other.accountId, userId: other.ownerId }, noticeId),
         { status: 404 },
       );
-      const { id: unused, files, ...fields } = newRequirement('Declaração ME', 'DECLARACAO_ME_EPP');
+      const { id: unused, files, ...fields } = newRequirement('Declaração ME', 'DECLARACAO_ME_EPP', catalog);
       await assert.rejects(change({ revision: 0, action: 'add', fields, accountId: other.accountId }));
       await change({ revision: 0, action: 'add', fields });
       await assert.rejects(change({ revision: 0, action: 'add', fields }), { status: 409 });
@@ -94,34 +94,17 @@ describe('Preparação de licitação por conta', { skip: databaseTestsSkipReaso
       await assert.rejects(change({ action: 'finish', revision: 3 }), { status: 409 });
       await change({ action: 'validate', revision: 3 });
       await change({ action: 'finish', revision: 4 });
-      await change({ action: 'package', files: [file], revision: 5 });
       const ready = await read();
       assert.equal(ready.state.ready, true);
-      assert.deepEqual(await preparationSummaries(db, actor, [noticeId, second]), [
-        { id: noticeId, total: 1, done: 1, ready: true },
-      ]);
       assert.equal(ready.counts.percent, 100);
-      assert.equal(ready.state.package?.length, 1);
-      const parts: Uint8Array[] = [];
-      for await (const part of streamPackage(ready.state.package!, async () => content)) parts.push(part);
-      const zip = Buffer.concat(parts);
-      assert.ok(zip.includes(content));
-      assert.equal(zip.readUInt32LE(zip.length - 22), 0x06054b50);
-      await change({ action: 'reopen', revision: 6, id });
+      assert.deepEqual(ready.toCreate, []);
+      await assert.rejects(change({ action: 'package', files: [file], revision: 5 }), { status: 400 });
+      await change({ action: 'reopen', revision: 5, id });
       assert.equal((await read()).state.ready, false);
 
-      // Mesmo PDF em duas exigências. O filtro define a pasta antes de eliminar duplicatas.
-      const category = 'Outra categoria';
-      await change({ revision: 7, action: 'add', fields: { ...fields, category, label: 'Outra declaração' } });
-      const secondId = (await read()).state.items[1]!.id;
-      await change({ revision: 8, action: 'link', id: secondId, files: [file] });
-      await assert.rejects(change({ revision: 9, action: 'package', files: [file], category: 'Ausente' }), { status: 409 });
-      await change({ revision: 9, action: 'package', files: [file], category });
-      const manifest = (await read()).state.package!;
-      assert.equal(manifest.length, 1);
-      assert.equal(manifest[0]!.name, category + '/' + signed.files[0]!.fileName);
-      await change({ revision: 10, action: 'package', files: [file] });
-      assert.equal((await read()).state.package?.length, 1);
+      // Só tipos ativos da conta podem ser vinculados; orçamento não é exigência de edital.
+      await assert.rejects(change({ revision: 6, action: 'add', fields: { ...fields, type: 'INEXISTENTE' } }), { status: 400 });
+      await assert.rejects(change({ revision: 6, action: 'add', fields: { ...fields, type: 'ORCAMENTO' } }), { status: 400 });
     }));
 
   test('reanálise em curso suspende a conclusão manual no quadro e no checklist', () =>
@@ -132,7 +115,7 @@ describe('Preparação de licitação por conta', { skip: databaseTestsSkipReaso
       await trackNotice(db, { accountId, noticeId, status: 'PARTICIPAR', userId });
       const read = () => readPreparation(db, actor, noticeId);
       const change = (body: unknown) => changePreparation(db, actor, noticeId, body);
-      const { id: unused, files, ...fields } = newRequirement('Conferência manual', null);
+      const { id: unused, files, ...fields } = newRequirement('Conferência manual', null, catalog);
       await change({ revision: 0, action: 'add', fields: { ...fields, notes: 'Conferido no edital' } });
       const row = (await read()).rows[0]!;
       await change({ revision: 1, action: 'review', id: row.item.id, versions: row.versions });
@@ -150,9 +133,6 @@ describe('Preparação de licitação por conta', { skip: databaseTestsSkipReaso
       const during = await read();
       assert.equal(during.counts.canFinish, false);
       assert.equal(during.counts.percent, 99);
-      assert.deepEqual(await preparationSummaries(db, actor, [noticeId]), [
-        { id: noticeId, total: 1, done: 1, ready: false },
-      ]);
       await assert.rejects(change({ revision: 4, action: 'finish' }), { status: 409 });
     }));
 });

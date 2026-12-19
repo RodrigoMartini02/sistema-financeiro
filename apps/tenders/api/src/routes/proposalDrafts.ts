@@ -3,6 +3,7 @@ import { param } from 'express-validator';
 import { tenderAccessOf } from '../middleware/tenderAccess';
 import { validate } from '../middleware/validation';
 import { associateDraft,createProposalAdaptation, getProposalDraft, listProposalDrafts, readProposalDraftInput, saveProposalDraft } from '../services/proposalDrafts';
+import { listDocumentTypes } from '../services/documentTypes';
 import { listProposalNotices } from '../services/proposalAnalysis';
 import { RequestInputError, readRecord } from '../utils/requestInput';
 import type { TendersApiDeps } from './deps';
@@ -34,7 +35,7 @@ export function proposalDraftRoutes(deps: TendersApiDeps): Router {
   }));
   router.put('/:id', validateId, tenderRoute('Tender proposal save failed:', 'Não foi possível salvar a proposta.', async (req, res) => {
     const access = tenderAccessOf(req);
-    const input = readProposalDraftInput(req.body);
+    const input = readProposalDraftInput(req.body, await listDocumentTypes(deps.db, access.account.id));
     const data = await saveProposalDraft(deps.db, access.account.id, String(req.params['id']), input);
     res.json({ success: true, data });
   }));

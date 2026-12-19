@@ -93,7 +93,7 @@ function readMigrationFiles(project: ProjectName): MigrationFile[] {
   return orderMigrations(files);
 }
 
-function readEnvironment(project: ProjectName, database: DatabaseName): Record<string, string | undefined> {
+export function readEnvironment(project: ProjectName, database: DatabaseName): Record<string, string | undefined> {
   const { envFile } = MIGRATION_PROJECTS[project].databases[database];
   const explicit = process.env['DOTENV_CONFIG_PATH'];
   const filename = explicit ? path.resolve(process.cwd(), explicit) : path.join(database === 'local' ? API_DIR : ROOT_DIR, envFile);

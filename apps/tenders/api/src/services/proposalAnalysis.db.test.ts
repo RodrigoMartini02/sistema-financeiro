@@ -9,7 +9,10 @@ import { tenderPeople, tenderProposalAiSettings } from '../db/schema';
 import type { TendersApiDeps } from '../routes/deps';
 import { getProposalAnalysis, listProposalNotices, startProposalAnalysis } from './proposalAnalysis';
 import { getProposalAiKey, getProposalAiSettings, setPreferredProposalProvider, setProposalAiKey } from './proposalAiSettings';
-import { createProposalAdaptation, getProposalDraft, readProposalDraftInput, saveProposalDraft } from './proposalDrafts';
+import { createProposalAdaptation, getProposalDraft, readProposalDraftInput as readDraft, saveProposalDraft } from './proposalDrafts';
+import { TEST_DOCUMENT_TYPES } from './documentTypesTestSupport';
+
+const readProposalDraftInput = (body: unknown) => readDraft(body, TEST_DOCUMENT_TYPES);
 
 describe('integrações e análise de propostas', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);

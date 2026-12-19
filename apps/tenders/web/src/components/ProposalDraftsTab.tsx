@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
-import { Eye, FileText, Plus } from 'lucide-react';
+import { Eye, Plus } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import type { ProposalNoticeOption } from '../../../api/src/services/proposalAnalysisTypes';
 import { documentsOrigin } from '../utils/documentTabs';
@@ -18,7 +18,6 @@ import { formatIsoDateTime } from '../utils/dates';
 import { LoadError, LoadingBlock } from './LoadStates';
 import { ProposalDocumentsPanel } from './ProposalDocumentsPanel';
 import { ProposalNoticeItems } from './ProposalNoticeItems';
-import { SupplierRegistrationDialog } from './SupplierRegistrationDialog';
 import { ProposalAnalysisPanel } from './ProposalAnalysisPanel';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
 import { useVaultPeople } from '../hooks/useVault';
@@ -68,7 +67,6 @@ export function ProposalDraftsTab({
   const [representativeId, setRepresentativeId] = useState<number | null>();
   const [savedDeadline, setSavedDeadline] = useState<string | null | undefined>(undefined);
   const [loadedDeadline, setLoadedDeadline] = useState<string | null>(null);
-  const [supplierRegistrationOpen, setSupplierRegistrationOpen] = useState(false);
   const [requirements, setRequirements] = useState<ProposalRequirement[]>([]);
   const [selected, setSelected] = useState<ProposalDocument[]>([]);
   const firstLine = () => inline ? emptyQuoteLine('1') : emptyLine('1');
@@ -360,10 +358,6 @@ export function ProposalDraftsTab({
     </>;
   }
 
-  const supplierButton = <Button type="button" variant="secondary" size="sm" disabled={busy}
-    icon={<FileText size={16} aria-hidden="true" />} onClick={() => setSupplierRegistrationOpen(true)}>
-    Ficha Cadastral do Fornecedor
-  </Button>;
   return (
     <>
     <Button variant="secondary" size="sm" className="self-start" disabled={busy}
@@ -397,7 +391,7 @@ export function ProposalDraftsTab({
             </Link>
             {revision > 0 && !dirty && <Link className="ml-3 text-sm font-medium text-teal-700 hover:underline dark:text-teal-300"
               state={origin ? location.state : null}
-              to={'/documentos?novo=1&tipo=PROPOSTA_COMERCIAL&preparacao=1&edital=' + noticeId + '&proposta=' + draftId + (origin ? '&origem=documentos&aba=' + origin : '') + (requirementId?'&exigencia='+requirementId:'')+(anonymous?'&anonimo=1':'')+(officialModel?'&oficial='+encodeURIComponent(officialModel)+(officialFile?'&arquivo='+encodeURIComponent(officialFile):''):'')}>Emitir proposta</Link>}
+              to={'/documentos?novo=1&pagina=proposta&edital=' + noticeId + '&proposta=' + draftId + (origin ? '&origem=documentos&aba=' + origin : '') + (requirementId?'&exigencia='+requirementId:'')+(anonymous?'&anonimo=1':'')+(officialModel?'&oficial='+encodeURIComponent(officialModel)+(officialFile?'&arquivo='+encodeURIComponent(officialFile):''):'')}>Emitir proposta</Link>}
             {notice.data?.agencyName && <p className="text-xs text-slate-600 dark:text-slate-400">{notice.data.agencyName}</p>}
             {currentDeadline && <p className="text-xs text-slate-600 dark:text-slate-300">Encerramento {formatIsoDateTime(currentDeadline)}</p>}
           </div>
@@ -415,7 +409,6 @@ export function ProposalDraftsTab({
               </Select>
             </Field>
           </div>
-          {supplierButton}
           {versionsControl}
           {people.isError && <LoadError message={people.error.message} onRetry={() => void people.refetch()} retrying={people.isFetching} />}
           {company.isError && <LoadError message={company.error.message} onRetry={() => void company.refetch()} retrying={company.isFetching} />}
@@ -452,7 +445,6 @@ export function ProposalDraftsTab({
         </Button>
       </div>
     </form>
-    {supplierRegistrationOpen && <SupplierRegistrationDialog onClose={() => setSupplierRegistrationOpen(false)} />}
     </>
   );
 }

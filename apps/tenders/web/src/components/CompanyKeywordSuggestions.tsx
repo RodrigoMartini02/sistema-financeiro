@@ -4,6 +4,7 @@ import { normalizeSearchText } from '@ui/utils/text';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { fetchCompany } from '../services/settingsService';
 import { fetchVaultDocuments } from '../services/vaultService';
+import { fetchDomainLists } from '../services/overviewService';
 import { suggestedTerms } from '../utils/companyReadiness';
 
 interface Props {
@@ -19,8 +20,8 @@ export default function CompanyKeywordSuggestions({ accountId, userId, savedKeys
   const suggestions = useQuery({
     queryKey: [...tendersQueryKeys.companySuggestions, accountId, userId],
     queryFn: async () => {
-      const [{ company }, documents] = await Promise.all([fetchCompany(), fetchVaultDocuments()]);
-      return suggestedTerms(company, documents.items);
+      const [{ company }, documents, lists] = await Promise.all([fetchCompany(), fetchVaultDocuments(), fetchDomainLists()]);
+      return suggestedTerms(company, documents.items, lists.documentTypes);
     },
     staleTime: 60_000,
     retry: false,

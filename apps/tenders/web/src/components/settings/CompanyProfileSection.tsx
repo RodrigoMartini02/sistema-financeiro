@@ -6,6 +6,7 @@ import { Dialog } from '@ui/components/dialog';
 import { Field, Input, Select } from '@ui/components/form';
 import { formatCep } from '@ui/utils/brazilDocuments';
 import { findDocumentType, isAccountingDocument } from '../../../../api/src/domains';
+import { useDocumentTypes } from '../../hooks/useDocumentTypes';
 import { useDomainLists } from '../../hooks/useDomainLists';
 import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import { useOwnerProfile } from '../../hooks/useOwnerProfile';
@@ -23,6 +24,7 @@ import { CompanyPartners } from './CompanyPartners';
 
 function CompanyAccountingDocuments() {
   const documents = useVaultDocuments();
+  const types = useDocumentTypes();
   const addYear = useAddVaultAccountingYear();
   const [selectedYear, setSelectedYear] = useState<string>();
   const [newYear, setNewYear] = useState('');
@@ -30,8 +32,7 @@ function CompanyAccountingDocuments() {
   const currentYear = getBrasiliaTodayIso().slice(0, 4);
   const years = documents.data?.accountingYears ?? [];
   const hasUnassigned = documents.data?.items.some((document) => {
-    const type = findDocumentType(document.type);
-    return document.accountingYear == null && type && isAccountingDocument(type);
+    return document.accountingYear == null && isAccountingDocument(findDocumentType(types, document.type));
   });
   const latestYear = years[0]?.toString() ?? '';
   const active = selectedYear === '' && hasUnassigned ? '' : selectedYear || latestYear;

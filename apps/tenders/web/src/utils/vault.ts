@@ -59,15 +59,19 @@ export function documentTypeName(types: readonly DocumentTypeInfo[] | undefined,
   return findDocumentTypeInfo(types, id)?.name ?? id;
 }
 
-/** O título do documento: nos tipos genéricos ("Outro documento"), a descrição que a pessoa deu; nos outros, o nome do tipo. */
+/** O título do documento: o nome do tipo que a conta criou; a descrição fica para a linha de detalhe. */
 export function documentTitle(document: Pick<VaultDocument, 'type' | 'description'>, types: readonly DocumentTypeInfo[] | undefined): string {
-  const type = findDocumentTypeInfo(types, document.type);
-  return type?.descriptionRequired && document.description ? document.description : documentTypeName(types, document.type);
+  return documentTypeName(types, document.type);
 }
 
-/** Os tipos do catálogo de uma empresa ou de uma pessoa, na ordem do catálogo. */
+/** Os tipos que podem receber um arquivo anexado: os ativos das três abas (o Orçamento é emitido só no Comercial). */
+export function attachableTypes(types: readonly DocumentTypeInfo[] | undefined): DocumentTypeInfo[] {
+  return (types ?? []).filter((type) => !type.archived && type.page !== 'orcamento');
+}
+
+/** Os tipos de uma empresa ou de uma pessoa que podem receber um arquivo, na ordem do catálogo. */
 export function typesOfOwner(types: readonly DocumentTypeInfo[] | undefined, owner: DocumentTypeInfo['owner']): DocumentTypeInfo[] {
-  return (types ?? []).filter((type) => type.owner === owner);
+  return attachableTypes(types).filter((type) => type.owner === owner);
 }
 
 // --- Agrupamento, resumo e filtro ---------------------------------------------------------------------------------------
@@ -233,8 +237,8 @@ export function applyDocumentDateReading(
 }
 
 /**
- * Confere o formulário antes de enviar (a API confere de novo): o tipo, a pessoa (tipos de pessoa), a descrição (tipos
- * genéricos), a validade (tipos que vencem), a ordem das datas e o arquivo (obrigatório ao guardar; ao editar, só se trocar).
+ * Confere o formulário antes de enviar (a API confere de novo): o tipo, a pessoa (tipos de pessoa), o tamanho da descrição,
+ * a validade (tipos que vencem), a ordem das datas e o arquivo (obrigatório ao guardar; ao editar, só se trocar).
  */
 export function validateDocumentForm(
   values: DocumentFormValues,
@@ -255,9 +259,7 @@ export function validateDocumentForm(
     errors.accountingYear = 'Escolha o exercício contábil.';
   }
   const description = values.description.trim();
-  if (type.descriptionRequired && description === '') {
-    errors.description = 'Informe o nome do documento';
-  } else if (description.length > MAX_DOCUMENT_DESCRIPTION_LENGTH) {
+  if (description.length > MAX_DOCUMENT_DESCRIPTION_LENGTH) {
     errors.description = `Até ${MAX_DOCUMENT_DESCRIPTION_LENGTH} caracteres`;
   }
   const review = documentReviewOn(values);

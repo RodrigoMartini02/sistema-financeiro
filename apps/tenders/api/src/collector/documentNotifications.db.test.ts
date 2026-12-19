@@ -4,7 +4,6 @@ import { after, describe, test } from 'node:test';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { tenderDocuments, tenderEnabledAccounts, tenderNotifications, tenderPeople, tenderUsersWithAccess } from '../db/schema';
 import { accounts, users } from '../db/identity';
-import type { DocumentTypeId } from '../domains';
 import { addAccountMember, testCpf, type TestAccount } from '../services/apiTestSupport';
 import type { TendersDb } from './database';
 import { addCalendarDays } from './dates';
@@ -26,7 +25,7 @@ const DOCUMENT_TYPES_OF_NOTICE = ['DOCUMENTO_VENCE_30D', 'DOCUMENTO_VENCE_7D'] a
 async function insertDocument(
   tx: TendersDb,
   account: TestAccount,
-  values: { type: DocumentTypeId; validUntil: string | null; issuedOn?: string | null; personId?: number | null; description?: string | null },
+  values: { type: string; validUntil: string | null; issuedOn?: string | null; personId?: number | null; description?: string | null },
 ): Promise<number> {
   const [row] = await tx
     .insert(tenderDocuments)

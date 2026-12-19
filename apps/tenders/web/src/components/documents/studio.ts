@@ -7,6 +7,7 @@ import type {
 } from '../../../../api/src/services/documentInput';
 import { fetchTenderDownload, tendersRequest, tendersSummaryRequest } from '../../services/tendersApi';
 import { readFileAsDataUrl } from '../../utils/vault';
+import type { DocumentPage } from '../../types';
 export type { StudioPayload, StudioSettings, StudioWriting, StudioPaper, EditorNode };
 export type Piece = StudioPaper['pieces'][number];
 export type Summary = {
@@ -27,11 +28,13 @@ export const settingsId = '00000000-0000-4000-8000-000000000001';
 export const emptySettings: StudioSettings = { kind: 'settings', fields: [], defaultId: 'company' };
 export const message = (e: unknown) => (e instanceof Error ? e.message : 'Não foi possível concluir a operação.');
 
-export async function listItems(signal: AbortSignal, history?: string, kind?: Summary['kind']) {
+/** Lista o estúdio página a página; `destination` filtra os modelos pela página do tipo (ex.: só os de orçamento). */
+export async function listItems(signal: AbortSignal, history?: string, kind?: Summary['kind'], destination?: DocumentPage) {
   const items: Summary[] = [];
   for (let page = 0; ; page++) {
     const part = await tendersSummaryRequest<Summary[]>(
-      path + '?page=' + page + (kind ? '&kind=' + kind : '') + (history ? '&history=' + history : ''),
+      path + '?page=' + page + (kind ? '&kind=' + kind : '') + (history ? '&history=' + history : '')
+        + (destination ? '&destination=' + destination : ''),
       signal,
     );
     items.push(...part);
