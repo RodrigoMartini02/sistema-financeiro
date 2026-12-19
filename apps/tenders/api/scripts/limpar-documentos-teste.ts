@@ -16,6 +16,8 @@
 //
 // Sempre com --banco local ou producao (mesma régua do scripts/migrations.ts); --conta ID limita a uma conta.
 // Produção exige --confirmo, com o ok do usuário. O script não decide quando rodar.
+// --executar precisa do usuário dono do esquema (o mesmo com que as migrations são aplicadas): o usuário do app não
+// apaga preparações nem tipos. No banco local, aponte DOTENV_CONFIG_PATH para um arquivo fora do repositório com essa URL.
 //   npm --prefix apps/tenders/api run documentos:limpar-teste -- --banco local
 //   npm --prefix apps/tenders/api run documentos:limpar-teste -- --banco local --executar
 import { Client } from 'pg';
@@ -24,9 +26,6 @@ import { createUserFilesStorageFromEnv } from '../src/objectStorage';
 import { DATABASE_NAMES, resolveDatabase, type DatabaseName } from '../src/utils/migrationProjects';
 import { MigrationRefusal } from '../src/utils/migrationStatus';
 import { readEnvironment } from './migrations';
-
-/** Os exemplos que a migration 0031 cria em cada conta: nunca são apagados aqui. */
-const SEED_TYPES = ['PROPOSTA_COMERCIAL', 'CERTIDAO_FEDERAL', 'DECLARACAO_ME_EPP', 'ORCAMENTO'];
 
 interface Args {
   database: DatabaseName;
@@ -67,7 +66,9 @@ export function readArgs(argv: string[]): Args {
 
 // $1 é a conta (ou null para todas). Cada consulta conta ou apaga só dentro desse recorte.
 const SCOPE = '($1::int IS NULL OR conta_id = $1::int)';
-const LEGACY_TYPES = `${SCOPE} AND nome = codigo AND codigo <> ALL($2::text[])`;
+// Os tipos que a 0031 criou de códigos antigos têm o nome igual ao código. Os exemplos e os tipos criados na tela
+// têm nome próprio, então nunca entram aqui.
+const LEGACY_TYPES = `${SCOPE} AND nome = codigo`;
 
 const COUNTS = `
   SELECT c.conta_id,
@@ -76,8 +77,7 @@ const COUNTS = `
     (SELECT count(*) FROM licitacoes.documento_editor e WHERE e.conta_id = c.conta_id AND e.tipo = 'template') AS modelos,
     (SELECT count(*) FROM licitacoes.documento_editor e WHERE e.conta_id = c.conta_id AND e.tipo = 'document') AS documentos_editor,
     (SELECT count(*) FROM licitacoes.documento d WHERE d.conta_id = c.conta_id) AS arquivos_acervo,
-    (SELECT count(*) FROM licitacoes.tipo_documento t WHERE t.conta_id = c.conta_id AND t.nome = t.codigo
-      AND t.codigo <> ALL($2::text[])) AS tipos_antigos
+    (SELECT count(*) FROM licitacoes.tipo_documento t WHERE t.conta_id = c.conta_id AND t.nome = t.codigo) AS tipos_antigos
   FROM (
     SELECT conta_id FROM licitacoes.documento WHERE ${SCOPE}
     UNION SELECT conta_id FROM licitacoes.documento_editor WHERE ${SCOPE} AND tipo IN ('template', 'document')
@@ -93,8 +93,7 @@ const FILE_KEYS = `
   SELECT 'editor/' || conta_id || '/pdf/' || arquivo_pdf FROM licitacoes.documento_editor
   WHERE ${SCOPE} AND tipo IN ('template', 'document') AND arquivo_pdf IS NOT NULL`;
 
-// `seeds`: a consulta também usa $2 (os exemplos que nunca saem). O pg recusa parâmetro que a consulta não usa.
-const DELETES: Array<[label: string, sql: string, seeds?: true]> = [
+const DELETES: Array<[label: string, sql: string]> = [
   ['vínculos da preparação', `DELETE FROM licitacoes.preparacao_documento WHERE ${SCOPE}`],
   ['preparações', `DELETE FROM licitacoes.preparacao WHERE ${SCOPE}`],
   ['vínculos de propostas com o acervo', `DELETE FROM licitacoes.proposta_rascunho_documento WHERE ${SCOPE}`],
@@ -102,7 +101,7 @@ const DELETES: Array<[label: string, sql: string, seeds?: true]> = [
     `DELETE FROM licitacoes.documento_editor WHERE ${SCOPE} AND tipo IN ('template', 'document')`],
   ['arquivos do acervo', `DELETE FROM licitacoes.documento WHERE ${SCOPE}`],
   ['tipos criados de códigos antigos', `DELETE FROM licitacoes.tipo_documento t WHERE ${LEGACY_TYPES}
-    AND NOT EXISTS (SELECT 1 FROM licitacoes.documento d WHERE d.conta_id = t.conta_id AND d.tipo = t.codigo)`, true],
+    AND NOT EXISTS (SELECT 1 FROM licitacoes.documento d WHERE d.conta_id = t.conta_id AND d.tipo = t.codigo)`],
   ['propostas com exigências de tipos que saíram', `UPDATE licitacoes.proposta_rascunho p SET exigencias = COALESCE((
       SELECT jsonb_agg(e) FROM jsonb_array_elements(p.exigencias) e
       WHERE EXISTS (SELECT 1 FROM licitacoes.tipo_documento t
@@ -125,7 +124,6 @@ async function main(): Promise<void> {
     : null;
   const client = new Client({ connectionString: resolved.url, ...(resolved.ssl ? { ssl: { rejectUnauthorized: false } } : {}) });
   const account = [args.accountId];
-  const withSeeds = [args.accountId, SEED_TYPES];
   let keys: string[] = [];
   await client.connect();
   try {
@@ -133,7 +131,7 @@ async function main(): Promise<void> {
     const ready = await client.query<{ ok: boolean }>(`SELECT to_regclass('licitacoes.tipo_documento') IS NOT NULL AS ok`);
     if (ready.rows[0]?.ok !== true) throw new MigrationRefusal('A migration 0031 (tipos de documento) ainda não foi aplicada neste banco.');
 
-    const counts = await client.query(COUNTS, withSeeds);
+    const counts = await client.query(COUNTS, account);
     keys = (await client.query<{ chave: string }>(FILE_KEYS, account)).rows.map(({ chave }) => chave);
     console.log(`Banco ${args.database}${args.accountId ? ` · conta ${args.accountId}` : ' · todas as contas'}`);
     if (!counts.rows.length) console.log('Nada a limpar.');
@@ -148,8 +146,8 @@ async function main(): Promise<void> {
     if (keys.length && !storage && !args.keepFiles) {
       throw new MigrationRefusal('R2 não configurado: os arquivos ficariam órfãos. Configure as variáveis R2_* ou use --manter-arquivos.');
     }
-    for (const [label, sql, seeds] of DELETES) {
-      const result = await client.query(sql, seeds ? withSeeds : account);
+    for (const [label, sql] of DELETES) {
+      const result = await client.query(sql, account);
       console.log(`${label}: ${result.rowCount ?? 0}`);
     }
     await client.query('COMMIT');

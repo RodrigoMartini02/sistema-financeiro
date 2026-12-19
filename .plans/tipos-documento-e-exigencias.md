@@ -65,4 +65,15 @@ Ordem sugerida, cada passo com confirmação: conferir o banco → aplicar a 003
 - `npm run build`, `npm run build:main`, `npm run build:tenders`: ok. `npm run test:build`: 3/3 (cada teste lê o build correspondente).
 - API: `npm --prefix apps/tenders/api run build` ok; `npm --prefix apps/tenders/api test` 882 testes, 880 ok, 1 ignorado, 1 falha **pré-existente** de rede (`municipalRecordIngest`: download municipal, 503 em vez de 404), igual à linha de base.
 - `git diff --check`: ok.
-- Não validado: SQL da 0031 e do script contra um banco real; testes `*.db.test.ts`; uso no navegador.
+- Não validado: uso no navegador.
+
+### Validação em Postgres descartável (19/12/2026)
+
+Postgres 16 temporário no container, sem tocar em banco do usuário. A baseline `0001` foi aplicada sem a linha `SET transaction_timeout = 0` (parâmetro do Postgres 17, cabeçalho do `pg_dump`); o arquivo do repositório não mudou.
+
+- 0001 a 0030 aplicadas; dados de teste no estado anterior (3 contas, uma sem o módulo; códigos antigos; declaração assinada; procuração; atestado com contrato; modelos com revisões; documento emitido; papel timbrado; preparação; proposta com exigências). A 0031 aplicou sem erro: exemplos nas contas habilitadas, códigos antigos viraram tipos (página e titular corretos), FK criada, constraint de assinatura removida, grants de SELECT/INSERT/UPDATE.
+- Limpeza só leitura e depois `--executar --manter-arquivos`: contagens corretas; ficaram só os exemplos, o papel timbrado, a pessoa e a proposta (exigências filtradas); avisos e vínculos de atestado saíram por cascata. Segunda execução: "Nada a limpar".
+- Ajuste no script: a exceção dos quatro exemplos saiu (eles nunca têm nome igual ao código); com ela, uma conta sem o módulo mantinha o tipo antigo `CERTIDAO_FEDERAL`.
+- `--executar` precisa do usuário dono do esquema: o usuário do app só tem as permissões mínimas por tabela (sem DELETE em `preparacao` e `tipo_documento`).
+- Testes de banco (`*.db.test.ts`) num banco novo com 0001–0031: 389 testes, 385 ok, 4 ignorados (papel do coletor ausente; coluna removida pela 0088), 0 falhas, depois de corrigir 3 expectativas antigas (tipo "Outro" com descrição obrigatória e o nome do tipo no aviso).
+- O banco local do PC (COMERCIAL) está só até a 0011 e o usuário do `.env.dev` não cria tabelas; as migrações sempre foram aplicadas direto em produção. Nada foi gravado nele. A cópia `Projetos\fingerence` ficou na branch `claude/friendly-mccarthy-0463l5` (commit 3e5a2a3b), com a alteração local em `.plans/tasks/comercial-orcamentos.md` intacta.

@@ -556,8 +556,9 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
         (await rejectedWith(updateDocument(deps(tx, storage), actorOf(account), created.id, { issuedOn: '2027-06-01' }, null))).message,
         'A emissão não pode ser depois da validade',
       );
+      // A descrição é opcional em qualquer tipo da conta (não há mais tipo "Outro" que a exija).
       const generic = await createDocument(deps(tx, storage), actorOf(account), newDocument('OUTRO_EMPRESA', { description: 'Alvará' }), PDF);
-      assert.equal((await rejectedWith(updateDocument(deps(tx, storage), actorOf(account), generic.id, { description: null }, null))).message, 'Descreva o documento');
+      assert.equal((await updateDocument(deps(tx, storage), actorOf(account), generic.id, { description: null }, null)).description, null);
       const [row] = await tx.select().from(tenderDocuments).where(eq(tenderDocuments.id, created.id));
       assert.equal(row?.validUntil, '2027-04-30', 'as recusas não gravaram nada');
       assert.ok(row && row.updatedAt >= row.createdAt);

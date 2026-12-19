@@ -236,13 +236,14 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
         { title: of(company)?.title, message: of(company)?.message, link: of(company)?.link },
         { title: `Atestado de Capacidade Técnica vence em ${day(10)}`, message: 'Prefeitura de Imperatriz', link: '/documentos?aba=habilitacao' },
       );
+      // Sem tipo especial "Outro": o título é sempre o nome do tipo da conta e a descrição vai na mensagem.
       assert.deepEqual(
         { title: of(generic)?.title, message: of(generic)?.message },
-        { title: `Alvará de funcionamento vence em ${day(11)}`, message: null },
+        { title: `Outro documento da empresa vence em ${day(11)}`, message: 'Alvará de funcionamento' },
       );
       assert.deepEqual(
         { title: of(personal)?.title, link: of(personal)?.link },
-        { title: `Documento Pessoal de Ana Souza vence em ${day(12)}`, link: '/documentos?aba=habilitacao' },
+        { title: `Documento pessoal de Ana Souza vence em ${day(12)}`, link: '/documentos?aba=habilitacao' },
       );
     });
   });
