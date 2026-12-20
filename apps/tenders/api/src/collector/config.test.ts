@@ -9,7 +9,7 @@ test('padrões do PNCP: 4 s entre requisições, modalidades 6, 8, 4 e 7, todas 
   assert.equal(config.pncp.requestIntervalMs, 4000);
   assert.deepEqual(config.pncp.modalities, [6, 8, 4, 7]);
   assert.deepEqual(config.pncp.states, []);
-  assert.equal(config.pncp.baseUrl, 'https://pncp.gov.br/api/consulta');
+  assert.equal(config.pncp.baseUrl, 'https://www.pncp.gov.br/api/consulta');
 });
 
 test('variável informada prevalece sobre o padrão; vazia vale como não informada', () => {

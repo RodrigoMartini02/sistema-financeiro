@@ -4,6 +4,7 @@ import { LOG_LEVELS, type LogLevel } from './logger';
 import { readTenderCoverage, type PilotSphere, type TenderCoverage, type TenderReadScope } from '../config/coverage';
 import { parseMunicipalRefresh, type MunicipalRefreshWindow } from './municipalSchedule';
 import { parseMunicipalWindow, type MunicipalWindow } from './municipalSources';
+import { DEFAULT_PNCP_ORIGIN, isOfficialPncpUrl } from '../pncpEndpoints';
 
 // Configuração do coletor, só por variáveis de ambiente (seção 6.2 do escopo).
 // A URL do banco é obrigatória; as do PNCP têm padrão.
@@ -138,7 +139,10 @@ const collectorEnvSchema = z.object({
   TENDERS_COLLECTOR_DATABASE_URL: z
     .string({ error: 'obrigatória' })
     .regex(/^postgres(ql)?:\/\//, 'deve ser uma URL postgres://'),
-  PNCP_BASE_URL: z.url().default('https://pncp.gov.br/api/consulta'),
+  PNCP_BASE_URL: z
+    .url()
+    .default(`${DEFAULT_PNCP_ORIGIN}/api/consulta`)
+    .refine((raw) => isOfficialPncpUrl(new URL(raw)), 'deve ser um endereço https oficial do PNCP'),
   PNCP_MODALITIES: z
     .string()
     .default(DEFAULT_COLLECTED_MODALITIES.join(','))

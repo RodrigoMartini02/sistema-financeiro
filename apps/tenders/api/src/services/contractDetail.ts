@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm';
+import { pncpPageUrl } from '../pncpEndpoints';
 import { RequestInputError } from '../utils/requestInput';
 import type { TendersDb } from '../collector/database';
 import type { ContractTermSummary } from '../collector/contractMapping';
@@ -106,7 +107,7 @@ export function purchasePncpLink(purchaseControlNumber: string | null): string |
     return null;
   }
   const [, cnpj, sequence, year] = match;
-  return `https://pncp.gov.br/app/editais/${cnpj}/${year}/${sequence}`;
+  return pncpPageUrl(`/app/editais/${cnpj}/${year}/${sequence}`);
 }
 
 /** A chave do contrato vinda da URL; fora do formato, "não encontrado", sem consultar nada. */

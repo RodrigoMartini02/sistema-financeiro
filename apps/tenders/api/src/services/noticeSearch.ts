@@ -1,4 +1,5 @@
 import { and, asc, count, desc, eq, exists, gte, lt, lte, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { publicPncpLink } from '../pncpEndpoints';
 import { alias } from 'drizzle-orm/pg-core';
 import { noticeCoverageCondition, type TenderReadScope } from '../config/coverage';
 import type { TendersDb } from '../collector/database';
@@ -361,6 +362,7 @@ function toNoticeListItem({ trackingStatus, trackingUpdatedAt, ...row }: NoticeL
     publishedAt: toBrasiliaIso(row.publishedAt),
     proposalOpensAt: toBrasiliaIso(row.proposalOpensAt),
     proposalClosesAt: toBrasiliaIso(row.proposalClosesAt),
+    pncpLink: publicPncpLink(row.pncpLink),
     tracking: trackingStatus ? { status: trackingStatus, updatedAt: toBrasiliaIso(trackingUpdatedAt) } : null,
     isFavorite: row.isFavorite === true,
     highlightedExcerpt: row.highlightedExcerpt ?? null,

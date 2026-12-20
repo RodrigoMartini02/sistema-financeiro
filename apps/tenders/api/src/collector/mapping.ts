@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod/v4';
 import type { NewTenderNotice } from '../db/schema';
 import { PNCP_DATE_TIME, pncpIntegerUpTo } from './pncpFields';
+import { CANONICAL_PNCP_ORIGIN } from '../pncpEndpoints';
 
 // Registro de contratação do PNCP → linha de licitacoes.edital. O PNCP é dado
 // externo: tudo é validado, e um registro inválido vira erro contado na
@@ -157,7 +158,7 @@ export function mapPncpRecord(raw: unknown): MappedRecord {
       sourceSystemLink: cleanText(record.linkSistemaOrigem),
       pncpLink:
         agencyCnpj && purchaseYear !== null && purchaseSequence !== null
-          ? `https://pncp.gov.br/app/editais/${agencyCnpj}/${purchaseYear}/${purchaseSequence}`
+          ? `${CANONICAL_PNCP_ORIGIN}/app/editais/${agencyCnpj}/${purchaseYear}/${purchaseSequence}`
           : null,
       // O JSON bruto vai para o arquivo no R2 (archive.ts); aqui fica só o hash dele.
       payloadHash: payloadHash(raw),

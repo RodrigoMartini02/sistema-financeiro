@@ -13,7 +13,7 @@ import { runLocalRecovery } from './localRecovery';
 import { errorMessage } from './logger';
 import { runMunicipalHistory } from './municipalRuns';
 import { runMunicipalRecordsImport } from './municipalRecordRuns';
-import { municipalHistoryWindows, municipalWindowKey, MunicipalSource, parseMunicipalWindow, type MunicipalDataset, type MunicipalWindow } from './municipalSources';
+import { municipalHistoryWindows, municipalSourceProfiles, municipalWindowKey, MunicipalSource, parseMunicipalWindow, type MunicipalDataset, type MunicipalWindow } from './municipalSources';
 import { runNoticesPayloadExport } from './noticePayloadExport';
 import { renderProbeReport, runResultProbe } from './resultProbe';
 import { runResultsBackfill, runResultsDaily } from './resultRuns';
@@ -319,7 +319,7 @@ export function parseCliArgs(argv: string[]): CliCommand {
     const sources = (values['history-source'] ?? '').split(',').filter(Boolean).map((name) => {
       const source = Object.values(MunicipalSource).find((value) => value === name.trim());
       if (!source) throw new CliUsageError('Fonte histórica desconhecida.');
-      if (source === MunicipalSource.TceRs) throw new CliUsageError('Configure as janelas por órgão do TCE-RS em TENDERS_MUNICIPAL_HISTORY.');
+      if (municipalSourceProfiles[source].requiresAgency) throw new CliUsageError('Configure as janelas por órgão do TCE-RS e do TCE-RN em TENDERS_MUNICIPAL_HISTORY.');
       return source;
     });
     if (sphere && sources.length > 0) throw new CliUsageError('Importe o histórico municipal em uma rodada separada do piloto.');

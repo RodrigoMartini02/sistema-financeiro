@@ -1,8 +1,8 @@
 import { mapPncpRecord } from '../collector/mapping';
 import { mapPncpContract } from '../collector/contractMapping';
 import { RequestInputError } from '../utils/requestInput';
+import { pncpOrigin } from '../pncpEndpoints';
 
-const PNCP = 'https://pncp.gov.br';
 const NOTICE_CONTROL = /^(\d{14})-1-(\d{6})\/(\d{4})$/;
 const CONTRACT_CONTROL = /^(\d{14})-2-(\d{6,10})\/(\d{4})$/;
 
@@ -16,7 +16,7 @@ export class PncpLiveUnavailable extends RequestInputError {
 
 async function readJson(path: string, params: URLSearchParams, signal: AbortSignal, fetcher: typeof fetch, detail = false) {
   try {
-    const url = new URL(path, PNCP);
+    const url = new URL(path, pncpOrigin());
     url.search = params.toString();
     const response = await fetcher(url, { headers: { accept: 'application/json' }, signal, redirect: 'error' });
     if (response.status === 204 || (detail && response.status === 404)) return null;

@@ -8,6 +8,7 @@ import { TCE_MA_SACOP } from '../collector/tceMaSacopSource';
 import { tcePePdfLink } from '../collector/tcePeSource';
 import { isTceRsDocumentLink } from '../collector/tceRsSource';
 import { RequestInputError } from '../utils/requestInput';
+import { isOfficialPncpUrl, servedPncpUrl } from '../pncpEndpoints';
 import { isFederalDocumentLink } from './federalDocuments';
 import { isPetropolisDocumentLink } from './municipalDocuments';
 import { isNiteroiDocumentLink } from './municipalNoticeDocuments';
@@ -27,7 +28,7 @@ export interface OfficialDocument {
 export function isOfficialDocumentUrl(raw: string): boolean {
   const url = URL.parse(raw);
   if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || url.hash) return false;
-  if (url.origin === 'https://pncp.gov.br') return !url.search && PNCP_FILE_PATH.test(url.pathname);
+  if (isOfficialPncpUrl(url)) return !url.search && PNCP_FILE_PATH.test(url.pathname);
   if (url.origin === TCE_MA_SACOP) {
     return !url.search && /^\/api\/v1\/mural\/documentos\/[1-9]\d{0,11}\/download$/.test(url.pathname);
   }
@@ -91,7 +92,8 @@ export function fileName(document: Pick<OfficialDocument, 'title' | 'sequence'>,
 export async function fetchOfficialDocument(url: string, signal: AbortSignal, fetcher: typeof fetch): Promise<globalThis.Response> {
   for (let hop = 0; hop <= 2; hop += 1) {
     if (!isOfficialDocumentUrl(url)) throw new RequestInputError('Endereço oficial do arquivo indisponível.', 404);
-    const response = await fetcher(url, { signal, redirect: 'manual' });
+    // O arquivo guarda o endereço como o PNCP publicou; a busca usa a origem configurada.
+    const response = await fetcher(servedPncpUrl(url), { signal, redirect: 'manual' });
     const next = response.headers.get('location');
     if (response.status < 300 || response.status >= 400 || !next) return response;
     await response.body?.cancel();

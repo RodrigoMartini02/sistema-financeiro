@@ -11,13 +11,13 @@ import { isOfficialDocumentUrl } from './officialDocuments';
 import { pncpAppReference } from '../collector/pncpAppReferences';
 import { hasNiteroiNoticeDocuments, readNiteroiNoticeDocuments, readTcePrNoticePncpLink } from './municipalNoticeDocuments';
 import { isTcePrNoticeLink } from '../collector/tcePrSource';
+import { pncpMainApiBaseUrl, publicPncpLink } from '../pncpEndpoints';
 
 // Itens e arquivos de um edital, buscados na API principal do PNCP quando a
 // tela de detalhe pede, com cache de 24 h em licitacoes.cache_detalhe (global:
 // dado público). Na hora do pedido não há espera longa: se o PNCP falhar, volta
 // a cópia guardada (marcada como desatualizada) ou um erro claro.
 
-export const PNCP_API_BASE_URL = 'https://pncp.gov.br/api/pncp';
 export const DETAIL_PAGE_SIZE = 500;
 /** Páginas por pedido da tela (até 1.000 itens); acima disso, `hasMore` e o link do PNCP. */
 export const MAX_DETAIL_PAGES = 2;
@@ -32,7 +32,7 @@ export type PncpDetailSource = Pick<PncpClient, 'fetchDetailList'>;
 /** Cliente para o pedido da tela: 10 s por tentativa, uma repetição curta e sem pausa entre pedidos. */
 export function createPncpDetailSource(): PncpClient {
   return new PncpClient({
-    baseUrl: PNCP_API_BASE_URL,
+    baseUrl: pncpMainApiBaseUrl(),
     pageSize: DETAIL_PAGE_SIZE,
     requestIntervalMs: 0,
     timeoutMs: 10_000,
@@ -229,7 +229,7 @@ async function readNoticeDetailList(
   const linkedPurchase = pncpAppReference(linkedPurchaseLink, 'editais');
   const purchase = notice.pncpControlNumber && notice.agencyCnpj && notice.year !== null && notice.sequence !== null
     ? { agencyCnpj: notice.agencyCnpj, year: notice.year, sequence: notice.sequence } : linkedPurchase;
-  const pncpLink = notice.pncpLink ?? linkedPurchaseLink;
+  const pncpLink = publicPncpLink(notice.pncpLink ?? linkedPurchaseLink);
   const empty = { records: [], foundOnPncp: false, hasMore: false, stale: false, fetchedAt: null, pncpLink };
   const withMunicipalFiles = async (detail: NoticeDetailList<unknown>): Promise<NoticeDetailList<unknown>> => {
     if (type !== 'ARQUIVOS') return detail;

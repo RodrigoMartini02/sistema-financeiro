@@ -10,6 +10,7 @@ import { fileFormat, fileName, fetchOfficialDocument, MAX_OFFICIAL_DOCUMENT_BYTE
 import { readMunicipalFile } from './municipalSourceIo';
 import type { PncpContractKey } from './pncpClient';
 import { isDomScPdfUrl } from './domScLinks';
+import { isOfficialPncpUrl } from '../pncpEndpoints';
 
 interface IngestOptions {
   fetcher?: typeof fetch;
@@ -87,7 +88,7 @@ export function mergeFiles(previous: MunicipalArchiveFile[], next: MunicipalArch
 function linkedPncpFile(
   url: URL, input: MunicipalRecordInput, scope: 'contract' | 'origin' | number | undefined, options: IngestOptions,
 ): boolean {
-  if (url.origin !== 'https://pncp.gov.br' || scope === undefined) return false;
+  if (!isOfficialPncpUrl(url) || scope === undefined) return false;
   const match = /^\/api\/pncp\/v1\/orgaos\/(\d{14})\/(compras|contratos)\/(\d{4})\/(\d+)(?:\/termos\/(\d+))?\/arquivos\/\d+$/.exec(url.pathname);
   if (!match || match[2] !== (scope === 'origin' ? 'compras' : 'contratos')) return false;
   if (typeof scope === 'number' ? Number(match[5]) !== scope : match[5] !== undefined) return false;
@@ -167,7 +168,7 @@ export async function ingestMunicipalRecords(
         // keeps the published copy tied to the document whose identity was checked.
         const url = source.localFile ? null : URL.parse(source.url ?? '');
         if (!source.expectedDigest) {
-          if (!url || url.origin !== 'https://pncp.gov.br') {
+          if (!url || !isOfficialPncpUrl(url)) {
             if (!source.localFile && previousFiles.some((file) => file.sourceUrl === source.url)) continue;
             pendingReview += 1;
             continue;

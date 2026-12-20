@@ -1,4 +1,5 @@
 import { eq, inArray, sql } from 'drizzle-orm';
+import { pncpPageUrl } from '../pncpEndpoints';
 import { sphereForScope, type TenderReadScope } from '../config/coverage';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
@@ -143,7 +144,7 @@ const HEADLINE_OPTIONS = 'StartSel=<<, StopSel=>>, MinWords=15, MaxWords=35, Max
  * Compras.gov.br não tem página pública do documento: sem link.
  */
 export function contractPncpLink(key: string, agencyCnpj: string | null, year: number, sequence: number): string | null {
-  return agencyCnpj && contractOriginOf(key) === 'NATIONAL' ? `https://pncp.gov.br/app/contratos/${agencyCnpj}/${year}/${sequence}` : null;
+  return agencyCnpj && contractOriginOf(key) === 'NATIONAL' ? pncpPageUrl(`/app/contratos/${agencyCnpj}/${year}/${sequence}`) : null;
 }
 
 const CONTRACT_TYPE_NAMES = new Map<number, string>(CONTRACT_TYPES.map((type) => [type.id, type.name]));

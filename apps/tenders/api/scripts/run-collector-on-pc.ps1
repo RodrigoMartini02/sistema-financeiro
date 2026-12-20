@@ -6,11 +6,17 @@
   Plano .plans/coleta-licitacoes-no-pc.md (secao "Rodar numa maquina propria" do README do modulo de licitacoes).
 
   Modos:
-    backfill  Carga do historico de contratos: repete blocos de `contracts-backfill` ate nao sobrar dia pendente.
-    daily     A rotina diaria (`npm run daily-jobs`): varredura de editais, contratos do dia, federais e lembretes.
+    backfill   Carga do historico de contratos: repete blocos de `contracts-backfill` ate nao sobrar dia pendente.
+    daily      A rotina diaria (`npm run daily-jobs`): varredura de editais, contratos do dia, federais e lembretes.
+    queue      Fila unica (plano .plans/coleta-estruturada-licitacoes.md): `queue plan` e `queue run`. Roda o PNCP do dia,
+               os diarios (com -DiaryWorkDir), a publicacao dos diarios do R2 e o historico dos TCEs, ate a fila esvaziar.
+    supervise  Uma passada do supervisor da fila (`queue supervise`): devolve tarefas travadas, pausa fontes que so falham
+               e mostra uma notificacao do Windows para cada problema. Precisa da migration 0031 aplicada.
 
   O script so define variaveis do proprio processo: nao edita nenhum .env. Do arquivo de ambiente (-EnvFile) ele le
-  as 5 variaveis do banco e do R2 (aceita aliases antigos) e a data opcional de historico de editais no modo daily.
+  as 5 variaveis do banco e do R2 (aceita aliases antigos), a data opcional de historico de editais no modo daily
+  e, opcionalmente, PNCP_BASE_URL e PNCP_API_BASE_URL (enderecos do PNCP). Variavel do PNCP ja definida no ambiente
+  do Windows vale mais que a do arquivo.
   A pasta do R2 e sempre `producao`. Recusa banco local e, sem -Yes, pede
   confirmacao digitada. Segredos nunca sao impressos: so o host do banco.
 
@@ -18,7 +24,14 @@
   BOM na pagina de codigo local.
 
 .PARAMETER Mode
-  backfill ou daily.
+  backfill, daily, queue ou supervise.
+
+.PARAMETER DiaryWorkDir
+  Pasta de trabalho dos coletores de diarios (scripts/diaries): diarios baixados, progresso e catalogos. Sem ela, o modo
+  queue nao coleta diarios (so publica os que ja estao no R2). Tambem lida da variavel DIARY_WORK_DIR.
+
+.PARAMETER MaxParallel
+  Modo queue: tarefas simultaneas. Padrao: uma por nucleo, limitada pela memoria livre.
 
 .PARAMETER EnvFile
   Arquivo KEY=VALUE com as 5 variaveis (TENDERS_COLLECTOR_DATABASE_URL, R2_ENDPOINT,
@@ -62,8 +75,13 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('backfill', 'daily')]
+    [ValidateSet('backfill', 'daily', 'queue', 'supervise')]
     [string]$Mode,
+
+    [string]$DiaryWorkDir,
+
+    [ValidateRange(1, 64)]
+    [int]$MaxParallel,
 
     [string]$EnvFile,
 
@@ -109,6 +127,8 @@ $RequiredKeys = @(
     'R2_SECRET_ACCESS_KEY'
 )
 $NoticesHistoryKey = 'TENDERS_NOTICES_BACKFILL_FROM'
+# Enderecos do PNCP: opcionais. Sem eles, o coletor usa www.pncp.gov.br (src/pncpEndpoints.ts).
+$PncpAddressKeys = @('PNCP_BASE_URL', 'PNCP_API_BASE_URL')
 $KeyAliases = @{
     'R2_ENDPOINT' = 'TENDERS_ARCHIVE_ENDPOINT'
     'R2_BUCKET' = 'TENDERS_ARCHIVE_BUCKET'
@@ -144,7 +164,7 @@ function Read-EnvFile {
         if ($value.Length -ge 2 -and $quoted) {
             $value = $value.Substring(1, $value.Length - 2)
         }
-        if ($RequiredKeys -contains $key -or $key -eq $NoticesHistoryKey -or @($KeyAliases.Values) -contains $key) {
+        if ($RequiredKeys -contains $key -or $key -eq $NoticesHistoryKey -or $PncpAddressKeys -contains $key -or @($KeyAliases.Values) -contains $key) {
             $values[$key] = $value
         }
     }
@@ -259,6 +279,58 @@ function Invoke-Backfill {
     }
 }
 
+function Invoke-Queue {
+    Write-Host ('[{0}] Fila de coleta: planejando o dia...' -f (Get-Date).ToString('yyyy-MM-dd HH:mm'))
+    $plan = Invoke-CollectorCommand -NpmArguments @('--prefix', $ApiDirectory, 'run', 'queue', '--', 'plan', '--seed-coverage') -LogFile $LogFile
+    if ($plan.ExitCode -ne 0) {
+        Write-Host "O planejamento da fila falhou (codigo $($plan.ExitCode)). Veja o log: $LogFile" -ForegroundColor Red
+        return $plan.ExitCode
+    }
+    $arguments = @('--prefix', $ApiDirectory, 'run', 'queue', '--', 'run', '--exit-when-idle')
+    if ($MaxParallel) {
+        $arguments += @('--max-parallel', "$MaxParallel")
+    }
+    $result = Invoke-CollectorCommand -NpmArguments $arguments -LogFile $LogFile
+    if ($result.ExitCode -ne 0) {
+        Write-Host "A fila terminou com tarefas que falharam (codigo $($result.ExitCode)). Veja o log: $LogFile" -ForegroundColor Yellow
+    }
+    return $result.ExitCode
+}
+
+function Show-WindowsNotification {
+    param([string]$Title, [string]$Message)
+    try {
+        [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+        $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+        $escape = { param($text) [System.Security.SecurityElement]::Escape($text) }
+        $xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$(& $escape $Title)</text><text>$(& $escape $Message)</text></binding></visual></toast>")
+        # AppUserModelID do PowerShell: a notificacao aparece mesmo sem atalho proprio no menu Iniciar.
+        $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+        [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show((New-Object Windows.UI.Notifications.ToastNotification $xml))
+    } catch {
+        Write-Warning "Notificacao do Windows indisponivel: $($_.Exception.Message)"
+    }
+}
+
+function Invoke-Supervise {
+    $result = Invoke-CollectorCommand -NpmArguments @('--prefix', $ApiDirectory, 'run', '--silent', 'queue', '--', 'supervise') -LogFile $LogFile
+    $problems = @(Get-Content -LiteralPath $LogFile -Encoding UTF8 | Where-Object { $_ -match '^\{"level":"warn"' } | ForEach-Object {
+        try { ($_ | ConvertFrom-Json).msg } catch { $null }
+    } | Where-Object { $_ })
+    foreach ($message in ($problems | Select-Object -First 3)) {
+        Show-WindowsNotification -Title 'Coleta de licitacoes' -Message $message
+    }
+    if ($problems.Count -gt 3) {
+        Show-WindowsNotification -Title 'Coleta de licitacoes' -Message "Mais $($problems.Count - 3) aviso(s) no log: $LogFile"
+    }
+    # Codigo 3: o supervisor encontrou problemas (ja avisados); nao e falha do script.
+    if ($result.ExitCode -eq 3) {
+        return 0
+    }
+    return $result.ExitCode
+}
+
 function Invoke-Daily {
     Write-Host ('[{0}] Rotina diaria...' -f (Get-Date).ToString('yyyy-MM-dd HH:mm'))
     $arguments = @('--prefix', $ApiDirectory, 'run', 'daily-jobs')
@@ -318,7 +390,7 @@ if ($missing.Count -gt 0) {
     Stop-Script ('Faltam no arquivo de ambiente: ' + ($missing -join ', '))
 }
 $noticesHistoryFrom = ''
-if ($Mode -eq 'daily') {
+if ($Mode -eq 'daily' -or $Mode -eq 'queue') {
     $processValue = [Environment]::GetEnvironmentVariable($NoticesHistoryKey, 'Process')
     $noticesHistoryFrom = if ($null -ne $processValue) { $processValue.Trim() } else { ([string]$values[$NoticesHistoryKey]).Trim() }
     $date = [DateTime]::MinValue
@@ -351,9 +423,23 @@ Write-Host 'R2: pasta producao'
 Write-Host "Pasta de trabalho: $WorkDir (temporarios em $TempDirectory)"
 Write-Host "Log: $LogFile"
 Write-Host "Memoria do DuckDB: $DuckDbMemoryMb MB | limite de disco: $DiskLimitMb MB | nivel de log: $LogLevel"
-if ($Mode -eq 'daily') {
+if ($Mode -eq 'daily' -or $Mode -eq 'queue') {
     $historyLabel = if ($noticesHistoryFrom) { "desde $noticesHistoryFrom" } else { 'desativado' }
     Write-Host "Historico de editais: $historyLabel"
+}
+if (-not $DiaryWorkDir -and $env:DIARY_WORK_DIR) {
+    $DiaryWorkDir = $env:DIARY_WORK_DIR
+}
+if ($Mode -eq 'queue') {
+    if ($DiaryWorkDir) {
+        $DiaryWorkDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DiaryWorkDir)
+        if (-not (Test-Path -LiteralPath $DiaryWorkDir -PathType Container)) {
+            Stop-Script "Pasta de trabalho dos diarios nao encontrada: $DiaryWorkDir"
+        }
+        Write-Host "Diarios: coleta em $DiaryWorkDir"
+    } else {
+        Write-Host 'Diarios: sem -DiaryWorkDir, so a publicacao do que ja esta no R2.'
+    }
 }
 
 if ($DryRun) {
@@ -361,6 +447,11 @@ if ($DryRun) {
     Write-Host 'DryRun: tudo conferido; nada foi gravado nem executado.'
     if ($Mode -eq 'backfill') {
         Write-Host "Rodaria em laco: npm --prefix `"$ApiDirectory`" run tenders -- contracts-backfill --from $From --max-minutes $MaxMinutes"
+    } elseif ($Mode -eq 'queue') {
+        Write-Host "Rodaria: npm --prefix `"$ApiDirectory`" run queue -- plan --seed-coverage"
+        Write-Host "e depois: npm --prefix `"$ApiDirectory`" run queue -- run --exit-when-idle"
+    } elseif ($Mode -eq 'supervise') {
+        Write-Host "Rodaria: npm --prefix `"$ApiDirectory`" run queue -- supervise (com notificacao do Windows por problema)"
     } else {
         $scheduleArguments = if ($ScheduledAt) { " -- --scheduled-at $ScheduledAt" } else { '' }
         Write-Host "Rodaria: npm --prefix `"$ApiDirectory`" run daily-jobs$scheduleArguments"
@@ -389,11 +480,22 @@ $env:TMPDIR = $TempDirectory
 foreach ($key in $RequiredKeys) {
     Set-Item -Path "Env:$key" -Value $values[$key]
 }
+foreach ($key in $PncpAddressKeys) {
+    $processValue = [Environment]::GetEnvironmentVariable($key)
+    if (-not $processValue -and $values.ContainsKey($key) -and $values[$key].Trim() -ne '') {
+        Set-Item -Path "Env:$key" -Value $values[$key].Trim()
+    }
+}
 $env:R2_STORAGE_PREFIX = 'producao'
 if ($Mode -eq 'backfill') {
     $env:TENDERS_COVERAGE = 'national'
 } else {
     $env:TENDERS_NOTICES_BACKFILL_FROM = $noticesHistoryFrom
+}
+if ($DiaryWorkDir) {
+    $env:DIARY_WORK_DIR = $DiaryWorkDir
+} else {
+    Remove-Item -Path 'Env:DIARY_WORK_DIR' -ErrorAction SilentlyContinue
 }
 $env:TENDERS_FEDERAL_ENABLED = '1'
 $env:TENDERS_FEDERAL_MINUTES = '30'
@@ -405,7 +507,12 @@ Remove-Item -Path 'Env:DOTENV_CONFIG_PATH' -ErrorAction SilentlyContinue
 
 Push-Location $ApiDirectory
 try {
-    $exitCode = if ($Mode -eq 'backfill') { Invoke-Backfill } else { Invoke-Daily }
+    $exitCode = switch ($Mode) {
+        'backfill' { Invoke-Backfill }
+        'queue' { Invoke-Queue }
+        'supervise' { Invoke-Supervise }
+        default { Invoke-Daily }
+    }
 } finally {
     Pop-Location
 }

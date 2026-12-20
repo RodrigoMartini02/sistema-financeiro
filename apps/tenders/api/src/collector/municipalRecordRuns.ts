@@ -21,6 +21,7 @@ import { pncpAppReference } from './pncpAppReferences';
 import type { PncpContractKey } from './pncpClient';
 import { readTceMaPublicContract, tceMaCompanyDocument, tceMaPublicContractId, tceMaPublicDocument } from './tceMaSource';
 import { readTceRsContractEvidence, tceRsDetailLink } from './tceRsSource';
+import { CANONICAL_PNCP_ORIGIN } from '../pncpEndpoints';
 
 const MAX_INPUT_BYTES = 8 * 1024 * 1024;
 const REFRESH_BATCH = 8;
@@ -273,7 +274,7 @@ export async function refreshDueMunicipalRecords(
         const previous = existing.get(row.contractKey);
         const localSource = previous?.sources.find((url) => tceMaPublicContractId(url) || tceRsDetailLink(url));
         const source = localSource ?? (row.sourceLink?.startsWith('https://') ? row.sourceLink : reference
-          ? `https://pncp.gov.br/app/contratos/${reference.agencyCnpj}/${reference.year}/${reference.sequence}` : null);
+          ? `${CANONICAL_PNCP_ORIGIN}/app/contratos/${reference.agencyCnpj}/${reference.year}/${reference.sequence}` : null);
         const refresh = previous?.refreshAfter ? Date.parse(previous.refreshAfter) : 0;
         return source && (refresh <= now || (row.sourceRevision && previous?.sourceRevision !== row.sourceRevision && refresh - DAY_MS <= now))
           ? [{ row, reference, source, refresh }] : [];
@@ -304,7 +305,7 @@ export async function refreshDueMunicipalRecords(
         }
       };
       if (reference) {
-        const pncpSource = `https://pncp.gov.br/app/contratos/${reference.agencyCnpj}/${reference.year}/${reference.sequence}`;
+        const pncpSource = `${CANONICAL_PNCP_ORIGIN}/app/contratos/${reference.agencyCnpj}/${reference.year}/${reference.sequence}`;
         input.sources.push(pncpSource);
         await check(async () => {
           const terms = await context.termsPncp.fetchContractTerms(reference, () => deadlineAt - Date.now());

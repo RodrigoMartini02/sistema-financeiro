@@ -1,0 +1,66 @@
+[
+  {
+    "identificadorUnidade": 105,
+    "codigoOrgao": "CMNATAL",
+    "nomeOrgao": "CÂMARA MUNICIPAL DE NATAL",
+    "cnpj": "08456899000163",
+    "dataInicioAtividade": "2000-01-01T00:00:00",
+    "dataTerminoAtividade": null
+  },
+  {
+    "identificadorUnidade": 1269,
+    "codigoOrgao": "GAVIPREVNA",
+    "nomeOrgao": "GABINETE DA VICE PREFEITURA DO NATAL",
+    "cnpj": "08241747001549",
+    "dataInicioAtividade": "2016-06-09T00:00:00",
+    "dataTerminoAtividade": null
+  },
+  {
+    "identificadorUnidade": 337,
+    "codigoOrgao": "PMACARI",
+    "nomeOrgao": "PREFEITURA MUNICIPAL DE ACARI",
+    "cnpj": "08097008000120",
+    "dataInicioAtividade": "2000-01-01T00:00:00",
+    "dataTerminoAtividade": null
+  },
+  {
+    "identificadorUnidade": 422,
+    "codigoOrgao": "PMNATAL",
+    "nomeOrgao": "PREFEITURA MUNICIPAL DE NATAL",
+    "cnpj": "08241747000143",
+    "dataInicioAtividade": "2000-01-01T00:00:00",
+    "dataTerminoAtividade": null
+  },
+  {
+    "identificadorUnidade": 512,
+    "codigoOrgao": "SEARH",
+    "nomeOrgao": "SECRETARIA DE ESTADO DA ADMINISTRAÇÃO",
+    "cnpj": "08241788000130",
+    "dataInicioAtividade": "2000-01-01T00:00:00",
+    "dataTerminoAtividade": null
+  },
+  {
+    "identificadorUnidade": 1414,
+    "codigoOrgao": "SEAP",
+    "nomeOrgao": "SECRETARIA DE ESTADO DA ADMINISTRAÇÃO PENITENCIÁRIA",
+    "cnpj": "33863335000192",
+    "dataInicioAtividade": "2019-06-01T00:00:00",
+    "dataTerminoAtividade": null
+  },
+  {
+    "identificadorUnidade": 510,
+    "codigoOrgao": "SAPE",
+    "nomeOrgao": "SECRETARIA DE ESTADO DA AGRICULTURA, DA PECUÁRIA E DA PESCA",
+    "cnpj": "08272049000105",
+    "dataInicioAtividade": "2000-01-01T00:00:00",
+    "dataTerminoAtividade": null
+  },
+  {
+    "identificadorUnidade": 1530,
+    "codigoOrgao": "SECULT",
+    "nomeOrgao": "SECRETARIA DE ESTADO DA CULTURA",
+    "cnpj": "57011460000132",
+    "dataInicioAtividade": "2024-08-03T00:00:00",
+    "dataTerminoAtividade": null
+  }
+]

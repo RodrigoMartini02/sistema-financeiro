@@ -1,0 +1,196 @@
+import { spawn } from 'node:child_process';
+import { join, resolve } from 'node:path';
+import { BRAZILIAN_STATES } from '../domains';
+import type { CollectionJob } from './jobQueue';
+import { PermanentJobError, type JobHandler, type JobHandlers } from './jobRunner';
+import { MunicipalSource, parseMunicipalSource } from './municipalSources';
+import { PNCP_COVERAGE_SOURCE, SIGPUB_STATES, type CoverageUpdate } from './coverageMap';
+import { brasiliaDate } from './dates';
+
+// Tratadores que reaproveitam os comandos que já existem, cada tarefa num
+// processo filho: uma falha ou vazamento de memória num portal não derruba o
+// executor, e o supervisor pode encerrar só aquela tarefa.
+//   PNCP_DIARIA        → daily-jobs (rotina diária completa: editais, contratos, vencedores)
+//   DIARIO_PUBLICACAO  → diaries --apply (lê os diários guardados no R2 e publica)
+//   FONTE_MUNICIPAL    → tenders municipal-history (editais e contratos de um TCE)
+//   DIARIO_COLETA      → scripts/diaries (baixa os diários de um ano de uma UF; o arquivador manda ao R2)
+
+const COLLECTOR_DIRECTORY = __dirname;
+/** Coletores de diários (node e PowerShell); gravam na pasta DIARY_WORK_DIR. */
+export const DIARY_SCRIPTS_DIRECTORY = resolve(__dirname, '..', '..', 'scripts', 'diaries');
+const POWERSHELL = join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+const DIARY_ARCHIVE_FILES_PER_JOB = 500;
+
+/** Fontes de diário por motor de coleta. */
+export const DIARY_COLLECTION_SOURCES = {
+  sigpub: 'diario-sigpub',
+  domSc: 'diario-dom-sc',
+  archive: 'diario-arquivo-r2',
+} as const;
+
+/** Diários regionais (coletar-diarios-regionais.cjs): UF → fonte. */
+export const REGIONAL_DIARY_SOURCES: Readonly<Record<string, string>> = {
+  AC: 'diario-doe-ac',
+  AP: 'diario-doe-ap',
+  DF: 'diario-dodf',
+  ES: 'diario-ioes',
+  MA: 'diario-famem',
+  MS: 'diario-assomasul',
+  MT: 'diario-amm-mt',
+  TO: 'diario-marianopolis',
+};
+const DEFAULT_TIMEOUT_MS = 6 * 60 * 60_000;
+const DIARY_FILES_PER_JOB = 20;
+const STDERR_TAIL = 2_000;
+
+export interface ChildCommand {
+  /** collector: TypeScript do coletor (tsx); diary-node e diary-powershell: scripts/diaries. */
+  program?: 'collector' | 'diary-node' | 'diary-powershell';
+  script: string;
+  args: string[];
+}
+
+/** Executável e argumentos do processo filho. */
+export function childArgv(command: ChildCommand): [string, string[]] {
+  switch (command.program ?? 'collector') {
+    case 'diary-node':
+      return [process.execPath, [join(DIARY_SCRIPTS_DIRECTORY, command.script), ...command.args]];
+    case 'diary-powershell':
+      return [POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(DIARY_SCRIPTS_DIRECTORY, command.script), ...command.args]];
+    case 'collector':
+      return [process.execPath, ['--require', require.resolve('tsx/cjs'), join(COLLECTOR_DIRECTORY, command.script), ...command.args]];
+  }
+}
+
+function diaryCollectionCommand(source: string, state: string | undefined, year: number | undefined): ChildCommand {
+  if (source === DIARY_COLLECTION_SOURCES.archive) {
+    return {
+      program: 'diary-node',
+      script: 'arquivar-diarios-r2.cjs',
+      args: ['--apply', '--delete-local', '--workers', '3', '--max-files', String(DIARY_ARCHIVE_FILES_PER_JOB)],
+    };
+  }
+  if (year === undefined) throw new PermanentJobError(`Coleta de diário sem ano: ${source}`);
+  if (source === DIARY_COLLECTION_SOURCES.domSc) {
+    return { program: 'diary-powershell', script: 'coletar-dom-sc.ps1', args: ['-Year', String(year)] };
+  }
+  if (source === DIARY_COLLECTION_SOURCES.sigpub && SIGPUB_STATES.some((uf) => uf === state)) {
+    return { program: 'diary-node', script: 'coletar-sigpub.cjs', args: [String(year), state ?? ''] };
+  }
+  if (state && REGIONAL_DIARY_SOURCES[state] === source) {
+    return { program: 'diary-node', script: 'coletar-diarios-regionais.cjs', args: [String(year), 'ano', state] };
+  }
+  throw new PermanentJobError(`Fonte de diário desconhecida: ${source} ${state ?? ''}`);
+}
+
+/** Comandos de cada tarefa (sem efeitos: o teste confere a tradução do recorte). */
+export function jobCommands(job: Pick<CollectionJob, 'kind' | 'source' | 'slice'>): ChildCommand[] {
+  const { slice } = job;
+  switch (job.kind) {
+    case 'PNCP_DIARIA':
+      if (job.source !== PNCP_COVERAGE_SOURCE) throw new PermanentJobError(`Fonte inesperada para PNCP_DIARIA: ${job.source}`);
+      return [{ script: 'dailyRoutineCli.ts', args: [] }];
+    case 'DIARIO_PUBLICACAO': {
+      if (slice.state && !BRAZILIAN_STATES.some((state) => state === slice.state)) {
+        throw new PermanentJobError(`UF inválida: ${slice.state}`);
+      }
+      const period = slice.year === undefined ? [] : ['--from', `${slice.year}-01-01`, '--to', `${slice.year}-12-31`];
+      return [{
+        script: 'diaryArchiveCli.ts',
+        args: ['--apply', '--max-files', String(DIARY_FILES_PER_JOB), ...(slice.state ? ['--state', slice.state] : []), ...period],
+      }];
+    }
+    case 'FONTE_MUNICIPAL': {
+      const source = parseMunicipalSource(job.source);
+      if (!source || !slice.municipality || slice.year === undefined) {
+        throw new PermanentJobError(`Recorte municipal incompleto: ${job.source}`);
+      }
+      const window = [source, slice.municipality, slice.year, slice.agency].filter((part) => part !== undefined).join(':');
+      const datasets = source === MunicipalSource.TceMaSacop ? ['notices'] : ['notices', 'contracts'];
+      return datasets.map((dataset) => ({ script: 'cli.ts', args: ['municipal-history', '--window', window, '--dataset', dataset] }));
+    }
+    case 'DIARIO_COLETA':
+      return [diaryCollectionCommand(job.source, slice.state, slice.year)];
+  }
+}
+
+/** O que a tarefa concluída diz sobre o mapa: o município do recorte em dia com a fonte até o fim do ano (ou hoje). */
+export function jobCoverage(job: Pick<CollectionJob, 'kind' | 'source' | 'slice'>, now: Date): Array<Omit<CoverageUpdate, 'now'>> {
+  if (job.kind !== 'FONTE_MUNICIPAL' || !job.slice.municipality || job.slice.year === undefined) return [];
+  const today = brasiliaDate(now);
+  const yearEnd = `${job.slice.year}-12-31`;
+  return [{
+    source: job.source,
+    municipalityCodes: [job.slice.municipality],
+    status: 'EM_DIA',
+    collectedThrough: yearEnd < today ? yearEnd : today,
+  }];
+}
+
+export interface ChildRunOptions {
+  env: NodeJS.ProcessEnv;
+  signal: AbortSignal;
+  timeoutMs?: number;
+  /** Chamado a cada linha de saída do filho: o progresso do filho conta como batimento. */
+  onOutput?: () => void;
+}
+
+/** Roda um comando do coletor com tsx; erro quando sai com código diferente de 0, estoura o prazo ou é cancelado. */
+export function runChildCommand(command: ChildCommand, options: ChildRunOptions): Promise<void> {
+  const signal = AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS)]);
+  return new Promise<void>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const [executable, argv] = childArgv(command);
+    const child = spawn(executable, argv, {
+      env: options.env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    let stderr = '';
+    const kill = () => child.kill('SIGKILL');
+    signal.addEventListener('abort', kill, { once: true });
+    child.stdout.on('data', () => options.onOutput?.());
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString('utf8')).slice(-STDERR_TAIL);
+      options.onOutput?.();
+    });
+    child.once('error', reject);
+    child.once('exit', (code) => {
+      signal.removeEventListener('abort', kill);
+      if (signal.aborted) reject(new Error(`Tarefa interrompida: ${String((signal.reason as Error | undefined)?.message ?? signal.reason)}`));
+      else if (code === 0) resolve();
+      else reject(new Error(`${command.script} ${command.args.join(' ')} saiu com código ${code}: ${stderr.trim().slice(-500)}`));
+    });
+  });
+}
+
+/** Tratador que roda os comandos da tarefa em sequência; a saída do filho renova o batimento (no máximo 1 por minuto). */
+export function childCommandHandler(env: NodeJS.ProcessEnv, run: typeof runChildCommand = runChildCommand): JobHandler {
+  return async (job, context) => {
+    let lastBeat = 0;
+    const onOutput = () => {
+      if (Date.now() - lastBeat < 60_000) return;
+      lastBeat = Date.now();
+      context.heartbeat().catch(() => undefined);
+    };
+    const commands = jobCommands(job);
+    for (const command of commands) {
+      await run(command, { env, signal: context.signal, onOutput });
+    }
+    return { details: { commands: commands.map((command) => [command.script, ...command.args].join(' ')) }, coverage: jobCoverage(job, new Date()) };
+  };
+}
+
+/** Tratadores do executor; a coleta de diários só entra com DIARY_WORK_DIR definida. */
+export function childCommandHandlers(env: NodeJS.ProcessEnv): JobHandlers {
+  const handler = childCommandHandler(env);
+  return {
+    PNCP_DIARIA: handler,
+    DIARIO_PUBLICACAO: handler,
+    FONTE_MUNICIPAL: handler,
+    ...(env['DIARY_WORK_DIR']?.trim() ? { DIARIO_COLETA: handler } : {}),
+  };
+}

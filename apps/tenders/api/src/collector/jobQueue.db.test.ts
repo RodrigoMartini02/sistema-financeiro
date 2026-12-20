@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import { after, describe, test } from 'node:test';
+import { closeLocalTestDatabase, databaseTestsSkipReason, withRollback } from './dbTestSupport';
+import {
+  COLLECTION_JOB_PRIORITY,
+  completeCollectionJob,
+  enqueueCollectionJobs,
+  failCollectionJob,
+  heartbeatCollectionJob,
+  releaseStalledCollectionJobs,
+  reserveCollectionJob,
+  runningCollectionJobs,
+  setCollectionSourcePaused,
+} from './jobQueue';
+import { coverageSummary, plannedCoverageRows, recordCoverage, seedCoverage } from './coverageMap';
+import { IBGE_MUNICIPALITIES } from '../services/domainLists';
+import { defaultRunnerLimits, PermanentJobError, runCollectionQueue } from './jobRunner';
+
+// Precisa da migration 0031 no banco local de testes.
+
+const now = new Date('2030-06-01T12:00:00Z');
+const later = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+
+describe('fila da coleta', { skip: databaseTestsSkipReason }, () => {
+  after(closeLocalTestDatabase);
+
+  test('enfileirar duas vezes a mesma chave cria uma tarefa só', async () => {
+    await withRollback(async (tx) => {
+      const job = { kind: 'PNCP_DIARIA' as const, source: 'pncp-teste', slice: { day: '2030-05-31' }, priority: 0 };
+      assert.equal(await enqueueCollectionJobs(tx, [job, { ...job, priority: 10 }]), 1);
+      assert.equal(await enqueueCollectionJobs(tx, [job]), 0);
+    });
+  });
+
+  test('reserva pela prioridade, respeita a espera e pula fontes no limite', async () => {
+    await withRollback(async (tx) => {
+      await enqueueCollectionJobs(tx, [
+        { kind: 'DIARIO_COLETA', source: 'diario-teste', slice: { state: 'PR', year: 2021 }, priority: COLLECTION_JOB_PRIORITY.history },
+        { kind: 'PNCP_DIARIA', source: 'pncp-teste', slice: { day: '2030-05-31' }, priority: COLLECTION_JOB_PRIORITY.pncpDaily },
+        { kind: 'PNCP_DIARIA', source: 'pncp-teste', slice: { day: '2030-06-01' }, priority: 0, notBefore: later(60) },
+      ]);
+      const first = await reserveCollectionJob(tx, { worker: 'w1', now });
+      assert.equal(first?.source, 'pncp-teste');
+      assert.equal(first?.state, 'EXECUTANDO');
+      assert.equal(first?.attempts, 1);
+      assert.equal(await reserveCollectionJob(tx, { worker: 'w2', now, busySources: ['diario-teste'] }), null);
+      assert.equal((await reserveCollectionJob(tx, { worker: 'w2', now }))?.source, 'diario-teste');
+      assert.deepEqual((await runningCollectionJobs(tx)).filter((row) => row.source.endsWith('-teste'))
+        .map((row) => [row.source, row.kind, row.running]).sort(),
+      [['diario-teste', 'DIARIO_COLETA', 1], ['pncp-teste', 'PNCP_DIARIA', 1]]);
+    });
+  });
+
+  test('a falha passageira volta à fila depois da espera; a tarefa concluída sai da fila', async () => {
+    await withRollback(async (tx) => {
+      await enqueueCollectionJobs(tx, [{ kind: 'FONTE_MUNICIPAL', source: 'tce-teste', slice: { year: 2025 }, priority: 300 }]);
+      const job = await reserveCollectionJob(tx, { worker: 'w1', now });
+      assert.ok(job);
+      assert.equal((await failCollectionJob(tx, job, now, new Error('HTTP 503'), { retryable: true }))?.state, 'AGUARDANDO');
+      assert.equal(await reserveCollectionJob(tx, { worker: 'w1', now: later(1) }), null);
+      const retry = await reserveCollectionJob(tx, { worker: 'w1', now: later(6) });
+      assert.equal(retry?.attempts, 2);
+      assert.ok(retry && await completeCollectionJob(tx, retry, later(7), { details: { records: 12 } }));
+      assert.equal(await reserveCollectionJob(tx, { worker: 'w1', now: later(600) }), null);
+    });
+  });
+
+  test('a tarefa sem batimento volta à fila e o executor antigo perde a posse', async () => {
+    await withRollback(async (tx) => {
+      await enqueueCollectionJobs(tx, [{ kind: 'DIARIO_PUBLICACAO', source: 'diario-teste', priority: 100 }]);
+      const job = await reserveCollectionJob(tx, { worker: 'w1', now });
+      assert.ok(job);
+      assert.ok(await heartbeatCollectionJob(tx, job, later(5)));
+      const released = await releaseStalledCollectionJobs(tx, later(40), 30 * 60_000);
+      assert.deepEqual(released.filter((item) => item.id === job.id).map((item) => item.state), ['AGUARDANDO']);
+      assert.equal(await heartbeatCollectionJob(tx, job, later(41)), false);
+      assert.equal(await completeCollectionJob(tx, job, later(41)), false);
+    });
+  });
+
+  test('pausar a fonte tira as tarefas da fila até retomar', async () => {
+    await withRollback(async (tx) => {
+      await enqueueCollectionJobs(tx, [{ kind: 'DIARIO_COLETA', source: 'bloqueada-teste', priority: 100 }]);
+      assert.equal(await setCollectionSourcePaused(tx, 'bloqueada-teste', true, now), 1);
+      assert.equal(await reserveCollectionJob(tx, { worker: 'w1', now, kinds: ['DIARIO_COLETA'] }), null);
+      assert.equal(await setCollectionSourcePaused(tx, 'bloqueada-teste', false, now), 1);
+      assert.equal((await reserveCollectionJob(tx, { worker: 'w1', now, kinds: ['DIARIO_COLETA'] }))?.source, 'bloqueada-teste');
+    });
+  });
+});
+
+describe('executor da fila', { skip: databaseTestsSkipReason }, () => {
+  after(closeLocalTestDatabase);
+
+  test('roda as tarefas prontas, grava a cobertura e para quando a fila esvazia', async () => {
+    await withRollback(async (tx) => {
+      const roraima = IBGE_MUNICIPALITIES.find((city) => city.state === 'RR');
+      assert.ok(roraima);
+      await enqueueCollectionJobs(tx, [
+        { kind: 'DIARIO_COLETA', source: 'boa-teste', slice: { year: 2030 }, priority: 1 },
+        { kind: 'DIARIO_COLETA', source: 'quebrada-teste', slice: { year: 2030 }, priority: 1 },
+      ]);
+      const summary = await runCollectionQueue({
+        db: tx,
+        worker: 'teste',
+        limits: { ...defaultRunnerLimits(2), minFreeMemoryBytes: 0 },
+        signal: new AbortController().signal,
+        now: () => now,
+        freeMemory: () => 8 * 1024 ** 3,
+        pollMs: 5,
+        exitWhenIdle: true,
+        handlers: {
+          DIARIO_COLETA: async (job) => {
+            if (job.source === 'quebrada-teste') throw new PermanentJobError('formato novo');
+            return { coverage: [{ source: 'boa-teste', municipalityCodes: [roraima.code], status: 'EM_DIA', collectedThrough: '2030-05-31' }] };
+          },
+        },
+      });
+      assert.deepEqual(summary, { completed: 1, failed: 1, lost: 0 });
+      const covered = (await coverageSummary(tx)).find((row) => row.source === 'boa-teste');
+      assert.equal(covered?.municipalities, 1);
+    });
+  });
+});
+
+describe('mapa de cobertura', { skip: databaseTestsSkipReason }, () => {
+  after(closeLocalTestDatabase);
+
+  test('semear é idempotente e a data coletada só avança', async () => {
+    await withRollback(async (tx) => {
+      const cities = IBGE_MUNICIPALITIES.filter((city) => city.state === 'RR');
+      const rows = plannedCoverageRows(cities).filter((row) => row.source === 'pncp');
+      await seedCoverage(tx, rows);
+      assert.equal(await seedCoverage(tx, rows), 0);
+      const codes = cities.slice(0, 2).map((city) => city.code);
+      await recordCoverage(tx, { source: 'pncp', municipalityCodes: codes, status: 'EM_DIA', collectedThrough: '2030-05-31', now });
+      await recordCoverage(tx, { source: 'pncp', municipalityCodes: codes, status: 'EM_DIA', collectedThrough: '2030-05-01', now });
+      const upToDate = (await coverageSummary(tx)).find((row) => row.source === 'pncp' && row.status === 'EM_DIA');
+      assert.equal(upToDate?.collectedThrough, '2030-05-31');
+    });
+  });
+});

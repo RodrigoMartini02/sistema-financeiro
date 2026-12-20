@@ -1,0 +1,170 @@
+// Fila única da coleta (plano .plans/coleta-estruturada-licitacoes.md).
+//   npm --prefix apps/tenders/api run queue -- <comando>
+// Só lê arquivo de ambiente quando DOTENV_CONFIG_PATH está definido, como o
+// coletor. Precisa da migration 0031 aplicada no banco.
+import { hostname } from 'node:os';
+import { parseArgs } from 'node:util';
+import { loadEnvironment } from '../config/environment';
+import { loadCollectorConfig } from './config';
+import { coverageGapsByState, coverageSummary, plannedCoverageRows, seedCoverage } from './coverageMap';
+import { createCollectorDatabase } from './database';
+import { childCommandHandlers } from './jobCommands';
+import { historyYears, plannedCollectionJobs } from './jobPlanner';
+import { readTceRnUnits, tceRnWindows } from './tceRnSource';
+import { IBGE_MUNICIPALITIES } from '../services/domainLists';
+import { collectionQueueSummary, enqueueCollectionJobs, retryFailedCollectionJob, setCollectionSourcePaused } from './jobQueue';
+import { defaultRunnerLimits, runCollectionQueue, type RunnerEvent } from './jobRunner';
+import { describeQueueProblem, superviseCollectionQueue } from './queueSupervisor';
+import { errorMessage } from './logger';
+
+export const QUEUE_USAGE = [
+  'Uso: npm --prefix apps/tenders/api run queue -- <comando>',
+  '  plan [--seed-coverage]       enfileira as tarefas do dia (e semeia o mapa de cobertura)',
+  '  run [--max-parallel N] [--exit-when-idle]',
+  '  supervise                    devolve tarefas travadas, pausa fontes que só falham; uma linha JSON por problema',
+  '  status                       fila por fonte e estado, e o mapa de cobertura',
+  '  gaps                         municípios que dependem só do PNCP, por UF (sem banco)',
+  '  pause --source FONTE | resume --source FONTE | retry --id N',
+].join('\n');
+
+const COMMANDS = ['plan', 'run', 'supervise', 'status', 'gaps', 'pause', 'resume', 'retry'] as const;
+type QueueCommand = (typeof COMMANDS)[number];
+
+export interface QueueCliOptions {
+  command: QueueCommand;
+  seedCoverage: boolean;
+  maxParallel?: number;
+  exitWhenIdle: boolean;
+  source?: string;
+  id?: number;
+}
+
+export function parseQueueArgs(args: readonly string[]): QueueCliOptions {
+  const { values, positionals } = parseArgs({
+    args: [...args],
+    allowPositionals: true,
+    options: {
+      'seed-coverage': { type: 'boolean' },
+      'max-parallel': { type: 'string' },
+      'exit-when-idle': { type: 'boolean' },
+      source: { type: 'string' },
+      id: { type: 'string' },
+    },
+  });
+  const command = COMMANDS.find((name) => name === positionals[0]);
+  const maxParallel = values['max-parallel'] === undefined ? undefined : Number(values['max-parallel']);
+  const id = values.id === undefined ? undefined : Number(values.id);
+  if (!command || positionals.length !== 1
+    || (maxParallel !== undefined && (!Number.isInteger(maxParallel) || maxParallel < 1 || maxParallel > 64))
+    || ((command === 'pause' || command === 'resume') !== Boolean(values.source?.trim()))
+    || ((command === 'retry') !== (id !== undefined && Number.isSafeInteger(id) && id > 0))) {
+    throw new Error(QUEUE_USAGE);
+  }
+  return {
+    command,
+    seedCoverage: Boolean(values['seed-coverage']),
+    exitWhenIdle: Boolean(values['exit-when-idle']),
+    ...(maxParallel === undefined ? {} : { maxParallel }),
+    ...(values.source ? { source: values.source.trim() } : {}),
+    ...(id === undefined ? {} : { id }),
+  };
+}
+
+const log = (msg: string, data: Record<string, unknown> = {}) =>
+  console.log(JSON.stringify({ level: 'info', time: new Date().toISOString(), msg, ...data }));
+
+function logEvent(event: RunnerEvent) {
+  if (event.type === 'waiting') return;
+  const { job } = event;
+  log(`tarefa ${event.type}`, {
+    id: job.id, key: job.key, attempts: job.attempts,
+    ...(event.type === 'failed' ? { error: event.error, willRetry: event.willRetry } : {}),
+  });
+}
+
+async function main() {
+  if (process.argv.includes('--help')) {
+    console.log(QUEUE_USAGE);
+    return;
+  }
+  const options = parseQueueArgs(process.argv.slice(2));
+  if (options.command === 'gaps') {
+    for (const gap of coverageGapsByState()) {
+      console.log(JSON.stringify({ state: gap.state, municipalities: gap.municipalities, withLocalSource: gap.withLocalSource, onlyPncp: gap.onlyPncp.length }));
+    }
+    return;
+  }
+  if (process.env['DOTENV_CONFIG_PATH']) loadEnvironment(process.env);
+  const config = loadCollectorConfig(process.env);
+  const { pool, db } = createCollectorDatabase(config.databaseUrl);
+  const controller = new AbortController();
+  const stop = () => controller.abort(new Error('Executor encerrado.'));
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  try {
+    const now = new Date();
+    switch (options.command) {
+      case 'plan': {
+        // O cadastro do TCE-RN dá as unidades de cada município; fora do ar, o resto do plano segue.
+        const rnWindows = await readTceRnUnits()
+          .then((units) => tceRnWindows(units, historyYears(now), IBGE_MUNICIPALITIES))
+          .catch((error: unknown) => {
+            log('cadastro do TCE-RN indisponível; o TCE-RN fica para o próximo plano', { error: errorMessage(error) });
+            return [];
+          });
+        const added = await enqueueCollectionJobs(db, plannedCollectionJobs(now, undefined, rnWindows));
+        const seeded = options.seedCoverage ? await seedCoverage(db, plannedCoverageRows()) : 0;
+        log('fila planejada', { added, ...(options.seedCoverage ? { coverageRows: seeded } : {}) });
+        break;
+      }
+      case 'run': {
+        const limits = defaultRunnerLimits();
+        const summary = await runCollectionQueue({
+          db,
+          handlers: childCommandHandlers(process.env),
+          worker: `${hostname()}-${process.pid}`,
+          limits: options.maxParallel ? { ...limits, maxParallel: options.maxParallel } : limits,
+          signal: controller.signal,
+          exitWhenIdle: options.exitWhenIdle,
+          onEvent: logEvent,
+        });
+        log('executor encerrado', { ...summary });
+        if (summary.failed > 0) process.exitCode = 1;
+        break;
+      }
+      case 'supervise': {
+        const problems = await superviseCollectionQueue(db, { now, repair: true });
+        for (const problem of problems) {
+          console.log(JSON.stringify({ level: 'warn', time: now.toISOString(), msg: describeQueueProblem(problem), problem }));
+        }
+        if (problems.length > 0) process.exitCode = 3;
+        break;
+      }
+      case 'status':
+        for (const row of await collectionQueueSummary(db)) console.log(JSON.stringify({ queue: row }));
+        for (const row of await coverageSummary(db)) console.log(JSON.stringify({ coverage: row }));
+        break;
+      case 'pause':
+      case 'resume':
+        log(`fonte ${options.command === 'pause' ? 'pausada' : 'retomada'}`, {
+          source: options.source,
+          jobs: await setCollectionSourcePaused(db, options.source ?? '', options.command === 'pause', now),
+        });
+        break;
+      case 'retry':
+        log('tarefa recolocada na fila', { id: options.id, retried: await retryFailedCollectionJob(db, options.id ?? 0, now) });
+        break;
+    }
+  } finally {
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
+    await pool.end();
+  }
+}
+
+if (require.main === module) {
+  main().catch((error: unknown) => {
+    console.error(JSON.stringify({ level: 'error', time: new Date().toISOString(), msg: 'A fila de coleta parou com erro', error: errorMessage(error) }));
+    process.exitCode = 1;
+  });
+}

@@ -45,7 +45,7 @@ export function SearchCoverageDetails({ dataset, scope, municipalityCodes, year,
     <p className="mt-3 text-xs">
       A informação de cobertura está indisponível.
       {dataset === 'notices' && (
-        <a href="https://pncp.gov.br/app/editais" target="_blank" rel="noopener noreferrer" className="ml-1 text-brand-700 underline dark:text-brand-300">
+        <a href="https://www.pncp.gov.br/app/editais" target="_blank" rel="noopener noreferrer" className="ml-1 text-brand-700 underline dark:text-brand-300">
           Consultar no portal oficial
         </a>
       )}

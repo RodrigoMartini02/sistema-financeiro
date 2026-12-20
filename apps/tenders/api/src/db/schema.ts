@@ -29,8 +29,11 @@ import type {
   BillingEventStatus,
   BillingEventType,
   BillingMethod,
+  CollectionJobKind,
+  CollectionJobState,
   CollectionRunStatus,
   CollectionRunType,
+  CoverageStatus,
   NotificationCategory,
   DetailCacheType,
   DocumentTypeId,
@@ -669,6 +672,70 @@ export const tenderCollectionRuns = tendersSchema.table('coleta_execucao', {
   errorCount: integer('erros').default(0).notNull(),
   details: jsonb('detalhes').$type<CollectionRunDetails>().default(sql`'{}'::jsonb`).notNull(),
 });
+
+/** Recorte de uma tarefa da fila: UF, ano, mês (AAAA-MM), município (IBGE) e dia, conforme a fonte. */
+export interface CollectionJobSlice {
+  state?: string;
+  year?: number;
+  month?: string;
+  municipality?: string;
+  day?: string;
+  /** Órgão na fonte, quando ela exige (TCE-RS). */
+  agency?: string;
+}
+
+/**
+ * Global: fila única da coleta (plano .plans/coleta-estruturada-licitacoes.md). Uma tarefa por chave
+ * (tipo, fonte e recorte); o executor reserva com FOR UPDATE SKIP LOCKED e o supervisor lê o batimento.
+ */
+export const tenderCollectionJobs = tendersSchema.table(
+  'coleta_tarefa',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    key: text('chave').notNull().unique(),
+    kind: varchar('tipo', { length: 30 }).$type<CollectionJobKind>().notNull(),
+    source: varchar('fonte', { length: 60 }).notNull(),
+    slice: jsonb('recorte').$type<CollectionJobSlice>().default(sql`'{}'::jsonb`).notNull(),
+    priority: smallint('prioridade').notNull(),
+    state: varchar('estado', { length: 20 }).$type<CollectionJobState>().default('PENDENTE').notNull(),
+    attempts: integer('tentativas').default(0).notNull(),
+    maxAttempts: integer('max_tentativas').default(5).notNull(),
+    nextAttemptAt: timestampWithZone('proxima_tentativa_em').defaultNow().notNull(),
+    startedAt: timestampWithZone('iniciada_em'),
+    heartbeatAt: timestampWithZone('batimento_em'),
+    finishedAt: timestampWithZone('concluida_em'),
+    worker: text('executor'),
+    runId: bigint('execucao_id', { mode: 'number' }).references(() => tenderCollectionRuns.id, { onDelete: 'set null' }),
+    error: text('erro'),
+    details: jsonb('detalhes').$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+    createdAt: timestampWithZone('criada_em').defaultNow().notNull(),
+    updatedAt: timestampWithZone('atualizada_em').defaultNow().notNull(),
+  },
+  (table) => ({
+    next: index('coleta_tarefa_proxima').on(table.priority, table.nextAttemptAt, table.id)
+      .where(sql`estado IN ('PENDENTE', 'AGUARDANDO')`),
+    heartbeat: index('coleta_tarefa_batimento').on(table.heartbeatAt).where(sql`estado = 'EXECUTANDO'`),
+    bySource: index('coleta_tarefa_fonte').on(table.source, table.state),
+  }),
+);
+
+/** Global: mapa de cobertura, um município do IBGE por fonte, com a data até onde a coleta chegou. */
+export const tenderCoverage = tendersSchema.table(
+  'coleta_cobertura',
+  {
+    municipalityCode: char('municipio_ibge', { length: 7 }).notNull(),
+    source: varchar('fonte', { length: 60 }).notNull(),
+    status: varchar('situacao', { length: 20 }).$type<CoverageStatus>().default('PENDENTE').notNull(),
+    collectedThrough: date('coletado_ate', { mode: 'string' }),
+    lastCollectedAt: timestampWithZone('ultima_coleta_em'),
+    details: jsonb('detalhes').$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+    updatedAt: timestampWithZone('atualizada_em').defaultNow().notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.municipalityCode, table.source] }),
+    bySource: index('coleta_cobertura_fonte').on(table.source, table.status),
+  }),
+);
 
 /** Global: itens e arquivos do PNCP abertos na tela de detalhe (cache de 24 h). */
 export const tenderDetailCache = tendersSchema.table(

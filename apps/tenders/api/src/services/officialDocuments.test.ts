@@ -7,6 +7,7 @@ import { readFederalDocuments } from './federalDocuments';
 import { readNiteroiNoticeDocuments, readTcePrNoticePncpLink, type MunicipalNoticeDocumentContext } from './municipalNoticeDocuments';
 import { tenderRoute } from '../routes/handler';
 import { RequestInputError } from '../utils/requestInput';
+import { pncpMainApiBaseUrl, servedPncpUrl } from '../pncpEndpoints';
 import {
   officialDocumentDownloadId,
   officialDocumentOrThrow,
@@ -57,7 +58,7 @@ test('arquivos de contrato e aditivo usam o sequencial no endereço oficial de c
     assert.equal(documents.length, 1);
     const id = officialDocumentDownloadId(documents[0]!.url);
     assert.ok(id);
-    if (term === 2) assert.equal(documents[0]!.url, file.url);
+    if (term === 2) assert.equal(documents[0]!.url, servedPncpUrl(file.url));
     else assert.throws(() => officialDocumentOrThrow(documents, officialDocumentDownloadId(file.url)!), RequestInputError);
   }
 });
@@ -65,7 +66,7 @@ test('arquivos de contrato e aditivo usam o sequencial no endereço oficial de c
 test('download transmite bytes PDF mesmo quando a fonte usa application/octet-stream', async () => {
   const payload = Buffer.from('%PDF-1.4\n' + '0'.repeat(2048));
   await withDownload(async (url, init) => {
-    assert.equal(url, file.url);
+    assert.equal(url, servedPncpUrl(file.url));
     assert.equal(init?.redirect, 'manual');
     return new Response(payload, { headers: { 'content-type': 'application/octet-stream' } });
   }, async (response) => {
@@ -80,7 +81,7 @@ test('o edital de origem usa a referência do contrato mesmo sem edital no catá
   const row = sampleContract(8, { purchaseControlNumber: '07226055000163-1-000016/2025' });
   const store = await openTestContractStore([row]);
   try {
-    const expected = 'https://pncp.gov.br/api/pncp/v1/orgaos/07226055000163/compras/2025/16/arquivos';
+    const expected = `${pncpMainApiBaseUrl()}/v1/orgaos/07226055000163/compras/2025/16/arquivos`;
     const files = await getContractOriginDocuments({ contractStore: store.reader }, row.pncpControlNumber, async (url) => {
       assert.equal(url, expected);
       return Response.json([{ sequencialDocumento: 1, titulo: 'TERMODEREFERENCIASISTEMA.pdf' }]);
@@ -100,10 +101,10 @@ test('contrato municipal mantém a chave local e usa a referência oficial para 
   const store = await openTestContractStore([row]);
   try {
     const documents = await getContractDocuments({ contractStore: store.reader }, row.pncpControlNumber, 3, async (url) => {
-      assert.equal(url, 'https://pncp.gov.br/api/pncp/v1/orgaos/07598691000116/contratos/2026/8/termos/3/arquivos');
+      assert.equal(url, `${pncpMainApiBaseUrl()}/v1/orgaos/07598691000116/contratos/2026/8/termos/3/arquivos`);
       return Response.json([{ sequencialDocumento: 1, titulo: 'Aditivo' }]);
     });
-    assert.equal(documents[0]?.url, 'https://pncp.gov.br/api/pncp/v1/orgaos/07598691000116/contratos/2026/8/termos/3/arquivos/1');
+    assert.equal(documents[0]?.url, `${pncpMainApiBaseUrl()}/v1/orgaos/07598691000116/contratos/2026/8/termos/3/arquivos/1`);
   } finally {
     await store.close();
   }

@@ -22,7 +22,7 @@ As seções técnicas preservam o histórico da construção do módulo. As migr
 
 ## Estrutura
 
-A raiz `apps/tenders/api` contém `package.json`, lockfile, `tsconfig.json`, este README, `migrations/{0001_baseline.sql,0002_member_profile.sql,0003_company_profile.sql,0004_billing_history.sql,0005_competitors.sql,0006_vault.sql,0007_sanctions.sql}` e `scripts/{migrations.ts,run-collector-on-pc.ps1,collector-panel/}`. A baseline já aplicada é preservada; a sequência de migrations é própria desta API. O código fica em:
+A raiz `apps/tenders/api` contém `package.json`, lockfile, `tsconfig.json`, este README, `migrations/{0001_baseline.sql,0002_member_profile.sql,0003_company_profile.sql,0004_billing_history.sql,0005_competitors.sql,0006_vault.sql,0007_sanctions.sql}` e `scripts/{migrations.ts,run-collector-on-pc.ps1,publish-collector-release.ps1,register-collection-tasks.ps1,diaries/,collector-panel/}`. A baseline já aplicada é preservada; a sequência de migrations é própria desta API. O código fica em:
 
 ```
 apps/tenders/api/src/
@@ -171,7 +171,9 @@ Nomes de ambiente por processo, sem copiar valores entre produtos:
 | `JWT_EXPIRES_IN` | `7d` | Validade do token; o segredo e a sessão continuam separados por produto. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | — | Credenciais do Google já utilizadas no servidor. Google entra somente em usuário existente; o retorno identifica o produto no `state`. |
 | `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`, `EMAILJS_USER_ID` | — | Serviço, template e chave pública já usados por Finanças para recuperação, com a marca do produto nos parâmetros do template. |
-| `PNCP_BASE_URL` | `https://pncp.gov.br/api/consulta` | |
+| `PNCP_BASE_URL` | `https://www.pncp.gov.br/api/consulta` | API de Consultas. Desde 19/12/2026 o certificado do PNCP cobre só `www.pncp.gov.br`. Aceita apenas `https://pncp.gov.br` ou `https://www.pncp.gov.br` (`src/pncpEndpoints.ts`). Os links gravados no banco continuam com `https://pncp.gov.br`; os devolvidos ao usuário saem com o endereço configurado. |
+| `PNCP_API_BASE_URL` | `https://www.pncp.gov.br/api/pncp` | API principal (itens, arquivos, termos). Mesma regra de endereço. |
+| `DIARY_WORK_DIR` | — | Pasta de trabalho dos coletores de diários (`scripts/diaries`): diários baixados, progresso e catálogos. Sem ela, a fila não coleta diários. |
 | `PNCP_MODALITIES` | `6,8,4,7` | Modalidades coletadas (1 a 13). |
 | `PNCP_STATES` | vazio (todas) | Restringe as UFs (ex.: `MA,PI`), se o volume for alto. |
 | `PNCP_HORIZON_DAYS` | `60` | Varredura: `dataFinal` = hoje (Brasília) + N dias. |
@@ -427,6 +429,40 @@ Depois da carga, o Agendador de Tarefas do Windows chama o modo `daily` (por exe
 **Cuidados**
 - Queda de energia ou de internet com a conexão do Postgres aberta pode deixar a trava presa até o banco notar. O próximo bloco sai sem coletar até lá, e o script espera e tenta de novo. Interromper com Ctrl+C é seguro: perde só o que ainda não foi publicado.
 - Se uma mudança de agendador for autorizada depois, parar o escritor anterior entre blocos e conferir banco, prefixo, memória e disco antes de ligar o seguinte. Manter as datas e o progresso já usados; o novo caminho não justifica começar novamente. A trava dos contratos continua impedindo duas publicações simultâneas.
+
+### Fila única da coleta (plano `.plans/coleta-estruturada-licitacoes.md`)
+
+Uma fila no banco (`licitacoes.coleta_tarefa`, migration `0031_collection_queue.sql`) com um tipo de tarefa por caminho de dados, sempre coletar → R2 → publicar:
+
+| Tipo | Fonte | O que roda |
+| --- | --- | --- |
+| `PNCP_DIARIA` | `pncp` | `daily-jobs` (editais, contratos, vencedores, federais e avisos) |
+| `DIARIO_COLETA` | `diario-sigpub`, `diario-dom-sc`, regionais, `diario-arquivo-r2` | coletores de `scripts/diaries` por UF e ano, e o arquivador que manda os PDFs ao R2 |
+| `DIARIO_PUBLICACAO` | `diarios-r2` | `diaries --apply` por UF: lê o R2 e publica editais e contratos |
+| `FONTE_MUNICIPAL` | `tce-*` | `municipal-history` (editais e contratos) por município e ano |
+
+- **Prioridade:** PNCP do dia, depois diários recentes, fontes municipais e o histórico.
+- **Paralelismo:** uma tarefa por núcleo, enquanto sobrar 1 GB de memória livre (300 MB reservados por tarefa). O limite por portal é de uma no SIGPub e no PNCP e de duas nos demais. Tipos que usam a mesma trava do banco não rodam juntos (PNCP com histórico dos TCEs; publicação de diários).
+- **Falhas:** uma falha passageira volta à fila com espera de 5 min a 6 h. Esgotadas as tentativas, ou se a falha for definitiva (recorte inválido), a tarefa fica `FALHOU`.
+- **Supervisor:** a cada passada, devolve à fila a tarefa sem batimento há 30 min e pausa a fonte com 5 falhas e nenhuma conclusão em 24 h. Também avisa quando o PNCP passa 36 h sem concluir. Os avisos aparecem em Configurações › Coleta (`GET /collection/alert`, campo `queue`) e como notificação do Windows (modo `supervise`).
+- **Mapa de cobertura** (`licitacoes.coleta_cobertura`): cruza cada município do IBGE com as fontes que o cobrem e registra até que dia a coleta chegou. Fontes bloqueadas (TCE-SC, TCM-SP) entram como `BLOQUEADA`. `queue gaps` mostra por UF os municípios que dependem só do PNCP.
+- **TCE-RN:** a API do TCE-RN consulta por unidade jurisdicionada, sem código IBGE. O `queue plan` lê o cadastro de jurisdicionados e associa cada unidade municipal ao município pelo nome, inclusive com as grafias próprias do cadastro.
+
+```bash
+npm --prefix apps/tenders/api run queue -- plan [--seed-coverage]       # enfileira o dia (chaves repetidas são ignoradas)
+npm --prefix apps/tenders/api run queue -- run [--max-parallel N] [--exit-when-idle]
+npm --prefix apps/tenders/api run queue -- supervise                    # uma linha JSON por problema; código 3 quando há problema
+npm --prefix apps/tenders/api run queue -- status | gaps
+npm --prefix apps/tenders/api run queue -- pause --source diario-sigpub | resume --source diario-sigpub | retry --id 42
+```
+
+**Ativação no PC** (com o usuário presente; nada disso roda sozinho):
+
+1. Aplicar a migration `0031_collection_queue.sql` (`migrations:aplicar`), com confirmação explícita.
+2. Publicar uma versão do main: `powershell -NoProfile -ExecutionPolicy Bypass -File apps\tenders\api\scripts\publish-collector-release.ps1`. O script extrai `apps/tenders/api` para `C:\tmp\coletor\releases\<commit>`, roda `npm ci` e grava `atual.txt`. A coleta deixa de rodar da pasta de trabalho.
+3. Conferir: `run-collector-on-pc.ps1 -Mode queue -DiaryWorkDir <pasta dos diários> -DryRun`.
+4. Parar o orquestrador antigo dos diários (`coletar-brasil-uf-ano.cjs`) e o arquivador com `--follow`: a fila assume esse trabalho na mesma pasta de trabalho.
+5. Ver e criar as tarefas: `register-collection-tasks.ps1` mostra o que faria; com `-Apply -DisableLegacyTasks` cria "Licitacoes - fila de coleta" (19:00 e ao entrar no Windows) e "Licitacoes - supervisor da fila" (a cada 10 min) e desativa as duas tarefas antigas.
 
 ### Painel local da coleta (Windows)
 

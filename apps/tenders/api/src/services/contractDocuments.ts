@@ -16,7 +16,8 @@ import { readFederalDocuments } from './federalDocuments';
 import { readMunicipalDocuments } from './municipalDocuments';
 import { type OfficialDocument } from './officialDocuments';
 import { pncpAppReference } from '../collector/pncpAppReferences';
-import { createPncpDetailSource, PNCP_API_BASE_URL } from './pncpDetails';
+import { createPncpDetailSource } from './pncpDetails';
+import { pncpMainApiBaseUrl } from '../pncpEndpoints';
 
 type DocumentContext = Pick<ContractContext, 'contractStore' | 'pncpLiveFetch'> & { userFiles?: ObjectStorage | null };
 const FILES_LIST_MAX_BYTES = 2 * 1024 * 1024;
@@ -89,7 +90,7 @@ export function readPncpOriginDocuments(reference: PncpContractKey, fetcher: typ
 }
 
 async function readPncpDocuments(path: string, fetcher: typeof fetch): Promise<OfficialDocument[]> {
-  const url = `${PNCP_API_BASE_URL}/v1/orgaos/${path}/arquivos`;
+  const url = `${pncpMainApiBaseUrl()}/v1/orgaos/${path}/arquivos`;
   try {
     const response = await fetcher(url, { signal: AbortSignal.timeout(8_000), redirect: 'error' });
     if (response.status === 204 || response.status === 404) {

@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { publicPncpLink } from '../pncpEndpoints';
 import { alias } from 'drizzle-orm/pg-core';
 import { users } from '../db/identity';
 import { RequestInputError } from '../utils/requestInput';
@@ -158,7 +159,7 @@ export async function getNoticeDetail(db: TendersDb, requester: Requester, notic
     proposalOpensAt: toBrasiliaIso(data.proposalOpensAt),
     proposalClosesAt: toBrasiliaIso(data.proposalClosesAt),
     pncpUpdatedAt: toBrasiliaIso(data.pncpUpdatedAt),
-    pncpLink: data.pncpLink,
+    pncpLink: publicPncpLink(data.pncpLink),
     sourceSystemLink: data.sourceSystemLink,
     ...(source?.date ? { sourceDate: source.date } : {}),
     firstCollectedAt: toBrasiliaIso(data.firstCollectedAt),

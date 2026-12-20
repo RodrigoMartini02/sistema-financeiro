@@ -5,6 +5,7 @@ import { readMunicipalFile } from '../collector/municipalSourceIo';
 import { isTcePrNoticeLink, TCE_PR_CATALOG } from '../collector/tcePrSource';
 import { RequestInputError } from '../utils/requestInput';
 import type { OfficialDocument } from './officialDocuments';
+import { pncpConsultaBaseUrl } from '../pncpEndpoints';
 
 export interface MunicipalNoticeDocumentContext {
   sourceLink: string | null;
@@ -65,7 +66,7 @@ export async function readTcePrNoticePncpLink(notice: MunicipalNoticeDocumentCon
     dataInicial: day, dataFinal: day, codigoModalidadeContratacao: String(modalityId),
     codigoMunicipioIbge: cityIbgeCode, pagina: '1', tamanhoPagina: '50',
   });
-  const url = `https://pncp.gov.br/api/consulta/v1/contratacoes/publicacao?${query}`;
+  const url = `${pncpConsultaBaseUrl()}/v1/contratacoes/publicacao?${query}`;
   const signal = AbortSignal.timeout(5_000);
   try {
     const response = await fetcher(url, { signal, redirect: 'error' });

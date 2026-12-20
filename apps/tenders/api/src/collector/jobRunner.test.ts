@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { childCommandHandler, childCommandHandlers, jobCommands, jobCoverage } from './jobCommands';
+import type { CollectionJob } from './jobQueue';
+import { DIARY_PUBLICATION_SOURCE, DIARY_STATES, plannedCollectionJobs, weekStart } from './jobPlanner';
+import { admissionSlots, availableKinds, defaultRunnerLimits, PermanentJobError, saturatedSources } from './jobRunner';
+import { collectionJobKey } from './jobQueue';
+
+const MB = 1024 ** 2;
+const limits = defaultRunnerLimits(4);
+
+test('admite tarefas até o limite de paralelismo e sem invadir a memória reservada', () => {
+  assert.equal(admissionSlots(0, 8_000 * MB, limits), 4);
+  assert.equal(admissionSlots(3, 8_000 * MB, limits), 1);
+  assert.equal(admissionSlots(0, 1_700 * MB, limits), 2);
+  assert.equal(admissionSlots(0, 900 * MB, limits), 0);
+  assert.equal(admissionSlots(6, 8_000 * MB, limits), 0);
+});
+
+test('o portal no limite fica de fora; o SIGPub aceita um por vez e os demais dois', () => {
+  assert.deepEqual(saturatedSources([
+    { source: 'diario-sigpub', kind: 'DIARIO_COLETA', running: 1 },
+    { source: 'diario-ioes', kind: 'DIARIO_COLETA', running: 1 },
+    { source: 'diario-famem', kind: 'DIARIO_COLETA', running: 2 },
+  ], limits), ['diario-famem', 'diario-sigpub']);
+});
+
+test('tipos que dividem a trava do banco não rodam juntos', () => {
+  const registered = ['PNCP_DIARIA', 'FONTE_MUNICIPAL', 'DIARIO_PUBLICACAO', 'DIARIO_COLETA'] as const;
+  assert.deepEqual(availableKinds(registered, [], limits), [...registered]);
+  assert.deepEqual(
+    availableKinds(registered, [{ source: 'pncp', kind: 'PNCP_DIARIA', running: 1 }], limits),
+    ['DIARIO_PUBLICACAO', 'DIARIO_COLETA'],
+  );
+  assert.deepEqual(
+    availableKinds(registered, [{ source: DIARY_PUBLICATION_SOURCE, kind: 'DIARIO_PUBLICACAO', running: 1 }], limits),
+    ['PNCP_DIARIA', 'FONTE_MUNICIPAL', 'DIARIO_COLETA'],
+  );
+});
+
+const job = (values: Pick<CollectionJob, 'kind' | 'source' | 'slice'>) => values;
+
+test('cada tipo de tarefa vira os comandos do coletor que já existem', () => {
+  assert.deepEqual(jobCommands(job({ kind: 'PNCP_DIARIA', source: 'pncp', slice: { day: '2026-12-20' } })),
+    [{ script: 'dailyRoutineCli.ts', args: [] }]);
+  assert.deepEqual(jobCommands(job({ kind: 'DIARIO_PUBLICACAO', source: DIARY_PUBLICATION_SOURCE, slice: { state: 'SC', day: '2026-12-20' } })),
+    [{ script: 'diaryArchiveCli.ts', args: ['--apply', '--max-files', '20', '--state', 'SC'] }]);
+  assert.deepEqual(jobCommands(job({ kind: 'FONTE_MUNICIPAL', source: 'tce-pe', slice: { municipality: '2611606', year: 2024 } })), [
+    { script: 'cli.ts', args: ['municipal-history', '--window', 'tce-pe:2611606:2024', '--dataset', 'notices'] },
+    { script: 'cli.ts', args: ['municipal-history', '--window', 'tce-pe:2611606:2024', '--dataset', 'contracts'] },
+  ]);
+  assert.deepEqual(jobCommands(job({ kind: 'FONTE_MUNICIPAL', source: 'tce-rs', slice: { municipality: '4314902', year: 2024, agency: '123' } }))[0]?.args,
+    ['municipal-history', '--window', 'tce-rs:4314902:2024:123', '--dataset', 'notices']);
+});
+
+test('recorte inválido é falha definitiva, sem novas tentativas', () => {
+  assert.throws(() => jobCommands(job({ kind: 'FONTE_MUNICIPAL', source: 'tce-xx', slice: { municipality: '1', year: 2024 } })), PermanentJobError);
+  assert.throws(() => jobCommands(job({ kind: 'DIARIO_PUBLICACAO', source: DIARY_PUBLICATION_SOURCE, slice: { state: 'XX' } })), PermanentJobError);
+  assert.throws(() => jobCommands(job({ kind: 'PNCP_DIARIA', source: 'outra', slice: {} })), PermanentJobError);
+});
+
+test('o histórico municipal concluído marca o município em dia até o fim do ano (ou hoje, no ano corrente)', () => {
+  const now = new Date('2026-12-20T15:00:00Z');
+  assert.deepEqual(jobCoverage(job({ kind: 'FONTE_MUNICIPAL', source: 'tce-pe', slice: { municipality: '2611606', year: 2024 } }), now),
+    [{ source: 'tce-pe', municipalityCodes: ['2611606'], status: 'EM_DIA', collectedThrough: '2024-12-31' }]);
+  assert.equal(jobCoverage(job({ kind: 'FONTE_MUNICIPAL', source: 'tce-pe', slice: { municipality: '2611606', year: 2026 } }), now)[0]?.collectedThrough,
+    '2026-12-20');
+  assert.deepEqual(jobCoverage(job({ kind: 'PNCP_DIARIA', source: 'pncp', slice: {} }), now), []);
+});
+
+test('o tratador roda os comandos em ordem e para no primeiro que falha', async () => {
+  const calls: string[] = [];
+  const handler = childCommandHandler({}, async (command) => {
+    calls.push(command.args.at(-1) ?? '');
+    if (command.args.includes('contracts')) throw new Error('saiu com código 1');
+  });
+  const context = { signal: new AbortController().signal, heartbeat: async () => true };
+  const failing = { kind: 'FONTE_MUNICIPAL', source: 'tce-pe', slice: { municipality: '2611606', year: 2024 } } as CollectionJob;
+  await assert.rejects(handler(failing, context), /código 1/);
+  assert.deepEqual(calls, ['notices', 'contracts']);
+});
+
+test('o plano do dia tem PNCP, a publicação de cada UF com diários e o histórico dos TCEs sem chaves repetidas', () => {
+  const now = new Date('2026-12-20T15:00:00Z');
+  const jobs = plannedCollectionJobs(now);
+  const keys = jobs.map((item) => collectionJobKey(item.kind, item.source, item.slice));
+  assert.equal(new Set(keys).size, keys.length);
+  assert.equal(jobs[0]?.kind, 'PNCP_DIARIA');
+  assert.deepEqual(jobs[0]?.slice, { day: '2026-12-20' });
+  assert.equal(jobs.filter((item) => item.kind === 'DIARIO_PUBLICACAO').length, DIARY_STATES.length);
+  const recife2026 = jobs.find((item) => item.source === 'tce-pe' && item.slice?.municipality === '2611606' && item.slice.year === 2026);
+  assert.deepEqual(recife2026?.slice, { state: 'PE', municipality: '2611606', year: 2026, day: '2026-12-14' });
+  const recife2021 = jobs.find((item) => item.source === 'tce-pe' && item.slice?.municipality === '2611606' && item.slice.year === 2021);
+  assert.equal(recife2021?.slice?.day, undefined);
+  assert.ok(jobs.every((item) => item.source !== 'tce-rs'), 'o TCE-RS precisa do órgão e não entra sem ele');
+  assert.deepEqual(plannedCollectionJobs(now).map((item) => item.priority), jobs.map((item) => item.priority));
+});
+
+test('a semana começa na segunda-feira', () => {
+  assert.equal(weekStart('2026-12-20'), '2026-12-14');
+  assert.equal(weekStart('2026-12-14'), '2026-12-14');
+  assert.equal(weekStart('2027-01-01'), '2026-12-28');
+});
+
+test('a coleta de diários vira o coletor certo para a UF e o ano, e o arquivamento no R2', () => {
+  assert.deepEqual(jobCommands(job({ kind: 'DIARIO_COLETA', source: 'diario-sigpub', slice: { state: 'PR', year: 2024 } })),
+    [{ program: 'diary-node', script: 'coletar-sigpub.cjs', args: ['2024', 'PR'] }]);
+  assert.deepEqual(jobCommands(job({ kind: 'DIARIO_COLETA', source: 'diario-famem', slice: { state: 'MA', year: 2025 } })),
+    [{ program: 'diary-node', script: 'coletar-diarios-regionais.cjs', args: ['2025', 'ano', 'MA'] }]);
+  assert.deepEqual(jobCommands(job({ kind: 'DIARIO_COLETA', source: 'diario-dom-sc', slice: { state: 'SC', year: 2023 } })),
+    [{ program: 'diary-powershell', script: 'coletar-dom-sc.ps1', args: ['-Year', '2023'] }]);
+  assert.equal(jobCommands(job({ kind: 'DIARIO_COLETA', source: 'diario-arquivo-r2', slice: { day: '2026-12-20' } }))[0]?.script,
+    'arquivar-diarios-r2.cjs');
+  assert.throws(() => jobCommands(job({ kind: 'DIARIO_COLETA', source: 'diario-sigpub', slice: { state: 'SP', year: 2024 } })), PermanentJobError);
+  assert.throws(() => jobCommands(job({ kind: 'DIARIO_COLETA', source: 'diario-famem', slice: { state: 'MS', year: 2024 } })), PermanentJobError);
+});
+
+test('a coleta de diários só é atendida com a pasta de trabalho configurada', () => {
+  assert.equal(childCommandHandlers({}).DIARIO_COLETA, undefined);
+  assert.ok(childCommandHandlers({ DIARY_WORK_DIR: 'C:\\coleta' }).DIARIO_COLETA);
+});
+
+test('o plano coleta cada diário desde 2021: o ano corrente todo dia, os fechados uma vez', () => {
+  const jobs = plannedCollectionJobs(new Date('2026-12-20T15:00:00Z')).filter((item) => item.kind === 'DIARIO_COLETA');
+  const sigpubPr = jobs.filter((item) => item.source === 'diario-sigpub' && item.slice?.state === 'PR');
+  assert.deepEqual(sigpubPr.map((item) => [item.slice?.year, item.slice?.day]),
+    [[2021, undefined], [2022, undefined], [2023, undefined], [2024, undefined], [2025, undefined], [2026, '2026-12-20']]);
+  assert.equal(jobs.filter((item) => item.source === 'diario-arquivo-r2').length, 1);
+  assert.ok(jobs.every((item) => item.source === 'diario-arquivo-r2' || jobCommands({ kind: item.kind, source: item.source, slice: item.slice ?? {} }).length === 1));
+});

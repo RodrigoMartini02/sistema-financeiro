@@ -119,6 +119,10 @@ const ARCHIVES = {
     notices: ARCHIVE_DATASETS.tceRjNotices,
     contracts: ARCHIVE_DATASETS.tceRjContracts,
   },
+  [MunicipalSource.TceRn]: {
+    notices: ARCHIVE_DATASETS.tceRnNotices,
+    contracts: ARCHIVE_DATASETS.tceRnContracts,
+  },
 } as const satisfies Record<MunicipalSource, Record<MunicipalDataset, ArchiveDataset>>;
 
 export async function upsertMunicipalNotices(

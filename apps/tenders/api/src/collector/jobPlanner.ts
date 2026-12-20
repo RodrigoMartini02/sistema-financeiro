@@ -1,0 +1,94 @@
+import { brasiliaDate } from './dates';
+import { PNCP_COVERAGE_SOURCE, SIGPUB_STATES } from './coverageMap';
+import { COLLECTION_JOB_PRIORITY, type NewCollectionJob } from './jobQueue';
+import { MunicipalSource, municipalHistoryWindows, type MunicipalWindow } from './municipalSources';
+import { DIARY_COLLECTION_SOURCES, REGIONAL_DIARY_SOURCES } from './jobCommands';
+
+// O que entra na fila a cada rodada. As chaves repetem o recorte, então
+// planejar de novo no mesmo dia não duplica nada: só entram as tarefas novas.
+//   - PNCP: uma rotina diária por dia (prioridade máxima).
+//   - Diários: coleta de cada UF por ano (o ano corrente todo dia, os fechados uma vez),
+//     o arquivamento no R2 e a publicação do que está no R2, uma por UF e por dia.
+//   - TCEs: histórico de cada município desde 2021, uma vez por ano fechado; o
+//     ano corrente volta à fila toda semana.
+
+/** UFs com diários guardados no R2 pelos coletores (SIGPub, DOM/SC e os regionais). */
+export const DIARY_STATES = [...new Set([...SIGPUB_STATES, 'AC', 'AP', 'DF', 'ES', 'MA', 'MS', 'MT', 'SC', 'TO'])].sort();
+
+/** A publicação lê o acervo inteiro do R2 sob uma trava só: uma fonte para todas as UFs. */
+export const DIARY_PUBLICATION_SOURCE = 'diarios-r2';
+const FIRST_HISTORY_YEAR = 2021;
+const DAY_MS = 86_400_000;
+
+/** Segunda-feira da semana do dia (AAAA-MM-DD), para a chave semanal. */
+export function weekStart(day: string): string {
+  const date = new Date(`${day}T12:00:00Z`);
+  const sinceMonday = (date.getUTCDay() + 6) % 7;
+  return new Date(date.getTime() - sinceMonday * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** Anos do histórico, de 2021 ao corrente. */
+export function historyYears(now: Date): number[] {
+  const year = Number(brasiliaDate(now).slice(0, 4));
+  return Array.from({ length: year - FIRST_HISTORY_YEAR + 1 }, (_, index) => FIRST_HISTORY_YEAR + index);
+}
+
+/**
+ * `agencyWindows`: janelas das fontes que precisam do órgão (TCE-RN), montadas
+ * a partir do cadastro da própria fonte (queueCli plan).
+ */
+export function plannedCollectionJobs(
+  now: Date,
+  sources: readonly MunicipalSource[] = Object.values(MunicipalSource),
+  agencyWindows: readonly MunicipalWindow[] = [],
+): NewCollectionJob[] {
+  const today = brasiliaDate(now);
+  const year = Number(today.slice(0, 4));
+  const week = weekStart(today);
+  const pncp: NewCollectionJob = {
+    kind: 'PNCP_DIARIA',
+    source: PNCP_COVERAGE_SOURCE,
+    slice: { day: today },
+    priority: COLLECTION_JOB_PRIORITY.pncpDaily,
+  };
+  const diaries = DIARY_STATES.map((state): NewCollectionJob => ({
+    kind: 'DIARIO_PUBLICACAO',
+    source: DIARY_PUBLICATION_SOURCE,
+    slice: { state, day: today },
+    priority: COLLECTION_JOB_PRIORITY.recentDiaries,
+  }));
+  const municipal = [...municipalHistoryWindows(sources, year), ...agencyWindows]
+    .filter((window) => window.year >= FIRST_HISTORY_YEAR)
+    .map((window): NewCollectionJob => ({
+      kind: 'FONTE_MUNICIPAL',
+      source: window.source,
+      slice: {
+        state: window.municipality.state,
+        municipality: window.municipality.code,
+        year: window.year,
+        ...(window.agencyCode ? { agency: window.agencyCode } : {}),
+        ...(window.year === year ? { day: week } : {}),
+      },
+      priority: window.year === year ? COLLECTION_JOB_PRIORITY.municipalSources : COLLECTION_JOB_PRIORITY.history,
+    }));
+  const collectors: Array<{ source: string; state?: string }> = [
+    ...SIGPUB_STATES.map((state) => ({ source: DIARY_COLLECTION_SOURCES.sigpub, state })),
+    ...Object.entries(REGIONAL_DIARY_SOURCES).map(([state, source]) => ({ source, state })),
+    { source: DIARY_COLLECTION_SOURCES.domSc, state: 'SC' },
+  ];
+  const diaryCollection = collectors.flatMap(({ source, state }) => {
+    return historyYears(now).map((collectedYear): NewCollectionJob => ({
+      kind: 'DIARIO_COLETA',
+      source,
+      slice: { ...(state ? { state } : {}), year: collectedYear, ...(collectedYear === year ? { day: today } : {}) },
+      priority: collectedYear === year ? COLLECTION_JOB_PRIORITY.recentDiaries : COLLECTION_JOB_PRIORITY.history,
+    }));
+  });
+  const archive: NewCollectionJob = {
+    kind: 'DIARIO_COLETA',
+    source: DIARY_COLLECTION_SOURCES.archive,
+    slice: { day: today },
+    priority: COLLECTION_JOB_PRIORITY.recentDiaries,
+  };
+  return [pncp, ...diaryCollection, archive, ...diaries, ...municipal];
+}

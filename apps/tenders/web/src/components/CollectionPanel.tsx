@@ -406,14 +406,16 @@ export function CollectionPanel() {
     ? alert.data?.runId
     : latestSweep?.status === 'FALHA' ? latestSweep.id : undefined;
   const dailyDelay = alert.data?.dailyDelay;
+  const queueAlerts = alert.data?.queue ?? [];
 
   return (
     <div className="grid grid-cols-1 gap-6">
       <section aria-label="Status da coleta" className="grid grid-cols-1 gap-3">
-        {(failedSweepId != null || dailyDelay) && (
+        {(failedSweepId != null || dailyDelay || queueAlerts.length > 0) && (
           <div role="alert" className="grid gap-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/50 dark:bg-amber-900/30 dark:text-amber-100">
             {failedSweepId != null && <p>A última varredura falhou. Consulte a execução {failedSweepId} no histórico.</p>}
             {dailyDelay && <p>A coleta diária de {formatIsoDateTime(dailyDelay.scheduledAt)} está atrasada.</p>}
+            {queueAlerts.map((message) => <p key={message}>{message}</p>)}
           </div>
         )}
         {status.isPending ? (

@@ -1,4 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
+import { publicPncpLink } from '../pncpEndpoints';
 import { type TendersDb } from '../collector/database';
 import { brasiliaDate } from '../collector/dates';
 import { mapPncpRecord, type TenderNoticeRow } from '../collector/mapping';
@@ -294,7 +295,7 @@ export async function searchPncpLiveNotices(db: TendersDb, requester: SearchRequ
       situationId: row.situationId ?? null, situationName: noticeSituationLabel(row.situationId ?? null, row.situationName ?? null),
       isPriceRegistration: row.isPriceRegistration ?? null, estimatedTotalValue: row.estimatedTotalValue == null ? null : Number(row.estimatedTotalValue),
       publishedAt: toBrasiliaIso(row.publishedAt), proposalOpensAt: toBrasiliaIso(row.proposalOpensAt), proposalClosesAt: toBrasiliaIso(row.proposalClosesAt),
-      pncpLink: row.pncpLink ?? null, sourceSystemLink: row.sourceSystemLink ?? null, highlightedExcerpt: null,
+      pncpLink: publicPncpLink(row.pncpLink ?? null), sourceSystemLink: row.sourceSystemLink ?? null, highlightedExcerpt: null,
       tracking: link?.status ? { status: link.status, updatedAt: toBrasiliaIso(link.updatedAt) } : null, isFavorite: link?.favoriteId != null }];
   });
   return pageOf(sortLive(items, filters.sort, (item) => item.proposalClosesAt, (item) => item.estimatedTotalValue), filters.page, filters.perPage, partial);

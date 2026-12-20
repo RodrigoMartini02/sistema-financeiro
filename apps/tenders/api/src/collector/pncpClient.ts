@@ -234,7 +234,7 @@ export class PncpClient {
 
   /**
    * Uma página de itens ou arquivos de uma compra, na API principal do PNCP
-   * (`baseUrl` = https://pncp.gov.br/api/pncp). Compra que o PNCP não conhece
+   * (`baseUrl` = pncpMainApiBaseUrl(), em src/pncpEndpoints.ts). Compra que o PNCP não conhece
    * (HTTP 404) volta `null`, sem repetir.
    */
   async fetchDetailList(list: PncpDetailList, purchase: PncpPurchaseKey, pageNumber: number): Promise<unknown[] | null> {

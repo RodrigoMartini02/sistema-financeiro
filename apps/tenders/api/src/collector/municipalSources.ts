@@ -6,6 +6,7 @@ import type { TenderContractRow } from './contractMapping';
 import { payloadHash } from './mapping';
 import { readTcePeSource, tcePePdfLink } from './tcePeSource';
 import { readTceRsSource, tceRsDetailLink } from './tceRsSource';
+import { readTceRnSource, TCE_RN_DOCS } from './tceRnSource';
 import { readTcePrSource, tcePrRecordLink, TCE_PR_CATALOG } from './tcePrSource';
 import { normalizeSimPncpControl, readTceCeSource, TCE_CE_SIM } from './tceCeSource';
 import { pncpAppLinkOfControl } from './pncpAppReferences';
@@ -22,6 +23,7 @@ export enum MunicipalSource {
   TceMa = 'tce-ma',
   TceMaSacop = 'tce-ma-sacop',
   TceRs = 'tce-rs',
+  TceRn = 'tce-rn',
 }
 
 export interface MunicipalWindow {
@@ -69,6 +71,7 @@ export const municipalSourceProfiles: Record<MunicipalSource, MunicipalSourcePro
   [MunicipalSource.TceMa]: { label: 'TCE-MA SINC-Contrata', url: `${TCE_MA_MURAL}/procedimento`, covers: (city: Municipality) => city.state === 'MA' },
   [MunicipalSource.TceMaSacop]: { label: 'TCE-MA SACOP', url: TCE_MA_SACOP, covers: (city: Municipality) => city.state === 'MA', throughYear: LAST_SACOP_YEAR },
   [MunicipalSource.TceRs]: { label: 'TCE-RS', url: 'https://dados.tce.rs.gov.br/dataset', covers: (city: Municipality) => city.state === 'RS', requiresAgency: true },
+  [MunicipalSource.TceRn]: { label: 'TCE-RN', url: TCE_RN_DOCS, covers: (city: Municipality) => city.state === 'RN', requiresAgency: true },
 };
 
 export function parseMunicipalSource(value: string | undefined): MunicipalSource | undefined {
@@ -84,7 +87,7 @@ export function parseMunicipalWindow(value: string): MunicipalWindow {
     !municipalSourceProfiles[source].covers(municipality) || !year || !/^(19|20)\d{2}$/.test(year) || extra !== undefined ||
     (endingYear !== undefined && Number(year) > endingYear) ||
     (municipalSourceProfiles[source].requiresAgency ? !/^\d{1,10}$/.test(agencyCode ?? '') : agencyCode !== undefined)) {
-    throw new Error('Use fonte:código-IBGE:ano com um município atendido. Para tce-rs, acrescente :código-do-órgão.');
+    throw new Error('Use fonte:código-IBGE:ano com um município atendido. Para tce-rs e tce-rn, acrescente :código-do-órgão.');
   }
   return { source, municipality, year: Number(year), ...(agencyCode ? { agencyCode } : {}) };
 }
@@ -231,6 +234,7 @@ const sourceReaders: Record<MunicipalSource, MunicipalSourceReader> = {
   [MunicipalSource.TcePr]: readTcePrSource,
   [MunicipalSource.TceRj]: readTceRjSource,
   [MunicipalSource.TceRs]: readTceRsSource,
+  [MunicipalSource.TceRn]: readTceRnSource,
 };
 
 export function readMunicipalSource(window: MunicipalWindow, dataset: MunicipalDataset, fetcher: typeof fetch = fetch,
@@ -442,7 +446,7 @@ export function mapMunicipalContract(window: MunicipalWindow, raw: SourceRow): T
     processNumber: process,
     agencyCnpj: rs ? text(original['agencyCnpj'])
       : ma || sacop ? tceMaCompanyDocument(original[ma ? 'cnpjContratante' : 'cnpj']) ?? null : null,
-    agencyName: portal || pe || pr || rs || ce || ma || sacop ? agency : municipality.name,
+    agencyName: portal || pe || pr || rs || ce || ma || sacop || window.source === MunicipalSource.TceRn ? agency : municipality.name,
     governmentSphere: 'M',
     unitCode: pr ? text(original['idPessoa']) : portal ? null : agency?.slice(0, 30) ?? null,
     unitName: portal ? agency : null,

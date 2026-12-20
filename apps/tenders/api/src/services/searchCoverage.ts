@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { pncpPageUrl } from '../pncpEndpoints';
 import { MUNICIPAL_SPHERE, type CatalogSphere } from '../config/coverage';
 import type { TendersDb } from '../collector/database';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
@@ -107,7 +108,7 @@ async function readPncpNoticeCoverage(db: TendersDb, scope: SearchCoverageScope,
 }
 
 export async function readSearchCoverage(db: TendersDb, scope: SearchCoverageScope, now: Date) {
-  const pncp: SearchCoverageSource = { id: 'pncp', label: 'PNCP', url: `https://pncp.gov.br/app/${PNCP_PAGES[scope.dataset]}`,
+  const pncp: SearchCoverageSource = { id: 'pncp', label: 'PNCP', url: pncpPageUrl(`/app/${PNCP_PAGES[scope.dataset]}`),
     ...(scope.dataset === 'notices' ? await readPncpNoticeCoverage(db, scope, now) : { status: 'unknown', confirmedAt: null }) };
   const municipalityCode = scope.municipalities?.length === 1 ? scope.municipalities[0] : undefined;
   const municipality = municipalityCode ? IBGE_MUNICIPALITIES.find((city) => city.code === municipalityCode &&

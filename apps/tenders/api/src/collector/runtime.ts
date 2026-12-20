@@ -1,7 +1,7 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createR2Storage } from '../objectStorage';
-import { PNCP_API_BASE_URL } from '../services/pncpDetails';
+import { pncpMainApiBaseUrl } from '../pncpEndpoints';
 import { ComprasGovClient } from './comprasGovClient';
 import { loadCollectorConfig } from './config';
 import { createCollectorDatabase } from './database';
@@ -43,7 +43,7 @@ export function createCollectorRuntime(env: NodeJS.ProcessEnv): CollectorRuntime
   // Termos: API principal, com ritmo próprio, separado do da consulta.
   const termsPncp = new PncpClient({
     ...config.pncp,
-    baseUrl: PNCP_API_BASE_URL,
+    baseUrl: pncpMainApiBaseUrl(env),
     pageSize: TERMS_PAGE_SIZE,
     requestIntervalMs: config.contracts.termsIntervalMs,
     onRetry,

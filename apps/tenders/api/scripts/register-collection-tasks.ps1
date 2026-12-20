@@ -1,0 +1,86 @@
+<#
+.SYNOPSIS
+  Define as tarefas agendadas da fila de coleta, rodando da versao publicada (publish-collector-release.ps1).
+
+.DESCRIPTION
+  Plano .plans/coleta-estruturada-licitacoes.md. Duas tarefas:
+    Licitacoes - fila de coleta       todo dia as 19:00 e ao entrar no Windows: run-collector-on-pc.ps1 -Mode queue
+    Licitacoes - supervisor da fila   a cada 10 minutos: run-collector-on-pc.ps1 -Mode supervise
+  Sem -Apply so mostra o que faria. Com -Apply cria ou substitui essas duas tarefas. Com -DisableLegacyTasks tambem
+  desativa as tarefas antigas ("Licitacoes - rotina diaria" e "Licitacoes - incorporar diarios R2"), que a fila
+  substitui: rodando juntas, a rotina do PNCP de uma espera a trava da outra.
+  Antes de ativar: migration 0031 aplicada, versao publicada e o orquestrador antigo dos diarios parado
+  (coletar-brasil-uf-ano.cjs e o arquivador com --follow), porque a fila assume esse trabalho.
+
+.PARAMETER DiaryWorkDir
+  Pasta de trabalho dos coletores de diarios. Padrao: C:\tmp\coletor\levantamentos\cobertura-brasil-20261215.
+
+.PARAMETER ReleasesDir
+  Pasta das versoes publicadas (le atual.txt). Padrao: C:\tmp\coletor\releases.
+
+.EXAMPLE
+  powershell -NoProfile -ExecutionPolicy Bypass -File register-collection-tasks.ps1
+.EXAMPLE
+  powershell -NoProfile -ExecutionPolicy Bypass -File register-collection-tasks.ps1 -Apply -DisableLegacyTasks
+#>
+[CmdletBinding()]
+param(
+    [string]$DiaryWorkDir = 'C:\tmp\coletor\levantamentos\cobertura-brasil-20261215',
+    [string]$ReleasesDir = 'C:\tmp\coletor\releases',
+    [switch]$Apply,
+    [switch]$DisableLegacyTasks
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2.0
+
+$QueueTask = 'Licitacoes - fila de coleta'
+$SupervisorTask = 'Licitacoes - supervisor da fila'
+$LegacyTasks = @('Licitacoes - rotina diaria', 'Licitacoes - incorporar diarios R2')
+
+$pointer = Join-Path $ReleasesDir 'atual.txt'
+if (-not (Test-Path -LiteralPath $pointer)) {
+    Write-Host "ERRO: nenhuma versao publicada ($pointer). Rode publish-collector-release.ps1 antes." -ForegroundColor Red
+    exit 1
+}
+$release = (Get-Content -LiteralPath $pointer -TotalCount 1).Trim()
+$script = Join-Path $release 'apps\tenders\api\scripts\run-collector-on-pc.ps1'
+if (-not (Test-Path -LiteralPath $script)) {
+    Write-Host "ERRO: script da coleta nao encontrado na versao publicada: $script" -ForegroundColor Red
+    exit 1
+}
+$powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$queueArguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" -Mode queue -Yes -DiaryWorkDir `"$DiaryWorkDir`""
+$supervisorArguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" -Mode supervise -Yes"
+
+Write-Host "Versao: $release"
+Write-Host "[$QueueTask] 19:00 diario e ao entrar no Windows: $powershell $queueArguments"
+Write-Host "[$SupervisorTask] a cada 10 minutos: $powershell $supervisorArguments"
+if ($DisableLegacyTasks) {
+    Write-Host ('Desativaria: ' + ($LegacyTasks -join ', '))
+}
+if (-not $Apply) {
+    Write-Host ''
+    Write-Host 'Nada foi alterado. Use -Apply para criar as tarefas.'
+    exit 0
+}
+
+$queueSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 20) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$queueTriggers = @((New-ScheduledTaskTrigger -Daily -At '19:00'), (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME))
+Register-ScheduledTask -TaskName $QueueTask -Action (New-ScheduledTaskAction -Execute $powershell -Argument $queueArguments) `
+    -Trigger $queueTriggers -Settings $queueSettings -Description 'Fila unica da coleta de licitacoes (plano coleta-estruturada).' -Force | Out-Null
+
+$supervisorSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$supervisorTrigger = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(1)) -RepetitionInterval (New-TimeSpan -Minutes 10)
+Register-ScheduledTask -TaskName $SupervisorTask -Action (New-ScheduledTaskAction -Execute $powershell -Argument $supervisorArguments) `
+    -Trigger $supervisorTrigger -Settings $supervisorSettings -Description 'Supervisor da fila de coleta: travas, falhas repetidas e PNCP atrasado.' -Force | Out-Null
+
+if ($DisableLegacyTasks) {
+    foreach ($name in $LegacyTasks) {
+        if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
+            Disable-ScheduledTask -TaskName $name | Out-Null
+            Write-Host "Desativada: $name"
+        }
+    }
+}
+Write-Host 'Tarefas criadas.'

@@ -2,6 +2,7 @@ import { inArray } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import { PURCHASE_CONTROL_NUMBER } from '../contractStore/layout';
 import { tenderNotices } from '../db/schema';
+import { pncpPageUrl } from '../pncpEndpoints';
 
 // A ligação das licitações vencidas (conjunto `vencedores` do armazém) com o resto do sistema: o edital no banco, quando
 // ele ainda existe (os editais saem 12 meses depois de encerrados), e o endereço da compra na fonte oficial. Usado pela
@@ -10,7 +11,7 @@ import { tenderNotices } from '../db/schema';
 /** Endereço da compra pelo número de controle (CNPJ do órgão, ano e sequencial sem zeros à esquerda). */
 export function purchaseLink(purchaseControlNumber: string): string {
   const match = PURCHASE_CONTROL_NUMBER.exec(purchaseControlNumber);
-  return match ? `https://pncp.gov.br/app/editais/${match[1]}/${match[3]}/${match[2]}` : '';
+  return match ? pncpPageUrl(`/app/editais/${match[1]}/${match[3]}/${match[2]}`) : '';
 }
 
 /** O edital de uma licitação vencida, como está no banco. */

@@ -16,6 +16,7 @@ import { mergeMunicipalAmendments } from '../services/contractDetail';
 import { parseCliArgs } from './cli';
 import { ingestMunicipalRecords, matchesMunicipalIdentity } from './municipalRecordIngest';
 import { pncpMunicipalTerm } from './municipalRecordRuns';
+import { servedPncpUrl } from '../pncpEndpoints';
 
 const contract = sampleContract(12);
 const source = 'https://pncp.gov.br/app/contratos/00394460005887/2026/12';
@@ -36,7 +37,7 @@ const input: MunicipalRecordInput = {
 test('reimportar o lote reaproveita a cópia e mantém a correção documental do valor', async () => {
   const { storage } = createMemoryStorage();
   const fetcher: typeof fetch = async (url) => {
-    assert.equal(url, fileUrl);
+    assert.equal(url, servedPncpUrl(fileUrl));
     return new Response(pdf);
   };
   const first = await ingestMunicipalRecords(storage, await readMunicipalCatalog(storage), [input], { fetcher });

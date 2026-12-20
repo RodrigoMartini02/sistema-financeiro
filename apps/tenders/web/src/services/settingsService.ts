@@ -118,6 +118,8 @@ export function fetchCollectionStatus(): Promise<CollectionStatus> {
 interface CollectionAlert {
   runId: number | null;
   dailyDelay?: { scheduledAt: string };
+  /** Avisos do supervisor da fila de coleta (tarefas travadas, fontes pausadas, PNCP atrasado). */
+  queue?: string[];
 }
 
 export function fetchCollectionAlert(): Promise<CollectionAlert | null> {

@@ -510,5 +510,21 @@ export type SupplierPersonType = (typeof SUPPLIER_PERSON_TYPES)[number];
 export const COLLECTION_RUN_STATUSES = ['EXECUTANDO', 'SUCESSO', 'PARCIAL', 'FALHA'] as const;
 export type CollectionRunStatus = (typeof COLLECTION_RUN_STATUSES)[number];
 
+/**
+ * Tipos de tarefa da fila única da coleta (licitacoes.coleta_tarefa.tipo), plano .plans/coleta-estruturada-licitacoes.md.
+ * PNCP_DIARIA: a rotina diária do PNCP. DIARIO_COLETA: baixar diários oficiais para o R2. DIARIO_PUBLICACAO: levar o que
+ * está no R2 para o sistema. FONTE_MUNICIPAL: dados abertos de tribunais de contas e portais municipais.
+ */
+export const COLLECTION_JOB_KINDS = ['PNCP_DIARIA', 'DIARIO_COLETA', 'DIARIO_PUBLICACAO', 'FONTE_MUNICIPAL'] as const;
+export type CollectionJobKind = (typeof COLLECTION_JOB_KINDS)[number];
+
+/** PENDENTE espera a vez; AGUARDANDO espera a próxima tentativa depois de uma falha; PAUSADA só volta por decisão humana. */
+export const COLLECTION_JOB_STATES = ['PENDENTE', 'EXECUTANDO', 'AGUARDANDO', 'CONCLUIDA', 'FALHOU', 'PAUSADA'] as const;
+export type CollectionJobState = (typeof COLLECTION_JOB_STATES)[number];
+
+/** Situação de um município numa fonte, no mapa de cobertura (licitacoes.coleta_cobertura.situacao). */
+export const COVERAGE_STATUSES = ['EM_DIA', 'ATRASADA', 'PENDENTE', 'SEM_FONTE', 'BLOQUEADA'] as const;
+export type CoverageStatus = (typeof COVERAGE_STATUSES)[number];
+
 export const DETAIL_CACHE_TYPES = ['ITENS', 'ARQUIVOS'] as const;
 export type DetailCacheType = (typeof DETAIL_CACHE_TYPES)[number];
