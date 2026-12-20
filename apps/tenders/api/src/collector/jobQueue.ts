@@ -311,6 +311,16 @@ export async function runningCollectionJobs(db: TendersDb): Promise<RunningJobs[
     .groupBy(tenderCollectionJobs.source, tenderCollectionJobs.kind);
 }
 
+/** Quando vence a próxima tarefa reservável dos tipos dados (nulo: nenhuma na fila). */
+export async function nextDueCollectionJobAt(db: TendersDb, kinds: readonly CollectionJobKind[]): Promise<Date | null> {
+  if (kinds.length === 0) return null;
+  const [row] = await db
+    .select({ nextAt: min(tenderCollectionJobs.nextAttemptAt) })
+    .from(tenderCollectionJobs)
+    .where(and(inArray(tenderCollectionJobs.state, RESERVABLE_STATES), inArray(tenderCollectionJobs.kind, [...kinds])));
+  return row?.nextAt ? new Date(row.nextAt) : null;
+}
+
 export interface QueueSummaryRow {
   source: string;
   state: CollectionJobState;

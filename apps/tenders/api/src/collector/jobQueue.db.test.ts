@@ -8,6 +8,7 @@ import {
   enqueueCollectionJobs,
   failCollectionJob,
   heartbeatCollectionJob,
+  nextDueCollectionJobAt,
   releaseStalledCollectionJobs,
   reserveCollectionJob,
   runningCollectionJobs,
@@ -78,6 +79,18 @@ describe('fila da coleta', { skip: databaseTestsSkipReason }, () => {
       assert.equal(await reserveCollectionJob(tx, { worker: 'w1', now: later(14) }), null);
       const retry = await reserveCollectionJob(tx, { worker: 'w1', now: later(15) });
       assert.equal(retry?.attempts, 1);
+    });
+  });
+
+  test('o próximo vencimento considera só tarefas reserváveis dos tipos atendidos', async () => {
+    await withRollback(async (tx) => {
+      await enqueueCollectionJobs(tx, [
+        { kind: 'DIARIO_PUBLICACAO', source: 'vencimento-teste', slice: { state: 'AC' }, priority: 100, notBefore: later(15) },
+        { kind: 'FONTE_MUNICIPAL', source: 'vencimento-teste', slice: { year: 2030 }, priority: 300, notBefore: later(5) },
+      ]);
+      const publication = await nextDueCollectionJobAt(tx, ['DIARIO_PUBLICACAO']);
+      assert.ok(publication && publication.getTime() <= later(15).getTime());
+      assert.equal(await nextDueCollectionJobAt(tx, []), null);
     });
   });
 

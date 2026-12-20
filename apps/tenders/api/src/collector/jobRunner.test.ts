@@ -10,6 +10,7 @@ import {
   defaultRunnerLimits,
   DEFERRED_EXIT_CODE,
   DeferredJobError,
+  idleDecision,
   PermanentJobError,
   saturatedSources,
 } from './jobRunner';
@@ -49,6 +50,24 @@ test('a publicação de diários sai com 1 na falha, 75 quando adiou trabalho e 
   assert.equal(diaryExitCode({ failed: 0, waitingResources: true }), DEFERRED_EXIT_CODE);
   assert.equal(diaryExitCode({ failed: 0, waitingLock: false, waitingResources: false }), 0);
   assert.equal(diaryExitCode(undefined), 0);
+});
+
+test('a rodada ociosa espera trabalho bloqueado ou prestes a vencer, até 60 minutos', () => {
+  const idleSince = new Date('2026-12-20T18:00:00Z');
+  const at = (minutes: number) => new Date(idleSince.getTime() + minutes * 60_000);
+  // Sem trabalho à vista: encerra.
+  assert.deepEqual(idleDecision({ runningElsewhere: 0, nextDueAt: null, idleSince, now: at(0) }), { action: 'exit' });
+  assert.deepEqual(idleDecision({ runningElsewhere: 0, nextDueAt: at(45), idleSince, now: at(0) }), { action: 'exit' });
+  // Tarefas de outro executor em execução (vivo ou à espera do supervisor): espera até o limite.
+  assert.deepEqual(idleDecision({ runningElsewhere: 4, nextDueAt: null, idleSince, now: at(10) }),
+    { action: 'wait', reason: 'blocked', until: at(60) });
+  // Adiamento de 15 minutos: espera até ele vencer.
+  assert.deepEqual(idleDecision({ runningElsewhere: 0, nextDueAt: at(15), idleSince, now: at(0) }),
+    { action: 'wait', reason: 'upcoming', until: at(15) });
+  // Passado o limite, encerra mesmo com trabalho à vista.
+  assert.deepEqual(idleDecision({ runningElsewhere: 4, nextDueAt: at(61), idleSince, now: at(60) }), { action: 'exit' });
+  assert.deepEqual(idleDecision({ runningElsewhere: 0, nextDueAt: at(70), idleSince, now: at(50) }),
+    { action: 'wait', reason: 'upcoming', until: at(60) });
 });
 
 test('com nada rodando, admite uma tarefa mesmo com pouca memória livre', () => {

@@ -76,6 +76,12 @@ const log = (msg: string, data: Record<string, unknown> = {}) =>
 
 function logEvent(event: RunnerEvent) {
   if (event.type === 'waiting') return;
+  if (event.type === 'idle-wait') {
+    log(event.reason === 'blocked'
+      ? 'sem tarefa pronta: há tarefas de outro executor em execução; a rodada espera'
+      : 'sem tarefa pronta: a próxima vence em breve; a rodada espera', { until: event.until });
+    return;
+  }
   if (event.type === 'db-unavailable') {
     console.error(JSON.stringify({
       level: 'warn', time: new Date().toISOString(), msg: 'banco indisponível; o executor tenta de novo',

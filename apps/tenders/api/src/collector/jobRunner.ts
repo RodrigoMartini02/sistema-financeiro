@@ -9,6 +9,7 @@ import {
   deferCollectionJob,
   failCollectionJob,
   heartbeatCollectionJob,
+  nextDueCollectionJobAt,
   reserveCollectionJob,
   runningCollectionJobs,
   type CollectionJob,
@@ -90,6 +91,35 @@ export function admissionSlots(running: number, freeMemoryBytes: number, limits:
   return running === 0 && byCount > 0 ? Math.max(1, slots) : slots;
 }
 
+/** Próxima tarefa vencendo em até esse prazo: a rodada espera por ela em vez de encerrar. */
+export const IDLE_WAIT_FOR_DUE_MS = 30 * 60_000;
+/** Espera ociosa máxima de uma rodada com --exit-when-idle. */
+export const MAX_IDLE_WAIT_MS = 60 * 60_000;
+
+export type IdleDecision =
+  | { action: 'exit' }
+  | { action: 'wait'; reason: 'blocked' | 'upcoming'; until: Date };
+
+/**
+ * Rodada sem tarefa reservada e sem nada rodando neste executor: encerra só quando não há trabalho à vista.
+ * Espera se outro executor tem tarefa em execução (ela termina ou o supervisor a devolve à fila) ou se a
+ * próxima tarefa vence logo (adiamento, nova tentativa); nunca mais que MAX_IDLE_WAIT_MS desde que ficou ocioso.
+ */
+export function idleDecision(input: {
+  runningElsewhere: number;
+  nextDueAt: Date | null;
+  idleSince: Date;
+  now: Date;
+}): IdleDecision {
+  const limit = new Date(input.idleSince.getTime() + MAX_IDLE_WAIT_MS);
+  if (input.now >= limit) return { action: 'exit' };
+  if (input.runningElsewhere > 0) return { action: 'wait', reason: 'blocked', until: limit };
+  if (input.nextDueAt && input.nextDueAt.getTime() - input.now.getTime() <= IDLE_WAIT_FOR_DUE_MS) {
+    return { action: 'wait', reason: 'upcoming', until: input.nextDueAt < limit ? input.nextDueAt : limit };
+  }
+  return { action: 'exit' };
+}
+
 /** Fontes que já estão no limite de execuções simultâneas. */
 export function saturatedSources(running: readonly RunningJobs[], limits: RunnerLimits): string[] {
   const bySource = new Map<string, number>();
@@ -116,6 +146,8 @@ export type RunnerEvent =
   | { type: 'lost'; job: CollectionJob }
   /** Banco fora (queda de conexão): o executor espera e tenta de novo até MAX_DB_OUTAGE_MS. */
   | { type: 'db-unavailable'; error: string; since: string; jobId?: number }
+  /** Sem tarefa pronta, mas com trabalho à vista: a rodada espera em vez de encerrar (uma vez por período). */
+  | { type: 'idle-wait'; reason: 'blocked' | 'upcoming'; until: string }
   | { type: 'waiting'; running: number; reason: 'memory' | 'parallel' | 'idle' };
 
 export interface RunnerOptions {
@@ -221,13 +253,19 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
   let fatal: unknown = null;
   let outageSince: Date | null = null;
   const loopRetry = { signal: options.signal };
+  // Rodada com --exit-when-idle: desde quando está sem tarefa e o motivo da espera já registrado no log.
+  let idleSince: Date | null = null;
+  let idleReason: 'blocked' | 'upcoming' | null = null;
+  let lastRunning: RunningJobs[] = [];
 
   while (!options.signal.aborted) {
     const slots = admissionSlots(running.size, freeMemory(), options.limits);
     let reserved = 0;
+    let exitNow = false;
     try {
       for (let slot = 0; slot < slots && !options.signal.aborted; slot += 1) {
         const current = await withDbRetry(() => runningCollectionJobs(options.db), loopRetry);
+        lastRunning = current;
         const allowed = availableKinds(kinds, current, options.limits);
         if (allowed.length === 0) break;
         const busySources = saturatedSources(current, options.limits);
@@ -247,6 +285,22 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
           .finally(() => running.delete(job.id));
         running.set(job.id, task);
       }
+      if (reserved === 0 && running.size === 0 && options.exitWhenIdle) {
+        // Nada rodando aqui: tudo em execução na fila é de outro executor.
+        idleSince ??= now();
+        const nextDueAt = await withDbRetry(() => nextDueCollectionJobAt(options.db, kinds), loopRetry);
+        const runningElsewhere = lastRunning.reduce((sum, row) => sum + row.running, 0);
+        const decision = idleDecision({ runningElsewhere, nextDueAt, idleSince, now: now() });
+        if (decision.action === 'exit') {
+          exitNow = true;
+        } else if (decision.reason !== idleReason) {
+          idleReason = decision.reason;
+          emit({ type: 'idle-wait', reason: decision.reason, until: decision.until.toISOString() });
+        }
+      } else if (reserved > 0 || running.size > 0) {
+        idleSince = null;
+        idleReason = null;
+      }
       outageSince = null;
     } catch (error) {
       if (options.signal.aborted) break;
@@ -261,8 +315,8 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
         break;
       }
     }
+    if (exitNow) break;
     if (reserved === 0 && outageSince === null) {
-      if (running.size === 0 && options.exitWhenIdle) break;
       emit({
         type: 'waiting',
         running: running.size,
