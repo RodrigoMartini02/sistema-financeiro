@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { CollectionJobKind } from '../domains';
 import { recordCoverage, type CoverageUpdate } from './coverageMap';
 import type { TendersDb } from './database';
+import { isTransientDbError, outageDecision, withDbRetry } from './dbRetry';
 import {
   completeCollectionJob,
   deferCollectionJob,
@@ -113,6 +114,8 @@ export type RunnerEvent =
   | { type: 'failed'; job: CollectionJob; error: string; willRetry: boolean }
   | { type: 'deferred'; job: CollectionJob; reason: string; nextAttemptAt: string }
   | { type: 'lost'; job: CollectionJob }
+  /** Banco fora (queda de conexão): o executor espera e tenta de novo até MAX_DB_OUTAGE_MS. */
+  | { type: 'db-unavailable'; error: string; since: string; jobId?: number }
   | { type: 'waiting'; running: number; reason: 'memory' | 'parallel' | 'idle' };
 
 export interface RunnerOptions {
@@ -149,13 +152,27 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
   const summary: RunnerSummary = { completed: 0, failed: 0, deferred: 0, lost: 0 };
   const emit = (event: RunnerEvent) => options.onEvent?.(event);
 
+  // Gravações do resultado: numa queda curta de conexão, tenta de novo em vez de perder o resultado.
+  const retrying = <T>(operation: () => Promise<T>) => withDbRetry(operation);
+
   const execute = async (job: CollectionJob, handler: JobHandler) => {
     const controller = new AbortController();
     const stop = () => controller.abort(options.signal.reason);
     options.signal.addEventListener('abort', stop, { once: true });
     let owned = true;
+    let heartbeatFailingSince: Date | null = null;
     const heartbeat = async (details?: Record<string, unknown>) => {
-      owned = owned && await heartbeatCollectionJob(options.db, job, now(), details);
+      try {
+        owned = owned && await heartbeatCollectionJob(options.db, job, now(), details);
+        heartbeatFailingSince = null;
+      } catch (error) {
+        // Só a primeira falha de uma sequência vai ao log; o próximo batimento tenta de novo.
+        if (!heartbeatFailingSince) {
+          heartbeatFailingSince = now();
+          emit({ type: 'db-unavailable', error: message(error), since: heartbeatFailingSince.toISOString(), jobId: job.id });
+        }
+        return owned;
+      }
       if (!owned) controller.abort(new Error('A tarefa foi devolvida à fila pelo supervisor.'));
       return owned;
     };
@@ -163,13 +180,13 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
     emit({ type: 'started', job });
     try {
       const result = await handler(job, { signal: controller.signal, heartbeat });
-      if (!owned || !await completeCollectionJob(options.db, job, now(), result)) {
+      if (!owned || !await retrying(() => completeCollectionJob(options.db, job, now(), result))) {
         summary.lost += 1;
         emit({ type: 'lost', job });
         return;
       }
       for (const coverage of result.coverage ?? []) {
-        await recordCoverage(options.db, { ...coverage, now: now() });
+        await retrying(() => recordCoverage(options.db, { ...coverage, now: now() }));
       }
       summary.completed += 1;
       emit({ type: 'completed', job });
@@ -180,7 +197,7 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
         return;
       }
       if (error instanceof DeferredJobError) {
-        const deferral = await deferCollectionJob(options.db, job, now(), error);
+        const deferral = await retrying(() => deferCollectionJob(options.db, job, now(), error));
         if (!deferral) {
           summary.lost += 1;
           emit({ type: 'lost', job });
@@ -190,7 +207,8 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
         emit({ type: 'deferred', job, reason: message(error), nextAttemptAt: deferral.nextAttemptAt.toISOString() });
         return;
       }
-      const outcome = await failCollectionJob(options.db, job, now(), error, { retryable: !(error instanceof PermanentJobError) });
+      const outcome = await retrying(() =>
+        failCollectionJob(options.db, job, now(), error, { retryable: !(error instanceof PermanentJobError) }));
       summary.failed += 1;
       emit({ type: 'failed', job, error: message(error), willRetry: outcome?.state === 'AGUARDANDO' });
     } finally {
@@ -199,23 +217,51 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
     }
   };
 
+  // Erro que encerra o executor; antes de sair, ele espera as tarefas em andamento (sem deixar filhos órfãos).
+  let fatal: unknown = null;
+  let outageSince: Date | null = null;
+  const loopRetry = { signal: options.signal };
+
   while (!options.signal.aborted) {
     const slots = admissionSlots(running.size, freeMemory(), options.limits);
     let reserved = 0;
-    for (let slot = 0; slot < slots && !options.signal.aborted; slot += 1) {
-      const current = await runningCollectionJobs(options.db);
-      const allowed = availableKinds(kinds, current, options.limits);
-      if (allowed.length === 0) break;
-      const busySources = saturatedSources(current, options.limits);
-      const job = await reserveCollectionJob(options.db, { worker: options.worker, now: now(), busySources, kinds: allowed });
-      if (!job) break;
-      reserved += 1;
-      const handler = options.handlers[job.kind];
-      if (!handler) throw new Error(`Sem tratador para ${job.kind}.`);
-      const task = execute(job, handler).catch(() => undefined).finally(() => running.delete(job.id));
-      running.set(job.id, task);
+    try {
+      for (let slot = 0; slot < slots && !options.signal.aborted; slot += 1) {
+        const current = await withDbRetry(() => runningCollectionJobs(options.db), loopRetry);
+        const allowed = availableKinds(kinds, current, options.limits);
+        if (allowed.length === 0) break;
+        const busySources = saturatedSources(current, options.limits);
+        const job = await withDbRetry(
+          () => reserveCollectionJob(options.db, { worker: options.worker, now: now(), busySources, kinds: allowed }),
+          loopRetry,
+        );
+        if (!job) break;
+        reserved += 1;
+        const handler = options.handlers[job.kind];
+        if (!handler) throw new Error(`Sem tratador para ${job.kind}.`);
+        const task = execute(job, handler)
+          .catch((error: unknown) => {
+            // A gravação do resultado falhou mesmo depois das novas tentativas: o supervisor devolve a tarefa à fila.
+            emit({ type: 'db-unavailable', error: message(error), since: now().toISOString(), jobId: job.id });
+          })
+          .finally(() => running.delete(job.id));
+        running.set(job.id, task);
+      }
+      outageSince = null;
+    } catch (error) {
+      if (options.signal.aborted) break;
+      if (!isTransientDbError(error)) {
+        fatal = error;
+        break;
+      }
+      outageSince ??= now();
+      emit({ type: 'db-unavailable', error: message(error), since: outageSince.toISOString() });
+      if (outageDecision(outageSince, now()) === 'give-up') {
+        fatal = new Error(`Banco indisponível desde ${outageSince.toISOString()}: ${message(error)}`, { cause: error });
+        break;
+      }
     }
-    if (reserved === 0) {
+    if (reserved === 0 && outageSince === null) {
       if (running.size === 0 && options.exitWhenIdle) break;
       emit({
         type: 'waiting',
@@ -226,5 +272,6 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
     await Promise.race([...running.values(), delay(pollMs, undefined, { signal: options.signal }).catch(() => undefined)]);
   }
   await Promise.allSettled(running.values());
+  if (fatal) throw fatal;
   return summary;
 }

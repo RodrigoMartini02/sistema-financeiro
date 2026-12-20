@@ -25,6 +25,8 @@ export function createCollectorDatabase(databaseUrl: string, logger?: CollectorL
     max: COLLECTOR_POOL_SIZE,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
+    // Sem tráfego, o caminho até o Postgres do Render derruba a conexão parada; o keepalive do TCP a mantém viva.
+    keepAlive: true,
     ssl: isLocal ? false : { rejectUnauthorized: false },
   });
 

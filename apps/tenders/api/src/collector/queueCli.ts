@@ -8,6 +8,7 @@ import { loadEnvironment } from '../config/environment';
 import { loadCollectorConfig } from './config';
 import { coverageGapsByState, coverageSummary, plannedCoverageRows, seedCoverage } from './coverageMap';
 import { createCollectorDatabase } from './database';
+import { withDbRetry } from './dbRetry';
 import { childCommandHandlers } from './jobCommands';
 import { historyYears, plannedCollectionJobs } from './jobPlanner';
 import { readTceRnUnits, tceRnWindows } from './tceRnSource';
@@ -75,6 +76,13 @@ const log = (msg: string, data: Record<string, unknown> = {}) =>
 
 function logEvent(event: RunnerEvent) {
   if (event.type === 'waiting') return;
+  if (event.type === 'db-unavailable') {
+    console.error(JSON.stringify({
+      level: 'warn', time: new Date().toISOString(), msg: 'banco indisponível; o executor tenta de novo',
+      since: event.since, error: event.error, ...(event.jobId === undefined ? {} : { id: event.jobId }),
+    }));
+    return;
+  }
   const { job } = event;
   log(`tarefa ${event.type}`, {
     id: job.id, key: job.key, attempts: job.attempts,
@@ -113,8 +121,11 @@ async function main() {
             log('cadastro do TCE-RN indisponível; o TCE-RN fica para o próximo plano', { error: errorMessage(error) });
             return [];
           });
-        const added = await enqueueCollectionJobs(db, plannedCollectionJobs(now, undefined, rnWindows));
-        const seeded = options.seedCoverage ? await seedCoverage(db, plannedCoverageRows()) : 0;
+        // Repetir é seguro: chaves repetidas são ignoradas e a cobertura só acrescenta o que falta.
+        const onRetry = (error: unknown, attempt: number) => log('banco indisponível; o plano tenta de novo', { attempt, error: errorMessage(error) });
+        const jobs = plannedCollectionJobs(now, undefined, rnWindows);
+        const added = await withDbRetry(() => enqueueCollectionJobs(db, jobs), { onRetry });
+        const seeded = options.seedCoverage ? await withDbRetry(() => seedCoverage(db, plannedCoverageRows()), { onRetry }) : 0;
         log('fila planejada', { added, ...(options.seedCoverage ? { coverageRows: seeded } : {}) });
         break;
       }

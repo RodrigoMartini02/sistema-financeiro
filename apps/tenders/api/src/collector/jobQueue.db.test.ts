@@ -132,7 +132,7 @@ describe('executor da fila', { skip: databaseTestsSkipReason }, () => {
           },
         },
       });
-      assert.deepEqual(summary, { completed: 1, failed: 1, lost: 0 });
+      assert.deepEqual(summary, { completed: 1, failed: 1, deferred: 0, lost: 0 });
       const covered = (await coverageSummary(tx)).find((row) => row.source === 'boa-teste');
       assert.equal(covered?.municipalities, 1);
     });
