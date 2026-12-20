@@ -79,6 +79,7 @@ function logEvent(event: RunnerEvent) {
   log(`tarefa ${event.type}`, {
     id: job.id, key: job.key, attempts: job.attempts,
     ...(event.type === 'failed' ? { error: event.error, willRetry: event.willRetry } : {}),
+    ...(event.type === 'deferred' ? { reason: event.reason, nextAttemptAt: event.nextAttemptAt } : {}),
   });
 }
 

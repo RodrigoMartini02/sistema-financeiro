@@ -4,6 +4,7 @@ import { closeLocalTestDatabase, databaseTestsSkipReason, withRollback } from '.
 import {
   COLLECTION_JOB_PRIORITY,
   completeCollectionJob,
+  deferCollectionJob,
   enqueueCollectionJobs,
   failCollectionJob,
   heartbeatCollectionJob,
@@ -62,6 +63,21 @@ describe('fila da coleta', { skip: databaseTestsSkipReason }, () => {
       assert.equal(retry?.attempts, 2);
       assert.ok(retry && await completeCollectionJob(tx, retry, later(7), { details: { records: 12 } }));
       assert.equal(await reserveCollectionJob(tx, { worker: 'w1', now: later(600) }), null);
+    });
+  });
+
+  test('a tarefa adiada volta à fila em 15 minutos sem gastar tentativa', async () => {
+    await withRollback(async (tx) => {
+      await enqueueCollectionJobs(tx, [{ kind: 'DIARIO_PUBLICACAO', source: 'diarios-teste', slice: { state: 'AC' }, priority: 100 }]);
+      const job = await reserveCollectionJob(tx, { worker: 'w1', now });
+      assert.equal(job?.attempts, 1);
+      assert.ok(job);
+      const deferral = await deferCollectionJob(tx, job, now, new Error('trava ocupada'));
+      assert.equal(deferral?.state, 'AGUARDANDO');
+      assert.equal(await deferCollectionJob(tx, job, now, new Error('de novo')), null);
+      assert.equal(await reserveCollectionJob(tx, { worker: 'w1', now: later(14) }), null);
+      const retry = await reserveCollectionJob(tx, { worker: 'w1', now: later(15) });
+      assert.equal(retry?.attempts, 1);
     });
   });
 

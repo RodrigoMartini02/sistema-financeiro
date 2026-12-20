@@ -26,6 +26,8 @@ const MAX_KEY_LENGTH = 200;
 const FIRST_RETRY_MS = 5 * 60_000;
 const MAX_RETRY_MS = 6 * 60 * 60_000;
 const MAX_ERROR_LENGTH = 2_000;
+/** Tarefa adiada (trava ocupada, falta de recursos): volta à fila nesse prazo, sem gastar tentativa. */
+export const DEFERRAL_DELAY_MS = 15 * 60_000;
 
 export interface NewCollectionJob {
   kind: CollectionJobKind;
@@ -197,6 +199,40 @@ export async function failCollectionJob(
       updatedAt: now.toISOString(),
       ...(outcome.nextAttemptAt ? { nextAttemptAt: outcome.nextAttemptAt.toISOString() } : { finishedAt: now.toISOString() }),
       ...(options.runId === undefined ? {} : { runId: options.runId }),
+    })
+    .where(ownedRunning(job.id, job.worker ?? ''))
+    .returning({ id: tenderCollectionJobs.id });
+  return updated.length > 0 ? outcome : null;
+}
+
+export interface DeferralOutcome {
+  state: Extract<CollectionJobState, 'AGUARDANDO'>;
+  nextAttemptAt: Date;
+  /** A reserva somou uma tentativa; o adiamento a devolve. */
+  attempts: number;
+}
+
+/** Adiamento: a tarefa não falhou, só não pôde trabalhar agora; volta à fila e não gasta tentativa. */
+export function deferralOutcome(job: Pick<CollectionJob, 'attempts'>, now: Date): DeferralOutcome {
+  return { state: 'AGUARDANDO', nextAttemptAt: new Date(now.getTime() + DEFERRAL_DELAY_MS), attempts: Math.max(0, job.attempts - 1) };
+}
+
+/** Registra o adiamento com o motivo em erro; nulo quando a tarefa já não é deste executor. */
+export async function deferCollectionJob(
+  db: TendersDb,
+  job: Pick<CollectionJob, 'id' | 'worker' | 'attempts'>,
+  now: Date,
+  reason: unknown,
+): Promise<DeferralOutcome | null> {
+  const outcome = deferralOutcome(job, now);
+  const updated = await db
+    .update(tenderCollectionJobs)
+    .set({
+      state: outcome.state,
+      attempts: outcome.attempts,
+      nextAttemptAt: outcome.nextAttemptAt.toISOString(),
+      error: errorText(reason),
+      updatedAt: now.toISOString(),
     })
     .where(ownedRunning(job.id, job.worker ?? ''))
     .returning({ id: tenderCollectionJobs.id });

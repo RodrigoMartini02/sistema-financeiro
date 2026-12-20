@@ -13,6 +13,7 @@ import {
 import { readDiaryArchive, readScannedDiaryPage, type DiaryExtraction } from './diaryRead';
 import { COLLECTOR_LOCK_KEYS, tryAcquireCollectorLock } from './repository';
 import { normalizedContractNumber } from './municipalRecordIngest';
+import { errorMessage as describeError } from './logger';
 import { requireStorage, RunContractStore } from './runContractStore';
 import { withCollectionRun, type CollectorContext } from './runs';
 
@@ -64,8 +65,11 @@ function freshProgress(key: string): DiaryProgress {
   return { key, examined: 0, cursor: 0, incorporated: [], failures: {}, reasons: [], retryAt: 0 };
 }
 
+const MAX_ERROR_LENGTH = 1_000;
+
+/** Mensagem com a causa do banco (o Drizzle guarda o motivo real em cause), limitada para o progresso no R2. */
 function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message.slice(0, 240) : 'Falha de processamento';
+  return error instanceof Error ? describeError(error).slice(0, MAX_ERROR_LENGTH) : 'Falha de processamento';
 }
 
 async function extract(storage: ObjectStorage, archive: DiaryArchive, ocr: boolean, signal: AbortSignal) {
@@ -89,6 +93,8 @@ async function incorporate(
   const fail = (code: string, reason: string) => { progress.failures[code] = reason; };
   const mark = (code: string) => { incorporated.add(code); delete progress.failures[code]; };
   let waitingForLock = false;
+  // Trava ocupada por outra coleta (o PNCP): o ato fica para depois, sem falha.
+  let lockBusy = false;
   const eligible = batch.filter((act) => {
     if (conflicts.has(act.code) || !diaryTarget(act)) { fail(act.code, 'Identidade ou tipo de ato pendente de conferência.'); return false; }
     return true;
@@ -108,6 +114,7 @@ async function incorporate(
       }
       tally.incomplete = notices.some((act) => !incorporated.has(act.code));
     });
+    if (outcome.skipped) lockBusy = true;
     if (outcome.skipped || outcome.status === 'FALHA') waitingForLock = true;
   }
 
@@ -178,6 +185,7 @@ async function incorporate(
         await store.close();
       }
     });
+    if (outcome.skipped) lockBusy = true;
     if (outcome.skipped || outcome.status === 'FALHA') waitingForLock = true;
   }
 
@@ -195,7 +203,7 @@ async function incorporate(
   if (!complete && cycleEnded) progress.cursor = 0;
   const retry = Object.values(progress.failures).some((reason) => reason.startsWith('Tentativa pendente:'));
   progress.retryAt = Date.now() + (complete ? 0 : waitingForLock ? RETRY_DELAY : cycleEnded ? (retry ? RETRY_DELAY : REVIEW_DELAY) : 0);
-  return complete;
+  return { complete, lockBusy };
 }
 
 export async function runDiaryArchiveCycle(context: CollectorContext, options: DiaryRunOptions, signal: AbortSignal) {
@@ -214,7 +222,7 @@ export async function runDiaryArchiveCycle(context: CollectorContext, options: D
   });
   const remaining = archives.filter((key) => !done.has(processedKey(key)));
   const totals = { objects: archives.length, confirmed: archives.length - remaining.length, pending: remaining.length,
-    started: 0, completed: 0, reviewed: 0, failed: 0, linked: 0, waitingResources: false };
+    started: 0, completed: 0, reviewed: 0, failed: 0, linked: 0, waitingResources: false, waitingLock: false };
   if (!options.apply) return totals;
   let schedule = scheduling.get(storage);
   if (!schedule) {
@@ -266,7 +274,8 @@ export async function runDiaryArchiveCycle(context: CollectorContext, options: D
       } else {
         const extraction = await extract(storage, archive, options.ocr, signal);
         const previous = progress.incorporated.length;
-        const complete = await incorporate(context, storage, archive, extraction, progress, signal);
+        const { complete, lockBusy } = await incorporate(context, storage, archive, extraction, progress, signal);
+        if (lockBusy) totals.waitingLock = true;
         totals.linked += progress.incorporated.length - previous;
         if (complete) {
           await putJson(storage, processedKey(key), { ...progress, completedAt: new Date().toISOString() });

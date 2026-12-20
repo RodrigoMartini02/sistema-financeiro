@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { childCommandHandler, childCommandHandlers, jobCommands, jobCoverage } from './jobCommands';
+import { diaryExitCode } from './diaryArchiveCli';
+import { childCommandHandler, childCommandHandlers, childExitError, jobCommands, jobCoverage } from './jobCommands';
 import type { CollectionJob } from './jobQueue';
 import { DIARY_PUBLICATION_SOURCE, DIARY_STATES, plannedCollectionJobs, weekStart } from './jobPlanner';
-import { admissionSlots, availableKinds, defaultRunnerLimits, PermanentJobError, saturatedSources } from './jobRunner';
-import { collectionJobKey } from './jobQueue';
+import {
+  admissionSlots,
+  availableKinds,
+  defaultRunnerLimits,
+  DEFERRED_EXIT_CODE,
+  DeferredJobError,
+  PermanentJobError,
+  saturatedSources,
+} from './jobRunner';
+import { collectionJobKey, deferralOutcome } from './jobQueue';
 
 const MB = 1024 ** 2;
 const limits = defaultRunnerLimits(4);
@@ -15,6 +24,31 @@ test('admite tarefas até o limite de paralelismo e sem invadir a memória reser
   assert.equal(admissionSlots(0, 1_700 * MB, limits), 2);
   assert.equal(admissionSlots(1, 900 * MB, limits), 0);
   assert.equal(admissionSlots(6, 8_000 * MB, limits), 0);
+});
+
+test('o código 75 do filho vira adiamento; os demais códigos, falha com a saída de erro', () => {
+  const command = { script: 'diaryArchiveCli.ts', args: ['--apply', '--state', 'AC'] };
+  const deferred = childExitError(command, DEFERRED_EXIT_CODE, 'coleta já em execução\n');
+  assert.ok(deferred instanceof DeferredJobError);
+  assert.match(deferred.message, /adiou trabalho.*coleta já em execução/s);
+  const failed = childExitError(command, 1, `${'x'.repeat(3_000)}causa: [57014] canceling statement`);
+  assert.ok(!(failed instanceof DeferredJobError));
+  assert.match(failed.message, /saiu com código 1: x+causa: \[57014\] canceling statement$/);
+  assert.ok(failed.message.length <= 2_000);
+});
+
+test('o adiamento volta em 15 minutos e devolve a tentativa somada na reserva', () => {
+  const now = new Date('2026-12-20T12:00:00Z');
+  assert.deepEqual(deferralOutcome({ attempts: 3 }, now), { state: 'AGUARDANDO', nextAttemptAt: new Date('2026-12-20T12:15:00Z'), attempts: 2 });
+  assert.equal(deferralOutcome({ attempts: 0 }, now).attempts, 0);
+});
+
+test('a publicação de diários sai com 1 na falha, 75 quando adiou trabalho e 0 no resto', () => {
+  assert.equal(diaryExitCode({ failed: 1, waitingLock: true }), 1);
+  assert.equal(diaryExitCode({ failed: 0, waitingLock: true }), DEFERRED_EXIT_CODE);
+  assert.equal(diaryExitCode({ failed: 0, waitingResources: true }), DEFERRED_EXIT_CODE);
+  assert.equal(diaryExitCode({ failed: 0, waitingLock: false, waitingResources: false }), 0);
+  assert.equal(diaryExitCode(undefined), 0);
 });
 
 test('com nada rodando, admite uma tarefa mesmo com pouca memória livre', () => {

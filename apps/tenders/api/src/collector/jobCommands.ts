@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { BRAZILIAN_STATES } from '../domains';
 import type { CollectionJob } from './jobQueue';
-import { PermanentJobError, type JobHandler, type JobHandlers } from './jobRunner';
+import { DEFERRED_EXIT_CODE, DeferredJobError, PermanentJobError, type JobHandler, type JobHandlers } from './jobRunner';
 import { MunicipalSource, parseMunicipalSource } from './municipalSources';
 import { PNCP_COVERAGE_SOURCE, SIGPUB_STATES, type CoverageUpdate } from './coverageMap';
 import { brasiliaDate } from './dates';
@@ -42,6 +42,17 @@ export const REGIONAL_DIARY_SOURCES: Readonly<Record<string, string>> = {
 const DEFAULT_TIMEOUT_MS = 6 * 60 * 60_000;
 const DIARY_FILES_PER_JOB = 20;
 const STDERR_TAIL = 2_000;
+/** Final da saída de erro guardado na mensagem; cabe na coluna erro (2.000) junto com o comando. */
+const STDERR_IN_ERROR = 1_600;
+
+/** Erro do filho pelo código de saída: 75 é adiamento (sem gastar tentativa); os demais, falha. */
+export function childExitError(command: ChildCommand, code: number | null, stderr: string): Error {
+  const output = stderr.trim().slice(-STDERR_IN_ERROR);
+  if (code === DEFERRED_EXIT_CODE) {
+    return new DeferredJobError(`${command.script} adiou trabalho (trava ocupada ou falta de recursos): ${output}`);
+  }
+  return new Error(`${command.script} ${command.args.join(' ')} saiu com código ${code}: ${output}`);
+}
 
 export interface ChildCommand {
   /** collector: TypeScript do coletor (tsx); diary-node e diary-powershell: scripts/diaries. */
@@ -162,7 +173,7 @@ export function runChildCommand(command: ChildCommand, options: ChildRunOptions)
       signal.removeEventListener('abort', kill);
       if (signal.aborted) reject(new Error(`Tarefa interrompida: ${String((signal.reason as Error | undefined)?.message ?? signal.reason)}`));
       else if (code === 0) resolve();
-      else reject(new Error(`${command.script} ${command.args.join(' ')} saiu com código ${code}: ${stderr.trim().slice(-500)}`));
+      else reject(childExitError(command, code, stderr));
     });
   });
 }

@@ -5,6 +5,7 @@ import { recordCoverage, type CoverageUpdate } from './coverageMap';
 import type { TendersDb } from './database';
 import {
   completeCollectionJob,
+  deferCollectionJob,
   failCollectionJob,
   heartbeatCollectionJob,
   reserveCollectionJob,
@@ -36,6 +37,14 @@ export type JobHandlers = Partial<Record<CollectionJobKind, JobHandler>>;
 /** Falha que não melhora com nova tentativa (recorte inválido, fonte que mudou de formato). */
 export class PermanentJobError extends Error {
   override name = 'PermanentJobError';
+}
+
+/** Código de saída do filho que não falhou, só adiou trabalho (trava ocupada, falta de recursos). EX_TEMPFAIL. */
+export const DEFERRED_EXIT_CODE = 75;
+
+/** A tarefa não pôde trabalhar agora: volta à fila em DEFERRAL_DELAY_MS, sem gastar tentativa. */
+export class DeferredJobError extends Error {
+  override name = 'DeferredJobError';
 }
 
 export interface RunnerLimits {
@@ -102,6 +111,7 @@ export type RunnerEvent =
   | { type: 'started'; job: CollectionJob }
   | { type: 'completed'; job: CollectionJob }
   | { type: 'failed'; job: CollectionJob; error: string; willRetry: boolean }
+  | { type: 'deferred'; job: CollectionJob; reason: string; nextAttemptAt: string }
   | { type: 'lost'; job: CollectionJob }
   | { type: 'waiting'; running: number; reason: 'memory' | 'parallel' | 'idle' };
 
@@ -123,6 +133,7 @@ export interface RunnerOptions {
 export interface RunnerSummary {
   completed: number;
   failed: number;
+  deferred: number;
   lost: number;
 }
 
@@ -135,7 +146,7 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
   const pollMs = options.pollMs ?? 30_000;
   const kinds = (Object.keys(options.handlers) as CollectionJobKind[]).filter((kind) => options.handlers[kind]);
   const running = new Map<number, Promise<void>>();
-  const summary: RunnerSummary = { completed: 0, failed: 0, lost: 0 };
+  const summary: RunnerSummary = { completed: 0, failed: 0, deferred: 0, lost: 0 };
   const emit = (event: RunnerEvent) => options.onEvent?.(event);
 
   const execute = async (job: CollectionJob, handler: JobHandler) => {
@@ -166,6 +177,17 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
       if (!owned) {
         summary.lost += 1;
         emit({ type: 'lost', job });
+        return;
+      }
+      if (error instanceof DeferredJobError) {
+        const deferral = await deferCollectionJob(options.db, job, now(), error);
+        if (!deferral) {
+          summary.lost += 1;
+          emit({ type: 'lost', job });
+          return;
+        }
+        summary.deferred += 1;
+        emit({ type: 'deferred', job, reason: message(error), nextAttemptAt: deferral.nextAttemptAt.toISOString() });
         return;
       }
       const outcome = await failCollectionJob(options.db, job, now(), error, { retryable: !(error instanceof PermanentJobError) });

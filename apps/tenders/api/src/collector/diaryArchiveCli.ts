@@ -3,7 +3,18 @@ import { loadEnvironment } from '../config/environment';
 import { BRAZILIAN_STATES } from '../domains';
 import { isValidCalendarDate } from './dates';
 import { runDiaryArchives } from './diaryArchiveRuns';
+import { DEFERRED_EXIT_CODE } from './jobRunner';
 import { createCollectorRuntime } from './runtime';
+
+/**
+ * Código de saída: 1 quando algum original falhou; 75 (adiado) quando nada falhou mas algo ficou para depois
+ * por trava ocupada ou falta de recursos, para a fila tentar de novo sem gastar tentativa; 0 nos demais casos.
+ */
+export function diaryExitCode(result: { failed: number; waitingLock?: boolean; waitingResources?: boolean } | undefined): number {
+  if (!result) return 0;
+  if (result.failed > 0) return 1;
+  return result.waitingLock || result.waitingResources ? DEFERRED_EXIT_CODE : 0;
+}
 
 const usage = 'npm run diaries -- [--state UF] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--max-files N] [--apply] [--follow] [--retry-pending] [--ocr]';
 
@@ -33,7 +44,8 @@ async function main() {
   process.once('SIGTERM', stop);
   try {
     const result = await runDiaryArchives(runtime.context, options, controller.signal);
-    if (result?.failed) process.exitCode = 1;
+    const exitCode = diaryExitCode(result);
+    if (exitCode !== 0) process.exitCode = exitCode;
   } catch (error) {
     if (!controller.signal.aborted) throw error;
   } finally {
