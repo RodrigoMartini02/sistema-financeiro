@@ -18,15 +18,23 @@
 .PARAMETER ReleasesDir
   Pasta das versoes publicadas (le atual.txt). Padrao: C:\tmp\coletor\releases.
 
+.PARAMETER DuckDbMemoryMb
+  Repassado a fila (run-collector-on-pc.ps1). Use o mesmo valor da rotina antiga; sem ele vale o padrao do script.
+
+.PARAMETER DiskLimitMb
+  Repassado a fila (run-collector-on-pc.ps1). Use o mesmo valor da rotina antiga; sem ele vale o padrao do script.
+
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File register-collection-tasks.ps1
 .EXAMPLE
-  powershell -NoProfile -ExecutionPolicy Bypass -File register-collection-tasks.ps1 -Apply -DisableLegacyTasks
+  powershell -NoProfile -ExecutionPolicy Bypass -File register-collection-tasks.ps1 -Apply -DisableLegacyTasks -DuckDbMemoryMb 2560 -DiskLimitMb 6000
 #>
 [CmdletBinding()]
 param(
     [string]$DiaryWorkDir = 'C:\tmp\coletor\levantamentos\cobertura-brasil-20261215',
     [string]$ReleasesDir = 'C:\tmp\coletor\releases',
+    [int]$DuckDbMemoryMb = 0,
+    [int]$DiskLimitMb = 0,
     [switch]$Apply,
     [switch]$DisableLegacyTasks
 )
@@ -50,7 +58,12 @@ if (-not (Test-Path -LiteralPath $script)) {
     exit 1
 }
 $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$queueArguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" -Mode queue -Yes -DiaryWorkDir `"$DiaryWorkDir`""
+# Nome completo: quando o PC e o usuario tem o mesmo nome, o nome curto e ambiguo e o Agendador recusa o gatilho.
+$taskUser = if ($env:USERDOMAIN) { "$env:USERDOMAIN\$env:USERNAME" } else { $env:USERNAME }
+$limitArguments = ''
+if ($DuckDbMemoryMb -gt 0) { $limitArguments += " -DuckDbMemoryMb $DuckDbMemoryMb" }
+if ($DiskLimitMb -gt 0) { $limitArguments += " -DiskLimitMb $DiskLimitMb" }
+$queueArguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" -Mode queue -Yes$limitArguments -DiaryWorkDir `"$DiaryWorkDir`""
 $supervisorArguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" -Mode supervise -Yes"
 
 Write-Host "Versao: $release"
@@ -66,7 +79,7 @@ if (-not $Apply) {
 }
 
 $queueSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 20) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-$queueTriggers = @((New-ScheduledTaskTrigger -Daily -At '19:00'), (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME))
+$queueTriggers = @((New-ScheduledTaskTrigger -Daily -At '19:00'), (New-ScheduledTaskTrigger -AtLogOn -User $taskUser))
 Register-ScheduledTask -TaskName $QueueTask -Action (New-ScheduledTaskAction -Execute $powershell -Argument $queueArguments) `
     -Trigger $queueTriggers -Settings $queueSettings -Description 'Fila unica da coleta de licitacoes (plano coleta-estruturada).' -Force | Out-Null
 

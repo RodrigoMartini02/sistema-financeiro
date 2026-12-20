@@ -69,11 +69,15 @@ export function defaultRunnerLimits(cpus: number = availableParallelism()): Runn
   };
 }
 
-/** Quantas tarefas podem começar agora, pelo limite de paralelismo e pela memória livre. */
+/**
+ * Quantas tarefas podem começar agora, pelo limite de paralelismo e pela memória livre.
+ * Com nada rodando, uma sempre pode: a memória limita o paralelismo, não impede a fila de andar.
+ */
 export function admissionSlots(running: number, freeMemoryBytes: number, limits: RunnerLimits): number {
   const byCount = limits.maxParallel - running;
   const byMemory = Math.floor((freeMemoryBytes - limits.minFreeMemoryBytes) / limits.memoryPerJobBytes);
-  return Math.max(0, Math.min(byCount, byMemory));
+  const slots = Math.max(0, Math.min(byCount, byMemory));
+  return running === 0 && byCount > 0 ? Math.max(1, slots) : slots;
 }
 
 /** Fontes que já estão no limite de execuções simultâneas. */

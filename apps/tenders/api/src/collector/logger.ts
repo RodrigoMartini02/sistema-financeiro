@@ -51,6 +51,23 @@ export function createCollectorLogger(minimumLevel: LogLevel, write: LogWriter =
   };
 }
 
+const MAX_QUERY_IN_MESSAGE = 500;
+
+/**
+ * Mensagem do erro com a causa, quando houver. O Drizzle embrulha o erro do Postgres em
+ * "Failed query: <SQL> params: ..." e guarda o motivo real em `cause`: o SQL fica curto e a causa aparece.
+ */
 export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  if (!(error instanceof Error)) {
+    return String(error);
+  }
+  const cause: unknown = error.cause;
+  if (!(cause instanceof Error)) {
+    return error.message;
+  }
+  const paramsAt = error.message.indexOf('\nparams:');
+  const outer = paramsAt >= 0 ? error.message.slice(0, paramsAt) : error.message;
+  const shortOuter = outer.length > MAX_QUERY_IN_MESSAGE ? `${outer.slice(0, MAX_QUERY_IN_MESSAGE)}…` : outer;
+  const code = (cause as { code?: unknown }).code;
+  return `${shortOuter} | causa: ${typeof code === 'string' && code ? `[${code}] ` : ''}${errorMessage(cause)}`;
 }

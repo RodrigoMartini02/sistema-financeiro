@@ -13,8 +13,14 @@ test('admite tarefas até o limite de paralelismo e sem invadir a memória reser
   assert.equal(admissionSlots(0, 8_000 * MB, limits), 4);
   assert.equal(admissionSlots(3, 8_000 * MB, limits), 1);
   assert.equal(admissionSlots(0, 1_700 * MB, limits), 2);
-  assert.equal(admissionSlots(0, 900 * MB, limits), 0);
+  assert.equal(admissionSlots(1, 900 * MB, limits), 0);
   assert.equal(admissionSlots(6, 8_000 * MB, limits), 0);
+});
+
+test('com nada rodando, admite uma tarefa mesmo com pouca memória livre', () => {
+  assert.equal(admissionSlots(0, 900 * MB, limits), 1);
+  assert.equal(admissionSlots(0, 0, limits), 1);
+  assert.equal(admissionSlots(0, 900 * MB, { ...limits, maxParallel: 0 }), 0);
 });
 
 test('o portal no limite fica de fora; o SIGPub aceita um por vez e os demais dois', () => {

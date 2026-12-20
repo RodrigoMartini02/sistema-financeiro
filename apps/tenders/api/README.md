@@ -462,7 +462,7 @@ npm --prefix apps/tenders/api run queue -- pause --source diario-sigpub | resume
 2. Publicar uma versão do main: `powershell -NoProfile -ExecutionPolicy Bypass -File apps\tenders\api\scripts\publish-collector-release.ps1`. O script extrai `apps/tenders/api` para `C:\tmp\coletor\releases\<commit>`, roda `npm ci` e grava `atual.txt`. A coleta deixa de rodar da pasta de trabalho.
 3. Conferir: `run-collector-on-pc.ps1 -Mode queue -DiaryWorkDir <pasta dos diários> -DryRun`.
 4. Parar o orquestrador antigo dos diários (`coletar-brasil-uf-ano.cjs`) e o arquivador com `--follow`: a fila assume esse trabalho na mesma pasta de trabalho.
-5. Ver e criar as tarefas: `register-collection-tasks.ps1` mostra o que faria; com `-Apply -DisableLegacyTasks` cria "Licitacoes - fila de coleta" (19:00 e ao entrar no Windows) e "Licitacoes - supervisor da fila" (a cada 10 min) e desativa as duas tarefas antigas.
+5. Ver e criar as tarefas: `register-collection-tasks.ps1` mostra o que faria; com `-Apply -DisableLegacyTasks` (e os limites da rotina antiga, por exemplo `-DuckDbMemoryMb 2560 -DiskLimitMb 6000`) cria "Licitacoes - fila de coleta" (19:00 e ao entrar no Windows) e "Licitacoes - supervisor da fila" (a cada 10 min) e desativa as duas tarefas antigas.
 
 ### Painel local da coleta (Windows)
 
