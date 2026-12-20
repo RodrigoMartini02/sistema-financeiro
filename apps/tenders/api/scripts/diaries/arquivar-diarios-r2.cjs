@@ -6,6 +6,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { createRequire } = require('node:module');
 const { setTimeout: wait } = require('node:timers/promises');
+const { acquirePidLock, releasePidLock } = require('./pidLock.cjs');
 
 const prefix = 'producao/diarios-oficiais/originais/v1';
 // Dependências (cliente S3) da API ao lado; credenciais do R2 nas variáveis de ambiente do coletor.
@@ -269,8 +270,7 @@ async function main() {
   const retryAt = new Map();
   try {
     if (opt.apply) {
-      lock = await fsp.open(lockFile, 'wx');
-      await lock.writeFile(String(process.pid));
+      lock = await acquirePidLock(lockFile);
       storage = makeStorage(opt.api);
     }
     do {
@@ -320,8 +320,7 @@ async function main() {
   } finally {
     storage?.close();
     if (lock) {
-      await lock.close();
-      await fsp.unlink(lockFile);
+      await releasePidLock(lock, lockFile);
     }
   }
 }

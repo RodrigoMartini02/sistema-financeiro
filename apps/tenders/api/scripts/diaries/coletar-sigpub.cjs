@@ -7,6 +7,7 @@ const path = require('node:path');
 const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { setTimeout: wait } = require('node:timers/promises');
+const { acquirePidLock, releasePidLock } = require('./pidLock.cjs');
 
 // Pasta de trabalho (diários baixados, progresso e catálogos): DIARY_WORK_DIR; o código fica no repositório.
 const workRoot = () => { const dir = process.env.DIARY_WORK_DIR?.trim(); if (!dir) throw Error('Defina DIARY_WORK_DIR com a pasta de trabalho dos diários.'); return dir; };
@@ -225,9 +226,8 @@ async function collectState(state, { year, from, until }) {
   await fsp.mkdir(editionsDirectory, { recursive: true });
   await fsp.mkdir(progressDirectory, { recursive: true });
   const lockFile = path.join(directory, 'execucao.pid');
-  const lock = await fsp.open(lockFile, 'wx');
+  const lock = await acquirePidLock(lockFile);
   try {
-    await lock.writeFile(String(process.pid));
     let auth;
     for (let day = Date.parse(from); day <= Date.parse(until); day += dayMs) {
       const date = new Date(day).toISOString().slice(0, 10);
@@ -261,8 +261,7 @@ async function collectState(state, { year, from, until }) {
         ' PDFs validados', inconclusive + ' consultas inconclusivas', failures.length ? 'falhas: ' + failures.join(' | ') : '');
     }
   } finally {
-    await lock.close();
-    await fsp.unlink(lockFile);
+    await releasePidLock(lock, lockFile);
   }
 }
 

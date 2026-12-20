@@ -2,6 +2,7 @@
 
 const path = require('node:path');
 const fsp = require('node:fs/promises');
+const { acquirePidLock, releasePidLock } = require('./pidLock.cjs');
 const { request, readJson, saveJson, savePdf, distinguishArchives, workRoot } = require('./coletar-sigpub.cjs');
 
 const { additionalSources } = require('./fontes-diarios-adicionais.cjs');
@@ -78,9 +79,8 @@ async function collect(state, year, keys) {
   await fsp.mkdir(editionsPath, { recursive: true });
   await fsp.mkdir(progress, { recursive: true });
   const lockFile = path.join(root, 'execucao.pid');
-  const lock = await fsp.open(lockFile, 'wx');
+  const lock = await acquirePidLock(lockFile);
   try {
-    await lock.writeFile(String(process.pid));
     for (const key of keys) {
       const checkpoint = path.join(progress, key + '.json');
       try {
@@ -108,8 +108,7 @@ async function collect(state, year, keys) {
       }
     }
   } finally {
-    await lock.close();
-    await fsp.unlink(lockFile);
+    await releasePidLock(lock, lockFile);
   }
 }
 

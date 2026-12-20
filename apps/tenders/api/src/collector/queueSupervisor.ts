@@ -1,4 +1,4 @@
-import { and, count, DrizzleQueryError, eq, gte, max, sql } from 'drizzle-orm';
+import { and, DrizzleQueryError, eq, gte, max, min, sql } from 'drizzle-orm';
 import { tenderCollectionJobs } from '../db/schema';
 import type { TendersDb } from './database';
 import { PNCP_COVERAGE_SOURCE } from './coverageMap';
@@ -25,7 +25,7 @@ export type QueueProblem =
   | { type: 'stalled'; jobs: number; sources: string[] }
   | { type: 'source-paused'; source: string; failures: number; lastError: string | null }
   | { type: 'source-failing'; source: string; failures: number; lastError: string | null }
-  | { type: 'pncp-late'; lastCompletedAt: string | null };
+  | { type: 'pncp-late'; lastCompletedAt: string | null; firstQueuedAt: string | null };
 
 export interface SourceHealth {
   source: string;
@@ -39,8 +39,13 @@ export function failingSources(health: readonly SourceHealth[], failuresToPause:
   return health.filter((row) => row.failed >= failuresToPause && row.completed === 0);
 }
 
-export function pncpIsLate(lastCompletedAt: string | null, now: Date, lateAfterMs: number): boolean {
-  return lastCompletedAt === null || now.getTime() - new Date(lastCompletedAt).getTime() > lateAfterMs;
+/**
+ * O prazo conta da última conclusão do PNCP; antes da primeira, da primeira tarefa do PNCP na fila
+ * (a fila recém-ativada ainda não teve tempo de concluir). Sem nenhuma das duas, não há atraso.
+ */
+export function pncpIsLate(lastCompletedAt: string | null, firstQueuedAt: string | null, now: Date, lateAfterMs: number): boolean {
+  const reference = lastCompletedAt ?? firstQueuedAt;
+  return reference !== null && now.getTime() - new Date(reference).getTime() > lateAfterMs;
 }
 
 async function sourceHealth(db: TendersDb, since: string): Promise<SourceHealth[]> {
@@ -69,9 +74,12 @@ async function lastPncpCompletion(db: TendersDb): Promise<string | null> {
   return row?.finishedAt ?? null;
 }
 
-async function hasPncpJobs(db: TendersDb): Promise<boolean> {
-  const [row] = await db.select({ jobs: count() }).from(tenderCollectionJobs).where(eq(tenderCollectionJobs.kind, 'PNCP_DIARIA'));
-  return (row?.jobs ?? 0) > 0;
+async function firstPncpQueuedAt(db: TendersDb): Promise<string | null> {
+  const [row] = await db
+    .select({ createdAt: min(tenderCollectionJobs.createdAt) })
+    .from(tenderCollectionJobs)
+    .where(eq(tenderCollectionJobs.kind, 'PNCP_DIARIA'));
+  return row?.createdAt ?? null;
 }
 
 export interface SupervisionOptions {
@@ -104,9 +112,12 @@ export async function superviseCollectionQueue(db: TendersDb, options: Supervisi
     problems.push({ type: paused ? 'source-paused' : 'source-failing', source: failing.source, failures: failing.failed, lastError: failing.lastError });
   }
 
-  if (await hasPncpJobs(db)) {
+  const firstQueuedAt = await firstPncpQueuedAt(db);
+  if (firstQueuedAt !== null) {
     const lastCompletedAt = await lastPncpCompletion(db);
-    if (pncpIsLate(lastCompletedAt, options.now, settings.pncpLateAfterMs)) problems.push({ type: 'pncp-late', lastCompletedAt });
+    if (pncpIsLate(lastCompletedAt, firstQueuedAt, options.now, settings.pncpLateAfterMs)) {
+      problems.push({ type: 'pncp-late', lastCompletedAt, firstQueuedAt });
+    }
   }
   return problems;
 }
@@ -143,6 +154,6 @@ export function describeQueueProblem(problem: QueueProblem): string {
     case 'pncp-late':
       return problem.lastCompletedAt
         ? `A rotina do PNCP não conclui desde ${problem.lastCompletedAt}.`
-        : 'A rotina do PNCP ainda não concluiu nenhuma vez pela fila.';
+        : `A rotina do PNCP ainda não concluiu nenhuma vez pela fila desde ${problem.firstQueuedAt ?? 'a ativação'}.`;
   }
 }

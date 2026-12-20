@@ -11,19 +11,28 @@ test('pausa só a fonte que falhou várias vezes sem concluir nada na janela', (
   ], 5).map((row) => row.source), ['diario-sigpub']);
 });
 
-test('o PNCP fica atrasado sem conclusão em 36 horas ou sem nenhuma conclusão', () => {
+test('o PNCP fica atrasado sem conclusão em 36 horas', () => {
   const now = new Date('2026-12-20T12:00:00Z');
   const lateAfter = 36 * 60 * 60_000;
-  assert.equal(pncpIsLate('2026-12-19T22:00:00Z', now, lateAfter), false);
-  assert.equal(pncpIsLate('2026-12-18T23:00:00Z', now, lateAfter), true);
-  assert.equal(pncpIsLate(null, now, lateAfter), true);
+  const queuedLongAgo = '2026-12-01T00:00:00Z';
+  assert.equal(pncpIsLate('2026-12-19T22:00:00Z', queuedLongAgo, now, lateAfter), false);
+  assert.equal(pncpIsLate('2026-12-18T23:00:00Z', queuedLongAgo, now, lateAfter), true);
+});
+
+test('antes da primeira conclusão, o prazo conta da primeira tarefa do PNCP na fila', () => {
+  const now = new Date('2026-12-20T12:00:00Z');
+  const lateAfter = 36 * 60 * 60_000;
+  assert.equal(pncpIsLate(null, '2026-12-20T10:00:00Z', now, lateAfter), false);
+  assert.equal(pncpIsLate(null, '2026-12-18T23:00:00Z', now, lateAfter), true);
+  assert.equal(pncpIsLate(null, null, now, lateAfter), false);
 });
 
 test('cada problema vira uma frase para o painel e a notificação', () => {
   assert.equal(describeQueueProblem({ type: 'stalled', jobs: 2, sources: ['diario-ioes', 'tce-pe'] }),
     '2 tarefa(s) sem batimento devolvida(s) à fila: diario-ioes, tce-pe.');
   assert.match(describeQueueProblem({ type: 'source-paused', source: 'diario-sigpub', failures: 6, lastError: 'HTTP 429' }), /pausada.*HTTP 429/);
-  assert.match(describeQueueProblem({ type: 'pncp-late', lastCompletedAt: null }), /ainda não concluiu/);
+  assert.equal(describeQueueProblem({ type: 'pncp-late', lastCompletedAt: null, firstQueuedAt: '2026-12-18T23:00:00Z' }),
+    'A rotina do PNCP ainda não concluiu nenhuma vez pela fila desde 2026-12-18T23:00:00Z.');
 });
 
 test('o comando da fila valida os argumentos', () => {
