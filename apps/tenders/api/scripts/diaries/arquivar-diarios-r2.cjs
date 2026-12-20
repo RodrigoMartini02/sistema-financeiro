@@ -9,6 +9,14 @@ const { setTimeout: wait } = require('node:timers/promises');
 const { acquirePidLock, releasePidLock } = require('./pidLock.cjs');
 
 const prefix = 'producao/diarios-oficiais/originais/v1';
+// Arquivos acima deste tamanho sobem em partes; cada parte e cada pedido têm novas tentativas.
+const MULTIPART_THRESHOLD = 32 * 1024 * 1024;
+const PART_SIZE = 16 * 1024 * 1024;
+const MAX_ATTEMPTS = 3;
+// Falha de um arquivo: espera de 30 min, dobrando até 24 h, registrada ao lado do arquivo.
+const FAILURE_BASE_MS = 30 * 60_000;
+const FAILURE_MAX_MS = 24 * 60 * 60_000;
+const FAILURE_SUFFIX = '.r2-falha.json';
 // Dependências (cliente S3) da API ao lado; credenciais do R2 nas variáveis de ambiente do coletor.
 const defaultApi = path.resolve(__dirname, '..', '..');
 
@@ -139,6 +147,125 @@ async function inspectFile(root, candidate) {
   return { stat, ...measured };
 }
 
+/** Limite de tempo de uma transferência: 5 min no mínimo, ou o tempo a 100 KB/s. */
+function transferTimeoutMs(bytes) {
+  return Math.max(300_000, Math.ceil(bytes / 100_000) * 1000);
+}
+
+/** Faixas [start, end) das partes de um envio em partes, numeradas a partir de 1. */
+function partRanges(bytes, partSize = PART_SIZE) {
+  if (!Number.isSafeInteger(bytes) || bytes <= 0 || !Number.isSafeInteger(partSize) || partSize <= 0) {
+    throw Error('Tamanho inválido para envio em partes.');
+  }
+  const ranges = [];
+  for (let start = 0, number = 1; start < bytes; start += partSize, number++) {
+    const end = Math.min(bytes, start + partSize);
+    ranges.push({ number, start, end, size: end - start });
+  }
+  return ranges;
+}
+
+/** Espera depois da enésima falha seguida de um arquivo. */
+function failureBackoffMs(attempts) {
+  const count = Math.max(1, Math.floor(attempts));
+  return Math.min(FAILURE_MAX_MS, FAILURE_BASE_MS * 2 ** Math.min(count - 1, 30));
+}
+
+/** Código de saída da rodada: falha só quando nada foi confirmado e houve 3 falhas seguidas. */
+function archiverExitCode({ confirmed, consecutiveFailures }) {
+  return confirmed === 0 && consecutiveFailures >= MAX_ATTEMPTS ? 1 : 0;
+}
+
+const statusOf = (error) => error?.$metadata?.httpStatusCode;
+
+/** Executa a operação até `attempts` vezes, com pausa crescente entre as tentativas. */
+async function withAttempts(operation, { attempts = MAX_ATTEMPTS, sleep = wait, onRetry } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await operation(attempt);
+    } catch (error) {
+      if (attempt >= attempts || error?.permanent) throw error;
+      onRetry?.(error, attempt);
+      await sleep(2000 * attempt);
+    }
+  }
+}
+
+/**
+ * Envia um arquivo em partes. Cada parte tem até `attempts` tentativas, sempre com uma leitura nova;
+ * se o envio não terminar, o envio em partes é abandonado no R2.
+ */
+async function uploadMultipart(client, commands, params) {
+  const { Bucket, Key, bytes, ContentType, Metadata } = params;
+  const partSize = params.partSize ?? PART_SIZE;
+  const openPart = params.openPart ?? ((range) => fs.createReadStream(params.file, { start: range.start, end: range.end - 1 }));
+  const retry = { attempts: params.attempts ?? MAX_ATTEMPTS, sleep: params.sleep ?? wait, onRetry: params.onRetry };
+  const created = await withAttempts(() => client.send(new commands.CreateMultipartUploadCommand({ Bucket, Key, ContentType, Metadata }),
+    { abortSignal: AbortSignal.timeout(120_000) }), retry);
+  const UploadId = created?.UploadId;
+  if (!UploadId) throw Error('O R2 não iniciou o envio em partes.');
+  try {
+    const Parts = [];
+    for (const range of partRanges(bytes, partSize)) {
+      const ETag = await withAttempts(async () => {
+        const Body = openPart(range);
+        try {
+          const result = await client.send(new commands.UploadPartCommand({
+            Bucket, Key, UploadId, PartNumber: range.number, Body, ContentLength: range.size,
+          }), { abortSignal: AbortSignal.timeout(transferTimeoutMs(range.size)) });
+          if (!result?.ETag) throw Error('O R2 não confirmou a parte ' + range.number + '.');
+          return result.ETag;
+        } finally { Body?.destroy?.(); }
+      }, retry);
+      Parts.push({ PartNumber: range.number, ETag });
+    }
+    await withAttempts(() => client.send(new commands.CompleteMultipartUploadCommand({
+      Bucket, Key, UploadId, MultipartUpload: { Parts },
+    }), { abortSignal: AbortSignal.timeout(300_000) }), retry);
+    return true;
+  } catch (error) {
+    await client.send(new commands.AbortMultipartUploadCommand({ Bucket, Key, UploadId }),
+      { abortSignal: AbortSignal.timeout(60_000) }).catch(() => undefined);
+    throw error;
+  }
+}
+
+/** Registro de falha de um arquivo: tentativas, último erro e quando tentar de novo. */
+async function readFailure(file) {
+  try {
+    return await readJson(file + FAILURE_SUFFIX);
+  } catch {
+    return null;
+  }
+}
+
+async function recordFailure(file, error, now = Date.now()) {
+  const previous = await readFailure(file);
+  const attempts = (Number.isSafeInteger(previous?.attempts) ? previous.attempts : 0) + 1;
+  const record = {
+    attempts,
+    lastError: String(error?.Code ?? error?.code ?? error?.name ?? 'Error') + ': ' + String(error?.message ?? error).slice(0, 300),
+    retryAt: new Date(now + failureBackoffMs(attempts)).toISOString(),
+    updatedAt: new Date(now).toISOString(),
+  };
+  const temporary = file + FAILURE_SUFFIX + '.partial';
+  await fsp.writeFile(temporary, JSON.stringify(record, null, 2) + '\n', 'utf8');
+  await fsp.rename(temporary, file + FAILURE_SUFFIX);
+  return record;
+}
+
+async function clearFailure(file) {
+  await fsp.unlink(file + FAILURE_SUFFIX).catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+}
+
+/** Momento (ms) a partir do qual o arquivo pode ser tentado de novo; 0 sem registro. */
+function failureRetryAt(record) {
+  const time = Date.parse(record?.retryAt ?? '');
+  return Number.isFinite(time) ? time : 0;
+}
+
 function options() {
   const args = process.argv.slice(2);
   const result = { apply: false, release: false, smallest: false, follow: false, maxFiles: Infinity, workers: 2, api: defaultApi };
@@ -165,7 +292,8 @@ function options() {
 
 function makeStorage(api) {
   const load = createRequire(path.join(path.resolve(api), 'package.json'));
-  const { S3Client, PutObjectCommand, GetObjectCommand } = load('@aws-sdk/client-s3');
+  const sdk = load('@aws-sdk/client-s3');
+  const { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand } = sdk;
   const env = process.env;
   const value = (primary, legacy) => env[primary]?.trim() || env[legacy]?.trim();
   const endpoint = new URL(value('R2_ENDPOINT', 'TENDERS_ARCHIVE_ENDPOINT'));
@@ -183,27 +311,52 @@ function makeStorage(api) {
     credentials: { accessKeyId, secretAccessKey },
     requestChecksumCalculation: 'WHEN_REQUIRED', responseChecksumValidation: 'WHEN_REQUIRED',
   });
+  const retryLog = (Key) => (error, attempt) => console.error(JSON.stringify({
+    timestamp: new Date().toISOString(), event: 'nova-tentativa', key: Key, attempt,
+    code: error?.Code ?? error?.code ?? error?.name, message: String(error?.message).slice(0, 180),
+  }));
   return {
-    async put(candidate, checksum, Key) {
-      const body = fs.createReadStream(candidate.file);
-      try {
-        await client.send(new PutObjectCommand({
-          Bucket, Key, Body: body, ContentLength: checksum.bytes,
-          ContentType: candidate.kind === 'pdf' ? 'application/pdf' : 'application/zip',
-          IfNoneMatch: '*', Metadata: { sha256: checksum.sha256 },
-        }), { abortSignal: AbortSignal.timeout(300_000) });
-        return true;
-      } catch (error) {
-        if (error.$metadata?.httpStatusCode === 412) return false;
-        throw error;
-      } finally { body.destroy(); }
+    /** O objeto já está no R2? A chave contém o SHA-256, então existir é ter o mesmo conteúdo. */
+    async exists(Key) {
+      return withAttempts(async () => {
+        try {
+          await client.send(new HeadObjectCommand({ Bucket, Key }), { abortSignal: AbortSignal.timeout(60_000) });
+          return true;
+        } catch (error) {
+          if (statusOf(error) === 404 || error?.name === 'NotFound' || error?.name === 'NoSuchKey') return false;
+          throw error;
+        }
+      }, { onRetry: retryLog(Key) });
     },
-    async verify(Key) {
-      const data = await client.send(new GetObjectCommand({ Bucket, Key }), {
-        abortSignal: AbortSignal.timeout(300_000),
-      });
-      if (!data.Body) throw Error('O objeto no R2 retornou sem conteúdo.');
-      return digest(data.Body);
+    async put(candidate, checksum, Key) {
+      const ContentType = candidate.kind === 'pdf' ? 'application/pdf' : 'application/zip';
+      const Metadata = { sha256: checksum.sha256 };
+      if (checksum.bytes > MULTIPART_THRESHOLD) {
+        return uploadMultipart(client, sdk, {
+          Bucket, Key, file: candidate.file, bytes: checksum.bytes, ContentType, Metadata, onRetry: retryLog(Key),
+        });
+      }
+      return withAttempts(async () => {
+        const body = fs.createReadStream(candidate.file);
+        try {
+          await client.send(new PutObjectCommand({
+            Bucket, Key, Body: body, ContentLength: checksum.bytes, ContentType, IfNoneMatch: '*', Metadata,
+          }), { abortSignal: AbortSignal.timeout(transferTimeoutMs(checksum.bytes)) });
+          return true;
+        } catch (error) {
+          if (statusOf(error) === 412) return false;
+          throw error;
+        } finally { body.destroy(); }
+      }, { onRetry: retryLog(Key) });
+    },
+    async verify(Key, bytes) {
+      return withAttempts(async () => {
+        const data = await client.send(new GetObjectCommand({ Bucket, Key }), {
+          abortSignal: AbortSignal.timeout(transferTimeoutMs(bytes)),
+        });
+        if (!data.Body) throw Error('O objeto no R2 retornou sem conteúdo.');
+        return digest(data.Body);
+      }, { onRetry: retryLog(Key) });
     },
     close() { client.destroy(); },
   };
@@ -213,8 +366,8 @@ async function archiveFile(root, candidate, storage, release) {
   const checked = await inspectFile(root, candidate);
   const relative = path.relative(root, candidate.file).split(path.sep).join('/');
   const key = prefix + '/' + path.posix.dirname(relative) + '/' + checked.sha256 + '/' + path.basename(candidate.file);
-  const uploaded = await storage.put(candidate, checked, key);
-  const stored = await storage.verify(key);
+  const uploaded = await storage.exists(key) ? false : await storage.put(candidate, checked, key);
+  const stored = await storage.verify(key, checked.bytes);
   if (stored.sha256 !== checked.sha256 || stored.bytes !== checked.bytes) {
     throw Error('O conteúdo no R2 diverge do arquivo local. A cópia local foi preservada.');
   }
@@ -234,6 +387,7 @@ async function archiveFile(root, candidate, storage, release) {
     }
     await fsp.unlink(candidate.file);
   }
+  await clearFailure(candidate.file);
   return { uploaded, receipt, released: release };
 }
 
@@ -246,7 +400,10 @@ async function available(candidates) {
       if (error.code === 'ENOENT') return null;
       throw error;
     });
-    if (stat) { existing.push({ candidate, bytes: stat.size }); continue; }
+    if (stat) {
+      existing.push({ candidate, bytes: stat.size, retryAt: failureRetryAt(await readFailure(candidate.file)) });
+      continue;
+    }
     const receipt = await readJson(candidate.file + '.r2.json');
     if (receipt?.status === 'arquivado_r2') archived++;
     else missing++;
@@ -267,6 +424,8 @@ async function main() {
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   let attempted = 0;
+  let confirmed = 0;
+  let consecutiveFailures = 0;
   const retryAt = new Map();
   try {
     if (opt.apply) {
@@ -279,44 +438,47 @@ async function main() {
       const { existing, archived, missing } = await available(selected);
       existing.sort((left, right) => opt.smallest ? left.bytes - right.bytes : right.bytes - left.bytes);
       const now = Date.now();
-      const batch = existing.filter(({ candidate }) => (retryAt.get(candidate.file) ?? 0) <= now)
-        .slice(0, opt.maxFiles - attempted);
+      const ready = existing.filter((item) => Math.max(item.retryAt, retryAt.get(item.candidate.file) ?? 0) <= now);
+      const batch = ready.slice(0, opt.maxFiles - attempted);
       const remainingBytes = existing.reduce((sum, item) => sum + item.bytes, 0);
       console.log(JSON.stringify({
         timestamp: new Date().toISOString(), event: 'inventario', local: existing.length, bytes: remainingBytes,
-        archived, missing, ambiguous: ambiguous.length, batch: batch.length, apply: opt.apply, release: opt.release,
+        archived, missing, ambiguous: ambiguous.length, waiting: existing.length - ready.length, batch: batch.length, apply: opt.apply, release: opt.release,
       }));
       if (!opt.apply) return;
 
       const queue = batch.values();
-      let consecutiveFailures = 0;
-      let failures = 0;
+      consecutiveFailures = 0;
       const work = async () => {
         for (const { candidate } of queue) {
-          if (stopping || (opt.follow ? consecutiveFailures : failures) >= 3) break;
+          if (stopping || consecutiveFailures >= MAX_ATTEMPTS) break;
           attempted++;
           const relative = path.relative(root, candidate.file);
           try {
             const done = await archiveFile(root, candidate, storage, opt.release);
-            if (consecutiveFailures < 3) consecutiveFailures = 0;
+            confirmed++;
+            if (consecutiveFailures < MAX_ATTEMPTS) consecutiveFailures = 0;
             retryAt.delete(candidate.file);
             console.log(JSON.stringify({ timestamp: new Date().toISOString(), event: 'confirmado', file: relative,
               bytes: done.receipt.bytes, key: done.receipt.key, uploaded: done.uploaded, removed: done.released }));
           } catch (error) {
-            failures++;
             consecutiveFailures++;
             if (opt.follow) retryAt.set(candidate.file, Date.now() + 300_000);
-            if (!opt.follow || Number.isFinite(opt.maxFiles)) process.exitCode = 1;
+            const record = await recordFailure(candidate.file, error).catch(() => null);
             console.error(JSON.stringify({ timestamp: new Date().toISOString(), event: 'falha', file: relative,
-              code: error.Code ?? error.code ?? error.name, message: String(error.message).slice(0, 180) }));
+              code: error.Code ?? error.code ?? error.name, message: String(error.message).slice(0, 180),
+              attempts: record?.attempts, retryAt: record?.retryAt }));
           }
         }
       };
       await Promise.all(Array.from({ length: opt.workers }, work));
       if (!opt.follow || stopping || attempted >= opt.maxFiles) break;
       if (batch.length > 0 && consecutiveFailures === 0) continue;
-      for (let seconds = 0; seconds < (consecutiveFailures >= 3 ? 180 : 60) && !stopping; seconds++) await wait(1000);
+      for (let seconds = 0; seconds < (consecutiveFailures >= MAX_ATTEMPTS ? 180 : 60) && !stopping; seconds++) await wait(1000);
     } while (!stopping);
+    if (opt.apply && (!opt.follow || Number.isFinite(opt.maxFiles))) {
+      process.exitCode = archiverExitCode({ confirmed, consecutiveFailures });
+    }
   } finally {
     storage?.close();
     if (lock) {
@@ -328,4 +490,8 @@ async function main() {
 if (require.main === module) {
   main().catch((error) => { console.error(error.code ?? error.name, error.message); process.exitCode = 1; });
 }
-module.exports = { inventory, inspectFile, archiveFile };
+module.exports = {
+  inventory, inspectFile, archiveFile, partRanges, failureBackoffMs, archiverExitCode, withAttempts,
+  uploadMultipart, readFailure, recordFailure, clearFailure, failureRetryAt, transferTimeoutMs,
+  MULTIPART_THRESHOLD, PART_SIZE,
+};

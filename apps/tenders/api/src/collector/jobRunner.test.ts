@@ -168,8 +168,9 @@ test('a coleta de diários vira o coletor certo para a UF e o ano, e o arquivame
     [{ program: 'diary-node', script: 'coletar-diarios-regionais.cjs', args: ['2025', 'ano', 'MA'] }]);
   assert.deepEqual(jobCommands(job({ kind: 'DIARIO_COLETA', source: 'diario-dom-sc', slice: { state: 'SC', year: 2023 } })),
     [{ program: 'diary-powershell', script: 'coletar-dom-sc.ps1', args: ['-Year', '2023'] }]);
-  assert.equal(jobCommands(job({ kind: 'DIARIO_COLETA', source: 'diario-arquivo-r2', slice: { day: '2026-12-20' } }))[0]?.script,
-    'arquivar-diarios-r2.cjs');
+  assert.deepEqual(jobCommands(job({ kind: 'DIARIO_COLETA', source: 'diario-arquivo-r2', slice: { day: '2026-12-20' } })),
+    [{ program: 'diary-node', script: 'arquivar-diarios-r2.cjs',
+      args: ['--apply', '--delete-local', '--smallest', '--workers', '3', '--max-files', '500'] }]);
   assert.throws(() => jobCommands(job({ kind: 'DIARIO_COLETA', source: 'diario-sigpub', slice: { state: 'SP', year: 2024 } })), PermanentJobError);
   assert.throws(() => jobCommands(job({ kind: 'DIARIO_COLETA', source: 'diario-famem', slice: { state: 'MS', year: 2024 } })), PermanentJobError);
 });

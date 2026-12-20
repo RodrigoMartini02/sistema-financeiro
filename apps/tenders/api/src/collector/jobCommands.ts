@@ -78,7 +78,8 @@ function diaryCollectionCommand(source: string, state: string | undefined, year:
     return {
       program: 'diary-node',
       script: 'arquivar-diarios-r2.cjs',
-      args: ['--apply', '--delete-local', '--workers', '3', '--max-files', String(DIARY_ARCHIVE_FILES_PER_JOB)],
+      // Os menores primeiro: um arquivo grande lento não impede os pequenos de subirem na mesma rodada.
+      args: ['--apply', '--delete-local', '--smallest', '--workers', '3', '--max-files', String(DIARY_ARCHIVE_FILES_PER_JOB)],
     };
   }
   if (year === undefined) throw new PermanentJobError(`Coleta de diário sem ano: ${source}`);
