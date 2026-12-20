@@ -120,7 +120,7 @@ function isUndefinedTable(error: unknown): boolean {
 
 /**
  * Avisos da fila para o painel de administração, só lendo (sem reparo). Vazio
- * enquanto a migration 0031 não estiver aplicada: o painel continua de pé.
+ * enquanto a migration 0032 não estiver aplicada: o painel continua de pé.
  */
 export async function readQueueAlerts(db: TendersDb, now: Date): Promise<string[]> {
   try {

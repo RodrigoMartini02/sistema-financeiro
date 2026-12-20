@@ -1,7 +1,7 @@
 // Fila única da coleta (plano .plans/coleta-estruturada-licitacoes.md).
 //   npm --prefix apps/tenders/api run queue -- <comando>
 // Só lê arquivo de ambiente quando DOTENV_CONFIG_PATH está definido, como o
-// coletor. Precisa da migration 0031 aplicada no banco.
+// coletor. Precisa da migration 0032 aplicada no banco.
 import { hostname } from 'node:os';
 import { parseArgs } from 'node:util';
 import { loadEnvironment } from '../config/environment';

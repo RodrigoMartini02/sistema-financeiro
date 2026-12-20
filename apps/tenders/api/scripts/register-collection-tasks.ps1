@@ -9,7 +9,7 @@
   Sem -Apply so mostra o que faria. Com -Apply cria ou substitui essas duas tarefas. Com -DisableLegacyTasks tambem
   desativa as tarefas antigas ("Licitacoes - rotina diaria" e "Licitacoes - incorporar diarios R2"), que a fila
   substitui: rodando juntas, a rotina do PNCP de uma espera a trava da outra.
-  Antes de ativar: migration 0031 aplicada, versao publicada e o orquestrador antigo dos diarios parado
+  Antes de ativar: migration 0032 aplicada, versao publicada e o orquestrador antigo dos diarios parado
   (coletar-brasil-uf-ano.cjs e o arquivador com --follow), porque a fila assume esse trabalho.
 
 .PARAMETER DiaryWorkDir

@@ -432,7 +432,7 @@ Depois da carga, o Agendador de Tarefas do Windows chama o modo `daily` (por exe
 
 ### Fila única da coleta (plano `.plans/coleta-estruturada-licitacoes.md`)
 
-Uma fila no banco (`licitacoes.coleta_tarefa`, migration `0031_collection_queue.sql`) com um tipo de tarefa por caminho de dados, sempre coletar → R2 → publicar:
+Uma fila no banco (`licitacoes.coleta_tarefa`, migration `0032_collection_queue.sql`) com um tipo de tarefa por caminho de dados, sempre coletar → R2 → publicar:
 
 | Tipo | Fonte | O que roda |
 | --- | --- | --- |
@@ -458,7 +458,7 @@ npm --prefix apps/tenders/api run queue -- pause --source diario-sigpub | resume
 
 **Ativação no PC** (com o usuário presente; nada disso roda sozinho):
 
-1. Aplicar a migration `0031_collection_queue.sql` (`migrations:aplicar`), com confirmação explícita.
+1. Aplicar a migration `0032_collection_queue.sql` (`migrations:aplicar`), com confirmação explícita.
 2. Publicar uma versão do main: `powershell -NoProfile -ExecutionPolicy Bypass -File apps\tenders\api\scripts\publish-collector-release.ps1`. O script extrai `apps/tenders/api` para `C:\tmp\coletor\releases\<commit>`, roda `npm ci` e grava `atual.txt`. A coleta deixa de rodar da pasta de trabalho.
 3. Conferir: `run-collector-on-pc.ps1 -Mode queue -DiaryWorkDir <pasta dos diários> -DryRun`.
 4. Parar o orquestrador antigo dos diários (`coletar-brasil-uf-ano.cjs`) e o arquivador com `--follow`: a fila assume esse trabalho na mesma pasta de trabalho.

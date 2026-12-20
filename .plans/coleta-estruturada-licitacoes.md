@@ -18,7 +18,7 @@ Este plano coloca toda a coleta sob uma estrutura única em `apps/tenders/api`: 
 
 - Endereços do PNCP (consulta e API principal) configuráveis num só lugar.
 - `run-collector-on-pc.ps1` repassando `PNCP_BASE_URL` e `PNCP_API_BASE_URL`.
-- Migration `0031` com tabela de tarefas e tabela de cobertura (escrita e testada, **não aplicada**).
+- Migration `0032` com tabela de tarefas e tabela de cobertura (escrita e testada, **não aplicada**).
 - Executor da fila com prioridade (PNCP diário > diários recentes > histórico), limites por portal e por memória/CPU.
 - Caminho completo por tarefa: coletar → R2 → publicar no sistema.
 - Supervisor com detecção de travas, correções automáticas conhecidas e alertas (painel do admin + notificação do Windows).
@@ -68,7 +68,7 @@ Sem impacto esperado. O painel de coleta do administrador já consome `/collecti
 
 ### Banco de dados
 
-- Migration `0031_collection_queue.sql` com duas tabelas globais no schema `licitacoes`:
+- Migration `0032_collection_queue.sql` com duas tabelas globais no schema `licitacoes`:
   - `coleta_tarefa`: id, tipo, fonte, recorte (UF/ano/mês/município), prioridade, estado, tentativas, próxima tentativa, último batimento, erro, criado/atualizado.
   - `coleta_cobertura`: código IBGE, fonte, coletado até, última coleta, situação.
 - Índices por estado + prioridade + próxima tentativa, e por fonte + município.
@@ -93,7 +93,7 @@ Atenção: migrations não devem ser executadas sem confirmação explícita do 
 - `apps/tenders/api/src/collector/municipalSources.ts`
 - `apps/tenders/api/src/collector/` (novos: `jobQueue*`, `coverageMap*`, `jobRunner*`, `supervisor*`, conectores de diários, `tceSpSource.ts`, `tceRnSource.ts`, `tcePbSource.ts`)
 - `apps/tenders/api/src/db/schema.ts`
-- `apps/tenders/api/migrations/0031_collection_queue.sql`
+- `apps/tenders/api/migrations/0032_collection_queue.sql`
 - `apps/tenders/api/scripts/run-collector-on-pc.ps1`
 - `apps/tenders/api/scripts/` (novo script de versão publicada)
 - `apps/tenders/api/package.json` (scripts npm)
@@ -104,7 +104,7 @@ Atenção: migrations não devem ser executadas sem confirmação explícita do 
 Trabalhar numa branch nova a partir do `origin/main`, num worktree separado, para não alterar a pasta usada pela rotina das 19h.
 
 1. PNCP configurável: config, `pncpDetails`, `pncpLiveClient`, links e script `.ps1`. Testes da troca de domínio.
-2. Migration `0031` + schema Drizzle + testes do schema (sem aplicar).
+2. Migration `0032` + schema Drizzle + testes do schema (sem aplicar).
 3. Fila (`jobQueue`) e mapa de cobertura (`coverageMap`), com testes de banco no padrão `*.db.test.ts`.
 4. Executor (`jobRunner`): prioridades, limites por portal e memória, caminho coletar → R2 → publicar. Testes.
 5. Supervisor: regras de trava, correções e alertas (painel + Windows). Testes.
@@ -177,7 +177,7 @@ Nenhuma pergunta em aberto identificada.
 ## Critérios de aceite do plano
 
 - Endereço do PNCP troca por variável em todos os pontos, sem endereço fixo restante no código.
-- Migration `0031` escrita e testada; schema Drizzle coerente.
+- Migration `0032` escrita e testada; schema Drizzle coerente.
 - Executor e supervisor cobertos por testes de prioridade, limite de memória, retentativa, detecção de trava e alerta.
 - Conectores de diários e de TCE-SP, RN e PB com testes usando amostras reais gravadas.
 - `typecheck` e testes da API de Licitações passando.

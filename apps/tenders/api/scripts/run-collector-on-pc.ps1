@@ -11,7 +11,7 @@
     queue      Fila unica (plano .plans/coleta-estruturada-licitacoes.md): `queue plan` e `queue run`. Roda o PNCP do dia,
                os diarios (com -DiaryWorkDir), a publicacao dos diarios do R2 e o historico dos TCEs, ate a fila esvaziar.
     supervise  Uma passada do supervisor da fila (`queue supervise`): devolve tarefas travadas, pausa fontes que so falham
-               e mostra uma notificacao do Windows para cada problema. Precisa da migration 0031 aplicada.
+               e mostra uma notificacao do Windows para cada problema. Precisa da migration 0032 aplicada.
 
   O script so define variaveis do proprio processo: nao edita nenhum .env. Do arquivo de ambiente (-EnvFile) ele le
   as 5 variaveis do banco e do R2 (aceita aliases antigos), a data opcional de historico de editais no modo daily

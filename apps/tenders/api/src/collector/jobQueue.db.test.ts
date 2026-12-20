@@ -16,7 +16,7 @@ import { coverageSummary, plannedCoverageRows, recordCoverage, seedCoverage } fr
 import { IBGE_MUNICIPALITIES } from '../services/domainLists';
 import { defaultRunnerLimits, PermanentJobError, runCollectionQueue } from './jobRunner';
 
-// Precisa da migration 0031 no banco local de testes.
+// Precisa da migration 0032 no banco local de testes.
 
 const now = new Date('2030-06-01T12:00:00Z');
 const later = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
