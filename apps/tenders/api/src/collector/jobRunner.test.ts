@@ -146,7 +146,7 @@ test('o plano do dia tem PNCP, a publicação de cada UF com diários e o histó
   assert.equal(new Set(keys).size, keys.length);
   assert.equal(jobs[0]?.kind, 'PNCP_DIARIA');
   assert.deepEqual(jobs[0]?.slice, { day: '2026-12-20' });
-  assert.equal(jobs.filter((item) => item.kind === 'DIARIO_PUBLICACAO').length, DIARY_STATES.length);
+  assert.equal(jobs.filter((item) => item.kind === 'DIARIO_PUBLICACAO' && item.source === DIARY_PUBLICATION_SOURCE).length, DIARY_STATES.length);
   const recife2026 = jobs.find((item) => item.source === 'tce-pe' && item.slice?.municipality === '2611606' && item.slice.year === 2026);
   assert.deepEqual(recife2026?.slice, { state: 'PE', municipality: '2611606', year: 2026, day: '2026-12-14' });
   const recife2021 = jobs.find((item) => item.source === 'tce-pe' && item.slice?.municipality === '2611606' && item.slice.year === 2021);

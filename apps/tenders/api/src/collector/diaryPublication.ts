@@ -150,47 +150,76 @@ function noticeMatches(act: DiaryEvidence, row: { agencyCnpj: string | null; age
     && (!act.modalityId || row.modalityId === act.modalityId);
 }
 
-export async function resolveDiaryNotice(db: TendersDb, act: DiaryEvidence, fetcher: typeof fetch = fetch): Promise<number | null> {
+/**
+ * Resultado da busca do edital de um ato: o edital encontrado, ou se o ato permite criar um edital
+ * municipal novo (o que exige a trava da coleta, porque grava um edital que o PNCP poderia gravar junto).
+ */
+export type DiaryNoticeLookup = { id: number; creatable: false } | { id: null; creatable: boolean };
+
+const notFound: DiaryNoticeLookup = { id: null, creatable: false };
+
+/** Identidade do edital municipal que o ato criaria, quando ele traz tudo o que um edital novo precisa. */
+function diaryNoticeIdentity(act: DiaryEvidence) {
+  const reference = primaryReference(act, 'edital');
+  const sphere = explicitSphere(act);
+  if (act.kind !== 'edital' || !reference || !act.object || !act.modalityId || !sphere) return null;
+  return { reference, sphere, object: act.object, modalityId: act.modalityId, nativeId: originalIdentity(act, reference) };
+}
+
+/**
+ * Localiza o edital do ato sem criar edital municipal: só leituras, e a inclusão de um edital do PNCP pelo
+ * número de controle (idempotente pela chave única, segura com a coleta do PNCP rodando). Roda sem a trava da coleta.
+ */
+export async function findDiaryNotice(db: TendersDb, act: DiaryEvidence, fetcher: typeof fetch = fetch): Promise<DiaryNoticeLookup> {
   const controls = officialControls(act, 'edital');
-  if (controls.length > 1) return null;
+  if (controls.length > 1) return notFound;
   const control = controls[0];
   if (control) {
     const [existing] = await db.select(noticeProjection).from(tenderNotices).where(eq(tenderNotices.pncpControlNumber, control)).limit(1);
-    if (existing) return existing.state === act.state && matchesDiaryAuthority(act, existing, true) ? existing.id : null;
+    if (existing) return existing.state === act.state && matchesDiaryAuthority(act, existing, true) ? { id: existing.id, creatable: false } : notFound;
     try {
       const row = await readPncpLiveNotice(control, fetcher);
       if (row.state !== act.state || !matchesDiaryAuthority(act, {
         agencyCnpj: row.agencyCnpj ?? null, agencyName: row.agencyName ?? null, cityCode: row.cityIbgeCode ?? null,
-      }, true)) return null;
+      }, true)) return notFound;
       await db.insert(tenderNotices).values(row).onConflictDoNothing({ target: tenderNotices.pncpControlNumber });
       const [saved] = await db.select({ id: tenderNotices.id }).from(tenderNotices).where(eq(tenderNotices.pncpControlNumber, control)).limit(1);
-      return saved?.id ?? null;
+      return saved ? { id: saved.id, creatable: false } : notFound;
     } catch (error) {
-      if (error instanceof RequestInputError && error.status === 404) return null;
+      if (error instanceof RequestInputError && error.status === 404) return notFound;
       throw error;
     }
   }
   const ref = primaryReference(act, 'edital') ?? primaryReference(act, 'processo');
   const scope: SQL | undefined = or(act.cityCode ? eq(tenderNotices.cityIbgeCode, act.cityCode) : undefined,
     act.agencyCnpj ? eq(tenderNotices.agencyCnpj, act.agencyCnpj) : undefined);
-  if (!ref || !scope) return null;
+  if (!ref || !scope) return notFound;
   const candidates = await db.select(noticeProjection).from(tenderNotices).where(and(scope, eq(tenderNotices.purchaseYear, ref.year),
     eq(tenderNotices.state, act.state))).limit(2001);
-  if (candidates.length > 2000) return null;
+  if (candidates.length > 2000) return notFound;
   const matches = candidates.filter((row) => noticeMatches(act, row));
-  if (matches.length) return matches.length === 1 ? matches[0]!.id : null;
-  const reference = primaryReference(act, 'edital');
-  const sphere = explicitSphere(act);
-  if (act.kind !== 'edital' || !reference || !act.object || !act.modalityId || !sphere) return null;
-  const nativeId = originalIdentity(act, reference);
+  if (matches.length) return matches.length === 1 ? { id: matches[0]!.id, creatable: false } : notFound;
+  const identity = diaryNoticeIdentity(act);
+  if (!identity) return notFound;
+  // Edital municipal já criado por este ato numa passada anterior.
+  const [created] = await db.select({ id: tenderNoticeSourceRefs.noticeId }).from(tenderNoticeSourceRefs)
+    .where(and(eq(tenderNoticeSourceRefs.source, DIARY_NOTICE_SOURCE), eq(tenderNoticeSourceRefs.nativeId, identity.nativeId))).limit(1);
+  return created ? { id: created.id, creatable: false } : { id: null, creatable: true };
+}
+
+/** Cria o edital municipal do ato. Exige a trava da coleta. */
+export async function createDiaryNotice(db: TendersDb, act: DiaryEvidence): Promise<number | null> {
+  const identity = diaryNoticeIdentity(act);
+  if (!identity) return null;
+  const { reference, sphere, object, modalityId, nativeId } = identity;
   const row = {
-    procurementObject: act.object, agencyCnpj: act.agencyCnpj, agencyName: act.agency, governmentSphere: sphere,
-    state: act.state, cityName: act.city, cityIbgeCode: act.cityCode, modalityId: act.modalityId,
-    modalityName: TENDER_MODALITIES.find(({ id }) => id === act.modalityId)?.name ?? null,
+    procurementObject: object, agencyCnpj: act.agencyCnpj, agencyName: act.agency, governmentSphere: sphere,
+    state: act.state, cityName: act.city, cityIbgeCode: act.cityCode, modalityId,
+    modalityName: TENDER_MODALITIES.find(({ id }) => id === modalityId)?.name ?? null,
     purchaseYear: reference.year, purchaseNumber: reference.full, processNumber: primaryReference(act, 'processo')?.full ?? null,
     publishedAt: `${act.publishedAt}T00:00:00-03:00`, proposalClosesAt: act.proposalClosesAt, estimatedTotalValue: act.value,
     situationId: act.proposalClosesAt ? 1 : null, sourceSystemLink: act.publicationUrl,
-    payloadHash: payloadHash([nativeId, act.object, act.proposalClosesAt, act.publishedAt]),
+    payloadHash: payloadHash([nativeId, object, act.proposalClosesAt, act.publishedAt]),
   };
   await upsertMunicipalNotices(db, DIARY_NOTICE_SOURCE, [{ nativeId, sourceDate: act.publishedAt, row }]);
   const [created] = await db.select({ id: tenderNoticeSourceRefs.noticeId }).from(tenderNoticeSourceRefs)
@@ -198,16 +227,30 @@ export async function resolveDiaryNotice(db: TendersDb, act: DiaryEvidence, fetc
   return created?.id ?? null;
 }
 
-export async function publishNoticeDiary(
-  db: TendersDb, storage: ObjectStorage, archive: DiaryArchive, bytes: number, act: DiaryEvidence,
+/** Localiza o edital e, se o ato permitir, cria o edital municipal (com a trava da coleta). */
+export async function resolveDiaryNotice(db: TendersDb, act: DiaryEvidence, fetcher: typeof fetch = fetch): Promise<number | null> {
+  const found = await findDiaryNotice(db, act, fetcher);
+  if (found.id !== null) return found.id;
+  return found.creatable ? createDiaryNotice(db, act) : null;
+}
+
+/** Liga o diário ao edital `id`: guarda o arquivo oficial na lista do edital no R2 (trava do acervo). */
+export async function attachNoticeDiary(
+  storage: ObjectStorage, archive: DiaryArchive, bytes: number, act: DiaryEvidence, id: number,
 ): Promise<boolean> {
-  const id = await resolveDiaryNotice(db, act);
-  if (!id) return false;
   const files = await readDiaryNoticeFiles(storage, id);
   const file = await diaryAttachment(storage, archive, bytes, act, files);
   if (!file) return false;
   await publishDiaryNoticeFiles(storage, id, [file]);
   return true;
+}
+
+export async function publishNoticeDiary(
+  db: TendersDb, storage: ObjectStorage, archive: DiaryArchive, bytes: number, act: DiaryEvidence,
+): Promise<boolean> {
+  const id = await resolveDiaryNotice(db, act);
+  if (!id) return false;
+  return attachNoticeDiary(storage, archive, bytes, act, id);
 }
 
 export async function diaryOriginNotice(db: TendersDb, act: DiaryEvidence): Promise<string | null> {

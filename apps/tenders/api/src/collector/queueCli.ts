@@ -82,6 +82,15 @@ function logEvent(event: RunnerEvent) {
       : 'sem tarefa pronta: a próxima vence em breve; a rodada espera', { until: event.until });
     return;
   }
+  if (event.type === 'replanned') {
+    log('novo dia: fila replanejada', { day: event.day });
+    return;
+  }
+  if (event.type === 'replan-failed') {
+    console.error(JSON.stringify({ level: 'warn', time: new Date().toISOString(), msg: 'novo dia: o plano falhou; o executor tenta de novo',
+      day: event.day, error: event.error }));
+    return;
+  }
   if (event.type === 'db-unavailable') {
     console.error(JSON.stringify({
       level: 'warn', time: new Date().toISOString(), msg: 'banco indisponível; o executor tenta de novo',
@@ -95,6 +104,23 @@ function logEvent(event: RunnerEvent) {
     ...(event.type === 'failed' ? { error: event.error, willRetry: event.willRetry } : {}),
     ...(event.type === 'deferred' ? { reason: event.reason, nextAttemptAt: event.nextAttemptAt } : {}),
   });
+}
+
+/** Enfileira o plano do dia (repetir é seguro: chaves repetidas são ignoradas). */
+async function planQueue(db: ReturnType<typeof createCollectorDatabase>['db'], now: Date, seedCoverageRows: boolean) {
+  // O cadastro do TCE-RN dá as unidades de cada município; fora do ar, o resto do plano segue.
+  const rnWindows = await readTceRnUnits()
+    .then((units) => tceRnWindows(units, historyYears(now), IBGE_MUNICIPALITIES))
+    .catch((error: unknown) => {
+      log('cadastro do TCE-RN indisponível; o TCE-RN fica para o próximo plano', { error: errorMessage(error) });
+      return [];
+    });
+  // A cobertura só acrescenta o que falta.
+  const onRetry = (error: unknown, attempt: number) => log('banco indisponível; o plano tenta de novo', { attempt, error: errorMessage(error) });
+  const jobs = plannedCollectionJobs(now, undefined, rnWindows);
+  const added = await withDbRetry(() => enqueueCollectionJobs(db, jobs), { onRetry });
+  const seeded = seedCoverageRows ? await withDbRetry(() => seedCoverage(db, plannedCoverageRows()), { onRetry }) : 0;
+  log('fila planejada', { added, ...(seedCoverageRows ? { coverageRows: seeded } : {}) });
 }
 
 async function main() {
@@ -119,22 +145,9 @@ async function main() {
   try {
     const now = new Date();
     switch (options.command) {
-      case 'plan': {
-        // O cadastro do TCE-RN dá as unidades de cada município; fora do ar, o resto do plano segue.
-        const rnWindows = await readTceRnUnits()
-          .then((units) => tceRnWindows(units, historyYears(now), IBGE_MUNICIPALITIES))
-          .catch((error: unknown) => {
-            log('cadastro do TCE-RN indisponível; o TCE-RN fica para o próximo plano', { error: errorMessage(error) });
-            return [];
-          });
-        // Repetir é seguro: chaves repetidas são ignoradas e a cobertura só acrescenta o que falta.
-        const onRetry = (error: unknown, attempt: number) => log('banco indisponível; o plano tenta de novo', { attempt, error: errorMessage(error) });
-        const jobs = plannedCollectionJobs(now, undefined, rnWindows);
-        const added = await withDbRetry(() => enqueueCollectionJobs(db, jobs), { onRetry });
-        const seeded = options.seedCoverage ? await withDbRetry(() => seedCoverage(db, plannedCoverageRows()), { onRetry }) : 0;
-        log('fila planejada', { added, ...(options.seedCoverage ? { coverageRows: seeded } : {}) });
+      case 'plan':
+        await planQueue(db, now, Boolean(options.seedCoverage));
         break;
-      }
       case 'run': {
         const limits = defaultRunnerLimits();
         const summary = await runCollectionQueue({
@@ -144,6 +157,7 @@ async function main() {
           limits: options.maxParallel ? { ...limits, maxParallel: options.maxParallel } : limits,
           signal: controller.signal,
           exitWhenIdle: options.exitWhenIdle,
+          onNewDay: () => planQueue(db, new Date(), false),
           onEvent: logEvent,
         });
         log('executor encerrado', { ...summary });

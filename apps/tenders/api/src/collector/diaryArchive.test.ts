@@ -21,7 +21,7 @@ import { readContractSearchRequest } from '../routes/requestReaders';
 import { searchContracts } from '../services/contractSearch';
 import type { TendersDb } from './database';
 import { runDiaryArchiveCycle } from './diaryArchiveRuns';
-import { diaryRunOptions } from './diaryArchiveCli';
+import { diaryExitCode, diaryRunOptions } from './diaryArchiveCli';
 import { diaryPdfPage, flushDiaryPdfContext, type DiaryEvidence, type DiaryPdfContext } from './diaryEvidence';
 import { chooseDiaryContract, diaryAttachment, newDiaryContract, publishContractDiary, publishNoticeDiary } from './diaryPublication';
 import { extractDomScDiary, readDiaryArchive } from './diaryRead';
@@ -349,4 +349,50 @@ test('edital já existente recebe o arquivo do diário e o download funciona com
   } finally {
     await new Promise<void>((done, fail) => server.close((error) => error ? fail(error) : done()));
   }
+});
+
+/** Banco de ensaio com a trava da coleta sempre ocupada (o PNCP rodando). */
+const busyLockPool = { connect: async () => ({ query: async () => ({ rows: [{ acquired: false }] }), release() {} }) };
+const quietLogger = { warn() {}, info() {}, error() {} };
+
+test('com a trava da coleta ocupada, o edital existente recebe o diário e a edição conclui', async () => {
+  const { storage, objects } = memoryArchive();
+  const lines = ['Prefeitura Municipal de Campo Grande', 'AVISO DE LICITACAO PREGAO ELETRONICO N 25/2025',
+    'CNPJ DO ORGAO: 12345678000195', '12345678000195-1-000025/2025', 'OBJETO: Licenca de software'];
+  const body = pdf(lines);
+  objects.set(originalKey(body), body);
+  const acts: DiaryEvidence[] = [];
+  diaryPdfPage(diaryArchiveOf(originalKey(body))!, 1, lines.join('\n'), (act) => acts.push(act));
+  const act = acts[0]!;
+  const row = { id: 19, agencyCnpj: act.agencyCnpj, agencyName: act.agency, cityCode: act.cityCode, state: 'MS',
+    purchaseYear: 2025, purchaseNumber: '25', modalityId: 6, processNumber: null, control: '12345678000195-1-000025/2025' };
+  const db = { select: () => ({ from: () => ({ where: () => ({ limit: async () => [row] }) }) }) } as unknown as TendersDb;
+  const context = { storage, db, pool: busyLockPool, logger: quietLogger } as unknown as CollectorContext;
+  const result = await runDiaryArchiveCycle(context, diaryRunOptions(['--apply']), AbortSignal.timeout(10_000));
+  assert.equal(result.linked, 1);
+  assert.equal(result.completed, 1);
+  assert.equal(result.waitingLock, false);
+  assert.equal(diaryExitCode(result), 0);
+  assert.deepEqual((await readDiaryNoticeFiles(storage, 19)).map((file) => file.digest), [hash(body)]);
+});
+
+test('com a trava da coleta ocupada, só o edital novo espera; a edição avança e volta em 30 min', async () => {
+  const { storage, objects } = memoryArchive();
+  const lines = ['Prefeitura Municipal de Campo Grande', 'AVISO DE LICITACAO PREGAO ELETRONICO N 26/2025',
+    'CNPJ DO ORGAO: 12345678000195', 'OBJETO: Licenca de software para a secretaria de saude'];
+  const body = pdf(lines);
+  const key = originalKey(body);
+  objects.set(key, body);
+  const db = { select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }) } as unknown as TendersDb;
+  const context = { storage, db, pool: busyLockPool, logger: quietLogger } as unknown as CollectorContext;
+  const before = Date.now();
+  const result = await runDiaryArchiveCycle(context, diaryRunOptions(['--apply']), AbortSignal.timeout(10_000));
+  assert.equal(result.waitingLock, true);
+  assert.equal(result.linked, 0);
+  assert.equal(diaryExitCode(result), 75);
+  const progress = JSON.parse(Buffer.from(objects.get(`${DIARY_WORK}progresso/${payloadHash(key)}.json`)!).toString('utf8')) as {
+    cursor: number; failures: Record<string, string>; retryAt: number;
+  };
+  assert.deepEqual(Object.values(progress.failures).map((reason) => reason.split(':')[0]), ['Aguardando trava']);
+  assert.ok(progress.retryAt >= before + 29 * 60_000 && progress.retryAt <= Date.now() + 30 * 60_000);
 });

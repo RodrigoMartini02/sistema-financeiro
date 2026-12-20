@@ -438,10 +438,12 @@ Uma fila no banco (`licitacoes.coleta_tarefa`, migration `0032_collection_queue.
 | --- | --- | --- |
 | `PNCP_DIARIA` | `pncp` | `daily-jobs` (editais, contratos, vencedores, federais e avisos) |
 | `DIARIO_COLETA` | `diario-sigpub`, `diario-dom-sc`, regionais, `diario-arquivo-r2` | coletores de `scripts/diaries` por UF e ano, e o arquivador que manda os PDFs ao R2 |
-| `DIARIO_PUBLICACAO` | `diarios-r2` | `diaries --apply` por UF: lê o R2 e publica editais e contratos |
+| `DIARIO_PUBLICACAO` | `diarios-r2` | `diaries --apply` por UF e por dia (20 diários): lê o R2 e publica editais e contratos |
+| `DIARIO_PUBLICACAO` | `diarios-r2-acervo` | `diaries --apply --drain --max-files 60` por UF, uma tarefa por mês: o acervo antigo; volta à fila a cada 15 min, sem gastar tentativa, enquanto restar trabalho |
 | `FONTE_MUNICIPAL` | `tce-*` | `municipal-history` (editais e contratos) por município e ano |
 
-- **Prioridade:** PNCP do dia, depois diários recentes, fontes municipais e o histórico.
+- **Prioridade:** PNCP do dia, depois diários recentes, o acervo dos diários, fontes municipais e o histórico.
+- **Virada do dia:** uma rodada que atravessa a meia-noite (Brasília) enfileira o plano do novo dia sem parar; se o plano falhar, tenta de novo a cada 5 min.
 - **Paralelismo:** uma tarefa por núcleo, enquanto sobrar 1 GB de memória livre (300 MB reservados por tarefa). O limite por portal é de uma no SIGPub e no PNCP e de duas nos demais. Tipos que usam a mesma trava do banco não rodam juntos (PNCP com histórico dos TCEs; publicação de diários).
 - **Falhas:** uma falha passageira volta à fila com espera de 5 min a 6 h. Esgotadas as tentativas, ou se a falha for definitiva (recorte inválido), a tarefa fica `FALHOU`.
 - **Supervisor:** a cada passada, devolve à fila a tarefa sem batimento há 30 min e pausa a fonte com 5 falhas e nenhuma conclusão em 24 h. Também avisa quando o PNCP passa 36 h sem concluir. Os avisos aparecem em Configurações › Coleta (`GET /collection/alert`, campo `queue`) e como notificação do Windows (modo `supervise`).
@@ -589,6 +591,7 @@ SELECT count(*) AS editais,
 - **Datas do PNCP:** chegam sem fuso, no horário de Brasília. A conexão do coletor fixa `timezone = America/Sao_Paulo`, e o banco grava em `timestamptz`. O cliente devolve as datas como texto.
 - **Valor estimado:** `0` vira nulo, porque é orçamento sigiloso ou não informado. Valor negativo também vira nulo: é erro de cadastro na origem, e o PNCP já mandou um caso real. Assim o edital não se perde. Com filtro de valor, esses editais ficam de fora da busca.
 - **Textos:** os vazios (`""`) viram nulos e são aparados. Códigos vêm como número ou texto e são aceitos dos dois jeitos.
+- **Datas das fontes municipais (TCEs, Petrópolis):** data de fato ocorrido (publicação, assinatura, autuação) só vale de 1990 até hoje + 7 dias; data agendada (sessão, abertura, início de vigência), até hoje + 1 ano. Fora disso (erros de digitação na origem, como 3023), fica vazia. As datas gravadas antes dessa regra são listadas por `npm --prefix apps/tenders/api run repair:source-dates` (só leitura); `-- --apply` as deixa vazias e escreve no banco, então só com confirmação explícita.
 - **Registro inválido:** CNPJ sem 14 dígitos, UF fora do padrão, data fora do formato etc. conta como erro na execução, com o número de controle, e não derruba a página.
 - **Edital sem prazo de proposta** (como dispensa sem disputa): entra na coleta incremental e aparece no Histórico. A varredura de oportunidades abertas usa os prazos informados pela fonte.
 - **`hash_payload`:** SHA-256 do JSON com as chaves ordenadas. A mesma resposta em outra ordem dá o mesmo hash.
@@ -632,6 +635,8 @@ npm run diaries -- --apply --follow --ocr --max-files 5
 ```
 
 O modo contínuo concilia o R2 periodicamente e prioriza os objetos novos e os recortes em andamento. O executor também verifica a folga de memória e disco antes de ler os originais. Para reconhecer páginas digitalizadas, instale Poppler (`pdftoppm`) e Tesseract com o pacote de idioma português na máquina coletora. O parâmetro `--ocr` usa esses executáveis com arquivos temporários e limites por lote. Páginas ainda ilegíveis, formatos desconhecidos, referências ambíguas e falhas de extração ficam registradas para retomada e conferência. O parâmetro `--retry-pending` adianta a revisão dos objetos pendentes.
+
+A ligação de um ato a um edital que já existe não usa a trava da coleta (a lista de arquivos do edital no R2 fica sob a trava do acervo); só a criação de edital municipal novo e os contratos esperam as travas. Com a trava ocupada (o PNCP rodando), esses atos ficam como `Aguardando trava` e voltam em 30 min, sem prender o resto da edição. Uma edição com atos ainda sem correspondência é revista em 1, 2, 4... dias, até 30; um vínculo novo recomeça o espaçamento. O código de saída é 75 (adiado) só quando nada avançou por trava ou falta de recursos; com `--drain`, também quando o lote encheu.
 
 O catálogo de editais reaproveita as referências nativas já existentes. Os contratos e seus termos usam o armazém e o catálogo de anexos existentes. Quando a edição inteira é um PDF confirmado, os anexos referenciam diretamente o objeto original. Os ZIPs do DOM/SC fornecem os metadados dos atos, e os PDFs oficiais correspondentes são arquivados no processamento. A busca padrão combina o catálogo incorporado com a consulta ao vivo do PNCP.
 

@@ -7,9 +7,10 @@ import type { ObjectStorage } from '../objectStorage';
 import { brasiliaDate } from './dates';
 import { payloadHash } from './mapping';
 import {
-  chooseDiaryContract, diaryOriginNotice, diaryTarget, loadDiaryPncpContract, newDiaryContract, officialControls,
-  primaryReference, publishContractDiary, publishNoticeDiary,
+  attachNoticeDiary, chooseDiaryContract, createDiaryNotice, diaryOriginNotice, diaryTarget, findDiaryNotice,
+  loadDiaryPncpContract, newDiaryContract, officialControls, primaryReference, publishContractDiary,
 } from './diaryPublication';
+import type { DiaryEvidence } from './diaryEvidence';
 import { readDiaryArchive, readScannedDiaryPage, type DiaryExtraction } from './diaryRead';
 import { COLLECTOR_LOCK_KEYS, tryAcquireCollectorLock } from './repository';
 import { normalizedContractNumber } from './municipalRecordIngest';
@@ -18,8 +19,15 @@ import { requireStorage, RunContractStore } from './runContractStore';
 import { withCollectionRun, type CollectorContext } from './runs';
 
 const MAX_ACTS_PER_FILE = 80;
-const REVIEW_DELAY = 24 * 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+const REVIEW_DELAY = DAY_MS;
+const MAX_REVIEW_DELAY = 30 * DAY_MS;
 const RETRY_DELAY = 5 * 60_000;
+/** Atos que só esperam uma trava (a da coleta ou a de contratos): voltam depois disso, sem prender a edição. */
+const LOCK_RETRY_DELAY = 30 * 60_000;
+const PENDING_RETRY = 'Tentativa pendente: ';
+const LOCK_WAIT = 'Aguardando trava: ';
+const UNLINKED_NOTICE = 'Edital, referência ou PDF ainda sem vínculo confirmado.';
 const UNSUPPORTED_ARCHIVE = 'Formato ou origem do arquivo ainda sem adaptador.';
 const scheduling = new WeakMap<ObjectStorage, {
   seen: Set<string>; recent: Set<string>; active: Set<string>; retryAt: Map<string, number>; cursor: number;
@@ -33,6 +41,25 @@ interface DiaryProgress {
   failures: Record<string, string>;
   reasons: string[];
   retryAt: number;
+  /** Revisões seguidas sem novo vínculo (espaça a próxima revisão). Ausente nos progressos antigos. */
+  reviews?: number;
+}
+
+/** Espera até rever uma edição com atos ainda sem correspondência: 1, 2, 4... dias, até 30. */
+export function reviewDelayMs(reviews: number): number {
+  return Math.min(MAX_REVIEW_DELAY, REVIEW_DELAY * 2 ** Math.max(0, Math.min(reviews, 10)));
+}
+
+/** Próxima passada da edição, pelo que ficou pendente nos atos. */
+export function nextDiaryPass(input: {
+  complete: boolean; cycleEnded: boolean; failures: string[]; reviews: number; linkedNow: boolean;
+}): { delayMs: number; reviews: number } {
+  if (input.complete) return { delayMs: 0, reviews: 0 };
+  const reviews = input.linkedNow ? 0 : input.reviews;
+  if (!input.cycleEnded) return { delayMs: 0, reviews };
+  if (input.failures.some((reason) => reason.startsWith(PENDING_RETRY))) return { delayMs: RETRY_DELAY, reviews };
+  if (input.failures.some((reason) => reason.startsWith(LOCK_WAIT))) return { delayMs: LOCK_RETRY_DELAY, reviews };
+  return { delayMs: reviewDelayMs(reviews), reviews: reviews + 1 };
 }
 
 export interface DiaryRunOptions {
@@ -92,9 +119,17 @@ async function incorporate(
   const batch = extraction.acts.slice(progress.cursor, progress.cursor + MAX_ACTS_PER_FILE).filter((act) => !incorporated.has(act.code));
   const fail = (code: string, reason: string) => { progress.failures[code] = reason; };
   const mark = (code: string) => { incorporated.add(code); delete progress.failures[code]; };
-  let waitingForLock = false;
-  // Trava ocupada por outra coleta (o PNCP): o ato fica para depois, sem falha.
+  const linkedBefore = incorporated.size;
+  // Trava ocupada por outra coleta (o PNCP): só os atos que precisam dela ficam para depois.
   let lockBusy = false;
+  /** Atos de um grupo que não terminaram porque a execução sob trava não rodou ou falhou. */
+  const pendLocked = (acts: DiaryEvidence[], outcome: { skipped?: boolean; status?: string }) => {
+    for (const act of acts) {
+      if (incorporated.has(act.code)) continue;
+      if (outcome.skipped) fail(act.code, LOCK_WAIT + 'outra coleta em execução.');
+      else if (!progress.failures[act.code]?.startsWith(PENDING_RETRY)) fail(act.code, PENDING_RETRY + 'a execução foi interrompida.');
+    }
+  };
   const eligible = batch.filter((act) => {
     if (conflicts.has(act.code) || !diaryTarget(act)) { fail(act.code, 'Identidade ou tipo de ato pendente de conferência.'); return false; }
     return true;
@@ -103,19 +138,37 @@ async function incorporate(
   const contracts = eligible.filter((act) => diaryTarget(act) === 'contrato');
 
   if (notices.length) {
-    const outcome = await withCollectionRun(context, 'MANUAL', COLLECTOR_LOCK_KEYS.collection, async (tally) => {
-      for (const act of notices) {
-        signal.throwIfAborted();
-        tally.recordsRead++;
-        try {
-          if (await publishNoticeDiary(context.db, storage, archive, extraction.bytes, act)) mark(act.code);
-          else fail(act.code, 'Edital, referência ou PDF ainda sem vínculo confirmado.');
-        } catch (error) { fail(act.code, 'Tentativa pendente: ' + errorMessage(error)); }
-      }
-      tally.incomplete = notices.some((act) => !incorporated.has(act.code));
-    });
-    if (outcome.skipped) lockBusy = true;
-    if (outcome.skipped || outcome.status === 'FALHA') waitingForLock = true;
+    // Vínculo a edital que já existe: sem a trava da coleta. A lista de arquivos do edital no R2
+    // fica protegida pela trava do acervo, que este processo já segura.
+    const toCreate: DiaryEvidence[] = [];
+    for (const act of notices) {
+      signal.throwIfAborted();
+      try {
+        const found = await findDiaryNotice(context.db, act);
+        if (found.id !== null) {
+          if (await attachNoticeDiary(storage, archive, extraction.bytes, act, found.id)) mark(act.code);
+          else fail(act.code, UNLINKED_NOTICE);
+        } else if (found.creatable) toCreate.push(act);
+        else fail(act.code, UNLINKED_NOTICE);
+      } catch (error) { fail(act.code, PENDING_RETRY + errorMessage(error)); }
+    }
+    // Edital municipal novo: grava um edital que o PNCP poderia gravar junto, então exige a trava da coleta.
+    if (toCreate.length) {
+      const outcome = await withCollectionRun(context, 'MANUAL', COLLECTOR_LOCK_KEYS.collection, async (tally) => {
+        for (const act of toCreate) {
+          signal.throwIfAborted();
+          tally.recordsRead++;
+          try {
+            const id = await createDiaryNotice(context.db, act);
+            if (id !== null && await attachNoticeDiary(storage, archive, extraction.bytes, act, id)) mark(act.code);
+            else fail(act.code, UNLINKED_NOTICE);
+          } catch (error) { fail(act.code, PENDING_RETRY + errorMessage(error)); }
+        }
+        tally.incomplete = toCreate.some((act) => !incorporated.has(act.code));
+      });
+      if (outcome.skipped) lockBusy = true;
+      if (outcome.skipped || outcome.status === 'FALHA') pendLocked(toCreate, outcome);
+    }
   }
 
   if (contracts.length) {
@@ -186,12 +239,13 @@ async function incorporate(
       }
     });
     if (outcome.skipped) lockBusy = true;
-    if (outcome.skipped || outcome.status === 'FALHA') waitingForLock = true;
+    if (outcome.skipped || outcome.status === 'FALHA') pendLocked(contracts, outcome);
   }
 
   progress.incorporated = [...incorporated];
   progress.examined = extraction.acts.length;
-  if (!waitingForLock) progress.cursor = Math.min(extraction.acts.length, progress.cursor + MAX_ACTS_PER_FILE);
+  // A edição avança mesmo com trava ocupada: os atos que esperam a trava voltam na próxima passada.
+  progress.cursor = Math.min(extraction.acts.length, progress.cursor + MAX_ACTS_PER_FILE);
   progress.reasons = [
     ...(extraction.invalid ? [`${extraction.invalid} atos com metadados incompletos`] : []),
     ...(extraction.unreadablePages.length ? [`${extraction.unreadablePages.length} páginas aguardam leitura ou OCR`] : []),
@@ -201,8 +255,10 @@ async function incorporate(
     && incorporated.size === new Set(extraction.acts.map((act) => act.code)).size;
   const cycleEnded = progress.cursor >= extraction.acts.length;
   if (!complete && cycleEnded) progress.cursor = 0;
-  const retry = Object.values(progress.failures).some((reason) => reason.startsWith('Tentativa pendente:'));
-  progress.retryAt = Date.now() + (complete ? 0 : waitingForLock ? RETRY_DELAY : cycleEnded ? (retry ? RETRY_DELAY : REVIEW_DELAY) : 0);
+  const next = nextDiaryPass({ complete, cycleEnded, failures: Object.values(progress.failures), reviews: progress.reviews ?? 0,
+    linkedNow: incorporated.size > linkedBefore });
+  progress.reviews = next.reviews;
+  progress.retryAt = Date.now() + next.delayMs;
   return { complete, lockBusy };
 }
 

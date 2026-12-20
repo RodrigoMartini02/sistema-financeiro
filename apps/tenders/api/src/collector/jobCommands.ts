@@ -41,6 +41,10 @@ export const REGIONAL_DIARY_SOURCES: Readonly<Record<string, string>> = {
 };
 const DEFAULT_TIMEOUT_MS = 6 * 60 * 60_000;
 const DIARY_FILES_PER_JOB = 20;
+/** Acervo de uma UF: lote maior, e a tarefa volta à fila (código 75) enquanto restar trabalho. */
+const DIARY_BACKLOG_FILES_PER_JOB = 60;
+/** Publicação do acervo antigo de cada UF (uma tarefa por UF e por mês, abaixo da publicação diária). */
+export const DIARY_BACKLOG_SOURCE = 'diarios-r2-acervo';
 const STDERR_TAIL = 2_000;
 /** Final da saída de erro guardado na mensagem; cabe na coluna erro (2.000) junto com o comando. */
 const STDERR_IN_ERROR = 1_600;
@@ -105,6 +109,13 @@ export function jobCommands(job: Pick<CollectionJob, 'kind' | 'source' | 'slice'
     case 'DIARIO_PUBLICACAO': {
       if (slice.state && !BRAZILIAN_STATES.some((state) => state === slice.state)) {
         throw new PermanentJobError(`UF inválida: ${slice.state}`);
+      }
+      if (job.source === DIARY_BACKLOG_SOURCE) {
+        if (!slice.state) throw new PermanentJobError('Acervo de diários sem UF.');
+        return [{
+          script: 'diaryArchiveCli.ts',
+          args: ['--apply', '--drain', '--max-files', String(DIARY_BACKLOG_FILES_PER_JOB), '--state', slice.state],
+        }];
       }
       const period = slice.year === undefined ? [] : ['--from', `${slice.year}-01-01`, '--to', `${slice.year}-12-31`];
       return [{

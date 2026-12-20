@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { CollectionJobKind } from '../domains';
 import { recordCoverage, type CoverageUpdate } from './coverageMap';
 import type { TendersDb } from './database';
+import { brasiliaDate } from './dates';
 import { isTransientDbError, outageDecision, withDbRetry } from './dbRetry';
 import {
   completeCollectionJob,
@@ -148,6 +149,9 @@ export type RunnerEvent =
   | { type: 'db-unavailable'; error: string; since: string; jobId?: number }
   /** Sem tarefa pronta, mas com trabalho à vista: a rodada espera em vez de encerrar (uma vez por período). */
   | { type: 'idle-wait'; reason: 'blocked' | 'upcoming'; until: string }
+  /** A data de Brasília mudou durante a rodada: o plano do novo dia foi feito (ou falhou e será tentado de novo). */
+  | { type: 'replanned'; day: string }
+  | { type: 'replan-failed'; day: string; error: string }
   | { type: 'waiting'; running: number; reason: 'memory' | 'parallel' | 'idle' };
 
 export interface RunnerOptions {
@@ -162,7 +166,20 @@ export interface RunnerOptions {
   pollMs?: number;
   /** Termina quando não houver tarefa pronta nem em execução (rodadas agendadas). */
   exitWhenIdle?: boolean;
+  /**
+   * Plano do novo dia, chamado quando a data de Brasília muda durante a rodada. Sem ele, uma rodada longa
+   * deixaria o PNCP e as publicações do dia seguinte fora da fila. Falhas não param o executor.
+   */
+  onNewDay?: (day: string) => Promise<void>;
   onEvent?: (event: RunnerEvent) => void;
+}
+
+/** Intervalo mínimo entre tentativas de replanejar quando o plano do novo dia falha. */
+export const REPLAN_RETRY_MS = 5 * 60_000;
+
+/** O plano do dia precisa ser refeito? (data de Brasília nova e sem tentativa recente). */
+export function replanDue(plannedDay: string, today: string, lastAttemptAt: number | null, nowMs: number): boolean {
+  return today !== plannedDay && (lastAttemptAt === null || nowMs - lastAttemptAt >= REPLAN_RETRY_MS);
 }
 
 export interface RunnerSummary {
@@ -257,8 +274,23 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
   let idleSince: Date | null = null;
   let idleReason: 'blocked' | 'upcoming' | null = null;
   let lastRunning: RunningJobs[] = [];
+  // Dia do último plano (o da partida é feito antes da rodada, por queueCli plan).
+  let plannedDay = brasiliaDate(now());
+  let replanAttemptAt: number | null = null;
 
   while (!options.signal.aborted) {
+    const today = brasiliaDate(now());
+    if (options.onNewDay && replanDue(plannedDay, today, replanAttemptAt, now().getTime())) {
+      replanAttemptAt = now().getTime();
+      try {
+        await options.onNewDay(today);
+        plannedDay = today;
+        replanAttemptAt = null;
+        emit({ type: 'replanned', day: today });
+      } catch (error) {
+        emit({ type: 'replan-failed', day: today, error: message(error) });
+      }
+    }
     const slots = admissionSlots(running.size, freeMemory(), options.limits);
     let reserved = 0;
     let exitNow = false;

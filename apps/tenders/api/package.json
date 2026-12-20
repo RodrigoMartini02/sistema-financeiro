@@ -14,6 +14,7 @@
     "tenders": "tsx src/collector/cli.ts",
     "diaries": "tsx src/collector/diaryArchiveCli.ts",
     "queue": "tsx src/collector/queueCli.ts",
+    "repair:source-dates": "tsx src/collector/sourceDateRepairCli.ts",
     "tenders:dev": "set DOTENV_CONFIG_PATH=.env.dev&& tsx src/collector/cli.ts",
     "tenders:create-admin": "tsx src/cli/createAdmin.ts",
     "tenders:create-admin:dev": "set DOTENV_CONFIG_PATH=.env.dev&& tsx src/cli/createAdmin.ts",

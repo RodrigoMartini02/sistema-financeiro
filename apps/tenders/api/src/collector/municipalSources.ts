@@ -121,6 +121,27 @@ function civilDay(value: unknown): string | null {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day ? day : null;
 }
 
+const EARLIEST_SOURCE_DAY = '1990-01-01';
+const DAY_MS = 86_400_000;
+
+/** Dia dentro de [1990-01-01, hoje + `aheadDays`]; fora disso (erro de digitação na fonte: 3023, 0002...) fica vazio. */
+function plausibleDay(value: unknown, aheadDays: number, now: Date): string | null {
+  const day = civilDay(value);
+  if (!day) return null;
+  const latest = new Date(now.getTime() + aheadDays * DAY_MS).toISOString().slice(0, 10);
+  return day >= EARLIEST_SOURCE_DAY && day <= latest ? day : null;
+}
+
+/** Fato já ocorrido (publicação, assinatura, autuação): até 7 dias à frente, folga para fuso e cadastro antecipado. */
+export function pastSourceDay(value: unknown, now: Date = new Date()): string | null {
+  return plausibleDay(value, 7, now);
+}
+
+/** Data agendada (sessão, abertura, início de vigência): até 1 ano à frente. */
+export function scheduledSourceDay(value: unknown, now: Date = new Date()): string | null {
+  return plausibleDay(value, 366, now);
+}
+
 const publication = (day: string | null): string | null => day ? `${day}T00:00:00-03:00` : null;
 const documentLink = (dataset: MunicipalDataset, id: string): string =>
   `${PETROPOLIS_PORTAL}/${dataset === 'notices' ? 'licitacoes' : 'contratos'}/view/${id}`;
@@ -323,9 +344,9 @@ export function mapMunicipalNotice(window: MunicipalWindow, raw: SourceRow): Mun
   const process = portal ? null : text(raw['ProcessoLicitatorio']);
   const unit = text(raw[portal ? 'Secretaria.nome' : 'Unidade']);
   const modality = text(raw[portal ? 'Modalidade.nome' : 'Modalidade']);
-  const publishedDay = civilDay(raw[portal ? 'Licitacao.Data' : 'DataPublicacaoEdital']);
-  const sourceDate = publishedDay ?? (ce ? civilDay(text(original['data_realizacao_autuacao_licitacao'])?.slice(0, 10))
-    : ma ? civilDay(text(original['dataSessao'])?.slice(0, 10)) : sacop ? civilDay(original['dataAbertura']) : null);
+  const publishedDay = pastSourceDay(raw[portal ? 'Licitacao.Data' : 'DataPublicacaoEdital']);
+  const sourceDate = publishedDay ?? (ce ? pastSourceDay(text(original['data_realizacao_autuacao_licitacao'])?.slice(0, 10))
+    : ma ? scheduledSourceDay(text(original['dataSessao'])?.slice(0, 10)) : sacop ? scheduledSourceDay(original['dataAbertura']) : null);
   const id = sacop ? sacopNoticeId(original['id']) : ma ? tceMaNoticeId(window, original['entidadeId'], original['anoProcedimento'], original['idProcedimento'])
     : ce ? tceCeNoticeId(window, original['data_realizacao_autuacao_licitacao'], process)
     : pr ? tcePrId(window, original, 'idLicitacao') : rs ? tceRsNoticeId(window, original)
@@ -355,7 +376,7 @@ export function mapMunicipalNotice(window: MunicipalWindow, raw: SourceRow): Mun
       purchaseYear: window.year,
       purchaseNumber: number,
       processNumber: process,
-      publishedAt: portal || pe || pr || rs ? null : publication(civilDay(raw['DataPublicacaoOficial']) ?? publishedDay),
+      publishedAt: portal || pe || pr || rs ? null : publication(pastSourceDay(raw['DataPublicacaoOficial']) ?? publishedDay),
       estimatedTotalValue: valueInReais(raw[portal ? 'Licitacao.valor' : 'ValorEstimado']),
       sourceSystemLink: sacop ? sacopDetailLink('notices', original['id']) : ma ? tceMaRecordLink('notices', original)
         : rs ? tceRsDetailLink(original['LINK_LICITACON_CIDADAO']) ?? municipalSourceProfiles[window.source].url
@@ -415,8 +436,8 @@ export function mapMunicipalContract(window: MunicipalWindow, raw: SourceRow): T
   const agency = text(raw[portal ? 'Secretaria.nome' : 'UnidadeGestora']);
   const supplier = text(raw[portal ? 'Contrato.empresa' : 'Contratado']);
   const kind = text(raw[portal ? 'ModalidadeContrato.nome' : 'TipoContrato']);
-  const signedAt = portal ? null : civilDay(raw['DataAssinaturaContrato']);
-  const sourceDate = civilDay(raw[portal ? 'Contrato.data' : 'DataAssinaturaContrato']);
+  const signedAt = portal ? null : pastSourceDay(raw['DataAssinaturaContrato']);
+  const sourceDate = pastSourceDay(raw[portal ? 'Contrato.data' : 'DataAssinaturaContrato']);
   const expiresOn = portal ? null : civilDay(raw['DataVencimentoContrato']);
   const year = Number(raw[portal ? 'Contrato.ano' : 'AnoContrato']);
   const supplierDocument = text(raw['CNPJCPFContratado'])?.replace(/\D/g, '') ?? '';
@@ -463,13 +484,14 @@ export function mapMunicipalContract(window: MunicipalWindow, raw: SourceRow): T
     initialValue: valueInReais(raw[portal ? 'Contrato.valor' : 'ValorContrato']),
     globalValue: valueInReais(raw[portal ? 'Contrato.valor' : 'ValorContrato']),
     signedAt,
-    termStart: ma ? civilDay(text(original['dataInicio'])?.slice(0, 10)) : ce ? civilDay(text(original['data_inicio_vigencia_contrato'])?.slice(0, 10))
-      : pr ? civilDay(text(original['dtInicio'])?.slice(0, 10)) : rs ? civilDay(original['DT_INICIO_VIGENCIA']) : null,
+    termStart: ma ? scheduledSourceDay(text(original['dataInicio'])?.slice(0, 10))
+      : ce ? scheduledSourceDay(text(original['data_inicio_vigencia_contrato'])?.slice(0, 10))
+      : pr ? scheduledSourceDay(text(original['dtInicio'])?.slice(0, 10)) : rs ? scheduledSourceDay(original['DT_INICIO_VIGENCIA']) : null,
     originalTermEnd: expiresOn,
     expiresOn,
     contractTypeId: null,
     contractTypeName: kind,
-    publishedAt: ma ? publication(civilDay(text(original['dataPublicacao'])?.slice(0, 10))) : null,
+    publishedAt: ma ? publication(pastSourceDay(text(original['dataPublicacao'])?.slice(0, 10))) : null,
     pncpUpdatedAt: null,
     pncpGlobalUpdatedAt: null,
     amendments: null,

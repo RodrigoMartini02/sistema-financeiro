@@ -2,13 +2,14 @@ import { brasiliaDate } from './dates';
 import { PNCP_COVERAGE_SOURCE, SIGPUB_STATES } from './coverageMap';
 import { COLLECTION_JOB_PRIORITY, type NewCollectionJob } from './jobQueue';
 import { MunicipalSource, municipalHistoryWindows, type MunicipalWindow } from './municipalSources';
-import { DIARY_COLLECTION_SOURCES, REGIONAL_DIARY_SOURCES } from './jobCommands';
+import { DIARY_BACKLOG_SOURCE, DIARY_COLLECTION_SOURCES, REGIONAL_DIARY_SOURCES } from './jobCommands';
 
 // O que entra na fila a cada rodada. As chaves repetem o recorte, então
 // planejar de novo no mesmo dia não duplica nada: só entram as tarefas novas.
 //   - PNCP: uma rotina diária por dia (prioridade máxima).
 //   - Diários: coleta de cada UF por ano (o ano corrente todo dia, os fechados uma vez),
-//     o arquivamento no R2 e a publicação do que está no R2, uma por UF e por dia.
+//     o arquivamento no R2 e a publicação do que está no R2, uma por UF e por dia;
+//     o acervo antigo de cada UF, uma tarefa por mês que volta à fila até esvaziar.
 //   - TCEs: histórico de cada município desde 2021, uma vez por ano fechado; o
 //     ano corrente volta à fila toda semana.
 
@@ -57,6 +58,12 @@ export function plannedCollectionJobs(
     slice: { state, day: today },
     priority: COLLECTION_JOB_PRIORITY.recentDiaries,
   }));
+  const backlog = DIARY_STATES.map((state): NewCollectionJob => ({
+    kind: 'DIARIO_PUBLICACAO',
+    source: DIARY_BACKLOG_SOURCE,
+    slice: { state, month: today.slice(0, 7) },
+    priority: COLLECTION_JOB_PRIORITY.diaryBacklog,
+  }));
   const municipal = [...municipalHistoryWindows(sources, year), ...agencyWindows]
     .filter((window) => window.year >= FIRST_HISTORY_YEAR)
     .map((window): NewCollectionJob => ({
@@ -90,5 +97,5 @@ export function plannedCollectionJobs(
     slice: { day: today },
     priority: COLLECTION_JOB_PRIORITY.recentDiaries,
   };
-  return [pncp, ...diaryCollection, archive, ...diaries, ...municipal];
+  return [pncp, ...diaryCollection, archive, ...diaries, ...backlog, ...municipal];
 }

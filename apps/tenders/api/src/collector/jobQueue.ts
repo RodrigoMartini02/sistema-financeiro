@@ -16,6 +16,8 @@ export type CollectionJob = typeof tenderCollectionJobs.$inferSelect;
 export const COLLECTION_JOB_PRIORITY = {
   pncpDaily: 0,
   recentDiaries: 100,
+  /** Acervo antigo dos diários: depois dos recentes, antes das fontes municipais (que esperam o PNCP). */
+  diaryBacklog: 200,
   municipalSources: 300,
   history: 500,
 } as const;
