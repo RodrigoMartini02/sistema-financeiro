@@ -10,7 +10,7 @@ import { runQueuedMunicipalHistory } from './municipalRuns';
 import { PNCP_UNAVAILABLE } from './pncpClient';
 import { recordedQueryWindows } from './queryWindows';
 import { runResultsBackfill, runResultsDaily } from './resultRuns';
-import { noticeDailyWindowCompleted, runDeadlineReminders, runIncremental, runNoticesBackfill, type CollectorContext, type RunOutcome } from './runs';
+import { COLLECTOR_LOCK_BUSY, noticeDailyWindowCompleted, runDeadlineReminders, runIncremental, runNoticesBackfill, type CollectorContext, type RunOutcome } from './runs';
 import { COLLECTOR_LOCK_KEYS, tryAcquireCollectorLock } from './repository';
 import { createCollectorRuntime } from './runtime';
 import { runSupervisedSweep } from './sweepSupervisor';
@@ -54,9 +54,38 @@ const ROUTINE_DEADLINE_MINUTES = 690;
 const CONTRACT_RETRY_DELAY_MS = 15 * 60_000;
 const DAILY_LOCK_RETRY_MS = 60_000;
 const DAILY_FAILURE_RETRY_MS = 5 * 60_000;
+/**
+ * Etapa pulada por trava ocupada: tenta de novo nesse intervalo, por até LOCK_WAIT_MAX_MS. Na fila, a publicação de
+ * diários roda junto com o PNCP e segura a trava dos contratos ou a das coletas só por um lote curto.
+ */
+export const LOCK_WAIT_INTERVAL_MS = 60_000;
+export const LOCK_WAIT_MAX_MS = 30 * 60_000;
 const BYTES_PER_MB = 1024 * 1024;
 
 export type StepResult = 'success' | 'skipped';
+
+/**
+ * Roda a etapa e, enquanto ela for pulada por trava ocupada, tenta de novo a cada LOCK_WAIT_INTERVAL_MS, por até
+ * LOCK_WAIT_MAX_MS e sem passar do prazo da rotina. Esgotada a espera, devolve a etapa pulada (quem chama decide).
+ */
+export async function runWaitingForLock(
+  run: () => Promise<RunOutcome>,
+  context: Pick<CollectorContext, 'logger' | 'now'>,
+  step: DailyJobStep,
+  deadlineAt: number,
+  pause: (ms: number) => Promise<unknown> = wait,
+): Promise<RunOutcome> {
+  let giveUpAt: number | null = null;
+  for (;;) {
+    const outcome = await run();
+    if (!outcome.skipped || outcome.reason !== COLLECTOR_LOCK_BUSY) return outcome;
+    const nowMs = context.now().getTime();
+    giveUpAt ??= Math.min(deadlineAt, nowMs + LOCK_WAIT_MAX_MS);
+    if (nowMs + LOCK_WAIT_INTERVAL_MS > giveUpAt) return outcome;
+    context.logger.warn('Trava ocupada; nova tentativa em 1 min', { step });
+    await pause(LOCK_WAIT_INTERVAL_MS);
+  }
+}
 
 /** Memória residente do processo em MB: a rotina roda todas as etapas no mesmo processo, e é o que o log acompanha. */
 function rssMb(): number {
@@ -120,7 +149,7 @@ export async function runTendersStep(
     return result;
   }
   const run = TENDERS_RUNS[step];
-  let outcome = await run(context, limits);
+  let outcome = await runWaitingForLock(() => run(context, limits), context, step, limits.deadlineAt);
   if (step === 'tenders-contracts-daily' && !contractDailyWindowCompleted(outcome)) {
     if (context.config.coverage !== 'municipal' && !outcome.skipped &&
         outcome.details['pncpInterrupted'] === true && outcome.details['stoppedBy'] !== PNCP_UNAVAILABLE &&
@@ -136,7 +165,7 @@ export async function runTendersStep(
   }
   if (outcome.skipped) {
     context.logger.warn('Etapa pulada', { step, reason: outcome.reason });
-    if (limits.scheduled && outcome.reason === 'coleta já em execução') {
+    if (limits.scheduled && outcome.reason === COLLECTOR_LOCK_BUSY) {
       throw new Error(`Etapa adiada pela trava: ${step}`);
     }
     return 'skipped';

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { collectorResourceMetrics, runTendersStep, type StepLimits } from './dailyRoutine';
+import { collectorResourceMetrics, LOCK_WAIT_INTERVAL_MS, runTendersStep, runWaitingForLock, type StepLimits } from './dailyRoutine';
 import { FEDERAL_STEPS, WINNERS_STEPS } from './dailyRoutineSteps';
 import { CollectorResourceBudget } from './resourceBudget';
-import type { CollectorContext } from './runs';
+import { COLLECTOR_LOCK_BUSY, type CollectorContext, type RunOutcome } from './runs';
 
 // As etapas dos vencedores só rodam com TENDERS_WINNERS_ENABLED=1 (plano .plans/licitacoes-vencedores.md) e as dos
 // contratos federais, com TENDERS_FEDERAL_ENABLED=1 (plano .plans/licitacoes-contratos-federais.md). Desligadas, são
@@ -62,4 +62,58 @@ test('métricas da rotina: falha de medição não impede etapa independente nem
   assert.equal(result.resources?.measurementFailures, 1);
   assert.equal(result.resources?.last, null);
   assert.equal(result.storage, null);
+});
+
+// Trava ocupada (a publicação de diários segura a trava dos contratos ou a das coletas por um lote curto):
+// a etapa espera e tenta de novo, em vez de ser pulada e derrubar a coleta do PNCP.
+function lockClock(startMs = Date.parse('2026-12-20T22:00:00Z')) {
+  let nowMs = startMs;
+  const warnings: unknown[] = [];
+  const pauses: number[] = [];
+  return {
+    context: { now: () => new Date(nowMs), logger: { warn: (_: string, fields?: unknown) => void warnings.push(fields), info() {}, error() {}, debug() {} } } as unknown as Pick<CollectorContext, 'logger' | 'now'>,
+    pause: async (ms: number) => { pauses.push(ms); nowMs += ms; },
+    warnings,
+    pauses,
+    startMs,
+  };
+}
+const busy: RunOutcome = { skipped: true, reason: COLLECTOR_LOCK_BUSY };
+const done = { skipped: false, runId: 7, status: 'SUCESSO' } as unknown as RunOutcome;
+
+test('trava ocupada: a etapa tenta de novo a cada minuto e conclui quando a trava libera', async () => {
+  const clock = lockClock();
+  const answers = [busy, busy, done];
+  let calls = 0;
+  const outcome = await runWaitingForLock(async () => answers[calls++]!, clock.context, 'tenders-contracts-daily', clock.startMs + 12 * 60 * 60_000, clock.pause);
+  assert.equal(outcome, done);
+  assert.equal(calls, 3);
+  assert.deepEqual(clock.pauses, [LOCK_WAIT_INTERVAL_MS, LOCK_WAIT_INTERVAL_MS]);
+  assert.deepEqual(clock.warnings, [{ step: 'tenders-contracts-daily' }, { step: 'tenders-contracts-daily' }]);
+});
+
+test('trava sempre ocupada: desiste depois de 30 minutos e devolve a etapa pulada', async () => {
+  const clock = lockClock();
+  let calls = 0;
+  const outcome = await runWaitingForLock(async () => { calls += 1; return busy; }, clock.context, 'tenders-contracts-daily', clock.startMs + 12 * 60 * 60_000, clock.pause);
+  assert.equal(outcome, busy);
+  assert.equal(clock.pauses.length, 30);
+  assert.equal(calls, 31);
+});
+
+test('o prazo da rotina corta a espera pela trava', async () => {
+  const clock = lockClock();
+  let calls = 0;
+  await runWaitingForLock(async () => { calls += 1; return busy; }, clock.context, 'tenders-incremental', clock.startMs + 5 * 60_000 + 1, clock.pause);
+  assert.equal(clock.pauses.length, 5);
+  assert.equal(calls, 6);
+});
+
+test('etapa pulada por outro motivo não espera a trava', async () => {
+  const clock = lockClock();
+  const other: RunOutcome = { skipped: true, reason: 'sem dia pendente' };
+  let calls = 0;
+  assert.equal(await runWaitingForLock(async () => { calls += 1; return other; }, clock.context, 'tenders-contracts-backfill', clock.startMs + 60 * 60_000, clock.pause), other);
+  assert.equal(calls, 1);
+  assert.deepEqual(clock.pauses, []);
 });

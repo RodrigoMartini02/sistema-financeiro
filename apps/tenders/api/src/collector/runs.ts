@@ -40,6 +40,9 @@ import {
 // em licitacoes.coleta_execucao, com o resumo do arquivo bruto quando passa
 // por ele (archive.ts).
 
+/** Motivo da execução pulada porque outra execução segura a mesma trava do banco. */
+export const COLLECTOR_LOCK_BUSY = 'coleta já em execução';
+
 export interface CollectorContext {
   db: TendersDb;
   pool: Pool;
@@ -163,7 +166,7 @@ export async function withCollectionRun(
 ): Promise<RunOutcome> {
   const lock = await tryAcquireCollectorLock(context.pool, lockKey);
   if (!lock) {
-    const reason = 'coleta já em execução';
+    const reason = COLLECTOR_LOCK_BUSY;
     context.logger.warn('Execução não iniciada: coleta já em execução', { type });
     return { skipped: true, reason };
   }
