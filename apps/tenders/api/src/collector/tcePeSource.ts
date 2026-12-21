@@ -1,4 +1,5 @@
 import type { MunicipalDataset, MunicipalWindow } from './municipalSources';
+import { sourceStatusError } from './sourceErrors';
 
 const API = 'https://sistemas.tce.pe.gov.br/DadosAbertos/';
 const DOCUMENT_HOSTS = new Set(['sistemas.tce.pe.gov.br', 'sistemas.tcepe.tc.br']);
@@ -24,7 +25,7 @@ async function readRows(endpoint: string, params: Record<string, string>, fetche
   });
   if (!response.ok || !response.body) {
     await response.body?.cancel();
-    throw new Error(`TCE-PE retornou HTTP ${response.status}`);
+    throw sourceStatusError(`TCE-PE retornou HTTP ${response.status}`, response.status);
   }
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];

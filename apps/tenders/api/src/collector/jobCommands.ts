@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { BRAZILIAN_STATES } from '../domains';
 import type { CollectionJob } from './jobQueue';
-import { DEFERRED_EXIT_CODE, DeferredJobError, PermanentJobError, type JobHandler, type JobHandlers } from './jobRunner';
+import { DEFERRED_EXIT_CODE, DeferredJobError, PermanentJobError, SourceUnavailableJobError, type JobHandler, type JobHandlers } from './jobRunner';
+import { SOURCE_UNAVAILABLE_EXIT_CODE } from './sourceErrors';
 import { MunicipalSource, parseMunicipalSource } from './municipalSources';
 import { PNCP_COVERAGE_SOURCE, SIGPUB_STATES, type CoverageUpdate } from './coverageMap';
 import { brasiliaDate } from './dates';
@@ -49,9 +50,15 @@ const STDERR_TAIL = 2_000;
 /** Final da saída de erro guardado na mensagem; cabe na coluna erro (2.000) junto com o comando. */
 const STDERR_IN_ERROR = 1_600;
 
-/** Erro do filho pelo código de saída: 75 é adiamento (sem gastar tentativa); os demais, falha. */
+/**
+ * Erro do filho pelo código de saída: 75 é adiamento (trava ocupada, falta de recursos) e 69 é fonte fora do ar,
+ * os dois sem gastar tentativa; os demais, falha.
+ */
 export function childExitError(command: ChildCommand, code: number | null, stderr: string): Error {
   const output = stderr.trim().slice(-STDERR_IN_ERROR);
+  if (code === SOURCE_UNAVAILABLE_EXIT_CODE) {
+    return new SourceUnavailableJobError(`${command.script} adiou trabalho (fonte fora do ar): ${output}`);
+  }
   if (code === DEFERRED_EXIT_CODE) {
     return new DeferredJobError(`${command.script} adiou trabalho (trava ocupada ou falta de recursos): ${output}`);
   }

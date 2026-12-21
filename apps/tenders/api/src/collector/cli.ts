@@ -18,6 +18,7 @@ import { runNoticesPayloadExport } from './noticePayloadExport';
 import { renderProbeReport, runResultProbe } from './resultProbe';
 import { runResultsBackfill, runResultsDaily } from './resultRuns';
 import { renderSanctionProbeReport, runSanctionProbe } from './sanctionProbe';
+import { SOURCE_UNAVAILABLE_EXIT_CODE, stoppedBySourceOutage } from './sourceErrors';
 import { renderSupplierCheck, runSupplierCheck } from './supplierCheck';
 import { runWinnersLookup, DEFAULT_LOOKUP_LIMIT, MAX_LOOKUP_LIMIT } from './winnersLookup';
 import {
@@ -674,6 +675,10 @@ async function main(): Promise<void> {
       ((command.name === 'contracts-daily' || command.name === 'contracts-repair') && !contractDailyWindowCompleted(outcome))
     )) {
       process.exitCode = 1;
+    }
+    // Fonte fora do ar: a fila adia a tarefa sem gastar tentativa e põe a fonte em espera.
+    if (command.name === 'municipal-history' && outcome && !outcome.skipped && stoppedBySourceOutage(outcome.details)) {
+      process.exitCode = SOURCE_UNAVAILABLE_EXIT_CODE;
     }
     // A exportação pedida à mão que não pôde rodar (sem R2 ou depois da 0088) não é sucesso.
     if (outcome?.skipped && command.name === 'notices-payload-export') {

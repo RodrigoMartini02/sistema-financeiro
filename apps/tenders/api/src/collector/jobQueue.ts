@@ -215,8 +215,8 @@ export interface DeferralOutcome {
 }
 
 /** Adiamento: a tarefa não falhou, só não pôde trabalhar agora; volta à fila e não gasta tentativa. */
-export function deferralOutcome(job: Pick<CollectionJob, 'attempts'>, now: Date): DeferralOutcome {
-  return { state: 'AGUARDANDO', nextAttemptAt: new Date(now.getTime() + DEFERRAL_DELAY_MS), attempts: Math.max(0, job.attempts - 1) };
+export function deferralOutcome(job: Pick<CollectionJob, 'attempts'>, now: Date, delayMs: number = DEFERRAL_DELAY_MS): DeferralOutcome {
+  return { state: 'AGUARDANDO', nextAttemptAt: new Date(now.getTime() + delayMs), attempts: Math.max(0, job.attempts - 1) };
 }
 
 /** Registra o adiamento com o motivo em erro; nulo quando a tarefa já não é deste executor. */
@@ -225,8 +225,9 @@ export async function deferCollectionJob(
   job: Pick<CollectionJob, 'id' | 'worker' | 'attempts'>,
   now: Date,
   reason: unknown,
+  delayMs: number = DEFERRAL_DELAY_MS,
 ): Promise<DeferralOutcome | null> {
-  const outcome = deferralOutcome(job, now);
+  const outcome = deferralOutcome(job, now, delayMs);
   const updated = await db
     .update(tenderCollectionJobs)
     .set({
@@ -283,6 +284,23 @@ export async function setCollectionSourcePaused(db: TendersDb, source: string, p
     .where(and(
       eq(tenderCollectionJobs.source, source),
       paused ? inArray(tenderCollectionJobs.state, RESERVABLE_STATES) : eq(tenderCollectionJobs.state, 'PAUSADA'),
+    ))
+    .returning({ id: tenderCollectionJobs.id });
+  return updated.length;
+}
+
+/**
+ * Fonte fora do ar: as tarefas ainda não iniciadas dela só saem a partir de `until` (as que já esperam mais
+ * ficam como estão). Não gasta tentativa e vale entre rodadas; devolve quantas mudaram.
+ */
+export async function deferCollectionSource(db: TendersDb, source: string, until: Date, now: Date): Promise<number> {
+  const updated = await db
+    .update(tenderCollectionJobs)
+    .set({ nextAttemptAt: until.toISOString(), updatedAt: now.toISOString() })
+    .where(and(
+      eq(tenderCollectionJobs.source, source),
+      inArray(tenderCollectionJobs.state, RESERVABLE_STATES),
+      lt(tenderCollectionJobs.nextAttemptAt, until.toISOString()),
     ))
     .returning({ id: tenderCollectionJobs.id });
   return updated.length;

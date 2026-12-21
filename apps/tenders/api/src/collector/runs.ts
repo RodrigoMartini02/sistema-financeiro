@@ -21,6 +21,7 @@ import {
   remainingQueryTime, splitQueryWindow, splitSlowQueryWindows, type QueryWindow, type RecordedQueryWindow,
 } from './queryWindows';
 import type { CollectorResourceBudget } from './resourceBudget';
+import { markSourceOutage } from './sourceErrors';
 import {
   COLLECTOR_LOCK_KEYS,
   finishCollectionRun,
@@ -202,6 +203,7 @@ export async function withCollectionRun(
       status = tally.resolveStatus();
     } catch (error) {
       tally.addError({ kind: 'fatal', message: errorMessage(error) });
+      markSourceOutage(tally.details, error);
       status = 'FALHA';
       context.logger.error('Execução interrompida', { runId, type, error });
       await archive.flush();

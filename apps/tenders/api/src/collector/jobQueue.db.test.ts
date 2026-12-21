@@ -5,6 +5,7 @@ import {
   COLLECTION_JOB_PRIORITY,
   completeCollectionJob,
   deferCollectionJob,
+  deferCollectionSource,
   enqueueCollectionJobs,
   failCollectionJob,
   heartbeatCollectionJob,
@@ -16,7 +17,7 @@ import {
 } from './jobQueue';
 import { coverageSummary, plannedCoverageRows, recordCoverage, seedCoverage } from './coverageMap';
 import { IBGE_MUNICIPALITIES } from '../services/domainLists';
-import { defaultRunnerLimits, PermanentJobError, runCollectionQueue } from './jobRunner';
+import { defaultRunnerLimits, PermanentJobError, runCollectionQueue, SourceUnavailableJobError } from './jobRunner';
 
 // Precisa da migration 0032 no banco local de testes.
 
@@ -107,6 +108,20 @@ describe('fila da coleta', { skip: databaseTestsSkipReason }, () => {
     });
   });
 
+  test('a fonte fora do ar adia as tarefas não iniciadas dela e não mexe nas outras fontes', async () => {
+    await withRollback(async (tx) => {
+      await enqueueCollectionJobs(tx, [
+        { kind: 'FONTE_MUNICIPAL', source: 'fora-teste', slice: { year: 2030, municipality: '1' }, priority: 300 },
+        { kind: 'FONTE_MUNICIPAL', source: 'fora-teste', slice: { year: 2030, municipality: '2' }, priority: 300, notBefore: later(600) },
+        { kind: 'FONTE_MUNICIPAL', source: 'no-ar-teste', slice: { year: 2030 }, priority: 300 },
+      ]);
+      assert.equal(await deferCollectionSource(tx, 'fora-teste', later(60), now), 1);
+      assert.equal((await reserveCollectionJob(tx, { worker: 'w1', now }))?.source, 'no-ar-teste');
+      assert.equal(await reserveCollectionJob(tx, { worker: 'w1', now }), null);
+      assert.equal((await reserveCollectionJob(tx, { worker: 'w1', now: later(61) }))?.source, 'fora-teste');
+    });
+  });
+
   test('pausar a fonte tira as tarefas da fila até retomar', async () => {
     await withRollback(async (tx) => {
       await enqueueCollectionJobs(tx, [{ kind: 'DIARIO_COLETA', source: 'bloqueada-teste', priority: 100 }]);
@@ -148,6 +163,42 @@ describe('executor da fila', { skip: databaseTestsSkipReason }, () => {
       assert.deepEqual(summary, { completed: 1, failed: 1, deferred: 0, lost: 0 });
       const covered = (await coverageSummary(tx)).find((row) => row.source === 'boa-teste');
       assert.equal(covered?.municipalities, 1);
+    });
+  });
+
+  test('fonte fora do ar: adia sem gastar tentativa, segura a fonte e deixa as outras trabalharem', async () => {
+    await withRollback(async (tx) => {
+      await enqueueCollectionJobs(tx, [
+        { kind: 'DIARIO_COLETA', source: 'fora-teste', slice: { year: 2030, month: '2030-01' }, priority: 1 },
+        { kind: 'DIARIO_COLETA', source: 'fora-teste', slice: { year: 2030, month: '2030-02' }, priority: 1 },
+        { kind: 'DIARIO_COLETA', source: 'no-ar-teste', slice: { year: 2030 }, priority: 2 },
+      ]);
+      const ran: string[] = [];
+      // O relógio fica parado: a rodada para quando a outra fonte termina, em vez de esperar a fonte fora do ar voltar.
+      const stop = new AbortController();
+      const summary = await runCollectionQueue({
+        db: tx,
+        worker: 'teste',
+        limits: { ...defaultRunnerLimits(1), minFreeMemoryBytes: 0 },
+        signal: stop.signal,
+        now: () => now,
+        freeMemory: () => 8 * 1024 ** 3,
+        pollMs: 5,
+        exitWhenIdle: true,
+        handlers: {
+          DIARIO_COLETA: async (job) => {
+            ran.push(job.source);
+            if (job.source === 'fora-teste') throw new SourceUnavailableJobError('HTTP 503');
+            setImmediate(() => stop.abort());
+            return {};
+          },
+        },
+      });
+      assert.deepEqual(ran, ['fora-teste', 'no-ar-teste']);
+      assert.deepEqual(summary, { completed: 1, failed: 0, deferred: 1, lost: 0 });
+      const waiting = await reserveCollectionJob(tx, { worker: 'w1', now: later(16) });
+      assert.equal(waiting?.source, 'fora-teste');
+      assert.equal(waiting?.attempts, 1);
     });
   });
 });

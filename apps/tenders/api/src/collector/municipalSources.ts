@@ -13,6 +13,7 @@ import { pncpAppLinkOfControl } from './pncpAppReferences';
 import { readTceMaSource, tceMaCompanyDocument, tceMaNoticeId, tceMaRecordLink, TCE_MA_MURAL } from './tceMaSource';
 import { LAST_SACOP_YEAR, readTceMaSacopSource, sacopDetailLink, sacopNoticeId, TCE_MA_SACOP } from './tceMaSacopSource';
 import type { MunicipalSourceOptions } from './municipalSourceIo';
+import { sourceStatusError } from './sourceErrors';
 
 export enum MunicipalSource {
   Petropolis = 'petropolis',
@@ -201,7 +202,7 @@ export function parseMunicipalCsv(raw: string): SourceRow[] {
 async function fetchSource(url: string, fetcher: typeof fetch, csv = false): Promise<Response> {
   const response = await fetcher(url, { signal: AbortSignal.timeout(SOURCE_TIMEOUT_MS), redirect: 'error',
     headers: { accept: csv ? 'text/csv, text/plain' : 'application/json' } });
-  if (!response.ok) throw new Error(`Fonte municipal retornou HTTP ${response.status}`);
+  if (!response.ok) throw sourceStatusError(`Fonte municipal retornou HTTP ${response.status}`, response.status);
   return response;
 }
 

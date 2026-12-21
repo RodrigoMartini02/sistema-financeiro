@@ -1,5 +1,6 @@
 import { crc32 } from 'node:zlib';
 import { fromBuffer, type Entry, type ZipFile } from 'yauzl';
+import { sourceStatusError } from './sourceErrors';
 
 export interface SourceVersion {
   etag?: string;
@@ -30,7 +31,8 @@ export function readMunicipalVersion(headers: Headers): SourceVersion {
 export async function readMunicipalFile(response: Response, limit: number): Promise<Buffer> {
   if (!response.ok || !response.body || Number(response.headers.get('content-length')) > limit) {
     await response.body?.cancel();
-    throw new Error(`Arquivo da fonte municipal inválido ou acima do limite. HTTP ${response.status}.`);
+    const message = `Arquivo da fonte municipal inválido ou acima do limite. HTTP ${response.status}.`;
+    throw response.ok ? new Error(message) : sourceStatusError(message, response.status);
   }
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];

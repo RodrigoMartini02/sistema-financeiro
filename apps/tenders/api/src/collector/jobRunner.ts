@@ -8,6 +8,7 @@ import { isTransientDbError, outageDecision, withDbRetry } from './dbRetry';
 import {
   completeCollectionJob,
   deferCollectionJob,
+  deferCollectionSource,
   failCollectionJob,
   heartbeatCollectionJob,
   nextDueCollectionJobAt,
@@ -48,6 +49,37 @@ export const DEFERRED_EXIT_CODE = 75;
 /** A tarefa não pôde trabalhar agora: volta à fila em DEFERRAL_DELAY_MS, sem gastar tentativa. */
 export class DeferredJobError extends Error {
   override name = 'DeferredJobError';
+}
+
+/** A fonte está fora do ar (código 69 do filho): adia a tarefa e põe a fonte inteira em espera. */
+export class SourceUnavailableJobError extends DeferredJobError {
+  override name = 'SourceUnavailableJobError';
+}
+
+/** Primeira espera de uma fonte fora do ar; dobra a cada queda seguida, até SOURCE_COOLDOWN_MAX_MS. */
+export const SOURCE_COOLDOWN_FIRST_MS = 15 * 60_000;
+export const SOURCE_COOLDOWN_MAX_MS = 6 * 60 * 60_000;
+
+/** Espera da fonte depois de `streak` quedas seguidas: 15 min, 30 min, 1 h, 2 h, 4 h e no máximo 6 h. */
+export function sourceCooldownMs(streak: number): number {
+  const doublings = Math.max(0, Math.min(streak - 1, 10));
+  return Math.min(SOURCE_COOLDOWN_FIRST_MS * 2 ** doublings, SOURCE_COOLDOWN_MAX_MS);
+}
+
+/** Quedas seguidas de cada fonte na rodada; uma tarefa concluída da fonte zera a contagem. */
+export class SourceCooldowns {
+  private readonly streaks = new Map<string, number>();
+
+  /** Registra mais uma queda e devolve a espera da fonte. */
+  unavailable(source: string): { streak: number; delayMs: number } {
+    const streak = (this.streaks.get(source) ?? 0) + 1;
+    this.streaks.set(source, streak);
+    return { streak, delayMs: sourceCooldownMs(streak) };
+  }
+
+  available(source: string): void {
+    this.streaks.delete(source);
+  }
 }
 
 export interface RunnerLimits {
@@ -144,6 +176,8 @@ export type RunnerEvent =
   | { type: 'completed'; job: CollectionJob }
   | { type: 'failed'; job: CollectionJob; error: string; willRetry: boolean }
   | { type: 'deferred'; job: CollectionJob; reason: string; nextAttemptAt: string }
+  /** Fonte fora do ar: a tarefa e as demais ainda não iniciadas da fonte só saem a partir de nextAttemptAt. */
+  | { type: 'source-unavailable'; job: CollectionJob; reason: string; nextAttemptAt: string; streak: number; deferredJobs: number }
   | { type: 'lost'; job: CollectionJob }
   /** Banco fora (queda de conexão): o executor espera e tenta de novo até MAX_DB_OUTAGE_MS. */
   | { type: 'db-unavailable'; error: string; since: string; jobId?: number }
@@ -199,6 +233,7 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
   const kinds = (Object.keys(options.handlers) as CollectionJobKind[]).filter((kind) => options.handlers[kind]);
   const running = new Map<number, Promise<void>>();
   const summary: RunnerSummary = { completed: 0, failed: 0, deferred: 0, lost: 0 };
+  const cooldowns = new SourceCooldowns();
   const emit = (event: RunnerEvent) => options.onEvent?.(event);
 
   // Gravações do resultado: numa queda curta de conexão, tenta de novo em vez de perder o resultado.
@@ -237,12 +272,28 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
       for (const coverage of result.coverage ?? []) {
         await retrying(() => recordCoverage(options.db, { ...coverage, now: now() }));
       }
+      cooldowns.available(job.source);
       summary.completed += 1;
       emit({ type: 'completed', job });
     } catch (error) {
       if (!owned) {
         summary.lost += 1;
         emit({ type: 'lost', job });
+        return;
+      }
+      if (error instanceof SourceUnavailableJobError) {
+        const { streak, delayMs } = cooldowns.unavailable(job.source);
+        const deferral = await retrying(() => deferCollectionJob(options.db, job, now(), error, delayMs));
+        if (!deferral) {
+          summary.lost += 1;
+          emit({ type: 'lost', job });
+          return;
+        }
+        // A espera da fonte é só uma otimização: se a gravação falhar, as próximas tarefas também adiam.
+        const deferredJobs = await retrying(() => deferCollectionSource(options.db, job.source, deferral.nextAttemptAt, now()))
+          .catch(() => 0);
+        summary.deferred += 1;
+        emit({ type: 'source-unavailable', job, reason: message(error), nextAttemptAt: deferral.nextAttemptAt.toISOString(), streak, deferredJobs });
         return;
       }
       if (error instanceof DeferredJobError) {

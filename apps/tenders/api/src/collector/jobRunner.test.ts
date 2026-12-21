@@ -13,7 +13,11 @@ import {
   idleDecision,
   PermanentJobError,
   saturatedSources,
+  SourceCooldowns,
+  sourceCooldownMs,
+  SourceUnavailableJobError,
 } from './jobRunner';
+import { SOURCE_UNAVAILABLE_EXIT_CODE } from './sourceErrors';
 import { collectionJobKey, deferralOutcome } from './jobQueue';
 
 const MB = 1024 ** 2;
@@ -42,6 +46,27 @@ test('o adiamento volta em 15 minutos e devolve a tentativa somada na reserva', 
   const now = new Date('2026-12-20T12:00:00Z');
   assert.deepEqual(deferralOutcome({ attempts: 3 }, now), { state: 'AGUARDANDO', nextAttemptAt: new Date('2026-12-20T12:15:00Z'), attempts: 2 });
   assert.equal(deferralOutcome({ attempts: 0 }, now).attempts, 0);
+  assert.deepEqual(deferralOutcome({ attempts: 1 }, now, 60 * 60_000).nextAttemptAt, new Date('2026-12-20T13:00:00Z'));
+});
+
+test('o código 69 do filho é fonte fora do ar: adiamento que põe a fonte em espera', () => {
+  const command = { script: 'cli.ts', args: ['municipal-history', '--window', 'tce-pe:2611507:2026', '--dataset', 'notices'] };
+  const unavailable = childExitError(command, SOURCE_UNAVAILABLE_EXIT_CODE, 'TCE-PE retornou HTTP 503\n');
+  assert.ok(unavailable instanceof SourceUnavailableJobError);
+  assert.ok(unavailable instanceof DeferredJobError);
+  assert.match(unavailable.message, /fonte fora do ar.*HTTP 503/s);
+  assert.ok(!(childExitError(command, DEFERRED_EXIT_CODE, '') instanceof SourceUnavailableJobError));
+});
+
+test('a espera da fonte fora do ar dobra a cada queda seguida até 6 horas e zera quando ela volta', () => {
+  const minutes = (ms: number) => ms / 60_000;
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 50].map((streak) => minutes(sourceCooldownMs(streak))), [15, 30, 60, 120, 240, 360, 360, 360]);
+  const cooldowns = new SourceCooldowns();
+  assert.deepEqual(cooldowns.unavailable('tce-pe'), { streak: 1, delayMs: 15 * 60_000 });
+  assert.deepEqual(cooldowns.unavailable('tce-pe'), { streak: 2, delayMs: 30 * 60_000 });
+  assert.equal(cooldowns.unavailable('tce-rj').streak, 1);
+  cooldowns.available('tce-pe');
+  assert.equal(cooldowns.unavailable('tce-pe').streak, 1);
 });
 
 test('a publicação de diários sai com 1 na falha, 75 quando adiou trabalho e 0 no resto', () => {

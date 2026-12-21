@@ -1,5 +1,6 @@
 import type { Municipality } from '../services/domainLists';
 import { MunicipalSource, type MunicipalDataset, type MunicipalWindow } from './municipalSources';
+import { sourceStatusError } from './sourceErrors';
 
 // TCE-RN, API de dados abertos (https://apidadosabertos.tce.rn.gov.br/swagger).
 // As consultas são por unidade jurisdicionada (prefeitura, câmara, fundos), sem
@@ -36,7 +37,7 @@ async function readJson(path: string, fetcher: typeof fetch): Promise<unknown> {
   });
   if (!response.ok || !response.body) {
     await response.body?.cancel();
-    throw new Error(`TCE-RN retornou HTTP ${response.status}`);
+    throw sourceStatusError(`TCE-RN retornou HTTP ${response.status}`, response.status);
   }
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];

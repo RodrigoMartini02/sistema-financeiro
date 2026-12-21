@@ -82,6 +82,14 @@ function logEvent(event: RunnerEvent) {
       : 'sem tarefa pronta: a próxima vence em breve; a rodada espera', { until: event.until });
     return;
   }
+  if (event.type === 'source-unavailable') {
+    console.error(JSON.stringify({
+      level: 'warn', time: new Date().toISOString(), msg: `fonte ${event.job.source} fora do ar; a fonte espera até a próxima tentativa`,
+      id: event.job.id, key: event.job.key, nextAttemptAt: event.nextAttemptAt, streak: event.streak, deferredJobs: event.deferredJobs,
+      reason: event.reason.slice(-300),
+    }));
+    return;
+  }
   if (event.type === 'replanned') {
     log('novo dia: fila replanejada', { day: event.day });
     return;
