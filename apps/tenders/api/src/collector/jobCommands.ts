@@ -7,11 +7,13 @@ import { SOURCE_UNAVAILABLE_EXIT_CODE } from './sourceErrors';
 import { MunicipalSource, parseMunicipalSource } from './municipalSources';
 import { PNCP_COVERAGE_SOURCE, SIGPUB_STATES, type CoverageUpdate } from './coverageMap';
 import { brasiliaDate } from './dates';
+import { JOB_LOG_DIR_ENV, jobLogFileName, tryOpenJobLog, withJobLogPath, type JobLogWriter } from './jobLogs';
 
 // Tratadores que reaproveitam os comandos que já existem, cada tarefa num
 // processo filho: uma falha ou vazamento de memória num portal não derruba o
 // executor, e o supervisor pode encerrar só aquela tarefa.
-//   PNCP_DIARIA        → daily-jobs (rotina diária completa: editais, contratos, vencedores)
+//   PNCP_DIARIA        → daily-jobs --parte editais (incremental, avisos de prazo, varredura, histórico)
+//   PNCP_CONTRATOS     → daily-jobs --parte contratos (contratos, federais e vencedores)
 //   DIARIO_PUBLICACAO  → diaries --apply (lê os diários guardados no R2 e publica)
 //   FONTE_MUNICIPAL    → tenders municipal-history (editais e contratos de um TCE)
 //   DIARIO_COLETA      → scripts/diaries (baixa os diários de um ano de uma UF; o arquivador manda ao R2)
@@ -47,6 +49,11 @@ const DIARY_BACKLOG_FILES_PER_JOB = 60;
 /** Publicação do acervo antigo de cada UF (uma tarefa por UF e por mês, abaixo da publicação diária). */
 export const DIARY_BACKLOG_SOURCE = 'diarios-r2-acervo';
 const STDERR_TAIL = 2_000;
+/**
+ * Depois que o filho sai, espera o fim da saída (o evento close) por até esse prazo: as últimas linhas, as que
+ * explicam uma queda, chegam depois do exit. Não espera para sempre: um neto pode segurar o tubo aberto.
+ */
+const OUTPUT_DRAIN_MS = 2_000;
 /** Final da saída de erro guardado na mensagem; cabe na coluna erro (2.000) junto com o comando. */
 const STDERR_IN_ERROR = 1_600;
 
@@ -111,8 +118,9 @@ export function jobCommands(job: Pick<CollectionJob, 'kind' | 'source' | 'slice'
   const { slice } = job;
   switch (job.kind) {
     case 'PNCP_DIARIA':
-      if (job.source !== PNCP_COVERAGE_SOURCE) throw new PermanentJobError(`Fonte inesperada para PNCP_DIARIA: ${job.source}`);
-      return [{ script: 'dailyRoutineCli.ts', args: [] }];
+    case 'PNCP_CONTRATOS':
+      if (job.source !== PNCP_COVERAGE_SOURCE) throw new PermanentJobError(`Fonte inesperada para ${job.kind}: ${job.source}`);
+      return [{ script: 'dailyRoutineCli.ts', args: ['--parte', job.kind === 'PNCP_DIARIA' ? 'editais' : 'contratos'] }];
     case 'DIARIO_PUBLICACAO': {
       if (slice.state && !BRAZILIAN_STATES.some((state) => state === slice.state)) {
         throw new PermanentJobError(`UF inválida: ${slice.state}`);
@@ -163,6 +171,8 @@ export interface ChildRunOptions {
   timeoutMs?: number;
   /** Chamado a cada linha de saída do filho: o progresso do filho conta como batimento. */
   onOutput?: () => void;
+  /** Recebe toda a saída do filho (stdout e stderr), com o comando no início e o código de saída no fim. */
+  log?: JobLogWriter;
 }
 
 /** Roda um comando do coletor com tsx; erro quando sai com código diferente de 0, estoura o prazo ou é cancelado. */
@@ -180,25 +190,51 @@ export function runChildCommand(command: ChildCommand, options: ChildRunOptions)
       windowsHide: true,
     });
     let stderr = '';
+    const startedAt = Date.now();
+    const log = options.log;
+    log?.write(`== ${new Date(startedAt).toISOString()} início (pid ${child.pid ?? '?'}): ${[command.script, ...command.args].join(' ')}\n`);
     const kill = () => child.kill('SIGKILL');
     signal.addEventListener('abort', kill, { once: true });
-    child.stdout.on('data', () => options.onOutput?.());
+    child.stdout.on('data', (chunk: Buffer) => {
+      log?.write(chunk.toString('utf8'));
+      options.onOutput?.();
+    });
     child.stderr.on('data', (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString('utf8')).slice(-STDERR_TAIL);
+      const text = chunk.toString('utf8');
+      log?.write(text);
+      stderr = (stderr + text).slice(-STDERR_TAIL);
       options.onOutput?.();
     });
     child.once('error', reject);
-    child.once('exit', (code) => {
+    child.once('exit', (code, exitSignal) => {
       signal.removeEventListener('abort', kill);
-      if (signal.aborted) reject(new Error(`Tarefa interrompida: ${String((signal.reason as Error | undefined)?.message ?? signal.reason)}`));
-      else if (code === 0) resolve();
-      else reject(childExitError(command, code, stderr));
+      const seconds = Math.round((Date.now() - startedAt) / 1000);
+      let settled = false;
+      const settle = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(drainTimer);
+        log?.write(`\n== ${new Date().toISOString()} fim: código ${code ?? '-'} sinal ${exitSignal ?? '-'} em ${seconds} s\n`);
+        if (signal.aborted) reject(new Error(`Tarefa interrompida: ${String((signal.reason as Error | undefined)?.message ?? signal.reason)}`));
+        else if (code === 0) resolve();
+        else reject(childExitError(command, code, stderr));
+      };
+      const drainTimer = setTimeout(settle, OUTPUT_DRAIN_MS);
+      child.once('close', settle);
     });
   });
 }
 
-/** Tratador que roda os comandos da tarefa em sequência; a saída do filho renova o batimento (no máximo 1 por minuto). */
-export function childCommandHandler(env: NodeJS.ProcessEnv, run: typeof runChildCommand = runChildCommand): JobHandler {
+/**
+ * Tratador que roda os comandos da tarefa em sequência; a saída do filho renova o batimento (no máximo 1 por minuto).
+ * Com TENDERS_COLLECTOR_JOB_LOG_DIR, grava a saída inteira num arquivo por tarefa (jobLogs.ts); o caminho vai aos
+ * detalhes da tarefa e ao início da mensagem de erro.
+ */
+export function childCommandHandler(
+  env: NodeJS.ProcessEnv,
+  run: typeof runChildCommand = runChildCommand,
+  openLog: (directory: string, fileName: string) => (JobLogWriter & { path: string; close(): void }) | null = tryOpenJobLog,
+): JobHandler {
   return async (job, context) => {
     let lastBeat = 0;
     const onOutput = () => {
@@ -207,10 +243,22 @@ export function childCommandHandler(env: NodeJS.ProcessEnv, run: typeof runChild
       context.heartbeat().catch(() => undefined);
     };
     const commands = jobCommands(job);
-    for (const command of commands) {
-      await run(command, { env, signal: context.signal, onOutput });
+    const logDirectory = env[JOB_LOG_DIR_ENV]?.trim();
+    const log = (logDirectory ? openLog(logDirectory, jobLogFileName(job, new Date())) : null) ?? undefined;
+    if (log) await context.heartbeat({ log: log.path }).catch(() => undefined);
+    try {
+      for (const command of commands) {
+        await run(command, { env, signal: context.signal, onOutput, ...(log ? { log } : {}) });
+      }
+    } catch (error) {
+      throw log ? withJobLogPath(error, log.path) : error;
+    } finally {
+      log?.close();
     }
-    return { details: { commands: commands.map((command) => [command.script, ...command.args].join(' ')) }, coverage: jobCoverage(job, new Date()) };
+    return {
+      details: { commands: commands.map((command) => [command.script, ...command.args].join(' ')), ...(log ? { log: log.path } : {}) },
+      coverage: jobCoverage(job, new Date()),
+    };
   };
 }
 
@@ -219,6 +267,7 @@ export function childCommandHandlers(env: NodeJS.ProcessEnv): JobHandlers {
   const handler = childCommandHandler(env);
   return {
     PNCP_DIARIA: handler,
+    PNCP_CONTRATOS: handler,
     DIARIO_PUBLICACAO: handler,
     FONTE_MUNICIPAL: handler,
     ...(env['DIARY_WORK_DIR']?.trim() ? { DIARIO_COLETA: handler } : {}),

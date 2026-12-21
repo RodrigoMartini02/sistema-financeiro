@@ -1,12 +1,13 @@
 import { and, DrizzleQueryError, eq, gte, max, min, sql } from 'drizzle-orm';
 import { tenderCollectionJobs } from '../db/schema';
 import type { TendersDb } from './database';
+import type { CollectionJobKind } from '../domains';
 import { PNCP_COVERAGE_SOURCE } from './coverageMap';
 import { releaseStalledCollectionJobs, setCollectionSourcePaused } from './jobQueue';
 
 // Supervisor da fila: roda a cada poucos minutos, separado do executor. Devolve
 // à fila o que travou (sem batimento), pausa a fonte que só falha (portal fora
-// do ar ou bloqueando) e aponta o PNCP atrasado. O que ele encontra vai para o
+// do ar ou bloqueando) e aponta o PNCP atrasado (editais e contratos, cada um no seu tipo de tarefa). O que ele encontra vai para o
 // aviso do painel de administração (/collection/alert) e para a notificação do
 // Windows (scripts/supervise-collection-queue.ps1).
 
@@ -17,7 +18,7 @@ export const QUEUE_SUPERVISION = {
   failureWindowMs: 24 * 60 * 60_000,
   /** Falhas definitivas na janela, sem nenhuma conclusão, que pausam a fonte. */
   failuresToPause: 5,
-  /** Sem rotina do PNCP concluída nesse tempo, o PNCP está atrasado. */
+  /** Sem tarefa do PNCP (editais ou contratos) concluída nesse tempo, aquela parte está atrasada. */
   pncpLateAfterMs: 36 * 60 * 60_000,
 } as const;
 
@@ -25,7 +26,11 @@ export type QueueProblem =
   | { type: 'stalled'; jobs: number; sources: string[] }
   | { type: 'source-paused'; source: string; failures: number; lastError: string | null }
   | { type: 'source-failing'; source: string; failures: number; lastError: string | null }
-  | { type: 'pncp-late'; lastCompletedAt: string | null; firstQueuedAt: string | null };
+  | { type: 'pncp-late'; kind: PncpJobKind; lastCompletedAt: string | null; firstQueuedAt: string | null };
+
+/** As duas partes da rotina do PNCP; cada uma tem seu próprio prazo de atraso. */
+export const PNCP_JOB_KINDS = ['PNCP_DIARIA', 'PNCP_CONTRATOS'] as const satisfies readonly CollectionJobKind[];
+export type PncpJobKind = (typeof PNCP_JOB_KINDS)[number];
 
 export interface SourceHealth {
   source: string;
@@ -62,23 +67,23 @@ async function sourceHealth(db: TendersDb, since: string): Promise<SourceHealth[
     .groupBy(tenderCollectionJobs.source);
 }
 
-async function lastPncpCompletion(db: TendersDb): Promise<string | null> {
+async function lastPncpCompletion(db: TendersDb, kind: PncpJobKind): Promise<string | null> {
   const [row] = await db
     .select({ finishedAt: max(tenderCollectionJobs.finishedAt) })
     .from(tenderCollectionJobs)
     .where(and(
-      eq(tenderCollectionJobs.kind, 'PNCP_DIARIA'),
+      eq(tenderCollectionJobs.kind, kind),
       eq(tenderCollectionJobs.source, PNCP_COVERAGE_SOURCE),
       eq(tenderCollectionJobs.state, 'CONCLUIDA'),
     ));
   return row?.finishedAt ?? null;
 }
 
-async function firstPncpQueuedAt(db: TendersDb): Promise<string | null> {
+async function firstPncpQueuedAt(db: TendersDb, kind: PncpJobKind): Promise<string | null> {
   const [row] = await db
     .select({ createdAt: min(tenderCollectionJobs.createdAt) })
     .from(tenderCollectionJobs)
-    .where(eq(tenderCollectionJobs.kind, 'PNCP_DIARIA'));
+    .where(eq(tenderCollectionJobs.kind, kind));
   return row?.createdAt ?? null;
 }
 
@@ -112,11 +117,12 @@ export async function superviseCollectionQueue(db: TendersDb, options: Supervisi
     problems.push({ type: paused ? 'source-paused' : 'source-failing', source: failing.source, failures: failing.failed, lastError: failing.lastError });
   }
 
-  const firstQueuedAt = await firstPncpQueuedAt(db);
-  if (firstQueuedAt !== null) {
-    const lastCompletedAt = await lastPncpCompletion(db);
+  for (const kind of PNCP_JOB_KINDS) {
+    const firstQueuedAt = await firstPncpQueuedAt(db, kind);
+    if (firstQueuedAt === null) continue;
+    const lastCompletedAt = await lastPncpCompletion(db, kind);
     if (pncpIsLate(lastCompletedAt, firstQueuedAt, options.now, settings.pncpLateAfterMs)) {
-      problems.push({ type: 'pncp-late', lastCompletedAt, firstQueuedAt });
+      problems.push({ type: 'pncp-late', kind, lastCompletedAt, firstQueuedAt });
     }
   }
   return problems;
@@ -151,9 +157,11 @@ export function describeQueueProblem(problem: QueueProblem): string {
       return `Fonte ${problem.source} pausada após ${problem.failures} falhas. Último erro: ${problem.lastError ?? 'sem detalhe'}.`;
     case 'source-failing':
       return `Fonte ${problem.source} com ${problem.failures} falhas seguidas. Último erro: ${problem.lastError ?? 'sem detalhe'}.`;
-    case 'pncp-late':
+    case 'pncp-late': {
+      const part = problem.kind === 'PNCP_CONTRATOS' ? 'Os contratos do PNCP' : 'A rotina do PNCP (editais)';
       return problem.lastCompletedAt
-        ? `A rotina do PNCP não conclui desde ${problem.lastCompletedAt}.`
-        : `A rotina do PNCP ainda não concluiu nenhuma vez pela fila desde ${problem.firstQueuedAt ?? 'a ativação'}.`;
+        ? `${part}: nada concluído desde ${problem.lastCompletedAt}.`
+        : `${part}: nenhuma conclusão pela fila desde ${problem.firstQueuedAt ?? 'a ativação'}.`;
+    }
   }
 }

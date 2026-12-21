@@ -106,8 +106,10 @@ export function defaultRunnerLimits(cpus: number = availableParallelism()): Runn
     maxParallel: Math.max(1, cpus),
     perSource: { pncp: 1, 'diario-sigpub': 1 },
     defaultPerSource: 2,
-    // PNCP e histórico dos TCEs usam a trava de editais e a de contratos; a publicação de diários, a do acervo.
-    exclusiveGroups: [['PNCP_DIARIA', 'FONTE_MUNICIPAL'], ['DIARIO_PUBLICACAO']],
+    // Editais do PNCP e histórico dos TCEs disputam a trava de editais; contratos do PNCP e publicação de diários, a de
+    // contratos (e a do acervo). Os contratos rodam ao lado dos TCEs: a parte de contratos de um TCE que pega a trava
+    // ocupada é adiada sem gastar tentativa (cli.ts, código 75).
+    exclusiveGroups: [['PNCP_DIARIA', 'FONTE_MUNICIPAL'], ['PNCP_CONTRATOS', 'DIARIO_PUBLICACAO']],
     minFreeMemoryBytes: 1_050 * MB,
     memoryPerJobBytes: 300 * MB,
   };

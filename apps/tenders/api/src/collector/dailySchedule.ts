@@ -2,13 +2,26 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import { tenderCollectionRuns } from '../db/schema';
 import type { TendersDb } from './database';
 import { addCalendarDays, brasiliaDate, brasiliaDateTime } from './dates';
-import { DAILY_JOB_STEPS, dailyJobSteps, type DailyJobStep } from './dailyRoutineSteps';
+import { DAILY_JOB_STEPS, DAILY_ROUTINE_PARTS, dailyJobSteps, type DailyJobStep, type DailyRoutinePart } from './dailyRoutineSteps';
 
 const OPERATION = 'scheduled-daily';
 const SLOT_MUTEX = 7_274_008;
 const START_GRACE_MS = 5 * 60_000;
 const ABANDONED_AFTER_MS = 12 * 60 * 60_000;
 export const SCHEDULE_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+export const DAILY_JOBS_USAGE = `Uso: daily-jobs [--scheduled-at HH:mm | --parte ${DAILY_ROUTINE_PARTS.join('|')}]`;
+
+/** Argumentos do daily-jobs: nenhum (rotina inteira), o horário agendado ou uma parte (fila do PC). */
+export function parseDailyJobsArgs(args: readonly string[]): { scheduleTime?: string; part?: DailyRoutinePart } {
+  const [flag, value, ...extra] = args;
+  if (flag === undefined) return {};
+  if (value === undefined || extra.length > 0) throw new Error(DAILY_JOBS_USAGE);
+  if (flag === '--scheduled-at' && SCHEDULE_TIME_PATTERN.test(value)) return { scheduleTime: value };
+  const part = DAILY_ROUTINE_PARTS.find((candidate) => candidate === value);
+  if (flag === '--parte' && part) return { part };
+  throw new Error(DAILY_JOBS_USAGE);
+}
 
 export function latestDailySlot(now: Date, time: string): string {
   if (!SCHEDULE_TIME_PATTERN.test(time)) throw new Error('Horário da coleta inválido.');

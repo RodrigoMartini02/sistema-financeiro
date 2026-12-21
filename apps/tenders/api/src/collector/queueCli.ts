@@ -10,6 +10,7 @@ import { coverageGapsByState, coverageSummary, plannedCoverageRows, seedCoverage
 import { createCollectorDatabase } from './database';
 import { withDbRetry } from './dbRetry';
 import { childCommandHandlers } from './jobCommands';
+import { JOB_LOG_DIR_ENV, pruneJobLogs } from './jobLogs';
 import { historyYears, plannedCollectionJobs } from './jobPlanner';
 import { readTceRnUnits, tceRnWindows } from './tceRnSource';
 import { IBGE_MUNICIPALITIES } from '../services/domainLists';
@@ -157,6 +158,14 @@ async function main() {
         await planQueue(db, now, Boolean(options.seedCoverage));
         break;
       case 'run': {
+        const logDirectory = process.env[JOB_LOG_DIR_ENV]?.trim();
+        if (logDirectory) {
+          try {
+            log('logs de tarefa', { directory: logDirectory, removed: pruneJobLogs(logDirectory, now) });
+          } catch (error) {
+            log('não foi possível limpar os logs de tarefa', { directory: logDirectory, error: errorMessage(error) });
+          }
+        }
         const limits = defaultRunnerLimits();
         const summary = await runCollectionQueue({
           db,

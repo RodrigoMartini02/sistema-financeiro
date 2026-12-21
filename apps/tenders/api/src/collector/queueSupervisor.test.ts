@@ -31,8 +31,10 @@ test('cada problema vira uma frase para o painel e a notificação', () => {
   assert.equal(describeQueueProblem({ type: 'stalled', jobs: 2, sources: ['diario-ioes', 'tce-pe'] }),
     '2 tarefa(s) sem batimento devolvida(s) à fila: diario-ioes, tce-pe.');
   assert.match(describeQueueProblem({ type: 'source-paused', source: 'diario-sigpub', failures: 6, lastError: 'HTTP 429' }), /pausada.*HTTP 429/);
-  assert.equal(describeQueueProblem({ type: 'pncp-late', lastCompletedAt: null, firstQueuedAt: '2026-12-18T23:00:00Z' }),
-    'A rotina do PNCP ainda não concluiu nenhuma vez pela fila desde 2026-12-18T23:00:00Z.');
+  assert.equal(describeQueueProblem({ type: 'pncp-late', kind: 'PNCP_DIARIA', lastCompletedAt: null, firstQueuedAt: '2026-12-18T23:00:00Z' }),
+    'A rotina do PNCP (editais): nenhuma conclusão pela fila desde 2026-12-18T23:00:00Z.');
+  assert.equal(describeQueueProblem({ type: 'pncp-late', kind: 'PNCP_CONTRATOS', lastCompletedAt: '2026-12-19T05:26:00Z', firstQueuedAt: null }),
+    'Os contratos do PNCP: nada concluído desde 2026-12-19T05:26:00Z.');
 });
 
 test('o comando da fila valida os argumentos', () => {

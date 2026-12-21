@@ -2,7 +2,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { databaseHost } from './config';
 import { contractDailyWindowCompleted, runContractReminders, runContractsBackfill, runContractsDaily, runRecentContractsRepair } from './contractRuns';
 import { prepareDailySlot, readDailySlot, saveDailyProgress, type ScheduledDailyRun } from './dailySchedule';
-import { FEDERAL_STEPS, WINNERS_STEPS, dailyJobSteps, type DailyJobStep } from './dailyRoutineSteps';
+import { FEDERAL_STEPS, WINNERS_STEPS, dailyJobSteps, type DailyJobStep, type DailyRoutinePart } from './dailyRoutineSteps';
 import { runFederalCycle, runFederalLoad } from './federalRuns';
 import { createCollectorLogger } from './logger';
 import { runDueMunicipalRefresh } from './municipalRefresh';
@@ -233,10 +233,13 @@ export async function runTendersStep(
 
 async function runDailyRound(
   context: CollectorContext, env: NodeJS.ProcessEnv, planDate: Date, limits: StepLimits, scheduledRun?: ScheduledDailyRun,
+  part?: DailyRoutinePart,
 ): Promise<'success' | 'busy' | 'incomplete'> {
   const logger = createCollectorLogger('info');
-  const steps = dailyJobSteps(planDate, scheduledRun?.recoverSweep);
-  const lock = await tryAcquireCollectorLock(context.pool, COLLECTOR_LOCK_KEYS.orchestration);
+  const steps = dailyJobSteps(planDate, scheduledRun?.recoverSweep, part);
+  // A parte de contratos tem trava de orquestração própria: roda num processo à parte, ao lado da de editais.
+  const lockKey = part === 'contratos' ? COLLECTOR_LOCK_KEYS.contractsOrchestration : COLLECTOR_LOCK_KEYS.orchestration;
+  const lock = await tryAcquireCollectorLock(context.pool, lockKey);
   if (!lock) {
     logger.warn('Rotina adiada: outro processo de coleta está ativo', { scheduledAt: scheduledRun?.scheduledAt });
     return 'busy';
@@ -247,7 +250,7 @@ async function runDailyRound(
     if (slot?.status === 'SUCESSO') return 'success';
     const completed = slot?.completedSteps ?? [];
     if (slot) await saveDailyProgress(context.db, slot.id, 'EXECUTANDO', completed, true);
-    logger.info('Rotina diária iniciada', { steps, scheduledAt: slot?.scheduledAt, completed });
+    logger.info('Rotina diária iniciada', { steps, part, scheduledAt: slot?.scheduledAt, completed });
     for (const step of steps) {
       if (completed.includes(step)) continue;
       if (slot && Date.now() >= limits.deadlineAt) break;
@@ -283,14 +286,17 @@ async function runDailyRound(
   }
 }
 
-export async function runDailyJobs(env: NodeJS.ProcessEnv, now: Date = new Date(), scheduleTime?: string): Promise<boolean> {
+/** Com `part`, só aquela parte da rotina (fila do PC); o modo agendado (`scheduleTime`) roda sempre a rotina inteira. */
+export async function runDailyJobs(
+  env: NodeJS.ProcessEnv, now: Date = new Date(), scheduleTime?: string, part?: DailyRoutinePart,
+): Promise<boolean> {
   const runtime = createCollectorRuntime(env);
   const { context } = runtime;
   const logger = createCollectorLogger('info');
   logger.info('Coletor de licitações', { database: databaseHost(context.config.databaseUrl) });
   const deadlineAt = now.getTime() + ROUTINE_DEADLINE_MINUTES * 60_000;
   try {
-    if (!scheduleTime) return await runDailyRound(context, env, now, { deadlineAt }) === 'success';
+    if (!scheduleTime) return await runDailyRound(context, env, now, { deadlineAt }, undefined, part) === 'success';
     while (Date.now() < deadlineAt) {
       const slot = await prepareDailySlot(context.db, new Date(), scheduleTime);
       if (!slot) return true;

@@ -512,10 +512,11 @@ export type CollectionRunStatus = (typeof COLLECTION_RUN_STATUSES)[number];
 
 /**
  * Tipos de tarefa da fila única da coleta (licitacoes.coleta_tarefa.tipo), plano .plans/coleta-estruturada-licitacoes.md.
- * PNCP_DIARIA: a rotina diária do PNCP. DIARIO_COLETA: baixar diários oficiais para o R2. DIARIO_PUBLICACAO: levar o que
- * está no R2 para o sistema. FONTE_MUNICIPAL: dados abertos de tribunais de contas e portais municipais.
+ * PNCP_DIARIA: a rotina diária do PNCP, parte de editais. PNCP_CONTRATOS: a parte de contratos (contratos, federais e
+ * vencedores), à parte desde a migration 0033. DIARIO_COLETA: baixar diários oficiais para o R2. DIARIO_PUBLICACAO: levar o
+ * que está no R2 para o sistema. FONTE_MUNICIPAL: dados abertos de tribunais de contas e portais municipais.
  */
-export const COLLECTION_JOB_KINDS = ['PNCP_DIARIA', 'DIARIO_COLETA', 'DIARIO_PUBLICACAO', 'FONTE_MUNICIPAL'] as const;
+export const COLLECTION_JOB_KINDS = ['PNCP_DIARIA', 'PNCP_CONTRATOS', 'DIARIO_COLETA', 'DIARIO_PUBLICACAO', 'FONTE_MUNICIPAL'] as const;
 export type CollectionJobKind = (typeof COLLECTION_JOB_KINDS)[number];
 
 /** PENDENTE espera a vez; AGUARDANDO espera a próxima tentativa depois de uma falha; PAUSADA só volta por decisão humana. */

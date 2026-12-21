@@ -27,6 +27,11 @@ export const COLLECTOR_LOCK_KEYS = {
   noticesExport: 7_274_004,
   orchestration: 7_274_005,
   diaryArchives: 7_274_006,
+  /**
+   * Orquestração da parte de contratos da rotina diária (PNCP_CONTRATOS), separada da de editais. Pula 7_274_007,
+   * que a entrega de notificações usa (notificationDelivery.ts).
+   */
+  contractsOrchestration: 7_274_010,
 } as const;
 
 export interface CollectorLock {

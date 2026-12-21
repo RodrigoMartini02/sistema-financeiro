@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CliUsageError, parseCliArgs } from './cli';
+import { CliUsageError, deferredByBusyLock, parseCliArgs } from './cli';
+import { COLLECTOR_LOCK_BUSY } from './runs';
 
 function assertUsageError(argv: string[], message?: RegExp): void {
   assert.throws(
@@ -264,4 +265,12 @@ test('recusa comando desconhecido, opção de outro comando e argumento a mais',
   assertUsageError(['sweep', '--since', '2026-10-01'], /não vale/);
   assertUsageError(['sweep', 'extra'], /a mais/);
   assertUsageError(['sweep', '--verbose']);
+});
+
+test('histórico municipal com a trava ocupada é adiado pela fila; outros motivos e comandos, não', () => {
+  const busy = { skipped: true as const, reason: COLLECTOR_LOCK_BUSY };
+  assert.equal(deferredByBusyLock('municipal-history', busy), true);
+  assert.equal(deferredByBusyLock('municipal-history', { skipped: true, reason: 'sem janela' }), false);
+  assert.equal(deferredByBusyLock('contracts-daily', busy), false);
+  assert.equal(deferredByBusyLock('municipal-history', null), false);
 });

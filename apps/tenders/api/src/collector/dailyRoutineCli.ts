@@ -8,17 +8,14 @@
 // Finanças roda em outra API: `npm --prefix apps/finance/api run daily-jobs`.
 import { loadEnvironment } from '../config/environment';
 import { runDailyJobs } from './dailyRoutine';
-import { SCHEDULE_TIME_PATTERN } from './dailySchedule';
+import { parseDailyJobsArgs } from './dailySchedule';
 import { errorMessage } from './logger';
 
 loadEnvironment();
 
 async function main(): Promise<boolean> {
-  const [flag, time, ...extra] = process.argv.slice(2);
-  if (flag !== undefined && (flag !== '--scheduled-at' || !time || !SCHEDULE_TIME_PATTERN.test(time) || extra.length > 0)) {
-    throw new Error('Uso: daily-jobs [--scheduled-at HH:mm]');
-  }
-  return runDailyJobs(process.env, new Date(), time);
+  const { scheduleTime, part } = parseDailyJobsArgs(process.argv.slice(2));
+  return runDailyJobs(process.env, new Date(), scheduleTime, part);
 }
 
 main()

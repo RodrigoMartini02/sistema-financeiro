@@ -502,6 +502,8 @@ $env:TENDERS_FEDERAL_MINUTES = '30'
 $env:TENDERS_DUCKDB_MEMORY_MB = "$DuckDbMemoryMb"
 $env:TENDERS_DISK_LIMIT_MB = "$DiskLimitMb"
 $env:TENDERS_COLLECTOR_LOG_LEVEL = $LogLevel.ToLowerInvariant()
+# Log completo de cada tarefa da fila (saida inteira do processo filho); a fila apaga os de mais de 14 dias.
+$env:TENDERS_COLLECTOR_JOB_LOG_DIR = Join-Path $LogDirectory 'tarefas'
 # Este script nao usa arquivo de ambiente do coletor: tira da sessao qualquer um que alguem tenha deixado definido.
 Remove-Item -Path 'Env:DOTENV_CONFIG_PATH' -ErrorAction SilentlyContinue
 

@@ -6,7 +6,7 @@ import { DIARY_BACKLOG_SOURCE, DIARY_COLLECTION_SOURCES, REGIONAL_DIARY_SOURCES 
 
 // O que entra na fila a cada rodada. As chaves repetem o recorte, então
 // planejar de novo no mesmo dia não duplica nada: só entram as tarefas novas.
-//   - PNCP: uma rotina diária por dia (prioridade máxima).
+//   - PNCP: por dia, a parte de editais (prioridade máxima) e, logo depois, a de contratos.
 //   - Diários: coleta de cada UF por ano (o ano corrente todo dia, os fechados uma vez),
 //     o arquivamento no R2 e a publicação do que está no R2, uma por UF e por dia;
 //     o acervo antigo de cada UF, uma tarefa por mês que volta à fila até esvaziar.
@@ -51,6 +51,12 @@ export function plannedCollectionJobs(
     source: PNCP_COVERAGE_SOURCE,
     slice: { day: today },
     priority: COLLECTION_JOB_PRIORITY.pncpDaily,
+  };
+  const pncpContracts: NewCollectionJob = {
+    kind: 'PNCP_CONTRATOS',
+    source: PNCP_COVERAGE_SOURCE,
+    slice: { day: today },
+    priority: COLLECTION_JOB_PRIORITY.pncpContracts,
   };
   const diaries = DIARY_STATES.map((state): NewCollectionJob => ({
     kind: 'DIARIO_PUBLICACAO',
@@ -97,5 +103,5 @@ export function plannedCollectionJobs(
     slice: { day: today },
     priority: COLLECTION_JOB_PRIORITY.recentDiaries,
   };
-  return [pncp, ...diaryCollection, archive, ...diaries, ...backlog, ...municipal];
+  return [pncp, pncpContracts, ...diaryCollection, archive, ...diaries, ...backlog, ...municipal];
 }

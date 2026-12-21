@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DAILY_JOB_STEPS, FEDERAL_STEPS, WINNERS_STEPS, dailyJobSteps } from './dailyRoutineSteps';
+import { CONTRACT_STEPS, DAILY_JOB_STEPS, FEDERAL_STEPS, WINNERS_STEPS, dailyJobSteps } from './dailyRoutineSteps';
 
 const WEEKDAY_STEPS = [
   'tenders-incremental',
@@ -110,4 +110,31 @@ test('rotina diária: vale o dia de Brasília, não o de UTC', () => {
   assert.deepEqual(dailyJobSteps(new Date('2026-10-11T02:00:00Z')), WEEKDAY_STEPS);
   // Domingo 22:00 em Brasília já é segunda em UTC.
   assert.deepEqual(dailyJobSteps(new Date('2026-10-12T01:00:00Z')), SUNDAY_STEPS);
+});
+
+test('rotina diária em partes: editais e contratos dividem as etapas na mesma ordem, sem sobra nem repetição', () => {
+  const sunday = new Date('2026-10-11T09:00:00Z');
+  const notices = dailyJobSteps(sunday, false, 'editais');
+  const contracts = dailyJobSteps(sunday, false, 'contratos');
+  assert.deepEqual(notices, [
+    'tenders-incremental',
+    'tenders-deadline-reminders',
+    'tenders-sweep',
+    'tenders-municipal-refresh',
+    'tenders-municipal-history',
+    'tenders-notices-backfill',
+  ]);
+  assert.deepEqual(contracts, [
+    'tenders-contracts-daily',
+    'tenders-federal-cycle',
+    'tenders-contract-reminders',
+    'tenders-winners-daily',
+    'tenders-contracts-repair',
+    'tenders-contracts-backfill',
+    'tenders-federal-backfill',
+    'tenders-winners-backfill',
+  ]);
+  assert.deepEqual([...notices, ...contracts].sort(), [...SUNDAY_STEPS].sort());
+  assert.ok([...FEDERAL_STEPS, ...WINNERS_STEPS].every((step) => CONTRACT_STEPS.has(step)), 'federais e vencedores usam a trava de contratos');
+  assert.ok(!dailyJobSteps(new Date('2026-10-07T09:00:00Z'), false, 'editais').includes('tenders-sweep'));
 });

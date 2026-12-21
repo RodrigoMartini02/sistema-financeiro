@@ -19,10 +19,12 @@ import { renderProbeReport, runResultProbe } from './resultProbe';
 import { runResultsBackfill, runResultsDaily } from './resultRuns';
 import { renderSanctionProbeReport, runSanctionProbe } from './sanctionProbe';
 import { SOURCE_UNAVAILABLE_EXIT_CODE, stoppedBySourceOutage } from './sourceErrors';
+import { DEFERRED_EXIT_CODE } from './jobRunner';
 import { renderSupplierCheck, runSupplierCheck } from './supplierCheck';
 import { runWinnersLookup, DEFAULT_LOOKUP_LIMIT, MAX_LOOKUP_LIMIT } from './winnersLookup';
 import {
   readStatus,
+  COLLECTOR_LOCK_BUSY,
   noticeDailyWindowCompleted,
   runCleanup,
   runDeadlineReminders,
@@ -680,6 +682,9 @@ async function main(): Promise<void> {
     if (command.name === 'municipal-history' && outcome && !outcome.skipped && stoppedBySourceOutage(outcome.details)) {
       process.exitCode = SOURCE_UNAVAILABLE_EXIT_CODE;
     }
+    if (deferredByBusyLock(command.name, outcome)) {
+      process.exitCode = DEFERRED_EXIT_CODE;
+    }
     // A exportação pedida à mão que não pôde rodar (sem R2 ou depois da 0088) não é sucesso.
     if (outcome?.skipped && command.name === 'notices-payload-export') {
       process.exitCode = 1;
@@ -687,6 +692,14 @@ async function main(): Promise<void> {
   } finally {
     await close();
   }
+}
+
+/**
+ * Histórico municipal que pegou a trava ocupada: os contratos do PNCP (PNCP_CONTRATOS) rodam ao lado dos TCEs, então a
+ * parte de contratos de um TCE pode esbarrar na trava deles. Sai com 75 para a fila adiar sem gastar tentativa.
+ */
+export function deferredByBusyLock(commandName: CliCommand['name'], outcome: RunOutcome | null | undefined): boolean {
+  return commandName === 'municipal-history' && outcome?.skipped === true && outcome.reason === COLLECTOR_LOCK_BUSY;
 }
 
 if (require.main === module) {

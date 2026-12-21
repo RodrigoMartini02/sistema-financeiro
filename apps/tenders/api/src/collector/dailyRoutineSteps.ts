@@ -35,9 +35,29 @@ export const WINNERS_STEPS: ReadonlySet<DailyJobStep> = new Set(['tenders-winner
 export const FEDERAL_STEPS: ReadonlySet<DailyJobStep> = new Set(['tenders-federal-cycle', 'tenders-federal-backfill']);
 
 /**
- * Atualizações e avisos têm prioridade sobre revisão semanal e cargas históricas.
+ * Partes da rotina, cada uma numa tarefa da fila (plano .plans/separar-contratos-pncp-e-log-das-tarefas.md): editais
+ * (PNCP_DIARIA) e contratos (PNCP_CONTRATOS). Uma queda nos contratos não derruba mais a coleta de editais.
  */
-export function dailyJobSteps(now: Date, recoverSweep = false): DailyJobStep[] {
+export const DAILY_ROUTINE_PARTS = ['editais', 'contratos'] as const;
+export type DailyRoutinePart = (typeof DAILY_ROUTINE_PARTS)[number];
+
+/** Etapas da parte de contratos: as que gravam sob a trava de contratos (contratos, federais e vencedores). */
+export const CONTRACT_STEPS: ReadonlySet<DailyJobStep> = new Set([
+  'tenders-contracts-daily',
+  'tenders-federal-cycle',
+  'tenders-contract-reminders',
+  'tenders-winners-daily',
+  'tenders-contracts-repair',
+  'tenders-contracts-backfill',
+  'tenders-federal-backfill',
+  'tenders-winners-backfill',
+]);
+
+/**
+ * Atualizações e avisos têm prioridade sobre revisão semanal e cargas históricas.
+ * Sem `part`, a rotina inteira (Render e uso manual); com ela, só as etapas daquela parte, na mesma ordem.
+ */
+export function dailyJobSteps(now: Date, recoverSweep = false, part?: DailyRoutinePart): DailyJobStep[] {
   const steps: DailyJobStep[] = [
     'tenders-incremental',
     'tenders-deadline-reminders',
@@ -50,5 +70,6 @@ export function dailyJobSteps(now: Date, recoverSweep = false): DailyJobStep[] {
     steps.push('tenders-sweep');
   }
   steps.push('tenders-contracts-repair', 'tenders-municipal-refresh', 'tenders-municipal-history', 'tenders-notices-backfill', 'tenders-contracts-backfill', 'tenders-federal-backfill', 'tenders-winners-backfill');
-  return steps;
+  if (part === undefined) return steps;
+  return steps.filter((step) => CONTRACT_STEPS.has(step) === (part === 'contratos'));
 }

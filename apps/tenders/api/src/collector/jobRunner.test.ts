@@ -110,11 +110,11 @@ test('o portal no limite fica de fora; o SIGPub aceita um por vez e os demais do
 });
 
 test('tipos que dividem a trava do banco não rodam juntos', () => {
-  const registered = ['PNCP_DIARIA', 'FONTE_MUNICIPAL', 'DIARIO_PUBLICACAO', 'DIARIO_COLETA'] as const;
+  const registered = ['PNCP_DIARIA', 'PNCP_CONTRATOS', 'FONTE_MUNICIPAL', 'DIARIO_PUBLICACAO', 'DIARIO_COLETA'] as const;
   assert.deepEqual(availableKinds(registered, [], limits), [...registered]);
   assert.deepEqual(
     availableKinds(registered, [{ source: 'pncp', kind: 'PNCP_DIARIA', running: 1 }], limits),
-    ['DIARIO_PUBLICACAO', 'DIARIO_COLETA'],
+    ['PNCP_CONTRATOS', 'DIARIO_PUBLICACAO', 'DIARIO_COLETA'],
   );
   assert.deepEqual(
     availableKinds(registered, [{ source: DIARY_PUBLICATION_SOURCE, kind: 'DIARIO_PUBLICACAO', running: 1 }], limits),
@@ -122,11 +122,27 @@ test('tipos que dividem a trava do banco não rodam juntos', () => {
   );
 });
 
+test('os contratos do PNCP rodam ao lado dos TCEs, mas não junto da publicação de diários', () => {
+  const registered = ['PNCP_DIARIA', 'PNCP_CONTRATOS', 'FONTE_MUNICIPAL', 'DIARIO_PUBLICACAO', 'DIARIO_COLETA'] as const;
+  assert.deepEqual(
+    availableKinds(registered, [{ source: 'pncp', kind: 'PNCP_CONTRATOS', running: 1 }], limits),
+    ['PNCP_DIARIA', 'FONTE_MUNICIPAL', 'DIARIO_COLETA'],
+  );
+  assert.deepEqual(
+    availableKinds(registered, [{ source: 'tce-pe', kind: 'FONTE_MUNICIPAL', running: 1 }], limits),
+    ['PNCP_CONTRATOS', 'DIARIO_PUBLICACAO', 'DIARIO_COLETA'],
+  );
+  // As duas partes do PNCP dividem a fonte: uma por vez, sem dobrar a carga sobre a API.
+  assert.deepEqual(saturatedSources([{ source: 'pncp', kind: 'PNCP_DIARIA', running: 1 }], limits), ['pncp']);
+});
+
 const job = (values: Pick<CollectionJob, 'kind' | 'source' | 'slice'>) => values;
 
 test('cada tipo de tarefa vira os comandos do coletor que já existem', () => {
   assert.deepEqual(jobCommands(job({ kind: 'PNCP_DIARIA', source: 'pncp', slice: { day: '2026-12-20' } })),
-    [{ script: 'dailyRoutineCli.ts', args: [] }]);
+    [{ script: 'dailyRoutineCli.ts', args: ['--parte', 'editais'] }]);
+  assert.deepEqual(jobCommands(job({ kind: 'PNCP_CONTRATOS', source: 'pncp', slice: { day: '2026-12-20' } })),
+    [{ script: 'dailyRoutineCli.ts', args: ['--parte', 'contratos'] }]);
   assert.deepEqual(jobCommands(job({ kind: 'DIARIO_PUBLICACAO', source: DIARY_PUBLICATION_SOURCE, slice: { state: 'SC', day: '2026-12-20' } })),
     [{ script: 'diaryArchiveCli.ts', args: ['--apply', '--max-files', '20', '--state', 'SC'] }]);
   assert.deepEqual(jobCommands(job({ kind: 'FONTE_MUNICIPAL', source: 'tce-pe', slice: { municipality: '2611606', year: 2024 } })), [
@@ -141,6 +157,7 @@ test('recorte inválido é falha definitiva, sem novas tentativas', () => {
   assert.throws(() => jobCommands(job({ kind: 'FONTE_MUNICIPAL', source: 'tce-xx', slice: { municipality: '1', year: 2024 } })), PermanentJobError);
   assert.throws(() => jobCommands(job({ kind: 'DIARIO_PUBLICACAO', source: DIARY_PUBLICATION_SOURCE, slice: { state: 'XX' } })), PermanentJobError);
   assert.throws(() => jobCommands(job({ kind: 'PNCP_DIARIA', source: 'outra', slice: {} })), PermanentJobError);
+  assert.throws(() => jobCommands(job({ kind: 'PNCP_CONTRATOS', source: 'outra', slice: {} })), PermanentJobError);
 });
 
 test('o histórico municipal concluído marca o município em dia até o fim do ano (ou hoje, no ano corrente)', () => {
@@ -171,6 +188,8 @@ test('o plano do dia tem PNCP, a publicação de cada UF com diários e o histó
   assert.equal(new Set(keys).size, keys.length);
   assert.equal(jobs[0]?.kind, 'PNCP_DIARIA');
   assert.deepEqual(jobs[0]?.slice, { day: '2026-12-20' });
+  assert.deepEqual(jobs[1], { kind: 'PNCP_CONTRATOS', source: 'pncp', slice: { day: '2026-12-20' }, priority: 10 });
+  assert.ok(jobs.slice(2).every((item) => item.priority > 10), 'editais e contratos do PNCP saem antes do resto');
   assert.equal(jobs.filter((item) => item.kind === 'DIARIO_PUBLICACAO' && item.source === DIARY_PUBLICATION_SOURCE).length, DIARY_STATES.length);
   const recife2026 = jobs.find((item) => item.source === 'tce-pe' && item.slice?.municipality === '2611606' && item.slice.year === 2026);
   assert.deepEqual(recife2026?.slice, { state: 'PE', municipality: '2611606', year: 2026, day: '2026-12-14' });
@@ -198,6 +217,49 @@ test('a coleta de diários vira o coletor certo para a UF e o ano, e o arquivame
       args: ['--apply', '--delete-local', '--smallest', '--workers', '3', '--max-files', '500'] }]);
   assert.throws(() => jobCommands(job({ kind: 'DIARIO_COLETA', source: 'diario-sigpub', slice: { state: 'SP', year: 2024 } })), PermanentJobError);
   assert.throws(() => jobCommands(job({ kind: 'DIARIO_COLETA', source: 'diario-famem', slice: { state: 'MS', year: 2024 } })), PermanentJobError);
+});
+
+function fakeLog() {
+  const lines: string[] = [];
+  let closed = false;
+  return { lines, isClosed: () => closed, log: { path: 'C:\\coletor\\logs\\tarefas\\x.log', write: (text: string) => { lines.push(text); }, close: () => { closed = true; } } };
+}
+
+test('com a pasta de logs, o tratador grava a saída num arquivo e põe o caminho nos detalhes e no erro', async () => {
+  const fake = fakeLog();
+  const opened: string[] = [];
+  const beats: Array<Record<string, unknown> | undefined> = [];
+  const context = { signal: new AbortController().signal, heartbeat: async (details?: Record<string, unknown>) => { beats.push(details); return true; } };
+  const handler = childCommandHandler({ TENDERS_COLLECTOR_JOB_LOG_DIR: 'C:\\coletor\\logs\\tarefas' }, async (_command, options) => {
+    options.log?.write('saida do filho');
+  }, (directory, fileName) => { opened.push(`${directory}|${fileName}`); return fake.log; });
+  const pncp = { id: 9228, kind: 'PNCP_CONTRATOS', source: 'pncp', slice: { day: '2026-12-20' }, attempts: 2 } as CollectionJob;
+  const result = await handler(pncp, context);
+  assert.match(opened[0] ?? '', /^C:\\coletor\\logs\\tarefas\|\d{8}-\d{6}-9228-PNCP_CONTRATOS-t2\.log$/);
+  assert.deepEqual(fake.lines, ['saida do filho']);
+  assert.equal(result.details?.['log'], fake.log.path);
+  assert.deepEqual(beats[0], { log: fake.log.path });
+  assert.ok(fake.isClosed());
+
+  const failing = fakeLog();
+  const broken = childCommandHandler({ TENDERS_COLLECTOR_JOB_LOG_DIR: 'C:\\logs' }, async () => {
+    throw new DeferredJobError('trava ocupada');
+  }, () => failing.log);
+  await assert.rejects(broken(pncp, context), (error: unknown) =>
+    error instanceof DeferredJobError && error.message === `log: ${failing.log.path} | trava ocupada`);
+  assert.ok(failing.isClosed());
+});
+
+test('sem a pasta de logs, ou sem conseguir abrir o arquivo, a tarefa roda igual', async () => {
+  const context = { signal: new AbortController().signal, heartbeat: async () => true };
+  const pncp = { id: 1, kind: 'PNCP_DIARIA', source: 'pncp', slice: {}, attempts: 1 } as CollectionJob;
+  let logged: unknown = 'nao chamado';
+  const withoutDir = childCommandHandler({}, async (_command, options) => { logged = options.log; }, () => assert.fail('não deveria abrir log'));
+  assert.equal((await withoutDir(pncp, context)).details?.['log'], undefined);
+  assert.equal(logged, undefined);
+  const unopenable = childCommandHandler({ TENDERS_COLLECTOR_JOB_LOG_DIR: 'Z:\\sem-disco' }, async (_command, options) => { logged = options.log; }, () => null);
+  assert.equal((await unopenable(pncp, context)).details?.['log'], undefined);
+  assert.equal(logged, undefined);
 });
 
 test('a coleta de diários só é atendida com a pasta de trabalho configurada', () => {
