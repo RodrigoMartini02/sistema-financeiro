@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { collectorResourceMetrics, LOCK_WAIT_INTERVAL_MS, runTendersStep, runWaitingForLock, type StepLimits } from './dailyRoutine';
+import { collectorResourceMetrics, LOCK_WAIT_INTERVAL_MS, runRetryingDbDrop, runTendersStep, runWaitingForLock, type StepLimits } from './dailyRoutine';
+import { DB_DROP_DETAIL } from './dbRetry';
 import { FEDERAL_STEPS, WINNERS_STEPS } from './dailyRoutineSteps';
 import { CollectorResourceBudget } from './resourceBudget';
 import { COLLECTOR_LOCK_BUSY, type CollectorContext, type RunOutcome } from './runs';
@@ -116,4 +117,51 @@ test('etapa pulada por outro motivo não espera a trava', async () => {
   assert.equal(await runWaitingForLock(async () => { calls += 1; return other; }, clock.context, 'tenders-contracts-backfill', clock.startMs + 60 * 60_000, clock.pause), other);
   assert.equal(calls, 1);
   assert.deepEqual(clock.pauses, []);
+});
+
+// Queda de conexão do banco no meio da etapa: a etapa roda de novo (2 min, 5 min) em vez de derrubar a tarefa do PNCP.
+const droppedRun = { skipped: false, runId: 8, status: 'FALHA', details: { [DB_DROP_DETAIL]: true } } as unknown as RunOutcome;
+const brokenRun = { skipped: false, runId: 9, status: 'FALHA', details: {} } as unknown as RunOutcome;
+const droppedError = () => new Error('Failed query: insert into "licitacoes"."coleta_execucao"', { cause: new Error('Connection terminated unexpectedly') });
+
+test('banco caiu uma vez: a etapa roda de novo depois de 2 minutos e conclui', async () => {
+  const clock = lockClock();
+  const answers = [droppedRun, done];
+  let calls = 0;
+  const outcome = await runRetryingDbDrop(async () => answers[calls++]!, clock.context, 'tenders-contracts-daily', clock.startMs + 12 * 60 * 60_000, clock.pause);
+  assert.equal(outcome, done);
+  assert.deepEqual(clock.pauses, [2 * 60_000]);
+  assert.deepEqual(clock.warnings, [{ step: 'tenders-contracts-daily', attempt: 1 }]);
+});
+
+test('banco caiu três vezes: a etapa desiste depois de 2 e 5 minutos e devolve a falha', async () => {
+  const clock = lockClock();
+  let calls = 0;
+  const outcome = await runRetryingDbDrop(async () => { calls += 1; return droppedRun; }, clock.context, 'tenders-contracts-daily', clock.startMs + 12 * 60 * 60_000, clock.pause);
+  assert.equal(outcome, droppedRun);
+  assert.equal(calls, 3);
+  assert.deepEqual(clock.pauses, [2 * 60_000, 5 * 60_000]);
+});
+
+test('erro de banco que escapa da etapa também faz a etapa rodar de novo; outro erro sobe na hora', async () => {
+  const clock = lockClock();
+  let calls = 0;
+  const outcome = await runRetryingDbDrop(async () => { calls += 1; if (calls === 1) throw droppedError(); return done; }, clock.context, 'tenders-contracts-repair', clock.startMs + 12 * 60 * 60_000, clock.pause);
+  assert.equal(outcome, done);
+  assert.equal(calls, 2);
+  const other = lockClock();
+  await assert.rejects(runRetryingDbDrop(async () => { throw new Error('formato novo'); }, other.context, 'tenders-contracts-repair', other.startMs + 60 * 60_000, other.pause), /formato novo/);
+  assert.deepEqual(other.pauses, []);
+});
+
+test('falha por outro motivo não repete, e o prazo da rotina corta as novas tentativas', async () => {
+  const clock = lockClock();
+  let calls = 0;
+  assert.equal(await runRetryingDbDrop(async () => { calls += 1; return brokenRun; }, clock.context, 'tenders-contracts-daily', clock.startMs + 60 * 60_000, clock.pause), brokenRun);
+  assert.equal(calls, 1);
+  const late = lockClock();
+  let lateCalls = 0;
+  await runRetryingDbDrop(async () => { lateCalls += 1; return droppedRun; }, late.context, 'tenders-contracts-daily', late.startMs + 3 * 60_000, late.pause);
+  assert.equal(lateCalls, 2);
+  assert.deepEqual(late.pauses, [2 * 60_000]);
 });

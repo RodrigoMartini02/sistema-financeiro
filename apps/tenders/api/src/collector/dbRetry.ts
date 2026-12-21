@@ -63,3 +63,14 @@ export const MAX_DB_OUTAGE_MS = 10 * 60_000;
 export function outageDecision(firstFailureAt: Date, now: Date, maxOutageMs: number = MAX_DB_OUTAGE_MS): 'retry' | 'give-up' {
   return now.getTime() - firstFailureAt.getTime() >= maxOutageMs ? 'give-up' : 'retry';
 }
+
+/** Marca nos detalhes da execução que ela caiu por queda de conexão do banco (a rotina diária repete a etapa). */
+export const DB_DROP_DETAIL = 'databaseDropped';
+
+export function markDatabaseDrop(details: Record<string, unknown>, error: unknown): void {
+  if (isTransientDbError(error)) details[DB_DROP_DETAIL] = true;
+}
+
+export function droppedByDatabase(details: Readonly<Record<string, unknown>> | undefined): boolean {
+  return details?.[DB_DROP_DETAIL] === true;
+}

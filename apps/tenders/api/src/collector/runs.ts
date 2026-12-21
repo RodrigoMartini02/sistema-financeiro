@@ -22,6 +22,7 @@ import {
 } from './queryWindows';
 import type { CollectorResourceBudget } from './resourceBudget';
 import { markSourceOutage } from './sourceErrors';
+import { DB_RETRY_DELAYS_MS, markDatabaseDrop, withDbRetry } from './dbRetry';
 import {
   COLLECTOR_LOCK_KEYS,
   finishCollectionRun,
@@ -42,6 +43,16 @@ import {
 
 /** Motivo da execução pulada porque outra execução segura a mesma trava do banco. */
 export const COLLECTOR_LOCK_BUSY = 'coleta já em execução';
+
+/**
+ * Gravação do registro da execução (coleta_execucao): numa queda curta do banco, tenta de novo com as esperas da fila,
+ * em vez de perder a etapa ou deixar o registro eternamente em execução. Objeto para os testes trocarem as funções.
+ */
+export const runRecords = {
+  start: startCollectionRun,
+  finish: finishCollectionRun,
+  delaysMs: DB_RETRY_DELAYS_MS,
+};
 
 export interface CollectorContext {
   db: TendersDb;
@@ -173,8 +184,12 @@ export async function withCollectionRun(
 
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   let heartbeatUpdate: Promise<unknown> | undefined;
+  const recording = <T>(operation: () => Promise<T>) => withDbRetry(operation, {
+    delaysMs: runRecords.delaysMs,
+    onRetry: (error, attempt) => context.logger.warn('Banco caiu ao gravar a execução; nova tentativa', { type, attempt, error: errorMessage(error) }),
+  });
   try {
-    const runId = await startCollectionRun(context.db, type, sweepDeadline);
+    const runId = await recording(() => runRecords.start(context.db, type, sweepDeadline));
     if (sweepDeadline !== undefined) {
       onSweepHeartbeat?.(runId);
       heartbeatTimer = setInterval(() => {
@@ -207,6 +222,7 @@ export async function withCollectionRun(
     } catch (error) {
       tally.addError({ kind: 'fatal', message: errorMessage(error) });
       markSourceOutage(tally.details, error);
+      markDatabaseDrop(tally.details, error);
       status = 'FALHA';
       context.logger.error('Execução interrompida', { runId, type, error });
       await archive.flush();
@@ -220,7 +236,7 @@ export async function withCollectionRun(
       tally.details['resources'] = context.resourceBudget.summary();
     }
     const summary = tally.summarize(status, requestCount());
-    await finishCollectionRun(context.db, runId, summary);
+    await recording(() => runRecords.finish(context.db, runId, summary));
     const { details, ...counters } = summary;
     context.logger.info('Execução finalizada', { runId, type, ...counters, omittedErrors: details.omittedErrors });
     return { skipped: false, runId, ...summary };

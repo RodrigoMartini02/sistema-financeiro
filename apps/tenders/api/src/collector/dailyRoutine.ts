@@ -10,6 +10,7 @@ import { runQueuedMunicipalHistory } from './municipalRuns';
 import { PNCP_UNAVAILABLE } from './pncpClient';
 import { recordedQueryWindows } from './queryWindows';
 import { runResultsBackfill, runResultsDaily } from './resultRuns';
+import { droppedByDatabase, isTransientDbError } from './dbRetry';
 import { COLLECTOR_LOCK_BUSY, noticeDailyWindowCompleted, runDeadlineReminders, runIncremental, runNoticesBackfill, type CollectorContext, type RunOutcome } from './runs';
 import { COLLECTOR_LOCK_KEYS, tryAcquireCollectorLock } from './repository';
 import { createCollectorRuntime } from './runtime';
@@ -60,9 +61,46 @@ const DAILY_FAILURE_RETRY_MS = 5 * 60_000;
  */
 export const LOCK_WAIT_INTERVAL_MS = 60_000;
 export const LOCK_WAIT_MAX_MS = 30 * 60_000;
+/** Etapa que caiu por queda de conexão do banco: roda de novo depois dessas esperas (2 min e 5 min). */
+export const DB_DROP_RETRY_DELAYS_MS: readonly number[] = [2 * 60_000, 5 * 60_000];
 const BYTES_PER_MB = 1024 * 1024;
 
 export type StepResult = 'success' | 'skipped';
+
+/**
+ * Roda a etapa e, se ela cair por queda de conexão do banco (execução marcada como tal ou erro que escapa dela), roda de
+ * novo depois de cada espera de DB_DROP_RETRY_DELAYS_MS, sem passar do prazo da rotina. A etapa pode ser refeita: as
+ * gravações substituem os registros e o progresso das consultas só é confirmado depois de gravado.
+ */
+export async function runRetryingDbDrop(
+  run: () => Promise<RunOutcome>,
+  context: Pick<CollectorContext, 'logger' | 'now'>,
+  step: DailyJobStep,
+  deadlineAt: number,
+  pause: (ms: number) => Promise<unknown> = wait,
+): Promise<RunOutcome> {
+  for (let attempt = 0; ; attempt += 1) {
+    let outcome: RunOutcome | undefined;
+    let failure: unknown;
+    let failed = false;
+    try {
+      outcome = await run();
+    } catch (error) {
+      failure = error;
+      failed = true;
+    }
+    const dropped = failed
+      ? isTransientDbError(failure)
+      : outcome !== undefined && !outcome.skipped && outcome.status === 'FALHA' && droppedByDatabase(outcome.details);
+    const delayMs = DB_DROP_RETRY_DELAYS_MS[attempt];
+    if (!dropped || delayMs === undefined || context.now().getTime() + delayMs >= deadlineAt) {
+      if (failed) throw failure;
+      return outcome!;
+    }
+    context.logger.warn(`Banco caiu na etapa; nova tentativa em ${delayMs / 60_000} min`, { step, attempt: attempt + 1 });
+    await pause(delayMs);
+  }
+}
 
 /**
  * Roda a etapa e, enquanto ela for pulada por trava ocupada, tenta de novo a cada LOCK_WAIT_INTERVAL_MS, por até
@@ -149,7 +187,8 @@ export async function runTendersStep(
     return result;
   }
   const run = TENDERS_RUNS[step];
-  let outcome = await runWaitingForLock(() => run(context, limits), context, step, limits.deadlineAt);
+  let outcome = await runRetryingDbDrop(
+    () => runWaitingForLock(() => run(context, limits), context, step, limits.deadlineAt), context, step, limits.deadlineAt);
   if (step === 'tenders-contracts-daily' && !contractDailyWindowCompleted(outcome)) {
     if (context.config.coverage !== 'municipal' && !outcome.skipped &&
         outcome.details['pncpInterrupted'] === true && outcome.details['stoppedBy'] !== PNCP_UNAVAILABLE &&
