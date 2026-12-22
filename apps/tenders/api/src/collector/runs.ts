@@ -17,8 +17,9 @@ import { mapPncpRecord, type TenderNoticeRow } from './mapping';
 import { notifyChangedNotices, notifyNewNotices, notifyNewNoticesCollectedSince, notifyUpcomingDeadlines } from './notifications';
 import { PNCP_UNAVAILABLE, PncpRequestError, pncpQueryIssue, type PncpClient, type PncpEndpoint, type PncpQueryIssue, type PncpQueryParams } from './pncpClient';
 import {
-  firstMissingDay, interleaveQueryWindows, nextDailyQueryWindow, pendingQueryWindows, recordedQueryWindows,
-  remainingQueryTime, splitQueryWindow, splitSlowQueryWindows, type QueryWindow, type RecordedQueryWindow,
+  firstMissingDay, interleaveQueryWindows, isOpenDayWindow, nextDailyQueryWindow, PAGINATION_RETRIES, pendingQueryWindows, queryWindowSettled,
+  readRetryingPagination, recordedQueryWindows, remainingQueryTime, splitQueryWindow, splitSlowQueryWindows, type QueryWindow,
+  type RecordedQueryWindow,
 } from './queryWindows';
 import type { CollectorResourceBudget } from './resourceBudget';
 import { markSourceOutage } from './sourceErrors';
@@ -302,7 +303,11 @@ async function collectQuery(
   tally: RunTally,
   archive: RunArchive,
   query: CollectionQuery,
-  options: { keepHistory?: boolean; notifySince?: string; suppressNotifications?: boolean; deadlineAt?: number; maxPages?: number; concurrency?: number },
+  options: {
+    keepHistory?: boolean; notifySince?: string; suppressNotifications?: boolean; deadlineAt?: number; maxPages?: number; concurrency?: number;
+    /** Falso quando quem chamou trata a paginação de um dia (nova leitura ou dia corrente provisório). */
+    recordPaginationError?: boolean;
+  },
 ): Promise<PncpQueryIssue | null> {
   const nowInBrasilia = brasiliaDateTime(context.now());
   const skipped: Record<NoticeSkipReason, number> = { withoutDeadline: 0, closed: 0 };
@@ -373,7 +378,8 @@ async function collectQuery(
     }
     const issue = pncpQueryIssue(error);
     if (issue === 'time') return issue;
-    if (!options.keepHistory || issue !== 'pagination' || query.params['dataInicial'] === query.params['dataFinal']) {
+    if (!options.keepHistory || issue !== 'pagination' ||
+      (query.params['dataInicial'] === query.params['dataFinal'] && options.recordPaginationError !== false)) {
       tally.addError({ kind: 'request', params: query.params, ...error.details, message: error.message });
     }
     context.logger.warn('Consulta ao PNCP interrompida', { endpoint: query.endpoint, params: query.params, error });
@@ -492,18 +498,39 @@ export function runIncremental(context: CollectorContext, options: NoticeIncreme
       const query = queriesByKey.get(detail.key)!;
       const params = { ...query.params, dataInicial: toPncpDate(detail.from), dataFinal: toPncpDate(detail.to) };
       const requestsBefore = context.pncp.requestCount;
-      const queryLimit = detail.from === detail.to ? NOTICE_SINGLE_DAY_LIMIT_MS : NOTICE_RANGE_LIMIT_MS;
-      const deadlineAt = bounded
-        ? Math.min(options.deadlineAt ?? Number.POSITIVE_INFINITY, context.now().getTime() + queryLimit)
-        : options.deadlineAt;
-      const issue = await collectQuery(context, tally, archive, { ...query, params }, {
-        keepHistory: true,
-        notifySince: addCalendarDays(today, -1),
-        suppressNotifications: operation === 'history',
-        deadlineAt,
-        concurrency: operation === 'daily' ? context.config.pncp.incrementalConcurrency : undefined,
-      });
+      const singleDay = detail.from === detail.to;
+      const openDay = isOpenDayWindow(detail, today, operation);
+      const queryLimit = singleDay ? NOTICE_SINGLE_DAY_LIMIT_MS : NOTICE_RANGE_LIMIT_MS;
+      let deadlineAt = options.deadlineAt;
+      // Nova leitura de uma página por vez (sem leitura antecipada): é a mais curta, e a paginação tem menos tempo para mudar.
+      const read = (retry: number) => {
+        deadlineAt = bounded
+          ? Math.min(options.deadlineAt ?? Number.POSITIVE_INFINITY, context.now().getTime() + queryLimit)
+          : options.deadlineAt;
+        return collectQuery(context, tally, archive, { ...query, params }, {
+          keepHistory: true,
+          notifySince: addCalendarDays(today, -1),
+          suppressNotifications: operation === 'history',
+          deadlineAt,
+          concurrency: operation === 'daily' && retry === 0 ? context.config.pncp.incrementalConcurrency : undefined,
+          // Só a última leitura de um dia conta como erro; o dia corrente provisório não conta.
+          recordPaginationError: !openDay && (!singleDay || retry === PAGINATION_RETRIES),
+        });
+      };
+      // O dia corrente não é lido de novo: ele volta na rodada seguinte de qualquer forma.
+      const { issue, retries } = singleDay && !openDay ? await readRetryingPagination(read) : { issue: await read(0), retries: 0 };
+      if (retries > 0) tally.addDetailCount('paginationRetries', retries);
       detail.attempted = context.pncp.requestCount > requestsBefore;
+      if (issue === 'pagination' && openDay) {
+        detail.provisional = true;
+        detail.stoppedBy = issue;
+        tally.addDetailCount('provisionalWindows', 1);
+        context.logger.warn('Paginação do dia corrente mudou durante a leitura no PNCP: janela provisória, relida na próxima rodada', {
+          key: detail.key, day: detail.from,
+        });
+        index += 1;
+        continue;
+      }
       const halves = issue === 'pagination' ? splitQueryWindow(detail) : null;
       if (halves) {
         tally.addDetailCount('paginationSplits', 1);
@@ -533,14 +560,14 @@ export function runIncremental(context: CollectorContext, options: NoticeIncreme
     if ((archive.summary()?.failures ?? 0) === 0) {
       for (const detail of eligible) detail.completed = true;
     }
-    tally.incomplete = planned.some(({ completed }) => !completed);
+    tally.incomplete = planned.some((window) => !queryWindowSettled(window));
   });
 }
 
 export function noticeDailyWindowCompleted(outcome: RunOutcome): boolean {
   if (outcome.skipped || outcome.status === 'FALHA') return false;
   const windows = recordedQueryWindows(outcome.details);
-  return (windows.length > 0 || outcome.details['operation'] === 'history') && windows.every(({ completed }) => completed);
+  return (windows.length > 0 || outcome.details['operation'] === 'history') && windows.every(queryWindowSettled);
 }
 
 export async function runNoticesBackfill(context: CollectorContext, deadlineAt: number): Promise<RunOutcome> {

@@ -240,6 +240,50 @@ describe('retomada de editais (banco local e PNCP simulado)', { skip: databaseTe
     });
   });
 
+  test('o dia corrente com paginação inconsistente fica provisório e não impede a conclusão', async () => {
+    await withRollback(async (tx) => {
+      await tx.delete(tenderCollectionRuns).where(eq(tenderCollectionRuns.type, 'INCREMENTAL'));
+      const today = '20261205';
+      const context = createTestCollectorContext(tx, {
+        contractsFetch: noRecords, now: () => now,
+        noticesFetch: (url) => url.pathname.endsWith('/atualizacao') && url.searchParams.get('dataFinal') === today
+          ? Response.json({ data: [], totalRegistros: 1, totalPaginas: 1, numeroPagina: 1, paginasRestantes: 0 })
+          : noRecords(),
+      });
+      context.config.pncp.modalities = [6];
+      const outcome = await runIncremental(context);
+      assert.equal(outcome.skipped, false);
+      assert.equal(outcome.status, 'SUCESSO');
+      assert.equal(outcome.details['provisionalWindows'], 1);
+      assert.equal(outcome.details['paginationRetries'], undefined);
+      assert.equal(noticeDailyWindowCompleted(outcome), true);
+      const provisional = recordedQueryWindows(outcome.details).filter((window) => window.provisional);
+      assert.deepEqual(provisional.map(({ from, to, completed }) => [from, to, completed]), [['2026-12-05', '2026-12-05', false]]);
+    });
+  });
+
+  test('o dia anterior com paginação inconsistente é lido de novo e, se continuar, fica pendente', async () => {
+    await withRollback(async (tx) => {
+      await tx.delete(tenderCollectionRuns).where(eq(tenderCollectionRuns.type, 'INCREMENTAL'));
+      let yesterdayReads = 0;
+      const context = createTestCollectorContext(tx, {
+        contractsFetch: noRecords, now: () => now,
+        noticesFetch: (url) => {
+          if (!url.pathname.endsWith('/atualizacao') || url.searchParams.get('dataInicial') !== '20261204') return noRecords();
+          if (url.searchParams.get('dataFinal') === '20261204') yesterdayReads += 1;
+          return Response.json({ data: [], totalRegistros: 1, totalPaginas: 1, numeroPagina: 1, paginasRestantes: 0 });
+        },
+      });
+      context.config.pncp.modalities = [6];
+      const outcome = await runIncremental(context);
+      assert.equal(outcome.skipped, false);
+      assert.equal(outcome.details['paginationRetries'], 2);
+      assert.equal(outcome.details['provisionalWindows'], undefined);
+      assert.equal(yesterdayReads, 3);
+      assert.equal(noticeDailyWindowCompleted(outcome), false);
+    });
+  });
+
   test('pagina inconsistente divide apenas a janela afetada e confirma as duas partes', async () => {
     await withRollback(async (tx) => {
       await tx.delete(tenderCollectionRuns).where(eq(tenderCollectionRuns.type, 'INCREMENTAL'));

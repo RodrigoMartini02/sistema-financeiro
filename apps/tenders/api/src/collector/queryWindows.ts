@@ -10,7 +10,15 @@ export interface RecordedQueryWindow extends QueryWindow {
   completed: boolean;
   attempted?: boolean;
   stoppedBy?: string;
+  /**
+   * Dia corrente da coleta diária que o PNCP não deixou ler de forma consistente: as páginas lidas foram gravadas, a
+   * janela não conta como cobertura e é relida na rodada seguinte (o dia corrente e o anterior sempre são).
+   */
+  provisional?: boolean;
 }
+
+/** Novas leituras de uma janela de um dia cuja paginação mudou durante a leitura, antes de ela ficar pendente. */
+export const PAGINATION_RETRIES = 2;
 
 export function recordedQueryWindows(details: unknown): RecordedQueryWindow[] {
   if (typeof details !== 'object' || details === null || !('queries' in details) || !Array.isArray(details.queries)) {
@@ -29,6 +37,7 @@ export function recordedQueryWindows(details: unknown): RecordedQueryWindow[] {
       completed: 'completed' in query && query.completed === true,
       ...('attempted' in query && typeof query.attempted === 'boolean' ? { attempted: query.attempted } : {}),
       ...('stoppedBy' in query && typeof query.stoppedBy === 'string' ? { stoppedBy: query.stoppedBy } : {}),
+      ...('provisional' in query && query.provisional === true ? { provisional: true } : {}),
     }];
   });
 }
@@ -45,6 +54,32 @@ export function pendingQueryWindows({ from, to }: QueryWindow, confirmed: readon
   }
   if (next <= to) pending.push({ from: next, to });
   return pending;
+}
+
+/** Confirmada ou provisória: não impede a conclusão da coleta diária. */
+export function queryWindowSettled(window: Pick<RecordedQueryWindow, 'completed' | 'provisional'>): boolean {
+  return window.completed || window.provisional === true;
+}
+
+/** Só o dia corrente da coleta diária pode ficar provisório; os outros dias confirmam a cobertura. */
+export function isOpenDayWindow(window: QueryWindow, today: string, operation: 'daily' | 'history'): boolean {
+  return operation === 'daily' && window.from === today && window.to === today;
+}
+
+/**
+ * Lê a janela e, enquanto a falha for de paginação, lê de novo até `retries` vezes. `read` recebe o número da nova
+ * tentativa (0 na primeira leitura).
+ */
+export async function readRetryingPagination<T extends string>(
+  read: (retry: number) => Promise<T | null>, retries = PAGINATION_RETRIES,
+): Promise<{ issue: T | null; retries: number }> {
+  let issue = await read(0);
+  let retry = 0;
+  while (issue === 'pagination' && retry < retries) {
+    retry += 1;
+    issue = await read(retry);
+  }
+  return { issue, retries: retry };
 }
 
 export function splitQueryWindow({ from, to }: QueryWindow): [QueryWindow, QueryWindow] | null {

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { interleaveQueryWindows, nextDailyQueryWindow, pendingQueryWindows, recordedQueryWindows, splitQueryWindow, splitSlowQueryWindows } from './queryWindows';
+import {
+  interleaveQueryWindows, isOpenDayWindow, nextDailyQueryWindow, PAGINATION_RETRIES, pendingQueryWindows, queryWindowSettled,
+  readRetryingPagination, recordedQueryWindows, splitQueryWindow, splitSlowQueryWindows,
+} from './queryWindows';
 
 test('retoma a primeira lacuna mesmo se dias posteriores estiverem confirmados', () => {
   const key = 'pncp/publicacao/6/*';
@@ -51,4 +54,39 @@ test('só a janela lenta volta em dias, intercalada com outras consultas', () =>
   });
   assert.equal(withoutRequest[0]?.attempted, false);
   assert.deepEqual(splitSlowQueryWindows([slow], withoutRequest), [slow]);
+});
+
+test('janela provisória é lida do histórico, não confirma cobertura e não impede a conclusão', () => {
+  const key = 'pncp/atualizacao/8/*';
+  const history = recordedQueryWindows({ queries: [
+    { key, from: '2026-12-20', to: '2026-12-20', completed: true },
+    { key, from: '2026-12-21', to: '2026-12-21', completed: false, stoppedBy: 'pagination', provisional: true },
+    { key, from: '2026-12-19', to: '2026-12-19', completed: false, provisional: 'sim' },
+  ] });
+  assert.equal(history[1]?.provisional, true);
+  assert.equal('provisional' in history[2]!, false);
+  assert.deepEqual(history.map(queryWindowSettled), [true, true, false]);
+  // No dia seguinte, o dia provisório é o anterior e volta à janela da coleta.
+  assert.deepEqual(nextDailyQueryWindow('2026-12-22', history, 7), { from: '2026-12-19', to: '2026-12-22' });
+});
+
+test('só o dia corrente da coleta diária pode ficar provisório', () => {
+  assert.equal(isOpenDayWindow({ from: '2026-12-21', to: '2026-12-21' }, '2026-12-21', 'daily'), true);
+  assert.equal(isOpenDayWindow({ from: '2026-12-20', to: '2026-12-20' }, '2026-12-21', 'daily'), false);
+  assert.equal(isOpenDayWindow({ from: '2026-12-20', to: '2026-12-21' }, '2026-12-21', 'daily'), false);
+  assert.equal(isOpenDayWindow({ from: '2026-12-21', to: '2026-12-21' }, '2026-12-21', 'history'), false);
+});
+
+test('a paginação inconsistente é lida de novo até o limite; outras falhas não', async () => {
+  const always = await readRetryingPagination(async () => 'pagination');
+  assert.deepEqual(always, { issue: 'pagination', retries: PAGINATION_RETRIES });
+  const reads: number[] = [];
+  const recovered = await readRetryingPagination(async (retry) => {
+    reads.push(retry);
+    return retry === 0 ? 'pagination' : null;
+  });
+  assert.deepEqual(recovered, { issue: null, retries: 1 });
+  assert.deepEqual(reads, [0, 1]);
+  assert.deepEqual(await readRetryingPagination(async () => 'time'), { issue: 'time', retries: 0 });
+  assert.deepEqual(await readRetryingPagination(async () => null), { issue: null, retries: 0 });
 });
