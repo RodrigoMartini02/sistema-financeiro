@@ -41,7 +41,7 @@ test('guardar documento: se só a leitura da resposta falha depois do insert, o 
   } as unknown as TendersDb;
 
   await assert.rejects(
-    createDocument({ db, storage, now: () => new Date('2026-11-11T12:00:00-03:00') }, ACTOR, readNewDocumentInput({ type: 'CONTRATO_SOCIAL' }, TEST_DOCUMENT_TYPES), PDF),
+    createDocument({ db, storage, now: () => new Date('2026-11-11T12:00:00-03:00') }, ACTOR, readNewDocumentInput({ type: 'CONTRATO_SOCIAL', issuedOn: '2026-01-01', validUntil: '2027-01-01' }, TEST_DOCUMENT_TYPES), PDF),
     /leitura falhou/,
   );
   assert.equal(inserts, 1, 'a linha foi gravada');
@@ -59,7 +59,7 @@ test('guardar documento: se o insert falha, o arquivo enviado é apagado', async
   } as unknown as TendersDb;
   try {
     await assert.rejects(
-      createDocument({ db, storage, now: () => new Date() }, ACTOR, readNewDocumentInput({ type: 'CONTRATO_SOCIAL' }, TEST_DOCUMENT_TYPES), PDF),
+      createDocument({ db, storage, now: () => new Date() }, ACTOR, readNewDocumentInput({ type: 'CONTRATO_SOCIAL', issuedOn: '2026-01-01', validUntil: '2027-01-01' }, TEST_DOCUMENT_TYPES), PDF),
       /insert falhou/,
     );
   } finally {

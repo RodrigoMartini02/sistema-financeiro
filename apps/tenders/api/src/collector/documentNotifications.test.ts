@@ -25,12 +25,6 @@ test('tipo sem nome conhecido usa "Documento" e vai para Habilitação', () => {
   );
 });
 
-test('aviso de revisão identifica o prazo como interno', () => {
-  const notice = documentNoticeContent({ ...base, typeName: 'Certificado de Regularidade do FGTS', validUntil: '2026-12-01', review: true });
-  assert.equal(notice.title, 'Revisar Certificado de Regularidade do FGTS até 01/12/2026');
-  assert.equal(notice.link, '/documentos?aba=habilitacao');
-});
-
 test('documento de pessoa: o nome da pessoa no título e o destino na habilitação', () => {
   assert.deepEqual(
     documentNoticeContent({ ...base, typeName: 'Procuração', personId: 12, description: 'Pregão 4/2026', validUntil: '2026-11-30', personName: 'Ana Souza' }),

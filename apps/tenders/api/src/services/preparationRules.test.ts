@@ -21,12 +21,11 @@ const file = {
   issuedOn: '2026-11-10',
   validUntil: '2027-01-01',
 } as Candidate;
-test('validade, emissão, revisão, assinatura e versão comercial são independentes', () => {
+test('vencimento, emissão, assinatura e versão comercial são independentes', () => {
   const item = newRequirement('Fiscal', type, catalog);
   const status = (change: Partial<Candidate>) => evaluate(item, [{ ...file, ...change }], [], deadline, catalog).status;
   assert.equal(status({}), 'Disponível');
   assert.equal(status({ validUntil: '2026-11-30' }), 'Vencido');
-  assert.equal(status({ validUntil: null }), 'Necessita conferência');
   item.maxAgeDays = 10;
   assert.equal(status({}), 'Fora do prazo de emissão');
   item.maxAgeDays = 30;
@@ -118,11 +117,11 @@ test('exigência sem tipo da conta: a sugestão da análise vira "Tipo a criar" 
 });
 test('documento de pessoa e atestado pedem conferência; declaração assinada não pede assinatura de novo', () => {
   const power = { ...newRequirement('Procuração', 'PROCURACAO', catalog), personId: 3 };
-  const powerFile = { ...file, type: 'PROCURACAO', personId: 3, validUntil: null } as Candidate;
+  const powerFile = { ...file, type: 'PROCURACAO', personId: 3 } as Candidate;
   assert.equal(evaluate(power, [powerFile], [], deadline, catalog).status, 'Necessita conferência');
   const declaration = newRequirement('ME/EPP', 'DECLARACAO_ME_EPP', catalog);
   assert.equal(declaration.signature, true);
   assert.equal(declaration.category, 'Declarações');
-  const signed = { ...file, type: 'DECLARACAO_ME_EPP', validUntil: null, signatureConfirmedAt: '2026-11-11T10:00:00-03:00' } as Candidate;
+  const signed = { ...file, type: 'DECLARACAO_ME_EPP', signatureConfirmedAt: '2026-11-11T10:00:00-03:00' } as Candidate;
   assert.notEqual(evaluate(declaration, [signed], [], deadline, catalog).status, 'Assinatura pendente');
 });

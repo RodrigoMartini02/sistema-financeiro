@@ -39,6 +39,7 @@ O avatar mantém **Meus dados** e **Sair**. A edição de senha depende da sess�
 | Oportunidades | **Editais → Sugestões para sua empresa**. Os links `/configuracoes/oportunidades` e `?config=oportunidades` levam a `/buscar`. |
 | Proposta antiga sem edital | **Meus editais → Propostas sem edital** permite conferir e vincular o original e a readequada a uma participação. |
 | Documentação, habilitação | Arquivos permanentes em **Documentos da empresa**. Conferência, seleção, envio e substituição no checklist por edital. |
+| Tipos de documento | **Configurações → Tipos de documento**: nome, página e grupo; os tipos padrão do sistema são só leitura. Todo documento tem emissão e vencimento e fica Vencendo a partir de 5 dias antes. |
 | Documentação, declarações | Acervo, vias e confirmação de assinatura em **Documentos da empresa**. Criação, vínculo e conferência por exigência na preparação. |
 | Contabilidade, atestados e contratos, ficha do fornecedor | Acervo da empresa, incluindo exercícios, documentos relacionados e ficha cadastral. |
 | Pessoas, representantes e quadro societário | **Dependentes** e **Empresa**. O preenchimento de dados ausentes e a concessão de login continuam explícitos. |

@@ -1,8 +1,11 @@
 import { getCustomer, noticeCustomer } from './customers';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { brasiliaDate } from '../collector/dates';
-import { DOCUMENT_PAGES, documentGroups, findDocumentType, type DocumentGroup, type DocumentTypeDefinition } from '../domains';
+import { addCalendarDays, brasiliaDate } from '../collector/dates';
+import {
+  DEFAULT_DOCUMENT_VALIDITY_DAYS, DOCUMENT_PAGES, documentGroups, findDocumentType, isPersonalDocument, type DocumentGroup,
+  type DocumentTypeDefinition,
+} from '../domains';
 import { listDocumentTypes } from './documentTypes';
 import { MAX_DOCUMENTS_PER_ACCOUNT } from './vaultDocuments';
 import { createHash, randomUUID } from 'node:crypto';
@@ -378,14 +381,16 @@ export async function saveStudio(
       if (pdfId && payload.kind === 'document') {
         const type = findDocumentType(await listDocumentTypes(tx, accountId), payload.documentType);
         if (!type) throw new RequestInputError('Escolha o tipo do documento.');
-        const personId = type.owner === 'PESSOA' ? (payload.representativeId ?? payload.partnerId) : null;
-        if (type.owner === 'PESSOA' && !personId) throw new RequestInputError('Selecione a pessoa do documento.');
+        const personal = isPersonalDocument(type);
+        const personId = personal ? (payload.representativeId ?? payload.partnerId) : null;
+        if (personal && !personId) throw new RequestInputError('Selecione a pessoa do documento.');
         const [total] = await tx
           .select({ n: count() })
           .from(tenderDocuments)
           .where(eq(tenderDocuments.accountId, accountId));
         if ((total?.n ?? 0) >= MAX_DOCUMENTS_PER_ACCOUNT)
           throw new RequestInputError('O cofre atingiu o limite de documentos.');
+        const issuedOn = brasiliaDate(new Date());
         const [file] = await tx
           .insert(tenderDocuments)
           .values({
@@ -394,7 +399,9 @@ export async function saveStudio(
             personId,
             originNoticeId: payload.noticeId,
             description: (payload.customType ? payload.customType + ' · ' + title : title).slice(0, 120),
-            issuedOn: brasiliaDate(new Date()),
+            issuedOn,
+            // Documento emitido no editor: vence 60 dias depois da emissão (task B); a conta ajusta no acervo.
+            validUntil: addCalendarDays(issuedOn, DEFAULT_DOCUMENT_VALIDITY_DAYS),
             createdBy: userId,
             fileKey: pdfKey(accountId, pdfId),
             fileType: 'application/pdf',

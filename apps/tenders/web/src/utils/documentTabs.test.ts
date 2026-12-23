@@ -4,8 +4,7 @@ import type { DocumentTypeInfo } from '../types';
 import { activeDocumentTab, documentTabs, documentTabSearch, documentsOrigin, noticeDocumentsLink, typeCreationLink } from './documentTabs';
 
 const type = (id: string, page: DocumentTypeInfo['page']): DocumentTypeInfo => ({
-  id, name: id, page, owner: 'EMPRESA', validityRequired: false, defaultValidityDays: null, latestOnly: false,
-  accountingYear: false, linksContract: false, issuerUrl: null, archived: false,
+  id, name: id, page, group: 'EMPRESA', system: false, archived: false,
 });
 const TYPES = [type('DECL', 'declaracoes'), type('CND', 'habilitacao'), type('ORC', 'orcamento')];
 

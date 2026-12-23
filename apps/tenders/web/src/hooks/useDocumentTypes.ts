@@ -37,10 +37,7 @@ export function useArchiveDocumentType() {
   });
 }
 
-/** Um tipo novo com as opções desligadas: a tela de Configurações completa o resto. */
-export function newDocumentTypeInput(name: string, page: DocumentTypeInfo['page'], owner: DocumentTypeInfo['owner']): DocumentTypeInput {
-  return {
-    name: name.trim(), page, owner, validityRequired: false, defaultValidityDays: null, latestOnly: false,
-    accountingYear: false, linksContract: false, issuerUrl: null,
-  };
+/** Um tipo novo: o grupo só vale na habilitação (nas outras páginas é sempre Empresa). */
+export function newDocumentTypeInput(name: string, page: DocumentTypeInfo['page'], group: DocumentTypeInfo['group'] = 'EMPRESA'): DocumentTypeInput {
+  return { name: name.trim(), page, group: page === 'habilitacao' ? group : 'EMPRESA' };
 }

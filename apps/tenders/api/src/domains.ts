@@ -186,13 +186,6 @@ export const BILLING_CANCEL_ORIGINS = ['TITULAR', 'MERCADO_PAGO', 'COBRANCA_RECU
 export type BillingCancelOrigin = (typeof BILLING_CANCEL_ORIGINS)[number];
 
 /**
- * Cofre de documentos (item 5): de quem é o documento. A empresa é a própria conta; a pessoa é uma das cadastradas em
- * `pessoa` (sócio, representante, procurador...).
- */
-export const DOCUMENT_OWNERS = ['EMPRESA', 'PESSOA'] as const;
-export type DocumentOwner = (typeof DOCUMENT_OWNERS)[number];
-
-/**
  * Página em que o tipo aparece: as três abas de Documentos ou o Comercial (orçamento). Os tipos são cadastrados por conta
  * (`tipo_documento`, migration 0031); a página decide a aba, a assinatura (só declarações) e onde o modelo pode ser usado.
  */
@@ -205,24 +198,28 @@ export const DOCUMENT_PAGE_NAMES: Readonly<Record<DocumentPage, string>> = {
   orcamento: 'Orçamento',
 };
 
+/**
+ * Grupo do tipo (migration 0035), só na página de habilitação; nas outras páginas é sempre EMPRESA. O grupo organiza a lista
+ * e, por exceção pedida pela task F, decide duas coisas: Pessoais é documento de uma pessoa (pede de quem é e só quem vê
+ * documentos pessoais o recebe) e Contábeis pede o exercício.
+ */
+export const DOCUMENT_GROUPS = ['EMPRESA', 'CERTIDOES', 'CONTABEIS', 'PESSOAIS'] as const;
+export type DocumentTypeGroup = (typeof DOCUMENT_GROUPS)[number];
+export const DOCUMENT_GROUP_NAMES: Readonly<Record<DocumentTypeGroup, string>> = {
+  EMPRESA: 'Empresa',
+  CERTIDOES: 'Certidões',
+  CONTABEIS: 'Contábeis',
+  PESSOAIS: 'Pessoais',
+};
+
 /** Um tipo de documento da conta. O `id` é o código gravado em `documento.tipo` e o `name`, o texto da tela. */
 export interface DocumentTypeDefinition {
   id: string;
   name: string;
   page: DocumentPage;
-  owner: DocumentOwner;
-  /** Certidões e registros que vencem: sem a data de validade o documento não tem situação, então ela é obrigatória. */
-  validityRequired: boolean;
-  /** Dias de validade a partir da emissão, só para a tela sugerir a data (o prazo real varia e vale o do documento). */
-  defaultValidityDays: number | null;
-  /** Um documento novo do mesmo tipo (e da mesma pessoa) substitui o anterior, que vai para o histórico. */
-  latestOnly: boolean;
-  /** Balanços e demonstrações: o documento pertence a um exercício contábil. */
-  accountingYear: boolean;
-  /** Atestados: o documento pode ser vinculado a contratos que o comprovam. */
-  linksContract: boolean;
-  /** O site para emitir o documento, quando houver. */
-  issuerUrl: string | null;
+  group: DocumentTypeGroup;
+  /** Tipo padrão do sistema: igual em toda conta, sem edição nem arquivamento. */
+  system: boolean;
   /** Arquivado: continua nos documentos já gravados, mas não é oferecido para novos. */
   archived: boolean;
 }
@@ -230,25 +227,27 @@ export interface DocumentTypeDefinition {
 /** Código de tipo aceito em `documento.tipo` e nos modelos. */
 export const DOCUMENT_TYPE_CODE = /^[A-Z0-9_]{1,30}$/;
 
-/** Os exemplos com que cada conta começa, um por página. A conta edita ou arquiva como quiser. */
+/** O atestado de capacidade técnica: o tipo padrão que se vincula a contratos (até a task F). */
+export const CERTIFICATE_DOCUMENT_TYPE = 'ATESTADO_CAPACIDADE';
+
+/** Tipos padrão do sistema, todos de habilitação (a migration 0035 grava a mesma lista em cada conta). */
+export const SYSTEM_DOCUMENT_TYPES: readonly DocumentTypeDefinition[] = ([
+  ['CARTAO_CNPJ', 'Cartão CNPJ', 'EMPRESA'],
+  ['CONTRATO_SOCIAL', 'Contrato Social', 'EMPRESA'],
+  ['ALTERACAO_CONTRATUAL', 'Alteração contratual', 'EMPRESA'],
+  ['BALANCO', 'Balanço patrimonial', 'CONTABEIS'],
+  [CERTIFICATE_DOCUMENT_TYPE, 'Atestado de capacidade técnica', 'EMPRESA'],
+  ['DOCUMENTO_PESSOAL', 'Documento pessoal', 'PESSOAIS'],
+  ['VINCULO_EMPRESA', 'Vínculo com a empresa', 'PESSOAIS'],
+  ['CERTIFICACAO', 'Certificação', 'PESSOAIS'],
+  ['PROCURACAO', 'Procuração', 'PESSOAIS'],
+] as const).map(([id, name, group]): DocumentTypeDefinition => ({ id, name, page: 'habilitacao', group, system: true, archived: false }));
+
+/** Os exemplos editáveis com que cada conta começa, um por página fora da habilitação. */
 export const DEFAULT_DOCUMENT_TYPES: readonly DocumentTypeDefinition[] = [
-  {
-    id: 'PROPOSTA_COMERCIAL', name: 'Proposta comercial', page: 'proposta', owner: 'EMPRESA', validityRequired: false,
-    defaultValidityDays: null, latestOnly: false, accountingYear: false, linksContract: false, issuerUrl: null, archived: false,
-  },
-  {
-    id: 'CERTIDAO_FEDERAL', name: 'Certidão Negativa de Débitos Federais', page: 'habilitacao', owner: 'EMPRESA',
-    validityRequired: true, defaultValidityDays: 180, latestOnly: true, accountingYear: false, linksContract: false,
-    issuerUrl: 'https://www.gov.br/pt-br/servicos/emitir-certidao-de-regularidade-fiscal', archived: false,
-  },
-  {
-    id: 'DECLARACAO_ME_EPP', name: 'Declaração de ME/EPP', page: 'declaracoes', owner: 'EMPRESA', validityRequired: false,
-    defaultValidityDays: null, latestOnly: false, accountingYear: false, linksContract: false, issuerUrl: null, archived: false,
-  },
-  {
-    id: 'ORCAMENTO', name: 'Orçamento', page: 'orcamento', owner: 'EMPRESA', validityRequired: false,
-    defaultValidityDays: null, latestOnly: false, accountingYear: false, linksContract: false, issuerUrl: null, archived: false,
-  },
+  { id: 'PROPOSTA_COMERCIAL', name: 'Proposta comercial', page: 'proposta', group: 'EMPRESA', system: false, archived: false },
+  { id: 'DECLARACAO_ME_EPP', name: 'Declaração de ME/EPP', page: 'declaracoes', group: 'EMPRESA', system: false, archived: false },
+  { id: 'ORCAMENTO', name: 'Orçamento', page: 'orcamento', group: 'EMPRESA', system: false, archived: false },
 ];
 
 /** As três abas de Documentos. O orçamento fica no Comercial. */
@@ -273,15 +272,27 @@ export function isDeclaration(type: Pick<DocumentTypeDefinition, 'page'> | undef
   return type?.page === 'declaracoes';
 }
 
-export const DEFAULT_DOCUMENT_REVIEW_DAYS = 60;
+/** Sem vencimento informado, a tela sugere (e o editor grava) a emissão mais estes dias. */
+export const DEFAULT_DOCUMENT_VALIDITY_DAYS = 60;
 
-export function isAccountingDocument(type: Pick<DocumentTypeDefinition, 'accountingYear'> | undefined): boolean {
-  return type?.accountingYear === true;
+/** Grupo Contábeis (balanços e demonstrações): o documento pertence a um exercício. */
+export function isAccountingDocument(type: Pick<DocumentTypeDefinition, 'group'> | undefined): boolean {
+  return type?.group === 'CONTABEIS';
 }
 
-/** Documento da pessoa (identidade, procuração): só quem pode ver documentos pessoais o recebe. */
-export function isPrivateDocument(type: Pick<DocumentTypeDefinition, 'owner'> | undefined): boolean {
-  return type?.owner === 'PESSOA';
+/** Grupo Pessoais (identidade, procuração): o documento é de uma pessoa e só quem vê documentos pessoais o recebe. */
+export function isPersonalDocument(type: Pick<DocumentTypeDefinition, 'group'> | undefined): boolean {
+  return type?.group === 'PESSOAIS';
+}
+
+/** O atestado de capacidade técnica (vincula contratos até a task F). */
+export function isCertificateDocument(type: Pick<DocumentTypeDefinition, 'id'> | undefined): boolean {
+  return type?.id === CERTIFICATE_DOCUMENT_TYPE;
+}
+
+/** O contrato que comprova um atestado: documento de habilitação da empresa (fora de Pessoais) que não é o atestado. */
+export function isContractEvidenceDocument(type: DocumentTypeDefinition | undefined): boolean {
+  return !!type && type.page === 'habilitacao' && !isPersonalDocument(type) && !isCertificateDocument(type);
 }
 
 /** Papéis da pessoa na empresa (item 5), gravados em `pessoa.papeis`: a pessoa pode ter mais de um. */
@@ -334,8 +345,8 @@ export const DOCUMENT_STATUSES = ['VALID', 'EXPIRING', 'EXPIRED'] as const;
 export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
 
 /**
- * Avisos do módulo; os de contratos são da migration 0086, o de contrato novo de concorrente, da 0005 e os de vencimento de
- * documento, da 0006 (CHECK de `notificacao.tipo`).
+ * Avisos do módulo; os de contratos são da migration 0086, o de contrato novo de concorrente, da 0005 e o de vencimento de
+ * documento (5 dias antes), da 0035 (CHECK de `notificacao.tipo`).
  */
 export const TENDER_NOTIFICATION_TYPES = [
   'NOVO_EDITAL',
@@ -346,8 +357,7 @@ export const TENDER_NOTIFICATION_TYPES = [
   'CONTRATO_VENCE_30D',
   'CONTRATO_ALTERADO',
   'CONTRATO_NOVO_CONCORRENTE',
-  'DOCUMENTO_VENCE_30D',
-  'DOCUMENTO_VENCE_7D',
+  'DOCUMENTO_VENCE_5D',
 ] as const;
 export type TenderNotificationType = (typeof TENDER_NOTIFICATION_TYPES)[number];
 

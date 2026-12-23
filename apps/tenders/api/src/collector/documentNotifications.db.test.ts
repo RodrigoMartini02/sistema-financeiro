@@ -11,8 +11,8 @@ import { closeLocalTestDatabase, createTestAccount, createTestCollectorContext, 
 import { notifyExpiringDocuments } from './documentNotifications';
 import { runDeadlineReminders } from './runs';
 
-// Aviso de vencimento dos documentos do cofre (plano .plans/licitacoes-5-cofre-de-documentos.md, migration 0006): as faixas de
-// 8 a 30 e de 0 a 7 dias, sem repetir, a validade nova que avisa de novo, os destinatários (titular e colaboradores com acesso
+// Aviso de vencimento dos documentos do cofre (migration 0006; aviso único da task B): de 0 a 5 dias, uma única vez por
+// documento e vencimento, sem repetir, o vencimento novo que avisa de novo, os destinatários (titular e colaboradores com acesso
 // para a empresa; só o titular para a pessoa), só o documento vigente, só contas com acesso valendo, o texto e o destino, a view
 // de quem pode usar o módulo e a etapa de lembretes da rotina. Banco local, cada teste numa transação desfeita. As conferências
 // olham só as contas do teste, nunca a contagem global.
@@ -20,19 +20,19 @@ import { runDeadlineReminders } from './runs';
 const TODAY = '2026-11-11';
 const NOW = new Date(`${TODAY}T12:00:00-03:00`);
 const inDays = (days: number) => addCalendarDays(TODAY, days);
-const DOCUMENT_TYPES_OF_NOTICE = ['DOCUMENTO_VENCE_30D', 'DOCUMENTO_VENCE_7D'] as const;
+const DOCUMENT_TYPES_OF_NOTICE = ['DOCUMENTO_VENCE_5D'] as const;
 
 async function insertDocument(
   tx: TendersDb,
   account: TestAccount,
-  values: { type: string; validUntil: string | null; issuedOn?: string | null; personId?: number | null; description?: string | null },
+  values: { type: string; validUntil: string; issuedOn?: string; personId?: number | null; description?: string | null },
 ): Promise<number> {
   const [row] = await tx
     .insert(tenderDocuments)
     .values({
       accountId: account.accountId,
       personId: null,
-      issuedOn: null,
+      issuedOn: inDays(-400),
       description: null,
       fileKey: `documentos/${account.accountId}/${randomUUID()}.pdf`,
       fileName: 'a.pdf',
@@ -79,72 +79,60 @@ async function noticesOf(tx: TendersDb, accountIds: number[]) {
 describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
 
-  test('avisos por faixa de vencimento, sem repetir nem incluir vencidos ou sem validade', async () => {
+  test('aviso único de 0 a 5 dias, sem repetir nem incluir vencidos', async () => {
     await withRollback(async (tx) => {
-      const account = await createTestAccount(tx, 'aviso-faixas');
-      // Atestados convivem: todos vigentes, cada um com a sua validade.
+      const account = await createTestAccount(tx, 'aviso-faixa');
+      // Documentos do mesmo tipo convivem: todos vigentes, cada um com o seu vencimento.
       const byDays = new Map<number, number>();
-      for (const days of [31, 30, 8, 7, 0, -1]) {
+      for (const days of [6, 5, 3, 0, -1]) {
         byDays.set(days, await insertDocument(tx, account, { type: 'ATESTADO_CAPACIDADE', validUntil: inDays(days), description: `Atestado ${days}` }));
       }
-      await insertDocument(tx, account, { type: 'ATESTADO_CAPACIDADE', validUntil: null, description: 'Sem validade' });
 
       const first = await notifyExpiringDocuments(tx, TODAY);
-      assert.ok(first.expiring >= 4 && first.created >= 4);
+      assert.ok(first.expiring >= 3 && first.created >= 3);
       const notices = await noticesOf(tx, [account.accountId]);
       assert.deepEqual(
         notices.map((notice) => [notice.documentId, notice.type, notice.reference]),
-        [
-          [byDays.get(30), 'DOCUMENTO_VENCE_30D', inDays(30)],
-          [byDays.get(8), 'DOCUMENTO_VENCE_30D', inDays(8) + '|15'],
-          [byDays.get(7), 'DOCUMENTO_VENCE_7D', inDays(7)],
-          [byDays.get(0), 'DOCUMENTO_VENCE_7D', inDays(0) + '|1'],
-        ].sort((a, b) => (a[0] as number) - (b[0] as number)),
-        'só 0 a 30 dias, na faixa certa; 31 dias, vencido e sem validade não avisam',
+        [5, 3, 0].map((days) => [byDays.get(days), 'DOCUMENTO_VENCE_5D', inDays(days)])
+          .sort((a, b) => (a[0] as number) - (b[0] as number)),
+        'só de 0 a 5 dias; 6 dias e vencido não avisam',
       );
       assert.ok(notices.every((notice) => notice.userId === account.ownerId && notice.accountId === account.accountId));
 
       const second = await notifyExpiringDocuments(tx, TODAY);
       assert.equal(second.created, 0, 'rodar de novo não duplica');
-      assert.equal((await noticesOf(tx, [account.accountId])).length, 4);
+      assert.equal((await noticesOf(tx, [account.accountId])).length, 3);
     });
   });
 
-  test('o mesmo documento passa pelas quatro faixas, mesmo se o coletor pular dias', async () => {
+  test('o mesmo documento avisa uma única vez nos 5 dias, mesmo com o coletor rodando todo dia', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'aviso-dias');
       const documentId = await insertDocument(tx, account, { type: 'ATESTADO_CAPACIDADE', validUntil: inDays(20), description: 'Atestado' });
 
       await notifyExpiringDocuments(tx, TODAY);
-      assert.deepEqual((await noticesOf(tx, [account.accountId])).map((notice) => notice.type), ['DOCUMENTO_VENCE_30D']);
-
-      await notifyExpiringDocuments(tx, inDays(12));
-      assert.equal((await noticesOf(tx, [account.accountId])).length, 2, 'a 8 dias recupera o aviso de 15 dias uma única vez');
-      await notifyExpiringDocuments(tx, inDays(13));
+      assert.deepEqual(await noticesOf(tx, [account.accountId]), [], 'a 20 dias ainda não avisa');
+      for (const day of [15, 16, 18, 20]) {
+        await notifyExpiringDocuments(tx, inDays(day));
+      }
       assert.deepEqual(
-        (await noticesOf(tx, [account.accountId])).map((notice) => [notice.documentId, notice.type]),
-        [[documentId, 'DOCUMENTO_VENCE_30D'], [documentId, 'DOCUMENTO_VENCE_30D'], [documentId, 'DOCUMENTO_VENCE_7D']],
-        'a 7 dias, o urgente',
+        (await noticesOf(tx, [account.accountId])).map((notice) => [notice.documentId, notice.type, notice.reference]),
+        [[documentId, 'DOCUMENTO_VENCE_5D', inDays(20)]],
       );
-      await notifyExpiringDocuments(tx, inDays(19));
-      await notifyExpiringDocuments(tx, inDays(20));
-      const final = await noticesOf(tx, [account.accountId]);
-      assert.equal(final.length, 4);
-      assert.ok(final.some(notice => notice.reference === inDays(20) + '|1'));
     });
   });
 
-  test('validade nova (a data foi editada) avisa de novo; a mesma validade não', async () => {
+  test('vencimento novo (a data foi editada) avisa de novo; o mesmo vencimento não', async () => {
     await withRollback(async (tx) => {
-      const account = await createTestAccount(tx, 'aviso-nova-validade');
-      const documentId = await insertDocument(tx, account, { type: 'ATESTADO_CAPACIDADE', validUntil: inDays(20), description: 'Atestado' });
+      const account = await createTestAccount(tx, 'aviso-novo-vencimento');
+      const documentId = await insertDocument(tx, account, { type: 'ATESTADO_CAPACIDADE', validUntil: inDays(3), description: 'Atestado' });
       await notifyExpiringDocuments(tx, TODAY);
       assert.equal((await noticesOf(tx, [account.accountId])).length, 1);
 
       await tx.update(tenderDocuments).set({ validUntil: inDays(5) }).where(eq(tenderDocuments.id, documentId));
       assert.ok((await notifyExpiringDocuments(tx, TODAY)).created >= 1);
       const notices = await noticesOf(tx, [account.accountId]);
-      assert.deepEqual(notices.map((notice) => [notice.type, notice.reference]), [['DOCUMENTO_VENCE_30D', inDays(20)], ['DOCUMENTO_VENCE_7D', inDays(5)]]);
+      assert.deepEqual(notices.map((notice) => [notice.type, notice.reference]), [['DOCUMENTO_VENCE_5D', inDays(3)], ['DOCUMENTO_VENCE_5D', inDays(5)]]);
     });
   });
 
@@ -157,8 +145,8 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
       const other = await createTestAccount(tx, 'aviso-outra-conta');
       const otherMember = await addAccountMember(tx, other, 'aviso-colega-da-outra', { access: true });
       const personId = await insertPerson(tx, account, 2100, 'Ana Souza');
-      const company = await insertDocument(tx, account, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-20), validUntil: inDays(10) });
-      const personal = await insertDocument(tx, account, { type: 'PROCURACAO', personId, validUntil: inDays(10), description: 'Pregão 4/2026' });
+      const company = await insertDocument(tx, account, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-20), validUntil: inDays(4) });
+      const personal = await insertDocument(tx, account, { type: 'PROCURACAO', personId, validUntil: inDays(4), description: 'Pregão 4/2026' });
 
       await notifyExpiringDocuments(tx, TODAY);
       const notices = await noticesOf(tx, [account.accountId, other.accountId]);
@@ -186,7 +174,7 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
 
       const all = [notEnabled, inactiveEnabling, expired, trial, courtesy];
       for (const account of all) {
-        await insertDocument(tx, account, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-20), validUntil: inDays(10) });
+        await insertDocument(tx, account, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-20), validUntil: inDays(4) });
       }
       await notifyExpiringDocuments(tx, TODAY);
       const notified = (await noticesOf(tx, all.map((account) => account.accountId))).map((notice) => notice.accountId).sort((a, b) => a - b);
@@ -194,28 +182,19 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
     });
   });
 
-  test('só o documento vigente avisa: a certidão antiga, substituída por uma nova, não avisa; atestados, que convivem, avisam', async () => {
+  test('só o documento vigente avisa: a via substituída não avisa; documentos do mesmo tipo convivem e avisam', async () => {
     await withRollback(async (tx) => {
-      const renewedAccount = await createTestAccount(tx, 'aviso-renovou');
-      // A antiga vence em 5 dias, mas a nova (emitida depois) vence daqui a 100: a certidão está em dia, ninguém avisa.
-      await insertDocument(tx, renewedAccount, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-25), validUntil: inDays(5) });
-      await insertDocument(tx, renewedAccount, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-1), validUntil: inDays(100) });
-
-      const dueAccount = await createTestAccount(tx, 'aviso-vencendo');
-      await insertDocument(tx, dueAccount, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-25), validUntil: inDays(5) });
-      const currentDue = await insertDocument(tx, dueAccount, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-10), validUntil: inDays(20) });
-
-      const attestations = await createTestAccount(tx, 'aviso-atestados');
-      const attestationA = await insertDocument(tx, attestations, { type: 'ATESTADO_CAPACIDADE', validUntil: inDays(5), description: 'A' });
-      const attestationB = await insertDocument(tx, attestations, { type: 'ATESTADO_CAPACIDADE', validUntil: inDays(25), description: 'B' });
+      const account = await createTestAccount(tx, 'aviso-vigente');
+      const replaced = await insertDocument(tx, account, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-25), validUntil: inDays(2) });
+      await tx.update(tenderDocuments).set({ supersededAt: sql`now()` }).where(eq(tenderDocuments.id, replaced));
+      const older = await insertDocument(tx, account, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-25), validUntil: inDays(3) });
+      const newer = await insertDocument(tx, account, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-1), validUntil: inDays(4) });
 
       await notifyExpiringDocuments(tx, TODAY);
-      assert.deepEqual(await noticesOf(tx, [renewedAccount.accountId]), [], 'renovou: o documento antigo não avisa');
-      assert.deepEqual((await noticesOf(tx, [dueAccount.accountId])).map((notice) => [notice.documentId, notice.type]), [[currentDue, 'DOCUMENTO_VENCE_30D']], 'só o vigente');
       assert.deepEqual(
-        (await noticesOf(tx, [attestations.accountId])).map((notice) => [notice.documentId, notice.type]),
-        [[attestationA, 'DOCUMENTO_VENCE_7D'], [attestationB, 'DOCUMENTO_VENCE_30D']],
-        'os dois atestados avisam',
+        (await noticesOf(tx, [account.accountId])).map((notice) => [notice.documentId, notice.type]),
+        [[older, 'DOCUMENTO_VENCE_5D'], [newer, 'DOCUMENTO_VENCE_5D']],
+        'a via substituída fica de fora; as duas certidões vigentes avisam',
       );
     });
   });
@@ -224,9 +203,9 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'aviso-texto');
       const personId = await insertPerson(tx, account, 2200, 'Ana Souza');
-      const company = await insertDocument(tx, account, { type: 'ATESTADO_CAPACIDADE', validUntil: inDays(10), description: 'Prefeitura de Imperatriz' });
-      const generic = await insertDocument(tx, account, { type: 'OUTRO_EMPRESA', validUntil: inDays(11), description: 'Alvará de funcionamento' });
-      const personal = await insertDocument(tx, account, { type: 'DOCUMENTO_IDENTIDADE', personId, validUntil: inDays(12) });
+      const company = await insertDocument(tx, account, { type: 'ATESTADO_CAPACIDADE', validUntil: inDays(3), description: 'Prefeitura de Imperatriz' });
+      const generic = await insertDocument(tx, account, { type: 'OUTRO_EMPRESA', validUntil: inDays(4), description: 'Alvará de funcionamento' });
+      const personal = await insertDocument(tx, account, { type: 'DOCUMENTO_PESSOAL', personId, validUntil: inDays(5) });
 
       await notifyExpiringDocuments(tx, TODAY);
       const notices = await noticesOf(tx, [account.accountId]);
@@ -234,16 +213,16 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
       const day = (days: number) => inDays(days).split('-').reverse().join('/');
       assert.deepEqual(
         { title: of(company)?.title, message: of(company)?.message, link: of(company)?.link },
-        { title: `Atestado de Capacidade Técnica vence em ${day(10)}`, message: 'Prefeitura de Imperatriz', link: '/documentos?aba=habilitacao' },
+        { title: `Atestado de capacidade técnica vence em ${day(3)}`, message: 'Prefeitura de Imperatriz', link: '/documentos?aba=habilitacao' },
       );
       // Sem tipo especial "Outro": o título é sempre o nome do tipo da conta e a descrição vai na mensagem.
       assert.deepEqual(
         { title: of(generic)?.title, message: of(generic)?.message },
-        { title: `Outro documento da empresa vence em ${day(11)}`, message: 'Alvará de funcionamento' },
+        { title: `Outro documento da empresa vence em ${day(4)}`, message: 'Alvará de funcionamento' },
       );
       assert.deepEqual(
         { title: of(personal)?.title, link: of(personal)?.link },
-        { title: `Documento pessoal de Ana Souza vence em ${day(12)}`, link: '/documentos?aba=habilitacao' },
+        { title: `Documento pessoal de Ana Souza vence em ${day(5)}`, link: '/documentos?aba=habilitacao' },
       );
     });
   });
@@ -273,7 +252,7 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
   test('a etapa de lembretes de prazo da rotina cria os avisos de documento e registra o resumo nos detalhes', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'aviso-rotina');
-      const documentId = await insertDocument(tx, account, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-20), validUntil: inDays(7) });
+      const documentId = await insertDocument(tx, account, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-20), validUntil: inDays(5) });
       const context = createTestCollectorContext(tx, {
         contractsFetch: async () => new Response('{}', { status: 500 }),
         now: () => NOW,
@@ -288,7 +267,7 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
       assert.ok(outcome.notificationCount >= 1, 'conta os avisos de documento');
       const documents = outcome.details['documents'] as { expiring: number; created: number };
       assert.ok(documents.expiring >= 1 && documents.created >= 1);
-      assert.deepEqual((await noticesOf(tx, [account.accountId])).map((notice) => [notice.documentId, notice.type]), [[documentId, 'DOCUMENTO_VENCE_7D']]);
+      assert.deepEqual((await noticesOf(tx, [account.accountId])).map((notice) => [notice.documentId, notice.type]), [[documentId, 'DOCUMENTO_VENCE_5D']]);
     });
   });
 
@@ -302,8 +281,8 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
       const account = await createTestAccount(tx, 'aviso-restrito');
       const withAccess = await addAccountMember(tx, account, 'aviso-restrito-colega', { access: true });
       const personId = await insertPerson(tx, account, 2300, 'Ana Souza');
-      const company = await insertDocument(tx, account, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-20), validUntil: inDays(10) });
-      const personal = await insertDocument(tx, account, { type: 'PROCURACAO', personId, validUntil: inDays(10), description: 'x' });
+      const company = await insertDocument(tx, account, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-20), validUntil: inDays(4) });
+      const personal = await insertDocument(tx, account, { type: 'PROCURACAO', personId, validUntil: inDays(4), description: 'x' });
 
       await tx.execute(sql`set local role licitacoes_coletor`);
       const summary = await notifyExpiringDocuments(tx, TODAY);

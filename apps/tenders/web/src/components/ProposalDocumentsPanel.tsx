@@ -2,7 +2,6 @@ import { useId, useState } from 'react';
 import { Button } from '@ui/components/button';
 import { Field, Input, Select } from '@ui/components/form';
 import { InfoBanner } from '@ui/components/InfoBanner';
-import { findDocumentType } from '../../../api/src/domains';
 import { useDomainLists } from '../hooks/useDomainLists';
 import type { VaultDocument } from '../types';
 import { useOpenVaultDocument } from '../hooks/useVault';
@@ -118,7 +117,7 @@ export function ProposalDocumentsPanel({
           const requirement = requirements.find(({ type }) => type === document.type);
           const issue = proposalDocumentIssue(document, referenceDate, requirement?.maxAgeDays ?? null, types);
           const visibleIssue = needsReferenceDate && issue === 'Informe a data de conferência' ? null : issue;
-          const canRenew = saved && older && findDocumentType(types, document.type)?.latestOnly;
+          const canRenew = saved && older;
           const replacement = canRenew && available.find((candidate) => candidate.type === document.type
             && candidate.personId === document.personId && !selectedIds.has(candidate.id)
             && !proposalDocumentIssue(candidate, referenceDate, requirement?.maxAgeDays ?? null, types));
@@ -130,8 +129,7 @@ export function ProposalDocumentsPanel({
                 <span className="block">{document.fileName}</span>
                 <span className="block text-xs text-slate-600 dark:text-slate-300">
                   {documentTypeName(types, document.type)}
-                  {document.validUntil ? ' · Válido até ' + formatIsoDate(document.validUntil) : ''}
-                  {document.reviewOn ? ' · Revisar em ' + formatIsoDate(document.reviewOn) : ''}
+                  {' · Vence em ' + formatIsoDate(document.validUntil)}
                   {older ? ' · Via anterior' : ''}
                   {visibleIssue ? ' · ' + visibleIssue : ''}
                 </span>

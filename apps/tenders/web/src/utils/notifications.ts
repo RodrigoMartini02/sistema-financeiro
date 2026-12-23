@@ -22,14 +22,13 @@ export function notificationTarget(
   const link = notification.link.trim();
   const withoutBase = link === TENDERS_APP_BASE ? '/' : link.startsWith(`${TENDERS_APP_BASE}/`) ? link.slice(TENDERS_APP_BASE.length) : link;
   const [pathname, search] = withoutBase.split('?', 2);
-  const expiry = notification.type === 'DOCUMENTO_VENCE_30D' || notification.type === 'DOCUMENTO_VENCE_7D';
+  const expiry = notification.type === 'DOCUMENTO_VENCE_5D';
   if (expiry && (pathname === '/pessoas' || pathname === '/contratos' || withoutBase === '/?config=perfil'
     || (pathname === '/documentacao' && new URLSearchParams(search).get('aba') === 'pessoas'))) {
     return '/documentos?aba=habilitacao';
   }
   if (pathname === '/documentacao' && new URLSearchParams(search).get('aba') === 'pessoas') return '/pessoas';
-  if (withoutBase === '/documentacao' &&
-    (notification.type === 'DOCUMENTO_VENCE_30D' || notification.type === 'DOCUMENTO_VENCE_7D')) {
+  if (withoutBase === '/documentacao' && expiry) {
     return '/documentacao?aba=habilitacao';
   }
   if (APP_PATH.test(withoutBase)) return withoutBase;

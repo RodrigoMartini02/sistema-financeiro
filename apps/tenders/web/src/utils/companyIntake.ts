@@ -1,5 +1,5 @@
 import { onlyDigits } from '@ui/utils/brazilDocuments';
-import { partnerNameKey } from '../../../api/src/domains';
+import { isAccountingDocument, isPersonalDocument, partnerNameKey } from '../../../api/src/domains';
 import type { CompanyProfile, DocumentTypeInfo, VaultPerson } from '../types';
 import { readDocumentDates, type DocumentTextPage } from './certificateDates';
 
@@ -94,7 +94,7 @@ export function analyzeCompanyFile(fileName: string, pages: DocumentTextPage[],
   const exercise = /\b(?:EXERCICIO|ENCERRADO EM|BALANCO PATRIMONIAL)[^\d]{0,40}(?:\d\d\/\d\d\/)?((?:19|20)\d{2})\b/.exec(text)?.[1] ?? '';
   const differentCompany = Boolean(company.document && cnpjs.size && !cnpjs.has(onlyDigits(company.document)));
   const warnings: string[] = [];
-  if (!cnpjs.size && entry?.owner !== 'PESSOA' && !personalKinds.has(kind)) warnings.push('CNPJ não identificado.');
+  if (!cnpjs.size && !isPersonalDocument(entry) && !personalKinds.has(kind)) warnings.push('CNPJ não identificado.');
   if (cnpjs.size > 1) warnings.push('Há mais de um CNPJ no documento.');
   if (!differentCompany && cnpjs.size && company.legalName && !text.includes(partnerNameKey(company.legalName))) {
     warnings.push('Confira a razão social. O documento pode trazer outro nome.');
@@ -104,7 +104,7 @@ export function analyzeCompanyFile(fileName: string, pages: DocumentTextPage[],
   if (pages.some(page => page.fromOcr)) warnings.push('Texto reconhecido por imagem. Revise os dados.');
   return {
     type, kind, personId, differentCompany, cpfs, warnings, summary,
-    year: entry?.accountingYear || (!entry && accountingKinds.has(kind)) ? exercise : '',
+    year: isAccountingDocument(entry) || (!entry && accountingKinds.has(kind)) ? exercise : '',
     issuedOn: dates.issuedOn?.date ?? '', validUntil: dates.validUntil?.date ?? '',
     description: (summary.find(part => part.startsWith('Objeto ')) ?? summary.join(' · ')).slice(0, 120),
   };

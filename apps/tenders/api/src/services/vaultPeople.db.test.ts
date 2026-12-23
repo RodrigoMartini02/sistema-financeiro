@@ -39,6 +39,8 @@ async function insertDocument(tx: TendersDb, accountId: number, personId: number
       accountId,
       type: personId === null ? 'CONTRATO_SOCIAL' : 'DOCUMENTO_IDENTIDADE',
       personId,
+      issuedOn: '2026-01-01',
+      validUntil: '2027-01-01',
       fileKey,
       fileName: 'a.pdf',
       fileType: 'application/pdf',
@@ -163,11 +165,12 @@ describe('pessoas do cofre (banco local)', { skip: databaseTestsSkipReason }, ()
       await tx.insert(tenderDocuments).values([
         { ...record, fileKey: 'emissao-antiga', issuedOn: '2025-05-01', validUntil: '2029-01-01' },
         { ...record, fileKey: 'emissao-nova', issuedOn: '2026-05-01', validUntil: '2027-01-01' },
-        { ...record, fileKey: 'sem-emissao', validUntil: '2028-01-01' },
+        { ...record, fileKey: 'emissao-mais-antiga', issuedOn: '2024-05-01', validUntil: '2028-01-01' },
       ]);
       assert.equal((await listPeople(tx, accountId)).items[0]?.powerOfAttorneyValidUntil, '2027-01-01');
-      await tx.insert(tenderDocuments).values({ ...record, fileKey: 'emissao-empatada', issuedOn: '2026-05-01' });
-      assert.equal((await listPeople(tx, accountId)).items[0]?.powerOfAttorneyValidUntil, null);
+      // Mesma emissão: vale o último enviado.
+      await tx.insert(tenderDocuments).values({ ...record, fileKey: 'emissao-empatada', issuedOn: '2026-05-01', validUntil: '2026-12-31' });
+      assert.equal((await listPeople(tx, accountId)).items[0]?.powerOfAttorneyValidUntil, '2026-12-31');
 
       const ownerPerson = { ...personBody(32, { roles: ['EQUIPE'] }), email: 'nao-alterar@example.test' };
       await assert.rejects(saveDependent(tx, accountId, session, false, {
@@ -314,7 +317,7 @@ describe('pessoas do cofre (banco local)', { skip: databaseTestsSkipReason }, ()
       await tx.insert(tenderNotifications).values({
         accountId: account.accountId,
         userId: account.ownerId,
-        type: 'DOCUMENTO_VENCE_30D',
+        type: 'DOCUMENTO_VENCE_5D',
         title: 'vence',
         link: '/pessoas',
         documentId: anaDocument,

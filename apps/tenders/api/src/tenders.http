@@ -275,21 +275,21 @@ Authorization: Bearer {{token}}
 GET {{baseUrl}}/vault/documents?accountId={{accountId}}
 Authorization: Bearer {{token}}
 
-### Cofre: guardar um documento da empresa (o arquivo vai como data URL de PDF, JPG ou PNG, até 10 MB; 201). Sem R2 configurado, 503. Troque o conteúdo de `data` por um arquivo seu
+### Cofre: guardar um documento da empresa (emissão e vencimento obrigatórios; o arquivo vai como data URL de PDF, JPG ou PNG, até 10 MB; 201). Sem R2 configurado, 503. Troque o conteúdo de `data` por um arquivo seu
 # @name createVaultDocument
 POST {{baseUrl}}/vault/documents?accountId={{accountId}}
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
-  "type": "CERTIDAO_FGTS",
+  "type": "CARTAO_CNPJ",
   "description": "Matriz",
   "issuedOn": "2026-11-01",
   "validUntil": "2026-12-01",
-  "file": { "name": "crf.pdf", "data": "data:application/pdf;base64,JVBERi0xLjQKJSVFT0YK" }
+  "file": { "name": "cartao-cnpj.pdf", "data": "data:application/pdf;base64,JVBERi0xLjQKJSVFT0YK" }
 }
 
-### Cofre: alterar datas e descrição (o tipo e a pessoa não mudam; vazio limpa) e, se quiser, trocar o arquivo com "file"
+### Cofre: alterar datas e descrição (o tipo e a pessoa não mudam; descrição vazia limpa; as datas não ficam vazias) e, se quiser, trocar o arquivo com "file"
 PATCH {{baseUrl}}/vault/documents/{{createVaultDocument.response.body.data.document.id}}?accountId={{accountId}}
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -316,7 +316,7 @@ Content-Type: application/json
 
 { "name": "Ana Souza", "cpf": "529.982.247-25", "roles": ["SOCIO", "PROCURADOR"], "jobTitle": "Diretora", "email": "ana@exemplo.com" }
 
-### Cofre: guardar um documento da pessoa (tipo de pessoa, com "personId"; só o titular)
+### Cofre: guardar um documento da pessoa (tipo do grupo Pessoais, com "personId")
 POST {{baseUrl}}/vault/documents?accountId={{accountId}}
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -325,6 +325,7 @@ Content-Type: application/json
   "type": "PROCURACAO",
   "personId": {{createVaultPerson.response.body.data.person.id}},
   "description": "Pregão 4/2026",
+  "issuedOn": "2026-12-01",
   "validUntil": "2027-06-30",
   "file": { "name": "procuracao.pdf", "data": "data:application/pdf;base64,JVBERi0xLjQKJSVFT0YK" }
 }
@@ -340,7 +341,7 @@ Content-Type: application/json
 DELETE {{baseUrl}}/vault/people/{{createVaultPerson.response.body.data.person.id}}?accountId={{accountId}}
 Authorization: Bearer {{token}}
 
-### Notificações (unreadOnly, type, paginação); os tipos de contrato: CONTRATO_VENCE_90D, CONTRATO_VENCE_30D, CONTRATO_ALTERADO e CONTRATO_NOVO_CONCORRENTE; os de documento do cofre: DOCUMENTO_VENCE_30D e DOCUMENTO_VENCE_7D
+### Notificações (unreadOnly, type, paginação); os tipos de contrato: CONTRATO_VENCE_90D, CONTRATO_VENCE_30D, CONTRATO_ALTERADO e CONTRATO_NOVO_CONCORRENTE; o de documento do cofre: DOCUMENTO_VENCE_5D
 GET {{baseUrl}}/notifications?accountId={{accountId}}&unreadOnly=true&type=NOVO_EDITAL&page=1&perPage=20
 Authorization: Bearer {{token}}
 

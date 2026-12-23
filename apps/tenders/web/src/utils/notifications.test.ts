@@ -28,8 +28,8 @@ test('notificação de contrato: abre o contrato pelo link gravado (a barra da c
 });
 
 test('avisos de vencimento antigos continuam abrindo os documentos da conta ou da pessoa', () => {
-  assert.equal(notificationTarget({ link: '/documentacao', noticeId: null, type: 'DOCUMENTO_VENCE_7D' }), '/documentacao?aba=habilitacao');
-  assert.equal(notificationTarget({ link: '/documentacao?aba=habilitacao', noticeId: null, type: 'DOCUMENTO_VENCE_30D' }), '/documentacao?aba=habilitacao');
+  assert.equal(notificationTarget({ link: '/documentacao', noticeId: null, type: 'DOCUMENTO_VENCE_5D' }), '/documentacao?aba=habilitacao');
+  assert.equal(notificationTarget({ link: '/documentacao?aba=habilitacao', noticeId: null, type: 'DOCUMENTO_VENCE_5D' }), '/documentacao?aba=habilitacao');
   assert.equal(notificationTarget({ link: '/documentacao?aba=pessoas', noticeId: null }), '/pessoas');
   assert.equal(notificationTarget({ link: '/licitacoes/app/documentacao?aba=pessoas', noticeId: null }), '/pessoas');
   assert.equal(notificationTarget({ link: '/licitacoes/app/documentacao?sphere=M&aba=pessoas', noticeId: null }), '/pessoas');
@@ -72,7 +72,7 @@ test('coleta: erros guardados em texto, com o total dos que ficaram de fora', ()
 
 test('alertas antigos de vencimento abrem habilitação sem alterar o destino dos atalhos comuns', () => {
   for (const link of ['/pessoas', '/contratos', '/?config=perfil', '/documentacao?aba=pessoas']) {
-    assert.equal(notificationTarget({ link, noticeId: null, type: 'DOCUMENTO_VENCE_7D' }), '/documentos?aba=habilitacao');
+    assert.equal(notificationTarget({ link, noticeId: null, type: 'DOCUMENTO_VENCE_5D' }), '/documentos?aba=habilitacao');
   }
   assert.equal(notificationTarget({ link: '/contratos', noticeId: null }), '/contratos');
 });

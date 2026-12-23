@@ -1,6 +1,5 @@
-import { addCalendarDays } from '../collector/dates';
 import {
-  DEFAULT_DOCUMENT_REVIEW_DAYS, isAccountingDocument, isCompanyPartnerRole, PERSON_ROLE_IDS,
+  isAccountingDocument, isCompanyPartnerRole, isPersonalDocument, PERSON_ROLE_IDS,
   type CompanyPartnerRole, type DocumentTypeDefinition, type PersonRole,
 } from '../domains';
 import { isValidCpf } from '../middleware/validation';
@@ -171,23 +170,22 @@ export function readPersonChanges(body: unknown): PersonChanges {
 /** Os campos do documento que a pessoa preenche, além do tipo e do arquivo. */
 export interface DocumentFields {
   description: string | null;
-  /** AAAA-MM-DD. */
-  issuedOn: string | null;
-  /** AAAA-MM-DD; o próprio dia ainda vale. */
-  validUntil: string | null;
-  reviewOn?: string | null;
+  /** AAAA-MM-DD; obrigatória. */
+  issuedOn: string;
+  /** AAAA-MM-DD; obrigatória; o próprio dia ainda vale. */
+  validUntil: string;
   accountingYear?: number | null;
 }
 
 export interface NewDocumentInput extends DocumentFields {
   originNoticeId?: number | null;
   type: DocumentTypeDefinition;
-  /** A pessoa do documento (tipos de pessoa); nulo nos tipos da empresa. */
+  /** A pessoa do documento (grupo Pessoais); nulo nos outros grupos. */
   personId: number | null;
 }
 
 /** Na edição, campo ausente mantém; vazio limpa. O tipo e a pessoa não mudam. */
-export type DocumentChanges = Partial<DocumentFields> & { confirmNoValidity?: true };
+export type DocumentChanges = Partial<DocumentFields>;
 
 /** O tipo ativo da conta. Orçamento não vai para o acervo: fica no Comercial. */
 function readDocumentTypeCode(value: unknown, catalog: readonly DocumentTypeDefinition[]): DocumentTypeDefinition {
@@ -199,7 +197,7 @@ function readDocumentTypeCode(value: unknown, catalog: readonly DocumentTypeDefi
 }
 
 function readDocumentPersonId(value: unknown, type: DocumentTypeDefinition): number | null {
-  if (type.owner === 'EMPRESA') {
+  if (!isPersonalDocument(type)) {
     if (value !== undefined && value !== null) {
       throw new RequestInputError('Este tipo de documento é da empresa e não tem pessoa');
     }
@@ -231,6 +229,18 @@ export function readDocumentDate(value: unknown, label: string): string | null {
   return value;
 }
 
+/** Emissão e vencimento são obrigatórios em todo documento (task B). */
+function readRequiredDocumentDate(value: unknown, label: string, missing: string): string {
+  const date = readDocumentDate(value, label);
+  if (date === null) {
+    throw new RequestInputError(missing);
+  }
+  return date;
+}
+
+const MISSING_ISSUED_ON = 'Informe a data de emissão';
+const MISSING_VALID_UNTIL = 'Informe o vencimento do documento';
+
 export function readAccountingYear(value: unknown): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < MIN_DOCUMENT_YEAR || value > MAX_DOCUMENT_YEAR) {
     throw new RequestInputError('Informe um exercício entre 1900 e 2100.');
@@ -238,36 +248,16 @@ export function readAccountingYear(value: unknown): number {
   return value;
 }
 
-function readNoValidityConfirmation(value: unknown): boolean {
-  if (value === undefined) return false;
-  if (typeof value === 'boolean') return value;
-  throw new RequestInputError('A confirmação de ausência de validade é inválida.');
-}
-
-export function reviewDateWithoutValidity(fields: Pick<DocumentFields, 'issuedOn' | 'validUntil'>): string | null {
-  if (fields.validUntil) return null;
-  if (!fields.issuedOn) {
-    throw new RequestInputError('Informe a data de emissão para calcular a revisão.');
-  }
-  return readDocumentDate(addCalendarDays(fields.issuedOn, DEFAULT_DOCUMENT_REVIEW_DAYS), 'Data de revisão');
-}
-
 /**
- * As regras do tipo sobre os campos (na criação e, com os campos já mesclados, na edição): a validade é obrigatória nos
- * tipos que vencem e a emissão não pode ser depois da validade.
+ * As regras sobre os campos (na criação e, com os campos já mesclados, na edição): o exercício só nos documentos contábeis
+ * e a emissão não pode ser depois do vencimento.
  */
 export function assertDocumentFields(type: DocumentTypeDefinition, fields: DocumentFields): void {
   if (fields.accountingYear != null && !isAccountingDocument(type)) {
     throw new RequestInputError('O exercício só pode ser informado em documentos contábeis.');
   }
-  if (fields.reviewOn && (fields.validUntil !== null || !fields.issuedOn || fields.reviewOn < fields.issuedOn)) {
-    throw new RequestInputError('A revisão exige um documento sem validade expressa e uma data de revisão a partir da emissão.');
-  }
-  if (type.validityRequired && fields.validUntil === null && !fields.reviewOn) {
-    throw new RequestInputError('Informe a validade do documento');
-  }
-  if (fields.issuedOn !== null && fields.validUntil !== null && fields.issuedOn > fields.validUntil) {
-    throw new RequestInputError('A emissão não pode ser depois da validade');
+  if (fields.issuedOn > fields.validUntil) {
+    throw new RequestInputError('A emissão não pode ser depois do vencimento');
   }
 }
 
@@ -280,14 +270,10 @@ export function readNewDocumentInput(body: unknown, catalog: readonly DocumentTy
     type,
     personId: readDocumentPersonId(record['personId'], type),
     description: readDocumentDescription(record['description']),
-    issuedOn: readDocumentDate(record['issuedOn'], 'Data de emissão'),
-    validUntil: readDocumentDate(record['validUntil'], 'Data de validade'),
-    ...(record['reviewOn'] !== undefined ? { reviewOn: readDocumentDate(record['reviewOn'], 'Data de revisão') } : {}),
+    issuedOn: readRequiredDocumentDate(record['issuedOn'], 'Data de emissão', MISSING_ISSUED_ON),
+    validUntil: readRequiredDocumentDate(record['validUntil'], 'Data de vencimento', MISSING_VALID_UNTIL),
     ...(record['accountingYear'] != null ? { accountingYear: readAccountingYear(record['accountingYear']) } : {}),
   };
-  if (readNoValidityConfirmation(record['confirmNoValidity'])) {
-    input.reviewOn = reviewDateWithoutValidity(input);
-  }
   assertDocumentFields(type, input);
   return input;
 }
@@ -303,15 +289,11 @@ export function readDocumentChanges(body: unknown): { changes: DocumentChanges; 
     changes.description = readDocumentDescription(record['description']);
   }
   if (record['issuedOn'] !== undefined) {
-    changes.issuedOn = readDocumentDate(record['issuedOn'], 'Data de emissão');
+    changes.issuedOn = readRequiredDocumentDate(record['issuedOn'], 'Data de emissão', MISSING_ISSUED_ON);
   }
   if (record['validUntil'] !== undefined) {
-    changes.validUntil = readDocumentDate(record['validUntil'], 'Data de validade');
+    changes.validUntil = readRequiredDocumentDate(record['validUntil'], 'Data de vencimento', MISSING_VALID_UNTIL);
   }
-  if (record['reviewOn'] !== undefined) {
-    changes.reviewOn = readDocumentDate(record['reviewOn'], 'Data de revisão');
-  }
-  if (readNoValidityConfirmation(record['confirmNoValidity'])) changes.confirmNoValidity = true;
   if (record['accountingYear'] !== undefined) {
     changes.accountingYear = record['accountingYear'] === null ? null : readAccountingYear(record['accountingYear']);
   }

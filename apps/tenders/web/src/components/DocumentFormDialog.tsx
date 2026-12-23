@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
-import { ExternalLink, Paperclip, Plus, ScanText, Square, Trash2 } from 'lucide-react';
+import { Paperclip, Plus, ScanText, Square, Trash2 } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
 import { Field, Input, Select } from '@ui/components/form';
@@ -7,7 +7,7 @@ import { InfoBanner } from '@ui/components/InfoBanner';
 import { useCreateVaultDocument, useUpdateVaultDocument } from '../hooks/useVault';
 import { newDocumentTypeInput, useCreateDocumentType } from '../hooks/useDocumentTypes';
 import type { DocumentOwner, DocumentPage, DocumentTypeInfo, VaultDocument, VaultPerson } from '../types';
-import { DOCUMENT_PAGE_NAMES, DEFAULT_DOCUMENT_REVIEW_DAYS, isAccountingDocument } from '../../../api/src/domains';
+import { DOCUMENT_PAGE_NAMES, isAccountingDocument, isCertificateDocument, isPersonalDocument } from '../../../api/src/domains';
 import { readingKind } from '../utils/companyIntake';
 import type { CertificateDates } from '../utils/certificateDates';
 import { readAttachmentDates } from '../utils/readAttachmentDates';
@@ -24,12 +24,11 @@ import {
   buildDocumentChanges,
   buildNewDocument,
   documentFormFrom,
-  documentReviewOn,
   fileSizeText,
   attachableTypes,
   findDocumentTypeInfo,
   readFileAsDataUrl,
-  suggestedReviewOn,
+  suggestedValidUntil,
   typesOfOwner,
   validateDocumentFile,
   validateDocumentForm,
@@ -97,7 +96,7 @@ interface DocumentFormProps extends Omit<DocumentFormDialogProps, 'target'> {
   target: DocumentFormTarget;
 }
 
-type DocumentDates = Pick<DocumentFormValues, 'issuedOn' | 'validUntil' | 'reviewOn' | 'confirmNoValidity'>;
+type DocumentDates = Pick<DocumentFormValues, 'issuedOn' | 'validUntil'>;
 type ManualDates = Record<'issuedOn' | 'validUntil', boolean>;
 
 function DocumentForm({
@@ -125,7 +124,7 @@ function DocumentForm({
   const documentType = values.type;
   const type = findDocumentTypeInfo(types, documentType);
   const byType = target.mode === 'create' && target.byType;
-  const owner: DocumentOwner = target.mode === 'edit' || byType ? type?.owner ?? 'EMPRESA' : target.owner;
+  const owner: DocumentOwner = target.mode === 'edit' || byType ? (isPersonalDocument(type) ? 'PESSOA' : 'EMPRESA') : target.owner;
   const saving = reading || create.isPending || update.isPending;
   const busy = saving || removing;
   const submitError = (create.error ?? update.error)?.message ?? null;
@@ -161,9 +160,8 @@ function DocumentForm({
       lastRead.current = { source, type: documentType };
       setCertificateDates(dates);
       setValues(result.values);
-      if (result.values.validUntil || documentReviewOn(result.values)) {
-        setErrors((current) => current.validUntil || current.reviewOn
-          ? { ...current, validUntil: undefined, reviewOn: undefined } : current);
+      if (result.values.validUntil) {
+        setErrors((current) => current.validUntil ? { ...current, validUntil: undefined } : current);
       }
       return result;
     } catch {
@@ -207,21 +205,17 @@ function DocumentForm({
       if (datesBeforeFileChange.current) {
         datesBeforeFileChange.current = { values: { issuedOn: '', validUntil: '' }, manual: { ...manualDates.current } };
       }
-      setValues((current) => ({ ...current, [field]: value, issuedOn: '', validUntil: '', reviewOn: undefined, confirmNoValidity: undefined }));
+      setValues((current) => ({ ...current, [field]: value, issuedOn: '', validUntil: '' }));
       return;
     }
     if (field === 'issuedOn') manualDates.current.issuedOn = true;
     if (field === 'validUntil') manualDates.current.validUntil = true;
     setValues((current) => {
       const next = { ...current, [field]: value };
-      if (field === 'validUntil' && next.validUntil) {
-        return { ...next, reviewOn: undefined, confirmNoValidity: undefined };
-      }
-      if (field === 'issuedOn' && current.reviewOn && current.reviewOn === suggestedReviewOn(current.issuedOn)) {
-        return { ...next, reviewOn: undefined, confirmNoValidity: true };
-      }
-      if ((field === 'issuedOn' || field === 'validUntil') && certificateDates?.validityNotInformed && !next.validUntil) {
-        return applyDocumentDateReading(next, certificateDates, manualDates.current).values;
+      // Sem vencimento digitado, a emissão sugere o vencimento (emissão + 60 dias); a pessoa pode trocar.
+      if (field === 'issuedOn' && !manualDates.current.validUntil
+        && (!current.validUntil || current.validUntil === suggestedValidUntil(current.issuedOn))) {
+        return { ...next, validUntil: suggestedValidUntil(next.issuedOn) };
       }
       return next;
     });
@@ -238,8 +232,8 @@ function DocumentForm({
     setCertificateDates(null);
     lastRead.current = null;
     if (!datesBeforeFileChange.current) {
-      const { issuedOn, validUntil, reviewOn, confirmNoValidity } = values;
-      datesBeforeFileChange.current = { values: { issuedOn, validUntil, reviewOn, confirmNoValidity }, manual: { ...manualDates.current } };
+      const { issuedOn, validUntil } = values;
+      datesBeforeFileChange.current = { values: { issuedOn, validUntil }, manual: { ...manualDates.current } };
     }
     if (file || mode === 'edit') {
       const previous = datesBeforeFileChange.current.values;
@@ -248,8 +242,6 @@ function DocumentForm({
         ...current,
         issuedOn: file && !manual.issuedOn ? previous.issuedOn : current.issuedOn,
         validUntil: file && !manual.validUntil ? previous.validUntil : current.validUntil,
-        reviewOn: undefined,
-        confirmNoValidity: undefined,
       }));
     }
     setFile(picked);
@@ -314,21 +306,18 @@ function DocumentForm({
     .sort((left, right) => left.name.localeCompare(right.name, 'pt-BR'));
   const optionsByCategory = new Map<string, DocumentTypeInfo[]>();
   for (const entry of typeOptions) {
-    const category = DOCUMENT_PAGE_NAMES[entry.page] + (entry.owner === 'PESSOA' ? ' · pessoa' : '');
+    const category = DOCUMENT_PAGE_NAMES[entry.page] + (isPersonalDocument(entry) ? ' · pessoa' : '');
     const group = optionsByCategory.get(category) ?? [];
     group.push(entry);
     optionsByCategory.set(category, group);
   }
   const personalWithoutPeople = owner === 'PESSOA' && people.length === 0 && !fixedPerson && !onSaveDraft;
   const fileBlocked = !storageAvailable && (mode === 'create' || file !== null);
-  const reviewOn = documentReviewOn(values);
   let readingWarning = certificateDates?.warning;
   if (certificateDates?.validityNotInformed) {
-    if (values.validUntil && !manualDates.current.validUntil) {
-      readingWarning = 'A leitura não encontrou vencimento no arquivo. Confira a data preenchida.';
-    } else if (reviewOn || (values.issuedOn && values.validUntil)) {
-      readingWarning = undefined;
-    }
+    readingWarning = values.validUntil && !manualDates.current.validUntil
+      ? 'A leitura não encontrou vencimento no arquivo: sugerimos a emissão + 60 dias. Confira a data.'
+      : undefined;
   }
   const dateSuggestions = [
     { field: 'issuedOn', label: 'emissão', evidence: certificateDates?.issuedOn },
@@ -394,7 +383,7 @@ function DocumentForm({
               </Select>
             </Field>}
             <Field label="Descrição" error={errors.description}
-              hint={type.linksContract ? 'Contratante e objeto do atestado.' : 'Opcional. Ex.: matriz, filial, órgão emissor.'}>
+              hint={isCertificateDocument(type) ? 'Contratante e objeto do atestado.' : 'Opcional. Ex.: matriz, filial, órgão emissor.'}>
               <Input
                 aria-label="Descrição"
                 value={values.description}
@@ -404,28 +393,23 @@ function DocumentForm({
             </Field>
 
             <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
-              <Field label="Emitido em" required={values.confirmNoValidity} error={errors.issuedOn}>
+              <Field label="Emitido em" required error={errors.issuedOn}>
                 <DocumentDateField label="Emitido em" value={values.issuedOn} onChange={(iso) => setField('issuedOn', iso)} />
               </Field>
               <Field
-                label="Válido até"
-                required={type.validityRequired && !reviewOn && !values.confirmNoValidity}
-                error={reviewOn ? undefined : errors.validUntil}
-                hint="Use a data que consta no documento."
+                label="Vencimento"
+                required
+                error={errors.validUntil}
+                hint="Use a data do documento. Sem ela, sugerimos a emissão + 60 dias."
               >
                 <DocumentDateField
-                  label="Válido até"
+                  label="Vencimento"
                   value={values.validUntil}
                   onChange={(iso) => setField('validUntil', iso)}
                 />
               </Field>
             </div>
 
-            {reviewOn && <p className="text-sm">Revisar em {formatIsoDate(reviewOn)}</p>}
-            {values.confirmNoValidity && !reviewOn && <p className="text-sm text-slate-600 dark:text-slate-300">
-              Informe a emissão para calcular a revisão em {DEFAULT_DOCUMENT_REVIEW_DAYS} dias.
-            </p>}
-            {errors.reviewOn && <p role="alert" className="text-sm text-red-600 dark:text-red-300">{errors.reviewOn}</p>}
             {scanning && <p role="status" className="text-sm">Lendo as datas do documento…</p>}
             {readingWarning && <InfoBanner variant="warn">{readingWarning}</InfoBanner>}
             {dateSuggestions.map(({ field, label, evidence }) => evidence &&
@@ -442,17 +426,6 @@ function DocumentForm({
             {certificateDates?.conflicts?.map(({ page, excerpt }, index) =>
               <p key={index} className="text-xs text-slate-500">Página {page} · {excerpt}</p>)}
 
-            {type.issuerUrl && (
-              <a
-                href={type.issuerUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex w-fit items-center gap-1.5 rounded text-xs font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-brand-300"
-              >
-                <ExternalLink size={13} aria-hidden="true" />
-                Emitir este documento no site do órgão
-              </a>
-            )}
           </>
         )}
       </fieldset>
@@ -515,7 +488,7 @@ function DocumentForm({
 
 const quickPages: DocumentPage[] = ['habilitacao', 'proposta', 'declaracoes'];
 
-/** Cria um tipo na hora, só com nome, página e titular; validade e as outras opções se ajustam em Configurações. */
+/** Cria um tipo na hora, só com nome, página e de quem é (pessoa vira o grupo Pessoais); o grupo se ajusta em Configurações. */
 function QuickTypeCreate({ owner, onCreated }: { owner?: DocumentOwner; onCreated: (type: DocumentTypeInfo) => void }) {
   const create = useCreateDocumentType();
   const [open, setOpen] = useState(false);
@@ -527,7 +500,7 @@ function QuickTypeCreate({ owner, onCreated }: { owner?: DocumentOwner; onCreate
     onClick={() => { create.reset(); setOpen(true); }}>Criar tipo</Button>;
   function save() {
     if (!name.trim() || create.isPending) return;
-    create.mutate(newDocumentTypeInput(name, personal ? 'habilitacao' : page, owner ?? holder), {
+    create.mutate(newDocumentTypeInput(name, personal ? 'habilitacao' : page, personal ? 'PESSOAIS' : 'EMPRESA'), {
       onSuccess: (created) => { setOpen(false); setName(''); onCreated(created); },
     });
   }
@@ -550,7 +523,7 @@ function QuickTypeCreate({ owner, onCreated }: { owner?: DocumentOwner; onCreate
         </Select>
       </Field>}
     </div>
-    <p className="text-xs text-slate-500 dark:text-slate-400">Validade, substituição e link do emissor se ajustam em Configurações → Tipos de documento.</p>
+    <p className="text-xs text-slate-500 dark:text-slate-400">O grupo se ajusta em Configurações → Tipos de documento.</p>
     <div className="flex justify-end gap-2">
       <Button type="button" variant="ghost" size="sm" disabled={create.isPending} onClick={() => setOpen(false)}>Cancelar</Button>
       <Button type="button" size="sm" disabled={!name.trim() || create.isPending} onClick={save}>

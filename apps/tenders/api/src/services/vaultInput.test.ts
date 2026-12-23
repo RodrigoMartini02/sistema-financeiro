@@ -10,13 +10,12 @@ import {
   readNewDocumentInput,
   readPersonChanges,
   readPersonInput,
-  reviewDateWithoutValidity,
 } from './vaultInput';
 
 const readInput = (body: unknown) => readNewDocumentInput(body, TEST_DOCUMENT_TYPES);
 
-// Pedidos do cofre (item 5): pessoas (nome, CPF válido, papéis da lista) e documentos (o tipo do catálogo, a pessoa só nos
-// tipos de pessoa, validade obrigatória nos tipos que vencem, descrição nos genéricos, emissão antes da validade).
+// Pedidos do cofre (item 5): pessoas (nome, CPF válido, papéis da lista) e documentos (o tipo do catálogo, a pessoa só no
+// grupo Pessoais, emissão e vencimento obrigatórios em todo documento, emissão até o vencimento).
 
 function assertRejects(read: () => unknown, message: string | RegExp): void {
   assert.throws(
@@ -29,43 +28,20 @@ function assertRejects(read: () => unknown, message: string | RegExp): void {
 const VALID_CPF = '529.982.247-25';
 const PERSON = { name: '  Ana   Souza ', cpf: VALID_CPF, roles: ['SOCIO', 'PROCURADOR'] };
 
-test('prazo interno de certidão exige emissão e fica separado da validade expressa', () => {
-  const input = { type: 'CERTIDAO_FALENCIA', issuedOn: '2026-10-01', reviewOn: '2026-12-30' };
-  const saved = readInput(input);
-  assert.equal(saved.validUntil, null);
-  assert.equal(saved.reviewOn, '2026-12-30');
-  assertRejects(() => readInput({ ...input, issuedOn: '' }), /revisão exige/);
-  assertRejects(() => readInput({ ...input, reviewOn: '2026-09-30' }), /revisão exige/);
-  assertRejects(() => readInput({ ...input, validUntil: '2026-12-15' }), /revisão exige/);
-});
-
-test('a API calcula os 60 dias só após confirmação e prioriza a validade expressa', () => {
-  const input = { type: 'CERTIDAO_MUNICIPAL', issuedOn: '2026-12-20', confirmNoValidity: true };
-  const saved = readInput(input);
-  assert.equal(saved.reviewOn, '2027-02-18');
-  assert.equal(saved.validUntil, null);
-  assert.equal(readInput({ ...input, validUntil: '2027-01-15' }).reviewOn, null);
-  assertRejects(() => readInput({ ...input, confirmNoValidity: false }), /Informe a validade/);
-  assertRejects(() => readInput({ ...input, issuedOn: '' }), /data de emissão/);
-  assertRejects(() => readInput({ ...input, confirmNoValidity: 'true' }), /confirmação/);
-
-  const { changes, hasFile } = readDocumentChanges({ issuedOn: '2028-01-01', confirmNoValidity: true });
-  assert.equal(changes.confirmNoValidity, true);
-  assert.equal(hasFile, false);
-  assert.equal(reviewDateWithoutValidity({ ...saved, ...changes }), '2028-03-01');
-});
-
-test('documentos da empresa, pessoais e declarações antigas também têm revisão ou validade', () => {
-  const types = [{ type: 'CARTAO_CNPJ' }, { type: 'PROCURACAO', personId: 1 }, { type: 'DECLARACAO', description: 'Declaração arquivada' }];
-  for (const document of types) {
-    const input = { ...document, issuedOn: '2026-12-20', confirmNoValidity: true };
-    const reviewed = readInput(input);
-    assert.equal(reviewed.reviewOn, '2027-02-18', document.type);
-    assert.equal(reviewed.validUntil, null);
-    const official = readInput({ ...input, validUntil: '2027-12-20' });
-    assert.equal(official.reviewOn, null);
-    assert.equal(official.validUntil, '2027-12-20');
+test('emissão e vencimento são obrigatórios em todo documento, de qualquer grupo ou página', () => {
+  const documents = [{ type: 'CARTAO_CNPJ' }, { type: 'PROCURACAO', personId: 1 }, { type: 'DECLARACAO', description: 'Declaração' },
+    { type: 'CERTIDAO_FGTS' }, { type: 'PROPOSTA_COMERCIAL' }];
+  for (const document of documents) {
+    const saved = readInput({ ...document, issuedOn: '2026-12-20', validUntil: '2027-02-18' });
+    assert.equal(saved.issuedOn, '2026-12-20', document.type);
+    assert.equal(saved.validUntil, '2027-02-18', document.type);
+    assertRejects(() => readInput({ ...document, validUntil: '2027-02-18' }), 'Informe a data de emissão');
+    assertRejects(() => readInput({ ...document, issuedOn: '2026-12-20' }), 'Informe o vencimento do documento');
+    assertRejects(() => readInput({ ...document, issuedOn: '2026-12-20', validUntil: '' }), 'Informe o vencimento do documento');
   }
+  assertRejects(() => readInput({ type: 'CARTAO_CNPJ', issuedOn: '2026-12-20', validUntil: '2026-12-19' }), 'A emissão não pode ser depois do vencimento');
+  assertRejects(() => readDocumentChanges({ validUntil: '' }), 'Informe o vencimento do documento');
+  assertRejects(() => readDocumentChanges({ issuedOn: null }), 'Informe a data de emissão');
 });
 
 test('pessoa: nome sem espaços sobrando, CPF só com os dígitos, papéis e campos opcionais', () => {
@@ -118,65 +94,63 @@ test('pessoa, edição: só o que veio; vazio limpa o que pode ficar vazio; sem 
   assertRejects(() => readPersonChanges({ cpf: '000.000.000-00' }), 'CPF inválido: confira os 11 dígitos');
 });
 
+const DATES = { issuedOn: '2026-11-01', validUntil: '2026-12-01' };
+
 test('documento da empresa: tipo do catálogo, sem pessoa, datas conferidas', () => {
-  const input = readInput({ type: 'CERTIDAO_FGTS', issuedOn: '2026-11-01', validUntil: '2026-12-01', description: '  Filial   Centro ' });
+  const input = readInput({ type: 'CERTIDAO_FGTS', ...DATES, description: '  Filial   Centro ' });
   assert.equal(input.type.id, 'CERTIDAO_FGTS');
   assert.equal(input.personId, null);
   assert.equal(input.issuedOn, '2026-11-01');
   assert.equal(input.validUntil, '2026-12-01');
   assert.equal(input.description, 'Filial Centro');
 
-  assertRejects(() => readInput({ type: 'INEXISTENTE', validUntil: '2026-12-01' }), 'Tipo de documento inválido');
-  assertRejects(() => readInput({ validUntil: '2026-12-01' }), 'Tipo de documento inválido');
-  assertRejects(() => readInput({ type: 'CERTIDAO_FGTS', personId: 5, validUntil: '2026-12-01' }), 'Este tipo de documento é da empresa e não tem pessoa');
-  assert.equal(readInput({ type: 'CERTIDAO_FGTS', personId: null, validUntil: '2026-12-01' }).personId, null);
+  assertRejects(() => readInput({ type: 'INEXISTENTE', ...DATES }), 'Tipo de documento inválido');
+  assertRejects(() => readInput({ ...DATES }), 'Tipo de documento inválido');
+  assertRejects(() => readInput({ type: 'CERTIDAO_FGTS', personId: 5, ...DATES }), 'Este tipo de documento é da empresa e não tem pessoa');
+  assert.equal(readInput({ type: 'CERTIDAO_FGTS', personId: null, ...DATES }).personId, null);
 });
 
-test('documento: validade obrigatória nos tipos que vencem, descrição nos genéricos, emissão não depois da validade', () => {
-  assertRejects(() => readInput({ type: 'CERTIDAO_FEDERAL' }), 'Informe a validade do documento');
-  assertRejects(() => readInput({ type: 'CERTIDAO_FEDERAL', validUntil: '' }), 'Informe a validade do documento');
-  assert.equal(readInput({ type: 'CONTRATO_SOCIAL' }).validUntil, null, 'contrato social não vence');
+test('documento: descrição opcional, orçamento fora do acervo e emissão até o vencimento', () => {
   // A descrição é opcional: o nome do tipo, criado pela conta, já diz do que se trata.
-  assert.equal(readInput({ type: 'OUTRO_EMPRESA' }).description, null);
-  assertRejects(() => readInput({ type: 'ORCAMENTO' }), 'Tipo de documento inválido');
-  assert.equal(readInput({ type: 'OUTRO_EMPRESA', description: 'Alvará' }).description, 'Alvará');
+  assert.equal(readInput({ type: 'OUTRO_EMPRESA', ...DATES }).description, null);
+  assertRejects(() => readInput({ type: 'ORCAMENTO', ...DATES }), 'Tipo de documento inválido');
+  assert.equal(readInput({ type: 'OUTRO_EMPRESA', ...DATES, description: 'Alvará' }).description, 'Alvará');
   assertRejects(
     () => readInput({ type: 'CERTIDAO_FGTS', issuedOn: '2026-12-02', validUntil: '2026-12-01' }),
-    'A emissão não pode ser depois da validade',
+    'A emissão não pode ser depois do vencimento',
   );
   assert.equal(readInput({ type: 'CERTIDAO_FGTS', issuedOn: '2026-12-01', validUntil: '2026-12-01' }).issuedOn, '2026-12-01');
   assertRejects(
-    () => readInput({ type: 'ATESTADO_CAPACIDADE', description: 'x'.repeat(MAX_DOCUMENT_DESCRIPTION_LENGTH + 1) }),
+    () => readInput({ type: 'ATESTADO_CAPACIDADE', ...DATES, description: 'x'.repeat(MAX_DOCUMENT_DESCRIPTION_LENGTH + 1) }),
     `Descrição: até ${MAX_DOCUMENT_DESCRIPTION_LENGTH} caracteres`,
   );
 });
 
 test('documento: datas inválidas ou fora de 1900 a 2100 são recusadas', () => {
-  assertRejects(() => readInput({ type: 'CERTIDAO_FGTS', validUntil: '2026-02-30' }), 'Data de validade inválida');
-  assertRejects(() => readInput({ type: 'CERTIDAO_FGTS', validUntil: '01/12/2026' }), 'Data de validade inválida');
-  assertRejects(() => readInput({ type: 'CERTIDAO_FGTS', validUntil: 20261201 }), 'Data de validade inválida');
-  assertRejects(() => readInput({ type: 'CERTIDAO_FGTS', validUntil: '0026-12-01' }), 'Data de validade inválida');
-  assertRejects(() => readInput({ type: 'CERTIDAO_FGTS', validUntil: '2126-12-01' }), 'Data de validade inválida');
-  assertRejects(() => readInput({ type: 'CONTRATO_SOCIAL', issuedOn: '1899-12-31' }), 'Data de emissão inválida');
-  assert.equal(readInput({ type: 'CONTRATO_SOCIAL', issuedOn: '1998-05-20' }).issuedOn, '1998-05-20');
+  const issuedOn = '2026-01-01';
+  assertRejects(() => readInput({ type: 'CERTIDAO_FGTS', issuedOn, validUntil: '2026-02-30' }), 'Data de vencimento inválida');
+  assertRejects(() => readInput({ type: 'CERTIDAO_FGTS', issuedOn, validUntil: '01/12/2026' }), 'Data de vencimento inválida');
+  assertRejects(() => readInput({ type: 'CERTIDAO_FGTS', issuedOn, validUntil: 20261201 }), 'Data de vencimento inválida');
+  assertRejects(() => readInput({ type: 'CERTIDAO_FGTS', issuedOn, validUntil: '0026-12-01' }), 'Data de vencimento inválida');
+  assertRejects(() => readInput({ type: 'CERTIDAO_FGTS', issuedOn, validUntil: '2126-12-01' }), 'Data de vencimento inválida');
+  assertRejects(() => readInput({ type: 'CONTRATO_SOCIAL', issuedOn: '1899-12-31', validUntil: '2030-01-01' }), 'Data de emissão inválida');
+  assert.equal(readInput({ type: 'CONTRATO_SOCIAL', issuedOn: '1998-05-20', validUntil: '2030-01-01' }).issuedOn, '1998-05-20');
 });
 
-test('documento de pessoa: a pessoa é obrigatória e precisa ser um inteiro positivo', () => {
-  assert.equal(readInput({ type: 'DOCUMENTO_IDENTIDADE', personId: 7 }).personId, 7);
-  assertRejects(() => readInput({ type: 'DOCUMENTO_IDENTIDADE' }), 'Escolha a pessoa do documento');
-  assertRejects(() => readInput({ type: 'DOCUMENTO_IDENTIDADE', personId: null }), 'Escolha a pessoa do documento');
-  assertRejects(() => readInput({ type: 'DOCUMENTO_IDENTIDADE', personId: 0 }), 'Escolha a pessoa do documento');
-  assertRejects(() => readInput({ type: 'DOCUMENTO_IDENTIDADE', personId: 1.5 }), 'Escolha a pessoa do documento');
-  assertRejects(() => readInput({ type: 'DOCUMENTO_IDENTIDADE', personId: '7' }), 'Escolha a pessoa do documento');
-  assert.equal(readInput({ type: 'OUTRO_PESSOA', personId: 7 }).description, null);
+test('documento de pessoa (grupo Pessoais): a pessoa é obrigatória e precisa ser um inteiro positivo', () => {
+  assert.equal(readInput({ type: 'DOCUMENTO_IDENTIDADE', personId: 7, ...DATES }).personId, 7);
+  assertRejects(() => readInput({ type: 'DOCUMENTO_IDENTIDADE', ...DATES }), 'Escolha a pessoa do documento');
+  assertRejects(() => readInput({ type: 'DOCUMENTO_IDENTIDADE', personId: null, ...DATES }), 'Escolha a pessoa do documento');
+  assertRejects(() => readInput({ type: 'DOCUMENTO_IDENTIDADE', personId: 0, ...DATES }), 'Escolha a pessoa do documento');
+  assertRejects(() => readInput({ type: 'DOCUMENTO_IDENTIDADE', personId: 1.5, ...DATES }), 'Escolha a pessoa do documento');
+  assertRejects(() => readInput({ type: 'DOCUMENTO_IDENTIDADE', personId: '7', ...DATES }), 'Escolha a pessoa do documento');
+  assert.equal(readInput({ type: 'OUTRO_PESSOA', personId: 7, ...DATES }).description, null);
+  assert.equal(readInput({ type: 'PROCURACAO', personId: 7, ...DATES }).personId, 7, 'tipo padrão do grupo Pessoais');
 });
 
-test('documento, edição: só o que veio, vazio limpa, e um arquivo novo conta como alteração', () => {
+test('documento, edição: só o que veio, descrição vazia limpa, datas não limpam e um arquivo novo conta como alteração', () => {
   assert.deepEqual(readDocumentChanges({ validUntil: '2027-01-01' }), { changes: { validUntil: '2027-01-01' }, hasFile: false });
-  assert.deepEqual(readDocumentChanges({ description: '', issuedOn: null, validUntil: '' }), {
-    changes: { description: null, issuedOn: null, validUntil: null },
-    hasFile: false,
-  });
+  assert.deepEqual(readDocumentChanges({ description: '' }), { changes: { description: null }, hasFile: false });
   assert.deepEqual(readDocumentChanges({ file: { name: 'a.pdf', data: 'x' } }), { changes: {}, hasFile: true });
   assert.deepEqual(readDocumentChanges({ type: 'CARTAO_CNPJ', personId: 9, validUntil: '2027-01-01' }), {
     changes: { validUntil: '2027-01-01' },
@@ -184,19 +158,19 @@ test('documento, edição: só o que veio, vazio limpa, e um arquivo novo conta 
   });
   assertRejects(() => readDocumentChanges({}), 'Informe o que alterar');
   assertRejects(() => readDocumentChanges({ type: 'CARTAO_CNPJ' }), 'Informe o que alterar');
-  assertRejects(() => readDocumentChanges({ validUntil: '2027-13-01' }), 'Data de validade inválida');
+  assertRejects(() => readDocumentChanges({ validUntil: '2027-13-01' }), 'Data de vencimento inválida');
   assertRejects(() => readDocumentChanges(null), 'Pedido inválido');
 });
 
-test('regras do tipo sobre o que ficaria gravado (edição): a validade de uma certidão não pode ser apagada', () => {
+test('regras sobre o que ficaria gravado (edição): exercício só em Contábeis e emissão até o vencimento', () => {
   const certificate = testDocumentType('CERTIDAO_FGTS');
-  const generic = testDocumentType('OUTRO_EMPRESA');
-  assert.ok(certificate && generic);
-  assert.doesNotThrow(() => assertDocumentFields(certificate, { description: null, issuedOn: null, validUntil: '2026-12-01' }));
-  assertRejects(() => assertDocumentFields(certificate, { description: null, issuedOn: null, validUntil: null }), 'Informe a validade do documento');
-  assert.doesNotThrow(() => assertDocumentFields(generic, { description: null, issuedOn: null, validUntil: null }));
+  const accounting = testDocumentType('BALANCO');
+  const fields = { description: null, issuedOn: '2026-01-01', validUntil: '2026-12-01' };
+  assert.doesNotThrow(() => assertDocumentFields(certificate, fields));
+  assert.doesNotThrow(() => assertDocumentFields(accounting, { ...fields, accountingYear: 2025 }));
+  assertRejects(() => assertDocumentFields(certificate, { ...fields, accountingYear: 2025 }), /exercício só pode/);
   assertRejects(
     () => assertDocumentFields(certificate, { description: null, issuedOn: '2027-01-01', validUntil: '2026-12-01' }),
-    'A emissão não pode ser depois da validade',
+    'A emissão não pode ser depois do vencimento',
   );
 });

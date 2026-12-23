@@ -1,26 +1,17 @@
-import { and, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { tenderDocuments, tenderDocumentTypes, tenderEnabledAccounts, tenderNotifications, tenderPeople, tenderUsersWithAccess } from '../db/schema';
-import { documentGroup, type DocumentOwner, type DocumentPage, type TenderNotificationType, type TenderRole } from '../domains';
-import { documentRecencyOrder } from '../services/documentRecency';
+import { documentGroup, type DocumentPage, type DocumentTypeGroup, type TenderNotificationType, type TenderRole } from '../domains';
 import { DOCUMENT_WARNING_DAYS, calendarDaysBetween, expiryNoticeType } from '../services/documentStatus';
 import type { TendersDb } from './database';
 import { addCalendarDays } from './dates';
 
-// Avisos em quatro faixas, com uma chave única por conta, pessoa, tipo, documento e prazo.
-// Uma nova validade reinicia os avisos. Vias antigas e documentos vencidos ficam de fora.
+// Um único aviso por documento, 5 dias antes do vencimento (task B), com uma chave única por conta, pessoa, documento e
+// vencimento: um novo vencimento avisa de novo. Vias antigas (substituídas) e documentos vencidos ficam de fora.
 //
 // Os destinatários saem da view licitacoes.usuario_com_acesso (o coletor roda com um usuário restrito, que não lê a identidade
 // em `public`): o titular e os colaboradores ativos com acesso, para documento da empresa; só o titular, para documento de
 // pessoa (dado pessoal de terceiros). Só contas com acesso valendo recebem (licitacoes.fn_conta_com_acesso).
-
-// Reutiliza as duas categorias de aviso e suas preferências. Cada faixa tem uma única chave,
-// mesmo com reprocessamento ou quando o coletor retoma depois de uma interrupção.
-export function expiryReference(date: string, remaining: number): string {
-  if (remaining <= 1) return date + '|1';
-  if (remaining <= 15 && remaining > 7) return date + '|15';
-  return date;
-}
 
 const INSERT_BATCH_SIZE = 500;
 
@@ -30,7 +21,7 @@ const hasAccess = sql`licitacoes.fn_conta_com_acesso(${sql.identifier('h')})`;
 
 /** O que a etapa fez, para `details.documents` da execução. */
 export interface DocumentNoticeSummary {
-  /** Documentos vigentes de contas com acesso que vencem nos próximos 30 dias. */
+  /** Documentos vigentes de contas com acesso que vencem nos próximos 5 dias. */
   expiring: number;
   /** Avisos criados (os repetidos não contam). */
   created: number;
@@ -40,15 +31,14 @@ interface ExpiringDocument {
   id: number;
   accountId: number;
   type: string;
-  /** Nome, página e titular do tipo da conta (`tipo_documento`). */
+  /** Nome, página e grupo do tipo da conta (`tipo_documento`). */
   typeName: string | null;
   page: DocumentPage | null;
-  owner: DocumentOwner | null;
+  group: DocumentTypeGroup | null;
   personId: number | null;
   description: string | null;
   /** AAAA-MM-DD. */
   validUntil: string;
-  review?: boolean;
   personName: string | null;
 }
 
@@ -60,73 +50,43 @@ function formatDay(day: string): string {
 
 /** O texto e o destino do aviso de um documento (puro, para ter teste). */
 export function documentNoticeContent(
-  document: Pick<ExpiringDocument, 'typeName' | 'page' | 'personId' | 'description' | 'validUntil' | 'personName' | 'review'>,
+  document: Pick<ExpiringDocument, 'typeName' | 'page' | 'personId' | 'description' | 'validUntil' | 'personName'>,
 ): { title: string; message: string | null; link: string } {
   const name = document.typeName ?? 'Documento';
   const owner = document.personName === null ? '' : ` de ${document.personName}`;
   return {
-    title: document.review ? `Revisar ${name}${owner} até ${formatDay(document.validUntil)}` : `${name}${owner} vence em ${formatDay(document.validUntil)}`,
+    title: `${name}${owner} vence em ${formatDay(document.validUntil)}`,
     message: document.description,
     link: '/documentos?aba=' + (documentGroup(document.page ? { page: document.page } : undefined) ?? 'habilitacao'),
   };
 }
 
-/**
- * Os documentos vigentes que vencem de hoje (`today`, AAAA-MM-DD) até 30 dias adiante, de contas com acesso. Vigente: nos
- * tipos em que o novo substitui o anterior, o primeiro do tipo (e da pessoa) na ordem de documentRecencyOrder; nos outros,
- * todos. A ordem é calculada sobre todos os documentos do grupo, e só depois filtrada pela janela.
- */
+/** Os documentos vigentes (sem via nova) que vencem de hoje (`today`, AAAA-MM-DD) até 5 dias adiante, de contas com acesso. */
 async function readExpiringDocuments(db: TendersDb, today: string): Promise<ExpiringDocument[]> {
-  // O `row_number() over (...)` é um fragmento `sql` porque o Drizzle não tem função de janela; o resto é Drizzle, com os valores
-  // como parâmetros. A ordem do grupo é a de documentRecencyOrder, a mesma da lista do cofre.
-  const ranked = db
+  return db
     .select({
       id: tenderDocuments.id,
       accountId: tenderDocuments.accountId,
       type: tenderDocuments.type,
       typeName: tenderDocumentTypes.name,
       page: tenderDocumentTypes.page,
-      owner: tenderDocumentTypes.owner,
-      latestOnly: tenderDocumentTypes.latestOnly,
+      group: tenderDocumentTypes.group,
       personId: tenderDocuments.personId,
       description: tenderDocuments.description,
-      validUntil: sql<string | null>`coalesce(${tenderDocuments.validUntil}, ${tenderDocuments.reviewOn})`.as('prazo_documento'),
-      review: sql<boolean>`${tenderDocuments.reviewOn} is not null`.as('revisao_interna'),
-      rank: sql<number>`row_number() over (partition by ${tenderDocuments.accountId}, ${tenderDocuments.type}, ${tenderDocuments.personId} order by ${sql.join(documentRecencyOrder, sql`, `)})`.as('rank'),
+      validUntil: tenderDocuments.validUntil,
+      personName: tenderPeople.name,
     })
     .from(tenderDocuments)
     .innerJoin(accessibleAccount, eq(accessibleAccount.accountId, tenderDocuments.accountId))
     .leftJoin(tenderDocumentTypes, and(eq(tenderDocumentTypes.accountId, tenderDocuments.accountId),
       eq(tenderDocumentTypes.id, tenderDocuments.type)))
-    .where(and(hasAccess, isNull(tenderDocuments.supersededAt)))
-    .as('ranked');
-
-  const rows = await db
-    .select({
-      id: ranked.id,
-      accountId: ranked.accountId,
-      type: ranked.type,
-      typeName: ranked.typeName,
-      page: ranked.page,
-      owner: ranked.owner,
-      personId: ranked.personId,
-      description: ranked.description,
-      validUntil: ranked.validUntil,
-      review: ranked.review,
-      personName: tenderPeople.name,
-    })
-    .from(ranked)
-    .leftJoin(tenderPeople, and(eq(tenderPeople.id, ranked.personId), eq(tenderPeople.accountId, ranked.accountId)))
-    .where(
-      and(
-        isNotNull(ranked.validUntil),
-        gte(ranked.validUntil, today),
-        lte(ranked.validUntil, addCalendarDays(today, DOCUMENT_WARNING_DAYS)),
-        // Nos tipos em que vários documentos convivem, todos são vigentes.
-        or(eq(ranked.rank, 1), sql`not coalesce(${ranked.latestOnly}, false)`),
-      ),
-    );
-  return rows.flatMap((row) => (row.validUntil === null ? [] : [{ ...row, validUntil: row.validUntil }]));
+    .leftJoin(tenderPeople, and(eq(tenderPeople.id, tenderDocuments.personId), eq(tenderPeople.accountId, tenderDocuments.accountId)))
+    .where(and(
+      hasAccess,
+      isNull(tenderDocuments.supersededAt),
+      gte(tenderDocuments.validUntil, today),
+      lte(tenderDocuments.validUntil, addCalendarDays(today, DOCUMENT_WARNING_DAYS)),
+    ));
 }
 
 /** Quem pode usar o módulo em cada uma das contas (o titular e os colaboradores com acesso). */
@@ -143,8 +103,8 @@ async function readAccountUsers(db: TendersDb, accountIds: number[]): Promise<Ma
 }
 
 /**
- * DOCUMENTO_VENCE_30D e DOCUMENTO_VENCE_7D do dia `today` (AAAA-MM-DD, Brasília): para cada documento vigente que vence
- * nos próximos 30 dias, um aviso por pessoa que pode vê-lo. Roda na etapa de lembretes de prazo da rotina diária.
+ * DOCUMENTO_VENCE_5D do dia `today` (AAAA-MM-DD, Brasília): para cada documento vigente que vence nos próximos 5 dias, um
+ * aviso por pessoa que pode vê-lo. Roda na etapa de lembretes de prazo da rotina diária.
  */
 export async function notifyExpiringDocuments(db: TendersDb, today: string): Promise<DocumentNoticeSummary> {
   const documents = await readExpiringDocuments(db, today);
@@ -163,7 +123,7 @@ export async function notifyExpiringDocuments(db: TendersDb, today: string): Pro
     const content = documentNoticeContent(document);
     // Documento de pessoa: só o titular. Documento da empresa: o titular e os colaboradores com acesso.
     const recipients = (usersByAccount.get(document.accountId) ?? [])
-      .filter((user) => user.role === 'TITULAR' || (document.personId === null && document.owner !== 'PESSOA'));
+      .filter((user) => user.role === 'TITULAR' || (document.personId === null && document.group !== 'PESSOAIS'));
     return recipients.map((user) => ({
       accountId: document.accountId,
       userId: user.userId,
@@ -172,7 +132,7 @@ export async function notifyExpiringDocuments(db: TendersDb, today: string): Pro
       message: content.message,
       link: content.link,
       documentId: document.id,
-      reference: expiryReference(document.validUntil, remaining),
+      reference: document.validUntil,
     }));
   });
 

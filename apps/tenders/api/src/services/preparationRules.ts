@@ -1,7 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { addCalendarDays } from '../collector/dates';
-import { DOCUMENT_PAGE_NAMES, findDocumentType, isDeclaration, isPrivateDocument, type DocumentTypeDefinition } from '../domains';
+import {
+  DOCUMENT_PAGE_NAMES, findDocumentType, isAccountingDocument, isCertificateDocument, isDeclaration, isPersonalDocument,
+  type DocumentTypeDefinition,
+} from '../domains';
 import type { AnalyzedRequirement, ProposalAnalysisResult, ProposalSource } from './proposalAnalysisTypes';
 import type { DocumentView } from './vaultDocuments';
 
@@ -179,7 +182,7 @@ export function evaluate(item: ChecklistItem, all: Candidate[], drafts: WorkFile
     !item.detached &&
     candidates.length === 1 &&
     (specific.length ||
-      (type && (!isPrivateDocument(type) || item.personId))) &&
+      (type && (!isPersonalDocument(type) || item.personId))) &&
     (!item.officialModel || specific.length);
   const files = item.files.length ? selected : auto ? candidates : [];
   const versions = files.map((f) => f.id + ':' + f.version);
@@ -190,7 +193,7 @@ export function evaluate(item: ChecklistItem, all: Candidate[], drafts: WorkFile
     );
   const checked = !!item.review && JSON.stringify(item.review.versions) === JSON.stringify(versions);
   // Documentos de pessoa, atestados e contábeis dependem de titular, contrato ou exercício: sempre pedem conferência.
-  const special = !!type && (type.owner === 'PESSOA' || type.linksContract || type.accountingYear);
+  const special = !!type && (isPersonalDocument(type) || isCertificateDocument(type) || isAccountingDocument(type));
   const missingType = typeToCreate(item, catalog);
   function status() {
     if (item.removed || item.scope === 'excluded') return 'Não aplicável';
@@ -227,11 +230,9 @@ export function evaluate(item: ChecklistItem, all: Candidate[], drafts: WorkFile
     if (
       special ||
       !type ||
-      (type.validityRequired && files.some((f) => !f.validUntil)) ||
       item.officialModel ||
       item.review ||
-      (item.source && !item.source.evidence.verified) ||
-      files.some((f) => f.reviewOn && f.reviewOn < date)
+      (item.source && !item.source.evidence.verified)
     )
       return 'Necessita conferência';
     return 'Disponível';

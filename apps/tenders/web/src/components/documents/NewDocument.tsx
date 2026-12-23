@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Dialog } from '@ui/components/dialog';
 import { downloadPreparationFile } from '../PreparationFiles';
 import { Link } from 'react-router-dom';
-import { DOCUMENT_PAGE_NAMES, documentGroup, findDocumentType, type DocumentGroup } from '../../../../api/src/domains';
+import { DOCUMENT_PAGE_NAMES, documentGroup, findDocumentType, isPersonalDocument, type DocumentGroup } from '../../../../api/src/domains';
 import { useDocumentTypes } from '../../hooks/useDocumentTypes';
 import { modelPages, models, modelBody } from './models';
 import { fresh, newWriting, openItem, type Item, type Summary } from './studio';
@@ -82,7 +82,7 @@ export function NewDocument({
   const [title, setTitle] = useState(params.get('nome') ?? '');
   const [type, setType] = useState(expected);
   const [ownerId, setOwnerId] = useState('');
-  const personal = findDocumentType(catalog, type)?.owner === 'PESSOA';
+  const personal = isPersonalDocument(findDocumentType(catalog, type));
   const page = expectedPage ?? group;
   const pageOf = (id?: string | null) => findDocumentType(catalog, id)?.page;
   const [customerId, setCustomerId] = useState(params.get('cliente') ?? '');

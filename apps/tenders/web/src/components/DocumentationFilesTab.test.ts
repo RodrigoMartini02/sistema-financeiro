@@ -8,32 +8,31 @@ import { tendersQueryKeys } from '../services/queryKeys';
 import type { DocumentPage, DocumentTypeInfo, VaultDocument } from '../types';
 import { DocumentationFilesTab } from './DocumentationFilesTab';
 
-/** Um catálogo de conta qualquer: as grades seguem os atributos de cada tipo, não os códigos. */
+/** Um catálogo de conta qualquer: as grades seguem o grupo e a página de cada tipo. */
 function documentType(id: string, name: string, page: DocumentPage, extra: Partial<DocumentTypeInfo> = {}): DocumentTypeInfo {
-  return { id, name, page, owner: 'EMPRESA', validityRequired: false, defaultValidityDays: null, latestOnly: true,
-    accountingYear: false, linksContract: false, issuerUrl: null, archived: false, ...extra };
+  return { id, name, page, group: 'EMPRESA', system: false, archived: false, ...extra };
 }
 
 const TYPES: DocumentTypeInfo[] = [
   documentType('CARTAO_CNPJ', 'Cartão CNPJ', 'habilitacao'),
-  documentType('CERTIDAO_CGU', 'Certidão Negativa Correcional da CGU', 'habilitacao', { validityRequired: true }),
-  documentType('CERTIDAO_MUNICIPAL', 'Certidão Municipal', 'habilitacao', { validityRequired: true, defaultValidityDays: 30 }),
+  documentType('CERTIDAO_CGU', 'Certidão Negativa Correcional da CGU', 'habilitacao', { group: 'CERTIDOES' }),
+  documentType('CERTIDAO_MUNICIPAL', 'Certidão Municipal', 'habilitacao', { group: 'CERTIDOES' }),
   documentType('CONTRATO_SOCIAL', 'Contrato Social', 'habilitacao'),
-  documentType('ATESTADO_CAPACIDADE', 'Atestado de Capacidade Técnica', 'habilitacao', { linksContract: true, latestOnly: false }),
-  documentType('BALANCO_PATRIMONIAL', 'Balanço Patrimonial', 'habilitacao', { accountingYear: true }),
-  documentType('DRE', 'Demonstração do Resultado do Exercício', 'habilitacao', { accountingYear: true }),
-  documentType('PROCURACAO', 'Procuração', 'habilitacao', { owner: 'PESSOA', latestOnly: false }),
-  documentType('DOCUMENTO_PESSOAL', 'Documento Pessoal', 'habilitacao', { owner: 'PESSOA' }),
+  documentType('ATESTADO_CAPACIDADE', 'Atestado de Capacidade Técnica', 'habilitacao'),
+  documentType('BALANCO_PATRIMONIAL', 'Balanço Patrimonial', 'habilitacao', { group: 'CONTABEIS' }),
+  documentType('DRE', 'Demonstração do Resultado do Exercício', 'habilitacao', { group: 'CONTABEIS' }),
+  documentType('PROCURACAO', 'Procuração', 'habilitacao', { group: 'PESSOAIS' }),
+  documentType('DOCUMENTO_PESSOAL', 'Documento Pessoal', 'habilitacao', { group: 'PESSOAIS' }),
   documentType('DECLARACAO_CONJUNTA', 'Declaração Conjunta', 'declaracoes'),
   documentType('DECLARACAO_MEEPP', 'Declaração de ME/EPP', 'declaracoes'),
-  documentType('PROPOSTA_COMERCIAL', 'Proposta comercial', 'proposta', { latestOnly: false }),
-  documentType('ORCAMENTO', 'Orçamento', 'orcamento', { latestOnly: false }),
+  documentType('PROPOSTA_COMERCIAL', 'Proposta comercial', 'proposta'),
+  documentType('ORCAMENTO', 'Orçamento', 'orcamento'),
   documentType('CERTIDAO_ANTIGA', 'Certidão antiga', 'habilitacao', { archived: true }),
 ];
 
 const atestado: VaultDocument = {
-  id: 1, type: 'ATESTADO_CAPACIDADE', personId: null, description: null, issuedOn: null, validUntil: null,
-  fileName: 'atestado.pdf', fileType: 'application/pdf', fileSize: 15, status: 'VALID', daysToExpire: null,
+  id: 1, type: 'ATESTADO_CAPACIDADE', personId: null, description: null, issuedOn: '2026-01-10', validUntil: '2027-06-30',
+  fileName: 'atestado.pdf', fileType: 'application/pdf', fileSize: 15, status: 'VALID', daysToExpire: 190,
   current: true, createdAt: '2026-12-14T10:00:00-03:00', updatedAt: '2026-12-14T10:00:00-03:00',
 };
 const declaracao: VaultDocument = {
@@ -60,12 +59,13 @@ function render(declarations: boolean, items = [atestado, declaracao], section?:
   }
 }
 
-test('habilitação lista os tipos da página agrupados pelos atributos, sem declarações, proposta ou orçamento', () => {
+test('habilitação lista os tipos da página pelo grupo, sem declarações, proposta ou orçamento', () => {
   const html = render(false);
   assert.match(html, /Todos os grupos/);
-  assert.match(html, />Com validade</);
-  assert.match(html, />Sem validade</);
+  assert.match(html, />Empresa</);
+  assert.match(html, />Certidões</);
   assert.match(html, />Contábeis</);
+  assert.doesNotMatch(html, /Com validade|Sem validade/);
   assert.match(html, /Adicionar documento/);
   assert.match(html, /aria-label="Anexar Certidão Negativa Correcional da CGU"/);
   assert.match(html, /Atestado de Capacidade Técnica · atestado\.pdf/);
@@ -73,7 +73,7 @@ test('habilitação lista os tipos da página agrupados pelos atributos, sem dec
   assert.doesNotMatch(html, /Certidão antiga|Anexar Procuração|Anexar Documento Pessoal|Ficha Cadastral/);
   const contracts = render(false, [atestado], 'contracts');
   assert.match(contracts, /Atestado de Capacidade Técnica/);
-  assert.match(contracts, /Sem validade/);
+  assert.match(contracts, />Válido<span class="hidden sm:inline"> · vence em 190 dias<\/span><\/span><span class="text-xs text-slate-500 dark:text-slate-400 sm:hidden">vence em 190 dias</);
   assert.doesNotMatch(contracts, /aria-label="Anexar Atestado de Capacidade Técnica"|Cartão CNPJ/);
 });
 
@@ -86,15 +86,15 @@ test('declarações mostram situação e prazo na grade, sem filtros por situaç
   assert.doesNotMatch(html, /Filtrar por situação|Atestado de Capacidade Técnica/);
 });
 
-test('grade acompanha revisão interna e vencimento conforme os campos retornados pela API', () => {
+test('situação com contador de dias e o vencimento que vem da API', () => {
   const certidao: VaultDocument = { ...atestado, type: 'CERTIDAO_MUNICIPAL', issuedOn: '2026-12-20',
-    reviewOn: '2027-02-18', status: 'EXPIRING' };
-  assert.match(render(false, [certidao]), /Revisar em 18\/02\/2027/);
-  assert.match(render(false, [certidao]), /Revisar em breve/);
-  const updated = render(false, [{ ...certidao, reviewOn: null, validUntil: '2027-01-07' }]);
-  assert.match(updated, /07\/01\/2027/);
-  assert.match(updated, />Vencendo</);
-  assert.doesNotMatch(updated, /18\/02\/2027|Revisar em breve/);
+    validUntil: '2027-01-07', status: 'EXPIRING', daysToExpire: 3 };
+  const html = render(false, [certidao]);
+  assert.match(html, /07\/01\/2027/);
+  assert.match(html, />Vencendo<span class="hidden sm:inline"> · vence em 3 dias<\/span><\/span><span class="text-xs text-slate-500 dark:text-slate-400 sm:hidden">vence em 3 dias</);
+  assert.match(render(false, [{ ...certidao, status: 'EXPIRED', daysToExpire: -2 }]), />Vencido<span class="hidden sm:inline"> · vencido há 2 dias<\/span><\/span><span class="text-xs text-slate-500 dark:text-slate-400 sm:hidden">vencido há 2 dias</);
+  assert.match(render(false, [{ ...certidao, status: 'VALID', daysToExpire: 40 }]), />Válido<span class="hidden sm:inline"> · vence em 40 dias<\/span><\/span><span class="text-xs text-slate-500 dark:text-slate-400 sm:hidden">vence em 40 dias</);
+  assert.doesNotMatch(html, /Revisar|Sem validade|Aguarda envio/);
 });
 
 test('conta sem arquivos já pode anexar os tipos ativos de cada grade', () => {

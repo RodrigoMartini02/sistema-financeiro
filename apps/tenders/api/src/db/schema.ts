@@ -36,7 +36,7 @@ import type {
   CoverageStatus,
   NotificationCategory,
   DetailCacheType,
-  DocumentOwner,
+  DocumentTypeGroup,
   DocumentPage,
   PersonRole,
   SearchTermsMode,
@@ -437,13 +437,10 @@ export const tenderDocumentTypes = tendersSchema.table(
     id: varchar('codigo', { length: 30 }).notNull(),
     name: varchar('nome', { length: 120 }).notNull(),
     page: varchar('pagina', { length: 12 }).$type<DocumentPage>().notNull(),
-    owner: varchar('titular', { length: 7 }).$type<DocumentOwner>().notNull().default('EMPRESA'),
-    validityRequired: boolean('exige_validade').notNull().default(false),
-    defaultValidityDays: smallint('validade_padrao_dias'),
-    latestOnly: boolean('substitui_anterior').notNull().default(false),
-    accountingYear: boolean('por_exercicio').notNull().default(false),
-    linksContract: boolean('vincula_contrato').notNull().default(false),
-    issuerUrl: varchar('link_emissor', { length: 300 }),
+    /** Grupo (migration 0035): só a habilitação usa outro que não EMPRESA. */
+    group: varchar('grupo', { length: 10 }).$type<DocumentTypeGroup>().notNull().default('EMPRESA'),
+    /** Tipo padrão do sistema: igual em toda conta, sem edição nem arquivamento. */
+    system: boolean('sistema').notNull().default(false),
     archivedAt: timestampWithZone('arquivado_em'),
     createdAt: timestampWithZone('criado_em').defaultNow().notNull(),
     updatedAt: timestampWithZone('atualizado_em').defaultNow().notNull(),
@@ -452,8 +449,8 @@ export const tenderDocumentTypes = tendersSchema.table(
     pk: primaryKey({ columns: [table.accountId, table.id] }),
     nameKey: uniqueIndex('ux_tipo_documento_nome').on(table.accountId, sql`lower(${table.name})`),
     validPage: check('tipo_documento_pagina', sql`${table.page} in ('proposta', 'habilitacao', 'declaracoes', 'orcamento')`),
-    validOwner: check('tipo_documento_titular', sql`${table.owner} in ('EMPRESA', 'PESSOA')`),
-    validDays: check('tipo_documento_validade', sql`${table.defaultValidityDays} is null or ${table.defaultValidityDays} between 1 and 3650`),
+    validGroup: check('tipo_documento_grupo', sql`${table.group} in ('EMPRESA', 'CERTIDOES', 'CONTABEIS', 'PESSOAIS')`),
+    groupPage: check('tipo_documento_grupo_pagina', sql`${table.page} = 'habilitacao' or ${table.group} = 'EMPRESA'`),
   }),
 );
 
@@ -466,11 +463,10 @@ export const tenderDocuments = tendersSchema.table(
     type: varchar('tipo', { length: 30 }).notNull(),
     personId: bigint('pessoa_id', { mode: 'number' }),
     description: varchar('descricao', { length: 120 }),
-    /** AAAA-MM-DD. */
-    issuedOn: date('emitido_em', { mode: 'string' }),
-    /** AAAA-MM-DD; o próprio dia ainda vale. */
-    validUntil: date('valido_ate', { mode: 'string' }),
-    reviewOn: date('revisar_em', { mode: 'string' }),
+    /** AAAA-MM-DD; obrigatória (migration 0036). */
+    issuedOn: date('emitido_em', { mode: 'string' }).notNull(),
+    /** AAAA-MM-DD; o próprio dia ainda vale; obrigatória (migration 0036). */
+    validUntil: date('valido_ate', { mode: 'string' }).notNull(),
     accountingYear: smallint('exercicio_ano'),
     /** Chave do objeto no R2 (relativa à pasta do ambiente); nunca sai na API. */
     originNoticeId: bigint('edital_origem_id',{mode:'number'}).references(()=>tenderNotices.id),

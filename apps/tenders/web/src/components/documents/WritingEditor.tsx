@@ -1,7 +1,7 @@
 import { recipientBody } from './recipient';
 import { CustomerFields } from './CustomerFields';
 import { customerKeys, getAssociation, getCustomer } from '../../services/customers';
-import { DOCUMENT_PAGE_NAMES, findDocumentType } from '../../../../api/src/domains';
+import { DOCUMENT_PAGE_NAMES, findDocumentType, isPersonalDocument } from '../../../../api/src/domains';
 import { useDocumentTypes } from '../../hooks/useDocumentTypes';
 import { FieldLibrary } from './FieldLibrary';
 import { DocumentOwner } from './NewDocument';
@@ -52,7 +52,7 @@ export function WritingEditor({ writing: w, resources, status, title, change, no
   const custom = items.filter((i) => i.kind === 'letterhead');
   const template = w.kind === 'template';
   const catalog = useDocumentTypes();
-  const personal = !template && findDocumentType(catalog, w.documentType)?.owner === 'PESSOA';
+  const personal = !template && isPersonalDocument(findDocumentType(catalog, w.documentType));
   // Modelos podem ser de orçamento (usados no Comercial); documentos do editor, só das três abas de Documentos.
   const typeOptions = (catalog ?? []).filter((t) => t.id === w.documentType || (!t.archived && (template || t.page !== 'orcamento')));
   const needsOwner = personal && !w.representativeId && !w.partnerId;
@@ -373,7 +373,7 @@ export function WritingEditor({ writing: w, resources, status, title, change, no
                       const next = findDocumentType(catalog, e.target.value);
                       patch({
                         documentType: next?.id,
-                        representativeId: personal && next?.owner !== 'PESSOA' ? null : w.representativeId,
+                        representativeId: personal && !isPersonalDocument(next) ? null : w.representativeId,
                       });
                     }}
                   >

@@ -4,7 +4,10 @@ import { brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
 import { accounts } from '../db/identity';
 import { tenderTrackings, preparationDocuments, studioVersions, tenderAccountingYears, tenderDocuments, tenderPeople, tenderProposalDocuments, tenderPublicTechnicalEvidence, tenderTechnicalEvidence } from '../db/schema';
-import { findDocumentType, isDeclaration, type DocumentStatus, type DocumentTypeDefinition, type TenderRole } from '../domains';
+import {
+  findDocumentType, isCertificateDocument, isContractEvidenceDocument, isDeclaration, isPersonalDocument, type DocumentStatus,
+  type TenderRole,
+} from '../domains';
 import { listDocumentTypes } from './documentTypes';
 import type { ObjectStorage } from '../objectStorage';
 import { RequestInputError } from '../utils/requestInput';
@@ -12,12 +15,12 @@ import { toBrasiliaIso } from './dates';
 import { documentRecencyOrder } from './documentRecency';
 import { MAX_DOCUMENT_BYTES, type DocumentUpload } from './documentUpload';
 import { documentStatusOn } from './documentStatus';
-import { assertDocumentFields, reviewDateWithoutValidity, type DocumentChanges, type DocumentFields, type NewDocumentInput } from './vaultInput';
+import { assertDocumentFields, type DocumentChanges, type DocumentFields, type NewDocumentInput } from './vaultInput';
 import { documentFileKey, removeDocumentFiles, requireDocumentStorage, signDocumentFileLink, storeDocumentFile } from './vaultFiles';
 import { lockPeopleForAccount } from './vaultPeople';
 
-// Documentos do cofre (item 5, migration 0006): da empresa ou de uma pessoa, com emissão, validade e o arquivo no R2.
-// Toda leitura e escrita filtra a conta da sessão. A situação (válido, vencendo, vencido) sai da validade e do dia de hoje.
+// Documentos do cofre (item 5, migration 0006): da empresa ou de uma pessoa, com emissão, vencimento e o arquivo no R2.
+// Toda leitura e escrita filtra a conta da sessão. A situação (válido, vencendo, vencido) sai do vencimento e do dia de hoje.
 
 /** Documentos por conta. */
 export const MAX_DOCUMENTS_PER_ACCOUNT = 300;
@@ -47,22 +50,22 @@ export interface DocumentView {
   /** A pessoa do documento; nulo nos documentos da empresa. */
   personId: number | null;
   description: string | null;
-  issuedOn: string | null;
-  validUntil: string | null;
-  reviewOn: string | null;
+  issuedOn: string;
+  validUntil: string;
   accountingYear: number | null;
   fileName: string;
   /** Tipo do arquivo (application/pdf, image/jpeg ou image/png). */
   fileType: string;
   /** Tamanho do arquivo, em bytes. */
   fileSize: number;
-  /** Válido, vencendo (até 30 dias) ou vencido, no dia de hoje (Brasília). */
+  /** Válido, vencendo (até 5 dias) ou vencido, no dia de hoje (Brasília). */
   status: DocumentStatus;
-  /** Dias até vencer: 0 no próprio dia, negativo depois; nulo sem validade. */
-  daysToExpire: number | null;
+  /** Dias até vencer: 0 no próprio dia, negativo depois. */
+  daysToExpire: number;
   /**
-   * O documento vigente do tipo (e da pessoa): nos tipos em que o novo substitui o anterior, só o mais recente é vigente e
-   * os outros são histórico; nos demais, todos são vigentes. O resumo e os avisos contam só os vigentes.
+   * Vigente: o documento ainda não foi substituído por uma via nova (troca de arquivo de documento já usado, ou nova versão
+   * de declaração). Documentos do mesmo tipo convivem: anexar outro não tira o anterior da lista. As vias antigas ficam no
+   * histórico.
    */
   current: boolean;
   createdAt: string | null;
@@ -89,7 +92,6 @@ const viewColumns = {
   description: tenderDocuments.description,
   issuedOn: tenderDocuments.issuedOn,
   validUntil: tenderDocuments.validUntil,
-  reviewOn: tenderDocuments.reviewOn,
   accountingYear: tenderDocuments.accountingYear,
   fileName: tenderDocuments.fileName,
   fileType: tenderDocuments.fileType,
@@ -103,7 +105,7 @@ const viewColumns = {
 type DocumentViewRow = Pick<typeof tenderDocuments.$inferSelect, keyof typeof viewColumns>;
 
 function toView(row: DocumentViewRow, current: boolean, today: string, declaration: boolean): DocumentView {
-  const standing = documentStatusOn(row.validUntil ?? row.reviewOn, today);
+  const standing = documentStatusOn(row.validUntil, today);
   return {
     id: row.id,
     originNoticeId:row.originNoticeId,
@@ -112,7 +114,6 @@ function toView(row: DocumentViewRow, current: boolean, today: string, declarati
     description: row.description,
     issuedOn: row.issuedOn,
     validUntil: row.validUntil,
-    reviewOn: row.reviewOn,
     accountingYear: row.accountingYear,
     fileName: row.fileName,
     fileType: row.fileType,
@@ -145,15 +146,7 @@ export async function listDocuments(
     ))
     .orderBy(asc(tenderDocuments.type), asc(tenderDocuments.personId), ...documentRecencyOrder);
 
-  const seenGroups = new Set<string>();
-  const items = rows.map((row) => {
-    const group = String(row.originNoticeId??'')+':'+`${row.type}:${row.personId ?? ''}`;
-    // Nos tipos em que o novo substitui o anterior, só o primeiro do grupo (o mais recente) é o vigente.
-    const type = findDocumentType(catalog, row.type);
-    const current = row.supersededAt === null && (type?.latestOnly !== true || !seenGroups.has(group));
-    if (row.supersededAt === null) seenGroups.add(group);
-    return toView(row, current, today, isDeclaration(type));
-  });
+  const items = rows.map((row) => toView(row, row.supersededAt === null, today, isDeclaration(findDocumentType(catalog, row.type))));
   return { items, limit: MAX_DOCUMENTS_PER_ACCOUNT, storageAvailable: deps.storage !== null };
 }
 
@@ -234,8 +227,8 @@ export function setTechnicalEvidence(db: TendersDb, actor: VaultActor, certifica
     const contract = files.find(({ id }) => id === contractId);
     if (!certificate || !contract) throw new RequestInputError(NOT_FOUND_MESSAGE, 404);
     const catalog = await listDocumentTypes(tx, actor.accountId);
-    if (!isCertificateType(findDocumentType(catalog, certificate.type))
-      || !isContractEvidenceType(findDocumentType(catalog, contract.type))) {
+    if (!isCertificateDocument(findDocumentType(catalog, certificate.type))
+      || !isContractEvidenceDocument(findDocumentType(catalog, contract.type))) {
       throw new RequestInputError('Escolha um atestado e um contrato comprobatório.');
     }
     const { accountId } = actor;
@@ -257,7 +250,7 @@ export function setPublicTechnicalEvidence(
     await lockTechnicalEvidence(tx, accountId);
     const certificate = await findVisibleDocument(tx, actor, certificateId);
     const catalog = await listDocumentTypes(tx, accountId);
-    if (!isCertificateType(findDocumentType(catalog, certificate.type))) throw new RequestInputError('Escolha um atestado.');
+    if (!isCertificateDocument(findDocumentType(catalog, certificate.type))) throw new RequestInputError('Escolha um atestado.');
     const evidence = tenderPublicTechnicalEvidence;
     if (linked) {
       if (certificate.supersededAt) throw new RequestInputError('Selecione a via atual do atestado.', 409);
@@ -267,16 +260,6 @@ export function setPublicTechnicalEvidence(
         eq(evidence.certificateId, certificateId), eq(evidence.contractKey, contractKey)));
     }
   });
-}
-
-/** Atestado: tipo marcado para vincular contratos. */
-function isCertificateType(type: DocumentTypeDefinition | undefined): boolean {
-  return type?.linksContract === true;
-}
-
-/** O contrato que comprova o atestado: documento da empresa em Habilitação que não é, ele mesmo, um atestado. */
-function isContractEvidenceType(type: DocumentTypeDefinition | undefined): boolean {
-  return !!type && type.page === 'habilitacao' && type.owner === 'EMPRESA' && !type.linksContract;
 }
 
 async function copyTechnicalEvidence(db: TendersDb, accountId: number, previous: number, replacement: number, isCertificate: boolean) {
@@ -300,7 +283,7 @@ async function copyTechnicalEvidence(db: TendersDb, accountId: number, previous:
 }
 
 async function assertDocumentCreationAllowed(db: TendersDb, actor: VaultActor, input: NewDocumentInput) {
-  if (input.type.owner === 'PESSOA') {
+  if (isPersonalDocument(input.type)) {
     if (input.personId === null) {
       throw new RequestInputError(PERSON_NOT_FOUND_MESSAGE, 404);
     }
@@ -340,7 +323,6 @@ export async function createDocument(
         description: input.description,
         issuedOn: input.issuedOn,
         validUntil: input.validUntil,
-        reviewOn: input.reviewOn,
         accountingYear: input.accountingYear,
         fileKey,
         fileName: upload.fileName,
@@ -386,7 +368,7 @@ export async function createPersonDocumentOnce(
   deps: VaultDeps, actor: VaultActor, input: NewDocumentInput, upload: DocumentUpload, uploadId: unknown,
 ): Promise<DocumentView> {
   const { personId } = input;
-  if (input.type.owner !== 'PESSOA' || personId === null || typeof uploadId !== 'string'
+  if (!isPersonalDocument(input.type) || personId === null || typeof uploadId !== 'string'
     || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(uploadId)) {
     throw new RequestInputError('Envio de documento pessoal inválido.');
   }
@@ -422,13 +404,9 @@ export async function updateDocument(
     description: changes.description !== undefined ? changes.description : current.description,
     issuedOn: changes.issuedOn !== undefined ? changes.issuedOn : current.issuedOn,
     validUntil: changes.validUntil !== undefined ? changes.validUntil : current.validUntil,
-    reviewOn: changes.reviewOn !== undefined ? changes.reviewOn : changes.validUntil ? null : current.reviewOn,
     accountingYear: changes.accountingYear === undefined ? current.accountingYear : changes.accountingYear,
   };
   const type = findDocumentType(await listDocumentTypes(deps.db, actor.accountId), current.type);
-  if (changes.confirmNoValidity) {
-    merged.reviewOn = reviewDateWithoutValidity(merged);
-  }
   if (type) {
     assertDocumentFields(type, merged);
   }
@@ -446,7 +424,7 @@ export async function updateDocument(
   // Arquivo novo: o objeto vai para o R2 antes da linha (sem R2, 503 e nada muda).
   const storage = upload ? requireDocumentStorage(deps.storage) : null;
   const replacement = upload && storage ? { storage, upload, key: await storeDocumentFile(storage, actor.accountId, upload) } : null;
-  const technicalEvidence = isCertificateType(type) || isContractEvidenceType(type);
+  const technicalEvidence = isCertificateDocument(type) || isContractEvidenceDocument(type);
   let savedId: number;
   try {
     savedId = await deps.db.transaction(async (tx) => {
@@ -479,7 +457,7 @@ export async function updateDocument(
             ...merged, ...newFile, originNoticeId:current.originNoticeId, accountId: actor.accountId, type: current.type, personId: current.personId, createdBy: actor.userId,
           }).returning({ id: tenderDocuments.id });
           if (!newVersion) throw new Error('Nova via não gravada');
-          if (technicalEvidence) await copyTechnicalEvidence(tx, actor.accountId, documentId, newVersion.id, isCertificateType(type));
+          if (technicalEvidence) await copyTechnicalEvidence(tx, actor.accountId, documentId, newVersion.id, isCertificateDocument(type));
           return newVersion.id;
         }
       }

@@ -1,6 +1,7 @@
 import { isValidCpf, onlyDigits } from '@ui/utils/brazilDocuments';
-import { DEFAULT_DOCUMENT_REVIEW_DAYS, isAccountingDocument } from '../../../api/src/domains';
+import { DEFAULT_DOCUMENT_VALIDITY_DAYS, isAccountingDocument, isPersonalDocument } from '../../../api/src/domains';
 import type {
+  DocumentOwner,
   DocumentStatus,
   DocumentTypeInfo,
   NewVaultDocument,
@@ -41,6 +42,28 @@ export const DOCUMENT_STATUS_TONES: Record<DocumentStatus, 'success' | 'warning'
   EXPIRED: 'danger',
 };
 
+/** Faltando até 5 dias (inclusive), o documento está "vencendo" (a mesma regra da API, services/documentStatus.ts). */
+export const DOCUMENT_WARNING_DAYS = 5;
+
+/** A situação na data de referência, para o que ainda não veio da API (anexo pendente). O dia do vencimento ainda vale. */
+export function documentStandingOn(validUntil: string, today: string): Pick<VaultDocument, 'status' | 'daysToExpire'> {
+  const day = (iso: string) => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
+  const daysToExpire = Math.round((day(validUntil) - day(today)) / 86_400_000);
+  const status = daysToExpire < 0 ? 'EXPIRED' : daysToExpire <= DOCUMENT_WARNING_DAYS ? 'EXPIRING' : 'VALID';
+  return { status, daysToExpire };
+}
+
+/**
+ * O contador ao lado da situação: os dias até o vencimento, contados dia a dia; depois de vencer, há quantos dias venceu.
+ * O próprio dia do vencimento ainda vale ("vence hoje").
+ */
+export function documentCountdownLabel(daysToExpire: number): string {
+  if (daysToExpire === 0) return 'vence hoje';
+  if (daysToExpire > 0) return daysToExpire === 1 ? 'vence em 1 dia' : `vence em ${daysToExpire} dias`;
+  const overdue = -daysToExpire;
+  return overdue === 1 ? 'vencido há 1 dia' : `vencido há ${overdue} dias`;
+}
+
 /** "340 KB", "1,5 MB". */
 export function fileSizeText(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -69,9 +92,9 @@ export function attachableTypes(types: readonly DocumentTypeInfo[] | undefined):
   return (types ?? []).filter((type) => !type.archived && type.page !== 'orcamento');
 }
 
-/** Os tipos de uma empresa ou de uma pessoa que podem receber um arquivo, na ordem do catálogo. */
-export function typesOfOwner(types: readonly DocumentTypeInfo[] | undefined, owner: DocumentTypeInfo['owner']): DocumentTypeInfo[] {
-  return attachableTypes(types).filter((type) => type.owner === owner);
+/** Os tipos da empresa ou os de pessoa (grupo Pessoais) que podem receber um arquivo, na ordem do catálogo. */
+export function typesOfOwner(types: readonly DocumentTypeInfo[] | undefined, owner: DocumentOwner): DocumentTypeInfo[] {
+  return attachableTypes(types).filter((type) => isPersonalDocument(type) === (owner === 'PESSOA'));
 }
 
 // --- Agrupamento, resumo e filtro ---------------------------------------------------------------------------------------
@@ -166,14 +189,13 @@ export function readFileAsDataUrl(file: File): Promise<string> {
 export interface DocumentFormValues {
   /** Código do tipo (o de pessoa ou o da empresa, conforme o formulário). */
   type: string;
-  /** Id da pessoa, como texto; vazio nos tipos da empresa. */
+  /** Id da pessoa, como texto; vazio fora do grupo Pessoais. */
   personId: string;
   description: string;
-  /** AAAA-MM-DD, ou ''. */
+  /** AAAA-MM-DD, ou '' enquanto não preenchida (obrigatória para guardar). */
   issuedOn: string;
+  /** AAAA-MM-DD, ou '' enquanto não preenchida (obrigatória para guardar). */
   validUntil: string;
-  reviewOn?: string;
-  confirmNoValidity?: true;
   accountingYear?: number | null;
 }
 
@@ -184,9 +206,8 @@ export function documentFormFrom(document: VaultDocument): DocumentFormValues {
     type: document.type,
     personId: document.personId === null ? '' : String(document.personId),
     description: document.description ?? '',
-    issuedOn: document.issuedOn ?? '',
-    validUntil: document.validUntil ?? '',
-    ...(document.reviewOn ? { reviewOn: document.reviewOn } : {}),
+    issuedOn: document.issuedOn,
+    validUntil: document.validUntil,
     ...(document.accountingYear != null ? { accountingYear: document.accountingYear } : {}),
   };
 }
@@ -194,15 +215,15 @@ export function documentFormFrom(document: VaultDocument): DocumentFormValues {
 export type DocumentFormField = keyof DocumentFormValues | 'file';
 export type DocumentFormErrors = Partial<Record<DocumentFormField, string>>;
 
-export function suggestedReviewOn(issuedOn: string): string {
-  return isValidIsoDate(issuedOn) ? addDaysToIsoDate(issuedOn, DEFAULT_DOCUMENT_REVIEW_DAYS) : '';
+/** Sem vencimento informado, a sugestão é a emissão mais 60 dias (a pessoa pode alterar). */
+export function suggestedValidUntil(issuedOn: string): string {
+  return isValidIsoDate(issuedOn) ? addDaysToIsoDate(issuedOn, DEFAULT_DOCUMENT_VALIDITY_DAYS) : '';
 }
 
-export function documentReviewOn(values: DocumentFormValues): string | undefined {
-  if (values.validUntil) return undefined;
-  return values.confirmNoValidity ? suggestedReviewOn(values.issuedOn) || undefined : values.reviewOn;
-}
-
+/**
+ * Aplica as datas lidas do arquivo nos campos que a pessoa não mexeu. Sem vencimento lido, sugere emissão + 60 dias e pede
+ * conferência. Datas que se contradizem ou leitura incerta não mudam nada e pedem conferência.
+ */
 export function applyDocumentDateReading(
   values: DocumentFormValues,
   reading: CertificateDates,
@@ -210,35 +231,26 @@ export function applyDocumentDateReading(
 ): { values: DocumentFormValues; needsReview: boolean } {
   const issued = reading.issuedOn?.date;
   const validity = reading.validUntil?.date;
-  const previous = values.confirmNoValidity ? { ...values, confirmNoValidity: undefined } : values;
   if (reading.requiresConfirmation) {
-    return { values: previous, needsReview: true };
+    return { values, needsReview: true };
   }
   const issuedOn = !values.issuedOn && !edited.issuedOn && issued ? issued : values.issuedOn;
-  const validUntil = !values.validUntil && !edited.validUntil && validity ? validity : values.validUntil;
+  let validUntil = !values.validUntil && !edited.validUntil && validity ? validity : values.validUntil;
+  const suggested = Boolean(issuedOn && !validUntil && !edited.validUntil);
+  if (suggested) validUntil = suggestedValidUntil(issuedOn);
   if (issuedOn && validUntil && issuedOn > validUntil) {
-    return { values: previous, needsReview: true };
-  }
-
-  const confirmedIssue = Boolean(issuedOn && (issued === issuedOn || edited.issuedOn || (!issued && reading.noExplicitValidity)));
-  const canReview = reading.validityNotInformed && (confirmedIssue || (reading.noExplicitValidity && !issuedOn));
-  const next: DocumentFormValues = { ...previous, issuedOn, validUntil };
-  if (validUntil) {
-    next.reviewOn = undefined;
-    next.confirmNoValidity = undefined;
-  } else if (canReview && !values.reviewOn) {
-    next.confirmNoValidity = true;
+    return { values, needsReview: true };
   }
   return {
-    values: next,
-    needsReview: Boolean((reading.warning && !next.confirmNoValidity) || (issued && issued !== issuedOn) || (validity && validity !== validUntil)
-      || (reading.validityNotInformed && validUntil && !edited.validUntil)),
+    values: { ...values, issuedOn, validUntil },
+    needsReview: Boolean(reading.warning || suggested || (issued && issued !== issuedOn) || (validity && validity !== validUntil)),
   };
 }
 
 /**
- * Confere o formulário antes de enviar (a API confere de novo): o tipo, a pessoa (tipos de pessoa), o tamanho da descrição,
- * a validade (tipos que vencem), a ordem das datas e o arquivo (obrigatório ao guardar; ao editar, só se trocar).
+ * Confere o formulário antes de enviar (a API confere de novo): o tipo, a pessoa (grupo Pessoais), o exercício (grupo
+ * Contábeis), o tamanho da descrição, a emissão e o vencimento (obrigatórios) e o arquivo (obrigatório ao guardar; ao
+ * editar, só se trocar).
  */
 export function validateDocumentForm(
   values: DocumentFormValues,
@@ -252,7 +264,7 @@ export function validateDocumentForm(
     errors.type = 'Escolha o tipo de documento';
     return errors;
   }
-  if (mode === 'create' && type.owner === 'PESSOA' && values.personId === '') {
+  if (mode === 'create' && isPersonalDocument(type) && values.personId === '') {
     errors.personId = 'Escolha a pessoa do documento';
   }
   if (mode === 'create' && isAccountingDocument(type) && values.accountingYear == null) {
@@ -262,17 +274,14 @@ export function validateDocumentForm(
   if (description.length > MAX_DOCUMENT_DESCRIPTION_LENGTH) {
     errors.description = `Até ${MAX_DOCUMENT_DESCRIPTION_LENGTH} caracteres`;
   }
-  const review = documentReviewOn(values);
-  if (values.confirmNoValidity && !values.validUntil && !review) {
-    errors.issuedOn = 'Informe a emissão para calcular a revisão.';
-  } else if (type.validityRequired && !values.validUntil && !review) {
-    errors.validUntil = 'Informe a validade do documento';
+  if (!values.issuedOn) {
+    errors.issuedOn = 'Informe a data de emissão';
   }
-  if (review && (!values.issuedOn || !isValidIsoDate(review) || review < values.issuedOn)) {
-    errors.reviewOn = 'Informe a emissão e uma data de revisão a partir dela.';
+  if (!values.validUntil) {
+    errors.validUntil = 'Informe o vencimento do documento';
   }
   if (values.issuedOn !== '' && values.validUntil !== '' && values.issuedOn > values.validUntil) {
-    errors.issuedOn = 'A emissão não pode ser depois da validade';
+    errors.issuedOn = 'A emissão não pode ser depois do vencimento';
   }
   if (file) {
     const fileError = validateDocumentFile(file);
@@ -288,34 +297,30 @@ function optionalText(value: string): string | undefined {
   return text === '' ? undefined : text;
 }
 
-/** Corpo de guardar: o que ficou em branco não vai; a pessoa só vai nos tipos de pessoa. */
+/** Corpo de guardar: a descrição em branco não vai; a pessoa só vai no grupo Pessoais. */
 export function buildNewDocument(
   values: DocumentFormValues,
   file: { name: string; data: string },
   types: readonly DocumentTypeInfo[] | undefined,
 ): NewVaultDocument {
   const type = findDocumentTypeInfo(types, values.type);
-  const reviewOn = documentReviewOn(values);
   return {
     type: values.type,
-    ...(type?.owner === 'PESSOA' && values.personId !== '' ? { personId: Number(values.personId) } : {}),
+    ...(isPersonalDocument(type) && values.personId !== '' ? { personId: Number(values.personId) } : {}),
     description: optionalText(values.description),
-    issuedOn: optionalText(values.issuedOn),
-    validUntil: optionalText(values.validUntil),
-    ...(values.confirmNoValidity && !values.validUntil ? { confirmNoValidity: true } : reviewOn ? { reviewOn } : {}),
+    issuedOn: values.issuedOn,
+    validUntil: values.validUntil,
     ...(values.accountingYear != null ? { accountingYear: values.accountingYear } : {}),
     file,
   };
 }
 
-/** Corpo de editar: manda os três campos do formulário (vazio limpa) e o arquivo só se foi trocado. */
+/** Corpo de editar: manda a descrição (vazia limpa) e as duas datas, e o arquivo só se foi trocado. */
 export function buildDocumentChanges(values: DocumentFormValues, file: { name: string; data: string } | null): VaultDocumentChanges {
   return {
     description: values.description.trim(),
     issuedOn: values.issuedOn,
     validUntil: values.validUntil,
-    ...(values.confirmNoValidity && !values.validUntil ? { confirmNoValidity: true }
-      : { reviewOn: documentReviewOn(values) ?? null }),
     ...(values.accountingYear !== undefined ? { accountingYear: values.accountingYear } : {}),
     ...(file ? { file } : {}),
   };

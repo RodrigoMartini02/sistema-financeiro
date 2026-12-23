@@ -1,4 +1,4 @@
-import { findDocumentType, isAccountingDocument, isDeclaration, isPrivateDocument } from '../../../api/src/domains';
+import { findDocumentType, isAccountingDocument, isCertificateDocument, isDeclaration, isPersonalDocument } from '../../../api/src/domains';
 import type { AnalyzedRequirement } from '../../../api/src/services/proposalAnalysisTypes';
 import type { ProposalDocument, ProposalRequirement } from '../services/proposalDraftService';
 import type { DocumentTypeInfo, VaultDocument } from '../types';
@@ -16,9 +16,6 @@ export function proposalDocumentIssue(
   if (maxAgeDays !== null) {
     if (!document.issuedOn) return 'Confira a data de emissão';
     if (addDaysToIsoDate(document.issuedOn, maxAgeDays) < referenceDate) return 'Fora do prazo de emissão exigido';
-  }
-  if (type?.validityRequired && !document.validUntil && maxAgeDays === null) {
-    return 'Confira o prazo exigido pelo edital';
   }
   return null;
 }
@@ -41,11 +38,11 @@ export function matchProposalDocuments(
     const { type, condition, evidence, maxAgeDays } = requirement;
     const definition = findDocumentType(types, type);
     const conference = { status: 'Conferir' } as const;
-    // Exercício, atestados e arquivos de pessoa que convivem (ex.: procurações) pedem escolha de quem confere.
+    // Exercício e atestados pedem escolha de quem confere.
     if (!definition || !type || !evidence.verified || condition || counts.get(type) !== 1 || isAccountingDocument(definition)
-      || definition.linksContract || (definition.owner === 'PESSOA' && !definition.latestOnly)) return conference;
+      || isCertificateDocument(definition)) return conference;
     if (maxAgeDays !== null && !new RegExp(`(?:^|[^\\d])${maxAgeDays}(?:[^\\d]|$)`).test(evidence.excerpt)) return conference;
-    const personal = isPrivateDocument(definition);
+    const personal = isPersonalDocument(definition);
     if (personal && !representativeId) return conference;
     const valid = (document: ProposalDocument) => document.type === type
       && document.personId === (personal ? representativeId : null)
@@ -55,9 +52,10 @@ export function matchProposalDocuments(
       const document = present.length === 1 && present[0];
       return document && valid(document) ? { status: 'Selecionado', document } as const : conference;
     }
-    const candidates = available.filter((document) => document.current && !document.supersededAt && document.version && valid(document));
-    const [document] = candidates;
-    if (candidates.length > 1) return conference;
+    // Documentos do mesmo tipo convivem: entre os válidos, o mais recente (emissão mais nova; no empate, o último enviado).
+    const [document] = available
+      .filter((document) => document.current && !document.supersededAt && document.version && valid(document))
+      .sort((a, b) => b.issuedOn.localeCompare(a.issuedOn) || b.id - a.id);
     return document ? { status: 'Localizado', document } as const : { status: 'Pendente' } as const;
   });
 }

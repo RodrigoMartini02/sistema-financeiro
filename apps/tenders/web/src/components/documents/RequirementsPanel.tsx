@@ -5,7 +5,7 @@ import { ChevronDown, FileText, Plus, Sparkles } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
 import { InfoBanner } from '@ui/components/InfoBanner';
-import { DOCUMENT_PAGE_NAMES, findDocumentType, isDeclaration, type DocumentGroup } from '../../../../api/src/domains';
+import { DOCUMENT_PAGE_NAMES, findDocumentType, isDeclaration, isPersonalDocument, type DocumentGroup } from '../../../../api/src/domains';
 import type { PreparationCommand, PreparationView } from '../../../../api/src/services/preparations';
 import type { ProposalSource } from '../../../../api/src/services/proposalAnalysisTypes';
 import { useDomainLists } from '../../hooks/useDomainLists';
@@ -158,7 +158,7 @@ export function RequirementsPanel({ account, noticeId, group, canConfigure, onOp
         originNoticeId: type && (type.page === 'declaracoes' || type.page === 'proposta') ? noticeId : undefined,
         type: r.item.type ?? undefined,
         personId: r.item.personId ?? undefined,
-        owner: type ? type.owner : 'EMPRESA',
+        owner: isPersonalDocument(type) ? 'PESSOA' : 'EMPRESA',
         declaration: isDeclaration(type),
         accountingYear: r.item.year ?? undefined,
       });

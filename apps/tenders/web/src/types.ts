@@ -639,8 +639,7 @@ export const TENDER_NOTIFICATION_TYPES = [
   'CONTRATO_VENCE_30D',
   'CONTRATO_ALTERADO',
   'CONTRATO_NOVO_CONCORRENTE',
-  'DOCUMENTO_VENCE_30D',
-  'DOCUMENTO_VENCE_7D',
+  'DOCUMENTO_VENCE_5D',
 ] as const;
 export type TenderNotificationType = (typeof TENDER_NOTIFICATION_TYPES)[number];
 
@@ -998,6 +997,7 @@ export interface CompetitorSummaryList {
 
 /** De quem é o documento do cofre: da empresa (a conta) ou de uma pessoa cadastrada. */
 export type DocumentOwner = 'EMPRESA' | 'PESSOA';
+export type DocumentTypeGroup = 'EMPRESA' | 'CERTIDOES' | 'CONTABEIS' | 'PESSOAIS';
 
 /** Situação do documento no dia, calculada pela API (válido, vencendo em até 30 dias ou vencido). */
 export type DocumentStatus = 'VALID' | 'EXPIRING' | 'EXPIRED';
@@ -1010,19 +1010,10 @@ export interface DocumentTypeInfo {
   id: string;
   name: string;
   page: DocumentPage;
-  owner: DocumentOwner;
-  /** Certidões e registros que vencem: a validade é obrigatória. */
-  validityRequired: boolean;
-  /** Dias de validade a partir da emissão, só para sugerir a data (o prazo real varia). */
-  defaultValidityDays: number | null;
-  /** Um documento novo do mesmo tipo (e da mesma pessoa) substitui o anterior, que vai para o histórico. */
-  latestOnly: boolean;
-  /** Balanços e demonstrações: o documento pertence a um exercício contábil. */
-  accountingYear: boolean;
-  /** Atestados: o documento pode ser vinculado aos contratos que o comprovam. */
-  linksContract: boolean;
-  /** O site para emitir o documento, quando houver. */
-  issuerUrl: string | null;
+  /** Grupo (só na habilitação): Pessoais é documento de uma pessoa e Contábeis pede o exercício. */
+  group: DocumentTypeGroup;
+  /** Tipo padrão do sistema: igual em toda conta, sem edição nem arquivamento. */
+  system: boolean;
   /** Tipo arquivado: some das listas de escolha, mas os documentos antigos continuam com ele. */
   archived: boolean;
 }
@@ -1035,11 +1026,10 @@ export interface VaultDocument {
   /** A pessoa do documento; nulo nos documentos da empresa. */
   personId: number | null;
   description: string | null;
-  /** AAAA-MM-DD. */
-  issuedOn: string | null;
-  /** AAAA-MM-DD; o próprio dia ainda vale. */
-  validUntil: string | null;
-  reviewOn?: string | null;
+  /** AAAA-MM-DD; obrigatória. */
+  issuedOn: string;
+  /** AAAA-MM-DD; obrigatória; o próprio dia ainda vale. */
+  validUntil: string;
   accountingYear?: number | null;
   fileName: string;
   /** application/pdf, image/jpeg ou image/png. */
@@ -1047,9 +1037,9 @@ export interface VaultDocument {
   /** Bytes. */
   fileSize: number;
   status: DocumentStatus;
-  /** Dias até vencer (0 no dia, negativo depois de vencer); nulo sem validade. */
-  daysToExpire: number | null;
-  /** O vigente do tipo (e da pessoa); falso: histórico de um documento mais novo do mesmo tipo. */
+  /** Dias até vencer (0 no dia, negativo depois de vencer). */
+  daysToExpire: number;
+  /** Vigente: ainda não foi substituído por uma via nova; falso: via antiga, só no histórico. */
   current: boolean;
   createdAt: string | null;
   signatureConfirmedAt?: string | null;
@@ -1078,10 +1068,8 @@ export interface NewVaultDocument {
   personId?: number;
   uploadId?: string;
   description?: string;
-  issuedOn?: string;
-  validUntil?: string;
-  reviewOn?: string;
-  confirmNoValidity?: true;
+  issuedOn: string;
+  validUntil: string;
   accountingYear?: number;
   file: { name: string; data: string };
 }
@@ -1089,10 +1077,8 @@ export interface NewVaultDocument {
 /** Na alteração, campo ausente mantém e vazio limpa; o arquivo só vai quando troca. */
 export interface VaultDocumentChanges {
   description?: string | null;
-  issuedOn?: string | null;
-  validUntil?: string | null;
-  reviewOn?: string | null;
-  confirmNoValidity?: true;
+  issuedOn?: string;
+  validUntil?: string;
   accountingYear?: number | null;
   file?: { name: string; data: string };
 }

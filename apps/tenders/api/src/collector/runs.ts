@@ -600,7 +600,7 @@ export function runManualCollect(
 
 /**
  * Lembretes de prazo (PRAZO_3D e PRAZO_1D) dos acompanhamentos "Vou participar" e de vencimento dos documentos do cofre
- * (DOCUMENTO_VENCE_30D e DOCUMENTO_VENCE_7D, `details.documents`).
+ * (DOCUMENTO_VENCE_5D, `details.documents`).
  */
 export function runDeadlineReminders(context: CollectorContext): Promise<RunOutcome> {
   return withCollectionRun(context, 'LEMBRETES', COLLECTOR_LOCK_KEYS.maintenance, async (tally) => {

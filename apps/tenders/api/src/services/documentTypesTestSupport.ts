@@ -1,17 +1,14 @@
-import type { DocumentTypeDefinition } from '../domains';
+import { SYSTEM_DOCUMENT_TYPES, type DocumentTypeDefinition } from '../domains';
 import type { TendersDb } from '../collector/database';
 import { tenderDocumentTypes } from '../db/schema';
 
-// Tipos de exemplo dos testes: imitam os códigos usados antes da migration 0031, cada um com os atributos da conta.
-const base = {
-  owner: 'EMPRESA', validityRequired: false, defaultValidityDays: null, latestOnly: false, accountingYear: false,
-  linksContract: false, issuerUrl: null, archived: false,
-} as const;
-const type = (id: string, name: string, page: DocumentTypeDefinition['page'], extra: Partial<DocumentTypeDefinition> = {}) =>
-  ({ ...base, id, name, page, ...extra }) satisfies DocumentTypeDefinition;
-const certificate = { validityRequired: true, defaultValidityDays: 90, latestOnly: true } as const;
+// Tipos dos testes: os tipos padrão do sistema (como em toda conta) e tipos livres que imitam os códigos usados antes da
+// migration 0031, cada um com o grupo da conta. Nenhum tipo livre repete o nome de um tipo padrão (o nome é único por conta).
+const type = (id: string, name: string, page: DocumentTypeDefinition['page'], group: DocumentTypeDefinition['group'] = 'EMPRESA') =>
+  ({ id, name, page, group, system: false, archived: false }) satisfies DocumentTypeDefinition;
 
 export const TEST_DOCUMENT_TYPES: readonly DocumentTypeDefinition[] = [
+  ...SYSTEM_DOCUMENT_TYPES,
   type('PROPOSTA_COMERCIAL', 'Proposta comercial', 'proposta'),
   type('ORCAMENTO', 'Orçamento', 'orcamento'),
   type('DECLARACAO', 'Declaração', 'declaracoes'),
@@ -21,24 +18,20 @@ export const TEST_DOCUMENT_TYPES: readonly DocumentTypeDefinition[] = [
   type('DECLARACAO_CONJUNTA', 'Declaração conjunta', 'declaracoes'),
   type('DECLARACAO_ISENCAO', 'Declaração de isenção tributária', 'declaracoes'),
   type('CREDENCIAMENTO', 'Credenciamento', 'declaracoes'),
-  type('CERTIDAO_FEDERAL', 'Certidão de Regularidade Fiscal Federal', 'habilitacao', { ...certificate, defaultValidityDays: 180 }),
-  type('CERTIDAO_ESTADUAL', 'Certidão de Regularidade Fiscal Estadual', 'habilitacao', certificate),
-  type('CERTIDAO_MUNICIPAL', 'Certidão de Regularidade Fiscal Municipal', 'habilitacao', certificate),
-  type('CERTIDAO_FGTS', 'Certificado de Regularidade do FGTS', 'habilitacao', { ...certificate, defaultValidityDays: 30 }),
-  type('CERTIDAO_TRABALHISTA', 'Certidão Negativa de Débitos Trabalhistas', 'habilitacao', { ...certificate, defaultValidityDays: 180 }),
-  type('CERTIDAO_FALENCIA', 'Certidão Negativa de Falência', 'habilitacao', certificate),
-  type('CARTAO_CNPJ', 'Cartão CNPJ', 'habilitacao', { latestOnly: true }),
-  type('CONTRATO_SOCIAL', 'Contrato social', 'habilitacao', { latestOnly: true }),
-  type('BALANCO_PATRIMONIAL', 'Balanço patrimonial', 'habilitacao', { accountingYear: true }),
-  type('DRE', 'Demonstração do Resultado do Exercício', 'habilitacao', { accountingYear: true }),
+  type('CERTIDAO_FEDERAL', 'Certidão de Regularidade Fiscal Federal', 'habilitacao', 'CERTIDOES'),
+  type('CERTIDAO_ESTADUAL', 'Certidão de Regularidade Fiscal Estadual', 'habilitacao', 'CERTIDOES'),
+  type('CERTIDAO_MUNICIPAL', 'Certidão de Regularidade Fiscal Municipal', 'habilitacao', 'CERTIDOES'),
+  type('CERTIDAO_FGTS', 'Certificado de Regularidade do FGTS', 'habilitacao', 'CERTIDOES'),
+  type('CERTIDAO_TRABALHISTA', 'Certidão Negativa de Débitos Trabalhistas', 'habilitacao', 'CERTIDOES'),
+  type('CERTIDAO_FALENCIA', 'Certidão Negativa de Falência', 'habilitacao', 'CERTIDOES'),
+  type('BALANCO_PATRIMONIAL', 'Balanço patrimonial consolidado', 'habilitacao', 'CONTABEIS'),
+  type('DRE', 'Demonstração do Resultado do Exercício', 'habilitacao', 'CONTABEIS'),
   type('CPF_SOCIO', 'CPF do sócio', 'habilitacao'),
-  type('ATESTADO_CAPACIDADE', 'Atestado de Capacidade Técnica', 'habilitacao', { linksContract: true }),
   type('CONTRATO_ATESTADO', 'Contrato da própria empresa', 'habilitacao'),
-  type('REGISTRO_CONSELHO', 'Registro no conselho profissional', 'habilitacao', { ...certificate, defaultValidityDays: 365 }),
+  type('REGISTRO_CONSELHO', 'Registro no conselho profissional', 'habilitacao', 'CERTIDOES'),
   type('OUTRO_EMPRESA', 'Outro documento da empresa', 'habilitacao'),
-  type('DOCUMENTO_IDENTIDADE', 'Documento pessoal', 'habilitacao', { owner: 'PESSOA', latestOnly: true }),
-  type('PROCURACAO', 'Procuração', 'habilitacao', { owner: 'PESSOA' }),
-  type('OUTRO_PESSOA', 'Outro documento da pessoa', 'habilitacao', { owner: 'PESSOA' }),
+  type('DOCUMENTO_IDENTIDADE', 'Documento de identidade', 'habilitacao', 'PESSOAIS'),
+  type('OUTRO_PESSOA', 'Outro documento da pessoa', 'habilitacao', 'PESSOAIS'),
 ];
 
 export function testDocumentType(id: string): DocumentTypeDefinition {

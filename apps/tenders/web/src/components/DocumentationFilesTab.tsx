@@ -7,15 +7,18 @@ import { Input, Select } from '@ui/components/form';
 import { InfoBanner } from '@ui/components/InfoBanner';
 import { useConfirm } from '@ui/context/ConfirmContext';
 import { normalizeSearchText } from '@ui/utils/text';
+import {
+  DOCUMENT_GROUP_NAMES, isCertificateDocument, isContractEvidenceDocument, isPersonalDocument,
+} from '../../../api/src/domains';
 import { useDomainLists } from '../hooks/useDomainLists';
 import { useDeleteVaultDocument, useOpenVaultDocument, useRecordDeclarationSignature, useSetPublicTechnicalEvidence, useSetTechnicalEvidence, useVaultDocuments, useVaultPeople } from '../hooks/useVault';
 import { fetchContracts } from '../services/contractsService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import type { DocumentTypeInfo, VaultDocument } from '../types';
-import { formatIsoDate, formatIsoDateTime } from '../utils/dates';
+import { formatIsoDate, formatIsoDateTime, getBrasiliaTodayIso } from '../utils/dates';
 import {
-  DOCUMENT_STATUS_LABELS, DOCUMENT_STATUS_TONES, buildDocumentEntries,
-  companyDocuments, documentReviewOn, documentTitle, findDocumentTypeInfo,
+  DOCUMENT_STATUS_LABELS, DOCUMENT_STATUS_TONES, buildDocumentEntries, companyDocuments, documentCountdownLabel,
+  documentStandingOn, documentTitle, findDocumentTypeInfo,
 } from '../utils/vault';
 import { DocumentFormDialog, type DocumentDraft, type DocumentFormTarget } from './DocumentFormDialog';
 import { AttachmentPreviewDialog, FilePreviewButton } from './AttachmentPreviewDialog';
@@ -52,39 +55,30 @@ function sectionAccepts(section: DocumentSection, declarations: boolean, type: D
   switch (section) {
     case 'qualification': return type.page === 'habilitacao';
     case 'proposal': return type.page === 'proposta';
-    case 'personal': return type.owner === 'PESSOA';
-    case 'contracts': return type.linksContract;
+    case 'personal': return isPersonalDocument(type);
+    case 'contracts': return isCertificateDocument(type);
   }
 }
 
-/** O grupo da grade de habilitação, pelos atributos do tipo. */
+/** O grupo do tipo (task B); documento vinculado a uma pessoa é Pessoais. */
 function typeCategory(type: DocumentTypeInfo | undefined, document?: VaultDocument): string {
-  if (!type) return document?.personId != null ? 'Pessoais' : 'A classificar';
-  if (type.owner === 'PESSOA') return 'Pessoais';
-  if (type.accountingYear) return 'Contábeis';
-  if (type.linksContract) return 'Atestados';
-  return type.validityRequired ? 'Com validade' : 'Sem validade';
+  if (document?.personId != null || isPersonalDocument(type)) return DOCUMENT_GROUP_NAMES.PESSOAIS;
+  return type ? DOCUMENT_GROUP_NAMES[type.group] : 'A classificar';
 }
 
-/** Contratos que comprovam um atestado: documentos da empresa sem validade, exercício ou vínculo próprio. */
-function contractEvidenceType(type: DocumentTypeInfo | undefined) {
-  return !!type && type.page === 'habilitacao' && type.owner === 'EMPRESA' && !type.linksContract
-    && !type.accountingYear && !type.validityRequired;
-}
-
-function standing(document: VaultDocument, declarations: boolean): { label: string; tone: PillTone } {
+/** Válido, Vencendo (até 5 dias) ou Vencido, com o contador de dias; declarações mostram a assinatura. */
+function standing(document: Pick<VaultDocument, 'status' | 'daysToExpire' | 'signatureConfirmedAt' | 'supersededAt'>,
+  declarations: boolean): { label: string; detail?: string; tone: PillTone } {
+  // Via antiga de atestado com contratos vinculados (aparece na grade até a task F).
   if (document.supersededAt) return { label: 'Via anterior', tone: 'muted' };
   if (declarations) {
     return document.signatureConfirmedAt ? { label: 'Assinatura registrada', tone: 'success' } : { label: 'Pendente', tone: 'warning' };
   }
-  if (document.reviewOn) {
-    if (document.status === 'EXPIRED') return { label: 'Revisão atrasada', tone: 'danger' };
-    if (document.status === 'EXPIRING') return { label: 'Revisar em breve', tone: 'warning' };
-    return { label: 'Revisão programada', tone: 'muted' };
-  }
-  return document.validUntil
-    ? { label: DOCUMENT_STATUS_LABELS[document.status], tone: DOCUMENT_STATUS_TONES[document.status] }
-    : { label: 'Sem validade', tone: 'muted' };
+  return {
+    label: DOCUMENT_STATUS_LABELS[document.status],
+    detail: documentCountdownLabel(document.daysToExpire),
+    tone: DOCUMENT_STATUS_TONES[document.status],
+  };
 }
 
 function TechnicalEvidence({ certificate, contracts, linkedIds, publicKeys, opener, storageAvailable }: {
@@ -216,6 +210,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   const documents = useVaultDocuments();
   const lists = useDomainLists();
   const qualification = section === 'qualification' && !declarations;
+  const today = getBrasiliaTodayIso();
   const proposalsOnly = section === 'proposal';
   const inProfile = section === 'personal';
   const people = useVaultPeople(qualification);
@@ -243,11 +238,11 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
     ? allFiles.filter(({ personId }) => personId === person?.id) : companyDocuments(allFiles);
   const files = scopedFiles.filter((document) => (typeIds.has(document.type)
     || (workspace && qualification && !typeOf(document.type))));
-  const previousEvidence = files.filter(({ type, supersededAt }) => supersededAt && typeOf(type)?.linksContract);
+  const previousEvidence = files.filter(({ type, supersededAt }) => supersededAt && isCertificateDocument(typeOf(type)));
   const previousIds = new Set(previousEvidence.map(({ id }) => id));
+  // As vias antigas (inclusive das declarações) ficam só no histórico do documento.
   const entries = declarations
-    ? [...files].sort((a, b) => Number(Boolean(a.supersededAt)) - Number(Boolean(b.supersededAt)) || b.id - a.id)
-      .map((document) => ({ document, history: [] }))
+    ? buildDocumentEntries(files, types).sort((a, b) => b.document.id - a.document.id)
     : [...buildDocumentEntries(files.filter(({ id }) => !previousIds.has(id)), types),
       ...previousEvidence.map((document) => ({ document, history: [] }))];
 
@@ -257,7 +252,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
     const type = typeOf(document.type);
     if (workspace && !type) return document.fileName + ' · A classificar';
     const title = documentTitle(document, catalog);
-    return type?.linksContract ? title + ' · ' + (document.description || document.fileName) : title;
+    return isCertificateDocument(type) ? title + ' · ' + (document.description || document.fileName) : title;
   };
   const drafts = person?.drafts ?? [];
   const withAttachment = new Set([
@@ -276,13 +271,13 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   // Uma linha vazia por tipo ativo sem arquivo. Tipos de pessoa só têm linha vazia na ficha da pessoa.
   for (const type of types ?? []) {
     if (type.archived || withAttachment.has(type.id) || proposalsOnly
-      || (qualification && type.owner !== 'EMPRESA')) continue;
+      || (qualification && isPersonalDocument(type))) continue;
     rows.push({ type: type.id, title: type.name, category: typeCategory(type) });
   }
-  // Tipos em que os arquivos convivem (ex.: procurações) ganham uma linha vazia para o próximo arquivo da mesma pessoa.
+  // Os arquivos do mesmo tipo convivem: na ficha, cada tipo com arquivo ganha uma linha vazia para o próximo da mesma pessoa.
   if (section === 'personal') {
     for (const type of types ?? []) {
-      if (!type.archived && !type.latestOnly && withAttachment.has(type.id)) {
+      if (!type.archived && withAttachment.has(type.id)) {
         rows.push({ type: type.id, title: 'Outro arquivo · ' + type.name, category: typeCategory(type) });
       }
     }
@@ -399,7 +394,9 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
           columns={[
             { key: 'title', label: declarations ? 'Declaração' : 'Documento', render: (row) => <div className="min-w-0 break-words [overflow-wrap:anywhere]">
               {row.title}
-              {(section === 'personal' || (workspace && row.document?.personId != null)) && (row.document || row.draft) && <p className="text-xs text-slate-500">
+              {/* Documentos do mesmo tipo convivem: a descrição diferencia as linhas (o atestado já a traz no título). */}
+              {(((section === 'personal' || (workspace && row.document?.personId != null)) && (row.document || row.draft))
+                || (row.document?.description && !isCertificateDocument(typeOf(row.document.type)))) && <p className="text-xs text-slate-500">
                 {(row.document?.description || row.draft?.values.description) || (row.document?.fileName ?? row.draft?.file.name)}
               </p>}
               {(row.holder || row.document?.accountingYear) && <p className="text-xs text-slate-500">
@@ -411,15 +408,16 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
             </div> },
             ...(showCategory ? [{ key: 'category', label: 'Grupo', render: (row: DocumentationRow) => row.category }] : []),
             { key: 'status', label: 'Situação', render: ({ document, draft }) => {
-              if (draft) return <Pill tone="warning">Aguarda envio</Pill>;
-              if (!document) return <Pill tone="muted">Sem arquivo</Pill>;
-              const state = standing(document, declarations);
-              return <Pill tone={state.tone}>{state.label}</Pill>;
+              if (!document && !draft?.values.validUntil) return <Pill tone="muted">Sem arquivo</Pill>;
+              const state = standing(document ?? { ...documentStandingOn(draft!.values.validUntil, today) }, declarations);
+              // No celular, o contador desce para baixo da pílula e a coluna Documento não fica espremida.
+              return <div className="grid justify-items-start gap-0.5">
+                <Pill tone={state.tone}>{state.label}{state.detail && <span className="hidden sm:inline">{' · ' + state.detail}</span>}</Pill>
+                {state.detail && <span className="text-xs text-slate-500 dark:text-slate-400 sm:hidden">{state.detail}</span>}
+              </div>;
             } },
-            { key: 'validUntil', label: 'Prazo', render: ({ document, draft }) => {
-              const review = document?.reviewOn ?? (draft && documentReviewOn(draft.values));
-              return review ? 'Revisar em ' + formatIsoDate(review) : formatIsoDate(document?.validUntil ?? draft?.values.validUntil);
-            } },
+            { key: 'validUntil', label: 'Vencimento', render: ({ document, draft }) =>
+              formatIsoDate(document?.validUntil ?? draft?.values.validUntil) },
             ...(declarations ? [{ key: 'signedAt', label: 'Registro de assinatura',
               render: ({ document }: DocumentationRow) => formatIsoDateTime(document?.signatureConfirmedAt) }] : []),
             { key: 'updatedAt', label: 'Atualizado em', render: ({ document }) => formatIsoDateTime(document?.updatedAt) },
@@ -448,9 +446,9 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
           <DocumentIconButton label="Descartar anexo pendente" tone="delete" icon={Trash2}
             onClick={() => { person?.onDiscardDraft?.(draft.id); setForm(null); }} />
         </>}>
-        {selectedType?.linksContract && selected && <TechnicalEvidence key={selected.id}
+        {isCertificateDocument(selectedType) && selected && <TechnicalEvidence key={selected.id}
           certificate={selected} opener={opener} storageAvailable={storageAvailable}
-          contracts={companyDocuments(allFiles).filter((file) => contractEvidenceType(typeOf(file.type))
+          contracts={companyDocuments(allFiles).filter((file) => isContractEvidenceDocument(typeOf(file.type))
             && (selected.supersededAt || !file.supersededAt))}
           publicKeys={(documents.data?.publicTechnicalEvidence ?? [])
             .filter(({ certificateId }) => certificateId === selected.id).map(({ contractKey }) => contractKey)}

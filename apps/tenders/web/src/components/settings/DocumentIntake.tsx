@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CloudUpload, X } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Input, Select } from '@ui/components/form';
-import { DOCUMENT_PAGE_NAMES, findDocumentType, isAccountingDocument } from '../../../../api/src/domains';
+import { DOCUMENT_PAGE_NAMES, findDocumentType, isAccountingDocument, isPersonalDocument } from '../../../../api/src/domains';
 import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import { useDocumentTypes } from '../../hooks/useDocumentTypes';
 import { useVaultDocuments, useVaultPeople } from '../../hooks/useVault';
@@ -11,11 +11,13 @@ import { addVaultAccountingYear, createVaultDocument, fetchVaultDocumentFile } f
 import { tendersQueryKeys } from '../../services/queryKeys';
 import type { DocumentTypeInfo, VaultPerson } from '../../types';
 import { analyzeCompanyFile } from '../../utils/companyIntake';
-import { attachableTypes, readFileAsDataUrl, validateDocumentFile } from '../../utils/vault';
+import { attachableTypes, readFileAsDataUrl, suggestedValidUntil, validateDocumentFile } from '../../utils/vault';
 import { LoadError, LoadingBlock } from '../LoadStates';
 
 type Draft = ReturnType<typeof analyzeCompanyFile> & {
   file: File; hash: string; selected: boolean; error?: string;
+  /** O vencimento não foi lido: a sugestão é a emissão + 60 dias, a conferir. */
+  validitySuggested?: boolean;
 };
 
 async function digest(file: Blob) {
@@ -23,20 +25,19 @@ async function digest(file: Blob) {
   return Array.from(new Uint8Array(bytes)).join('.');
 }
 
-function problem(draft: Draft, people: VaultPerson[], drafts: Draft[], types: readonly DocumentTypeInfo[]) {
+function problem(draft: Draft, people: VaultPerson[], types: readonly DocumentTypeInfo[]) {
   if (draft.differentCompany) return 'CNPJ diferente da empresa. Arquivo bloqueado.';
   const type = findDocumentType(types, draft.type);
   if (!type || type.archived || type.page === 'orcamento') return 'Selecione o tipo de documento.';
-  if (type.owner === 'PESSOA') {
+  if (isPersonalDocument(type)) {
     const person = people.find(p => String(p.id) === draft.personId);
     if (!person) return 'Selecione a pessoa.';
     if (draft.cpfs.size && !draft.cpfs.has(person.cpf)) return 'CPF diferente da pessoa selecionada.';
   }
-  if (type.validityRequired && !draft.validUntil) return 'Informe a validade impressa.';
-  if (draft.validUntil && draft.issuedOn > draft.validUntil) return 'A emissão é posterior à validade.';
+  if (!draft.issuedOn) return 'Informe a emissão.';
+  if (!draft.validUntil) return 'Informe o vencimento.';
+  if (draft.issuedOn > draft.validUntil) return 'A emissão é posterior ao vencimento.';
   if (isAccountingDocument(type) && !/^(19\d\d|20\d\d|2100)$/.test(draft.year)) return 'Confira o exercício.';
-  if (type.latestOnly && drafts.some(other => other !== draft && other.selected && other.type === draft.type
-    && (type.owner === 'EMPRESA' || other.personId === draft.personId))) return 'Escolha somente uma versão para ficar vigente.';
 }
 
 export function DocumentIntake({ onPending }: { onPending: (pending: boolean) => void }) {
@@ -63,7 +64,7 @@ export function DocumentIntake({ onPending }: { onPending: (pending: boolean) =>
   }, [pending]);
   const people = profiles.data?.items ?? [];
   const docs = vault.data?.items ?? [];
-  const ready = drafts.filter(row => row.selected && !problem(row, people, drafts, types));
+  const ready = drafts.filter(row => row.selected && !problem(row, people, types));
   const enabled = vault.data?.storageAvailable && !busy;
 
   async function add(files: File[]) {
@@ -93,10 +94,12 @@ export function DocumentIntake({ onPending }: { onPending: (pending: boolean) =>
         signal.throwIfAborted();
         const result = analyzeCompanyFile(file.name, pages, company, people, types);
         const type = findDocumentType(types, result.type);
-        const replacing = type?.latestOnly && docs.some(d => d.current && d.type === result.type
-          && (type.owner === 'EMPRESA' || String(d.personId) === result.personId));
+        // Sem vencimento lido: sugere a emissão + 60 dias e deixa o arquivo para conferir antes de salvar.
+        const validitySuggested = Boolean(result.issuedOn && !result.validUntil);
+        const validUntil = validitySuggested ? suggestedValidUntil(result.issuedOn) : result.validUntil;
         hashes.add(hash);
-        const row = { ...result, file, hash, selected: !result.differentCompany && !result.warnings.length && !replacing && !!type };
+        const row = { ...result, validUntil, validitySuggested, file, hash,
+          selected: !result.differentCompany && !result.warnings.length && !validitySuggested && !!type };
         setDrafts(current => [...current, row]);
       } catch {
         if (!signal.aborted) errors.push(file.name + ' · Falha ao conferir o arquivo. Tente o envio individual.');
@@ -127,8 +130,8 @@ export function DocumentIntake({ onPending }: { onPending: (pending: boolean) =>
           if (year && !years.has(year)) { await addVaultAccountingYear(year); years.add(year); }
           if (controller.signal.aborted) break;
           await createVaultDocument({
-            type: type.id, personId: type.owner === 'PESSOA' ? Number(row.personId) : undefined, accountingYear: year,
-            issuedOn: row.issuedOn || undefined, validUntil: row.validUntil || undefined,
+            type: type.id, personId: isPersonalDocument(type) ? Number(row.personId) : undefined, accountingYear: year,
+            issuedOn: row.issuedOn, validUntil: row.validUntil,
             description: row.description.trim() || undefined, file: { name: row.file.name, data },
           });
           saved++;
@@ -166,9 +169,7 @@ export function DocumentIntake({ onPending }: { onPending: (pending: boolean) =>
     {(busy || notice) && <p role="status" className="break-words text-xs">{busy || notice}</p>}
     {drafts.map(row => {
       const type = findDocumentType(types, row.type);
-      const issue = problem(row, people, drafts, types);
-      const replacing = type?.latestOnly && docs.some(d => d.current && d.type === row.type &&
-        (type.owner === 'EMPRESA' || String(d.personId) === row.personId));
+      const issue = problem(row, people, types);
       return <fieldset disabled={!!busy} key={row.hash} className="grid min-w-0 gap-2 rounded-xl border p-3 text-xs dark:border-slate-700">
         <div className="flex items-center justify-between gap-2">
           <label className="flex min-w-0 items-center gap-2 break-all font-semibold">
@@ -186,18 +187,18 @@ export function DocumentIntake({ onPending }: { onPending: (pending: boolean) =>
             Sem tipo compatível? Crie em Configurações → Tipos de documento.
           </span>}
           </label>
-          {type?.owner === 'PESSOA' && <label>Pessoa<Select value={row.personId} onChange={e => edit(row, { personId: e.target.value, selected: false })}>
+          {isPersonalDocument(type) && <label>Pessoa<Select value={row.personId} onChange={e => edit(row, { personId: e.target.value, selected: false })}>
             <option value="">Selecione a ficha</option>
             {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </Select></label>}
           {type && isAccountingDocument(type) && <label>Exercício<Input type="number" min={1900} max={2100} value={row.year} onChange={e => edit(row, { year: e.target.value })} /></label>}
           <label>Emissão<Input type="date" value={row.issuedOn} onChange={e => edit(row, { issuedOn: e.target.value })} /></label>
-          <label>Validade<Input type="date" value={row.validUntil} onChange={e => edit(row, { validUntil: e.target.value })} /></label>
+          <label>Vencimento<Input type="date" value={row.validUntil} onChange={e => edit(row, { validUntil: e.target.value, validitySuggested: false })} /></label>
           <label className="sm:col-span-2">Descrição<Input maxLength={120} value={row.description} onChange={e => edit(row, { description: e.target.value })} /></label>
         </div>}
         {!!row.summary.length && <p className="break-words">{row.summary.join(' · ')}</p>}
-        {(replacing || !!row.warnings.length) && <p className="text-amber-800 dark:text-amber-300">
-          {replacing && 'Já existe uma versão vigente. Confira qual deve prevalecer. '}{row.warnings.join(' ')}
+        {(row.validitySuggested || !!row.warnings.length) && <p className="text-amber-800 dark:text-amber-300">
+          {row.validitySuggested && 'Vencimento não encontrado no arquivo: sugerimos a emissão + 60 dias. Confira. '}{row.warnings.join(' ')}
         </p>}
         {(issue || row.error) && <p className="text-red-700 dark:text-red-300">{issue || row.error}</p>}
       </fieldset>;

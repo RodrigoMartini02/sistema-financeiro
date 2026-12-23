@@ -1374,7 +1374,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         assert.equal((await call('POST', path, { as, body: { userId: peerId, person: peerPerson, password: 'outra senha de teste' } })).status, 403);
 
         const uploaded = await call<{ document: DocumentView }>('POST', '/api/tenders/vault/documents', { as, body: {
-          type: 'PROCURACAO', personId, uploadId: randomUUID(), validUntil: '2029-08-31', file: pdfFile('procuracao.pdf'),
+          type: 'PROCURACAO', personId, uploadId: randomUUID(), issuedOn: '2026-08-31', validUntil: '2029-08-31', file: pdfFile('procuracao.pdf'),
         } });
         assert.equal(uploaded.status, 201);
         const { id, version } = uploaded.body.data.document;
@@ -1418,10 +1418,10 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           const catalog = domains.body.data.documentTypes;
           assert.equal(new Set(catalog.map(({ id }) => id)).size, catalog.length);
           assert.ok(catalog.every(({ id }) => id.length <= 30));
-          assert.equal(catalog.find(({ id }) => id === 'PROCURACAO')?.owner, 'PESSOA');
+          assert.equal(catalog.find(({ id }) => id === 'PROCURACAO')?.group, 'PESSOAIS');
           assert.equal(catalog.find(({ id }) => id === 'DECLARACAO_ME_EPP')?.page, 'declaracoes');
           assert.ok(domains.body.data.personRoles.some(({ id }) => id === 'PROCURADOR'));
-          assert.equal(catalog.find((type) => type.id === 'CERTIDAO_FGTS')?.defaultValidityDays, 30);
+          assert.equal(catalog.find((type) => type.id === 'CERTIDAO_FGTS')?.group, 'CERTIDOES');
           assert.deepEqual(domains.body.data.personRoles[0], { id: 'SOCIO', name: 'Sócio' });
 
           assert.deepEqual((await people(colleague)).items, []);
@@ -1451,27 +1451,30 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           // Documento: validações do pedido.
           const post = (as: TestUser, body: unknown) => call<{ document: DocumentView }>('POST', '/api/tenders/vault/documents', { as, body });
           assert.deepEqual([(await post(owner, {})).status, (await post(owner, {})).body.message], [400, 'Tipo de documento inválido']);
-          assert.equal((await post(owner, { type: 'CERTIDAO_FGTS', file: pdfFile() })).body.message, 'Informe a validade do documento');
-          assert.equal((await post(owner, { type: 'CERTIDAO_FGTS', validUntil: inDays(10) })).body.message, 'Envie o arquivo do documento');
-          assert.equal((await post(owner, { type: 'CERTIDAO_FGTS', validUntil: inDays(10), file: { name: 'a.txt', data: 'data:text/plain;base64,aGVsbG8=' } })).body.message, 'O arquivo deve ser um PDF, JPG ou PNG');
-          assert.equal((await post(owner, { type: 'CERTIDAO_FGTS', personId: person.id, validUntil: inDays(10), file: pdfFile() })).body.message, 'Este tipo de documento é da empresa e não tem pessoa');
+          const dates = { issuedOn: inDays(-20), validUntil: inDays(365) };
+          assert.equal((await post(owner, { type: 'CERTIDAO_FGTS', file: pdfFile() })).body.message, 'Informe a data de emissão');
+          assert.equal((await post(owner, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-20), file: pdfFile() })).body.message, 'Informe o vencimento do documento');
+          assert.equal((await post(owner, { type: 'CERTIDAO_FGTS', issuedOn: inDays(1), validUntil: inDays(0), file: pdfFile() })).body.message, 'A emissão não pode ser depois do vencimento');
+          assert.equal((await post(owner, { type: 'CERTIDAO_FGTS', ...dates })).body.message, 'Envie o arquivo do documento');
+          assert.equal((await post(owner, { type: 'CERTIDAO_FGTS', ...dates, file: { name: 'a.txt', data: 'data:text/plain;base64,aGVsbG8=' } })).body.message, 'O arquivo deve ser um PDF, JPG ou PNG');
+          assert.equal((await post(owner, { type: 'CERTIDAO_FGTS', personId: person.id, ...dates, file: pdfFile() })).body.message, 'Este tipo de documento é da empresa e não tem pessoa');
           assert.equal((await post(owner, { type: 'DOCUMENTO_IDENTIDADE', file: pdfFile() })).body.message, 'Escolha a pessoa do documento');
           assert.equal((await documents(owner)).items.length, 0);
           assert.equal(objects.size, 0, 'nenhum pedido inválido chegou ao R2');
 
           // Titular e colaborador guardam documentos da empresa e das pessoas da conta.
-          const company = await post(owner, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-20), validUntil: inDays(10), file: pdfFile('Certidão FGTS.pdf') });
+          const company = await post(owner, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-20), validUntil: inDays(3), file: pdfFile('Certidão FGTS.pdf') });
           assert.equal(company.status, 201);
           assert.deepEqual(
             { type: company.body.data.document.type, status: company.body.data.document.status, daysToExpire: company.body.data.document.daysToExpire, fileName: company.body.data.document.fileName, current: company.body.data.document.current },
-            { type: 'CERTIDAO_FGTS', status: 'EXPIRING', daysToExpire: 10, fileName: 'Certidão FGTS.pdf', current: true },
+            { type: 'CERTIDAO_FGTS', status: 'EXPIRING', daysToExpire: 3, fileName: 'Certidão FGTS.pdf', current: true },
           );
-          const byColleague = await post(colleague, { type: 'CONTRATO_SOCIAL', file: pdfFile('contrato.pdf') });
+          const byColleague = await post(colleague, { type: 'CONTRATO_SOCIAL', ...dates, file: pdfFile('contrato.pdf') });
           assert.equal(byColleague.status, 201, 'o colaborador com acesso guarda documento da empresa');
-          const personal = await post(colleague, { type: 'PROCURACAO', personId: person.id, description: 'Pregão 4/2026', validUntil: inDays(400), file: pdfFile('procuração.pdf') });
+          const personal = await post(colleague, { type: 'PROCURACAO', personId: person.id, description: 'Pregão 4/2026', issuedOn: inDays(-20), validUntil: inDays(400), file: pdfFile('procuração.pdf') });
           assert.equal(personal.status, 201);
           assert.equal(personal.body.data.document.personId, person.id);
-          const strangerPerson = await post(outsider, { type: 'PROCURACAO', personId: person.id, description: 'x', file: pdfFile() });
+          const strangerPerson = await post(outsider, { type: 'PROCURACAO', personId: person.id, description: 'x', ...dates, file: pdfFile() });
           assert.deepEqual([strangerPerson.status, strangerPerson.body.message], [404, 'Pessoa não encontrada']);
           assert.equal(objects.size, 3);
           assert.ok([...objects.keys()].every((key) => key.startsWith(`documentos/${account.accountId}/`)), 'os arquivos ficam na pasta da conta');
@@ -1493,8 +1496,8 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           const patched = await call<{ document: DocumentView }>('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: owner, body: { validUntil: inDays(60), description: 'Matriz' } });
           assert.deepEqual([patched.status, patched.body.data.document.validUntil, patched.body.data.document.description, patched.body.data.document.status], [200, inDays(60), 'Matriz', 'VALID']);
           assert.equal((await call('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: owner, body: {} })).body.message, 'Informe o que alterar');
-          assert.equal((await call('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: owner, body: { validUntil: '2026-02-30' } })).body.message, 'Data de validade inválida');
-          assert.equal((await call('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: owner, body: { validUntil: null } })).body.message, 'Informe a validade do documento');
+          assert.equal((await call('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: owner, body: { validUntil: '2026-02-30' } })).body.message, 'Data de vencimento inválida');
+          assert.equal((await call('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: owner, body: { validUntil: null } })).body.message, 'Informe o vencimento do documento');
           assert.equal((await call('PATCH', '/api/tenders/vault/documents/abc', { as: owner, body: { description: 'x' } })).status, 400);
           const swapped = await call<{ document: DocumentView }>('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: owner, body: { file: pdfFile('nova.pdf') } });
           assert.equal(swapped.body.data.document.fileName, 'nova.pdf');
@@ -1535,7 +1538,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
       // Sem R2 configurado (as variáveis R2_* não estão definidas): guardar e abrir dão 503; a lista segue, avisando.
       await withApi(tx, async (call) => {
         const owner = { id: account.ownerId, type: 'titular' as const };
-        const stored = await call('POST', '/api/tenders/vault/documents', { as: owner, body: { type: 'CONTRATO_SOCIAL', file: pdfFile() } });
+        const stored = await call('POST', '/api/tenders/vault/documents', { as: owner, body: { type: 'CONTRATO_SOCIAL', issuedOn: '2026-01-10', validUntil: '2027-01-10', file: pdfFile() } });
         assert.equal(stored.status, 503);
         assert.match(stored.body.message ?? '', /não estão disponíveis agora/);
         const list = await call<DocumentList>('GET', '/api/tenders/vault/documents', { as: owner });
@@ -1579,11 +1582,12 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         const yearPath = '/api/tenders/vault/accounting-years';
         assert.equal((await call('POST', yearPath, { as, body: { year: '2025' } })).status, 400);
         assert.equal((await call('POST', yearPath, { as, body: { year: 2025 } })).status, 201);
-        const dre = { type: 'DRE', accountingYear: 2025, file: pdfFile() };
+        const dates = { issuedOn: '2026-03-31', validUntil: '2027-03-31' };
+        const dre = { type: 'DRE', accountingYear: 2025, ...dates, file: pdfFile() };
         assert.equal((await call('POST', path, { as: outsider, body: dre })).status, 404);
         const saved = await call<{ document: DocumentView }>('POST', path, { as, body: dre });
         assert.deepEqual([saved.status, saved.body.data.document.accountingYear], [201, 2025]);
-        const certificate = await call<{ document: DocumentView }>('POST', path, { as, body: { type: 'ATESTADO_CAPACIDADE', file: pdfFile() } });
+        const certificate = await call<{ document: DocumentView }>('POST', path, { as, body: { type: 'ATESTADO_CAPACIDADE', ...dates, file: pdfFile() } });
         const certificateId = certificate.body.data.document.id;
         const linkPath = `${path}/${certificateId}/public-contract`;
         const body = { linked: true, contractKey: contract.pncpControlNumber };

@@ -37,10 +37,10 @@ function ownNotifications(requester: Requester) {
 
 export const notificationCategory = sql<NotificationCategory>`case
   when ${tenderNotifications.type} = 'CONTRATO_NOVO_CONCORRENTE' then 'competitors'
-  when ${tenderNotifications.type} in ('DOCUMENTO_VENCE_30D', 'DOCUMENTO_VENCE_7D') then 'documents'
+  when ${tenderNotifications.type} = 'DOCUMENTO_VENCE_5D' then 'documents'
   when ${tenderNotifications.type} in ('PRAZO_3D', 'PRAZO_1D', 'CONTRATO_VENCE_30D', 'CONTRATO_VENCE_90D', 'CONTRATO_ALTERADO') then 'deadlines'
   else 'notices' end`;
-const priority = sql`case when ${tenderNotifications.type} in ('PRAZO_1D', 'DOCUMENTO_VENCE_7D', 'CONTRATO_VENCE_30D')
+const priority = sql`case when ${tenderNotifications.type} in ('PRAZO_1D', 'DOCUMENTO_VENCE_5D', 'CONTRATO_VENCE_30D')
   then 0 when ${notificationCategory} in ('deadlines', 'documents') then 1 else 2 end`;
 const groupKey = sql<string>`case when ${tenderNotifications.type} = 'CONTRATO_NOVO_CONCORRENTE'
   then concat('competitor:', coalesce(${tenderNotifications.context}->>'supplierCnpj', ${tenderNotifications.title}),

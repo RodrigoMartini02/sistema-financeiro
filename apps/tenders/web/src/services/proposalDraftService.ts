@@ -13,7 +13,7 @@ export interface ProposalSummary {
 }
 
 export type ProposalDocument = Pick<VaultDocument, 'id' | 'type' | 'personId' | 'fileName' | 'issuedOn' | 'validUntil'
-  | 'reviewOn' | 'signatureConfirmedAt' | 'supersededAt' | 'version'>;
+  | 'signatureConfirmedAt' | 'supersededAt' | 'version'>;
 
 export interface ProposalRequirement {
   type: string;

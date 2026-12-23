@@ -7,19 +7,18 @@ import { matchContract, preparePartners } from './partnerImport';
 import type { CompanyProfile, DocumentTypeInfo, VaultDocument } from '../types';
 
 const type = (id: string, name: string, overrides: Partial<DocumentTypeInfo> = {}): DocumentTypeInfo => ({
-  id, name, page: 'habilitacao', owner: 'EMPRESA', validityRequired: false, defaultValidityDays: null, latestOnly: true,
-  accountingYear: false, linksContract: false, issuerUrl: null, archived: false, ...overrides,
+  id, name, page: 'habilitacao', group: 'EMPRESA', system: false, archived: false, ...overrides,
 });
 const TYPES = [
-  type('CERTIDAO_TRABALHISTA', 'CNDT', { validityRequired: true }),
-  type('CERTIDAO_FEDERAL', 'Certidão Negativa de Débitos Federais', { validityRequired: true }),
-  type('CERTIDAO_ESTADUAL', 'CND Estadual', { validityRequired: true }),
-  type('CERTIDAO_MUNICIPAL', 'CND Municipal', { validityRequired: true }),
-  type('CERTIDAO_FGTS', 'Certificado de Regularidade do FGTS', { validityRequired: true }),
-  type('BALANCO', 'Balanço patrimonial', { accountingYear: true }),
-  type('ATESTADO_CAPACIDADE', 'Atestado de capacidade técnica', { linksContract: true, latestOnly: false }),
+  type('CERTIDAO_TRABALHISTA', 'CNDT', { group: 'CERTIDOES' }),
+  type('CERTIDAO_FEDERAL', 'Certidão Negativa de Débitos Federais', { group: 'CERTIDOES' }),
+  type('CERTIDAO_ESTADUAL', 'CND Estadual', { group: 'CERTIDOES' }),
+  type('CERTIDAO_MUNICIPAL', 'CND Municipal', { group: 'CERTIDOES' }),
+  type('CERTIDAO_FGTS', 'Certificado de Regularidade do FGTS', { group: 'CERTIDOES' }),
+  type('BALANCO', 'Balanço patrimonial', { group: 'CONTABEIS' }),
+  type('ATESTADO_CAPACIDADE', 'Atestado de capacidade técnica'),
   type('CONTRATO_SOCIAL', 'Contrato social e alterações'),
-  type('CNH', 'Documento de identidade', { owner: 'PESSOA' }),
+  type('CNH', 'Documento de identidade', { group: 'PESSOAIS' }),
   type('ANTIGO', 'Certidão estadual antiga', { archived: true }),
 ];
 const company = { document: '11222333000181', legalName: 'Exemplo Ltda.' };

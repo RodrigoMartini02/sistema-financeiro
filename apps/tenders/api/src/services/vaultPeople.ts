@@ -207,9 +207,9 @@ async function latestPowerOfAttorneyByPerson(db: TendersDb, accountId: number) {
     personId: tenderDocuments.personId,
     validUntil: tenderDocuments.validUntil,
   }).from(tenderDocuments)
-    // Os tipos são da conta: a validade da procuração vem dos tipos de pessoa cujo nome fala em procuração.
+    // Os tipos são da conta: a validade da procuração vem dos tipos do grupo Pessoais cujo nome fala em procuração.
     .innerJoin(tenderDocumentTypes, and(eq(tenderDocumentTypes.accountId, tenderDocuments.accountId),
-      eq(tenderDocumentTypes.id, tenderDocuments.type), eq(tenderDocumentTypes.owner, 'PESSOA'),
+      eq(tenderDocumentTypes.id, tenderDocuments.type), eq(tenderDocumentTypes.group, 'PESSOAIS'),
       ilike(tenderDocumentTypes.name, '%procura%')))
     .where(and(eq(tenderDocuments.accountId, accountId),
       isNotNull(tenderDocuments.personId), isNull(tenderDocuments.supersededAt)))

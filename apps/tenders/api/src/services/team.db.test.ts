@@ -117,7 +117,7 @@ describe('usuários e cortesia (banco local)', { skip: databaseTestsSkipReason }
         name: 'Representante', cpf: CPF_ONE, roles: ['PROCURADOR'], jobTitle: null, email: null, phone: null,
       });
       const [document] = await tx.insert(tenderDocuments).values({
-        accountId: account.accountId, type: 'PROCURACAO', personId: person.id,
+        accountId: account.accountId, type: 'PROCURACAO', personId: person.id, issuedOn: '2026-01-01', validUntil: '2027-01-01',
         fileKey: 'test/equipe/procuracao', fileName: 'procuracao.pdf', fileType: 'application/pdf', fileSize: 42,
       }).returning({ id: tenderDocuments.id });
       const mismatched = { ...newMemberInput('equipe-cpf-divergente'), document: CPF_TWO, personId: person.id };

@@ -69,7 +69,7 @@ export async function listProposalDrafts(db: TendersDb, accountId: number) {
 
 const proposalDocumentFields = {
   id: documents.id, type: documents.type, personId: documents.personId, fileName: documents.fileName,
-  issuedOn: documents.issuedOn, validUntil: documents.validUntil, reviewOn: documents.reviewOn,
+  issuedOn: documents.issuedOn, validUntil: documents.validUntil,
   updatedAt: documents.updatedAt, supersededAt: documents.supersededAt,
   signatureConfirmedAt: documents.signatureConfirmedAt,
 };
