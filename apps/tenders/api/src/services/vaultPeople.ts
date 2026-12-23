@@ -1,7 +1,7 @@
 import { and, asc, count, eq, exists, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import { accountMembers, accounts, users } from '../db/identity';
-import { tenderDocuments, tenderDocumentTypes, tenderPeople, tenderSanctionChecks } from '../db/schema';
+import { tenderDocuments, tenderDocumentTypes, tenderPeople } from '../db/schema';
 import { COMPANY_PARTNER_ROLES, isCompanyPartnerRole, type CompanyPartnerRole, type PersonRole } from '../domains';
 import type { ObjectStorage } from '../objectStorage';
 import { isValidCpf } from '../middleware/validation';
@@ -282,16 +282,13 @@ export function createPerson(
   }));
 }
 
-/**
- * Altera os campos que vieram; o CPF novo não pode ser de outra pessoa da conta. Pessoa de outra conta: não encontrada. Mudar
- * o CPF apaga as consultas de sanções guardadas da pessoa (item 6), na mesma transação: eram do CPF antigo.
- */
 export function changePartnerRole(roles: readonly PersonRole[], partnerRole: CompanyPartnerRole | null): PersonRole[] {
   const next = roles.filter((role) => !isCompanyPartnerRole(role));
   if (partnerRole !== null) return [...next, partnerRole];
   return next.length > 0 ? next : ['EQUIPE'];
 }
 
+/** Altera os campos que vieram; o CPF novo não pode ser de outra pessoa da conta. Pessoa de outra conta: não encontrada. */
 export function updatePerson(
   db: TendersDb, accountId: number, personId: number, { partnerRole, ...changes }: PersonChanges,
 ): Promise<PersonView> {
@@ -314,11 +311,6 @@ export function updatePerson(
         .set({ ...changes, updatedAt: sql`now()` })
         .where(ownPerson(accountId, personId))
         .returning();
-      if (updated && newCpf !== null) {
-        await tx
-          .delete(tenderSanctionChecks)
-          .where(and(eq(tenderSanctionChecks.accountId, accountId), eq(tenderSanctionChecks.personId, personId)));
-      }
       return updated;
     });
     if (!row) {

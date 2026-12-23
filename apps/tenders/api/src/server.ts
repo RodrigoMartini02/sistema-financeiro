@@ -12,7 +12,6 @@ import { createTendersPool } from './db/pool';
 import * as schema from './db/schema';
 import { createUserFilesStorageFromEnv, type ObjectStorage } from './objectStorage';
 import { tendersApiDepsFromPool, tendersAuthDepsFromEnv } from './routes';
-import { createPortalSanctionSourceFromEnv } from './services/sanctionSource';
 import { startNotificationDelivery } from './services/notificationDelivery';
 
 export async function startTendersServer(env: NodeJS.ProcessEnv = process.env): Promise<{ server: Server; close: () => Promise<void> }> {
@@ -34,8 +33,7 @@ export async function startTendersServer(env: NodeJS.ProcessEnv = process.env): 
     contractStore = startContractStoreFromEnv(env, logger);
     userFiles = createUserFilesStorageFromEnv(env, logger);
     void municipalCatalogIndex(userFiles);
-    // Sem PORTAL_TRANSPARENCIA_API_KEY a fonte é nula: a consulta de sanções fica "indisponível" e o resto do módulo segue.
-    const api = tendersApiDepsFromPool(pool, contractStore, userFiles, createPortalSanctionSourceFromEnv(env));
+    const api = tendersApiDepsFromPool(pool, contractStore, userFiles);
     const app = createTendersApp({ api: { ...api, coverage }, auth, checkDatabase, env });
     const server = await new Promise<Server>((resolve, reject) => {
       const listener = app.listen(port, () => resolve(listener));

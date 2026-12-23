@@ -111,7 +111,7 @@ test('piloto do DOM/SC pesquisa o instrumento correto e entrega os PDFs do acerv
     assert.equal(detail.archivedOriginFiles, true);
 
     const app = express();
-    app.use('/contracts', contractRoutes(tendersApiDepsFromPool(pool, store.reader, storage, null)));
+    app.use('/contracts', contractRoutes(tendersApiDepsFromPool(pool, store.reader, storage)));
     const server = app.listen(0, '127.0.0.1');
     await new Promise<void>((done, fail) => { server.once('listening', done); server.once('error', fail); });
     try {

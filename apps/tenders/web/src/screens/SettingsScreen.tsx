@@ -31,7 +31,6 @@ export default function SettingsScreen({ page, access }: { page: SettingsPage; a
           accountId={accountId}
           canManageCompany={permissions.manageCompany}
           canManageTeam={permissions.manageTeam}
-          canSeePeople={permissions.manageVaultPeople}
         />
       );
   }

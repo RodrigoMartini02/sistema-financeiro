@@ -1,101 +1,21 @@
-import { useState } from 'react';
-import { CheckCircle2, ChevronDown, CircleDashed } from 'lucide-react';
-import { Dialog } from '@ui/components/dialog';
 import { useCompanyLogo, useCompanyProfile } from '../../hooks/useCompanyProfile';
-import { useVaultDocuments, useVaultPeople } from '../../hooks/useVault';
-import type { CompanyProfile } from '../../types';
 import { registrationStatusView } from '../../utils/companyProfile';
-import { companyReadiness } from '../../utils/companyReadiness';
-import { useDocumentTypes } from '../../hooks/useDocumentTypes';
 import { formatCnpj } from '../../utils/labels';
 import { LoadError, LoadingBlock } from '../LoadStates';
 import { CompanyProfileSection } from './CompanyProfileSection';
 import { DependentsSection } from './DependentsSection';
-import { useCompanyRegistry } from './PartnerSuggestions';
 import { UserAvatar } from './UserAvatar';
-
-function Checklist({ company }: { company: CompanyProfile }) {
-  const [open, setOpen] = useState(false);
-  const people = useVaultPeople(true);
-  const documents = useVaultDocuments();
-  const types = useDocumentTypes();
-  const registry = useCompanyRegistry(company.document);
-  if (!people.data || !documents.data || !types) return null;
-  const { checks, progress } = companyReadiness(
-    company,
-    people.data.items,
-    documents.data.items,
-    types,
-    registry.data?.partners,
-  );
-  return (
-    <>
-      <button
-        type="button"
-        aria-label={'Conferir cadastro, ' + progress + '% completo'}
-        title="Ver pendências do cadastro"
-        onClick={() => setOpen(true)}
-        className="ml-auto flex shrink-0 items-center gap-2 rounded-lg py-1 text-white hover:bg-white/10 sm:px-2"
-      >
-        <span className="relative grid size-11 place-items-center">
-          <svg aria-hidden="true" className="absolute inset-0 -rotate-90" viewBox="0 0 44 44">
-            <circle cx="22" cy="22" r="19" fill="none" stroke="#ffffff30" strokeWidth="3" />
-            <circle
-              cx="22"
-              cy="22"
-              r="19"
-              fill="none"
-              stroke="#74ebcd"
-              strokeWidth="3"
-              strokeLinecap="round"
-              pathLength="100"
-              strokeDasharray={progress + ' 100'}
-            />
-          </svg>
-          <span className="text-xs font-semibold tabular-nums">{progress}%</span>
-        </span>
-        <span className="hidden text-left text-xs lg:block">
-          <span className="block font-semibold">Cadastro</span>
-          <span className="text-teal-100">Ver pendências</span>
-        </span>
-        <ChevronDown size={14} className="hidden lg:block" />
-      </button>
-      {open && (
-        <Dialog portal centered open title="Conferência do cadastro" onClose={() => setOpen(false)} size="lg">
-          <p className="mb-3 text-sm">
-            Cada item representa uma das seis partes do cadastro. Confira os requisitos de cada edital separadamente.
-          </p>
-          {checks.map(({ label, done, hint }) => (
-            <div key={label} className="flex items-center gap-3 border-t py-3 dark:border-slate-700">
-              {done ? (
-                <CheckCircle2 aria-label="Completo" size={18} className="text-teal-600" />
-              ) : (
-                <CircleDashed aria-label="Pendente" size={18} className="text-amber-600" />
-              )}
-              <div>
-                <p className="text-sm font-semibold">{label}</p>
-                <p className="text-xs text-slate-500 dark:text-slate-300">{hint}</p>
-              </div>
-            </div>
-          ))}
-        </Dialog>
-      )}
-    </>
-  );
-}
 
 export function CompanyWorkspace({
   active,
   accountId,
   canManageCompany,
   canManageTeam,
-  canSeePeople,
 }: {
   active: string;
   accountId: number;
   canManageCompany: boolean;
   canManageTeam: boolean;
-  canSeePeople: boolean;
 }) {
   const canRead = active !== 'dependentes';
   const profile = useCompanyProfile(canRead);
@@ -142,7 +62,6 @@ export function CompanyWorkspace({
               )}
             </div>
           </div>
-          {canManageCompany && canSeePeople && <Checklist company={company} />}
         </div>
       )}
       <CompanyProfileSection company={company} canManageCompany={canManageCompany} canManageTeam={canManageTeam} />

@@ -58,7 +58,6 @@ export function legacyTarget(path: string, search: string, permissions: TendersP
       const area = tab === 'declaracoes' || p.get('area') === 'declaracoes' ? 'declaracoes'
         : tab === 'proposta' || (!tab && path !== '/sancoes') ? 'proposta' : 'habilitacao';
       p.set('aba', area);
-      if (path === '/sancoes' || tab === 'sancoes') p.set('area', 'sancoes');
     }
   } else if (path === '/documentos' && tab) {
     if (documentGroups.some(group => group === tab)) return null;

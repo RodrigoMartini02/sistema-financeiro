@@ -50,7 +50,7 @@ describe('integrações e análise de propostas', { skip: databaseTestsSkipReaso
         let calls = 0;
         let text = 'Apresentar certidão federal emitida nos últimos 90 dias.';
         const deps: TendersApiDeps = {
-          db, now: () => new Date(), userFiles: null, sanctions: null,
+          db, now: () => new Date(), userFiles: null,
           companyLookup: { lookup: async () => { throw new Error('Consulta não usada no teste'); } },
           contractStore: { query: async () => { throw new Error('Contratos não usados no teste'); },
             status: () => ({ ready: false, revision: null, publishedAt: null, today: null, totals: null }) },

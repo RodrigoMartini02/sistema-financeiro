@@ -101,7 +101,7 @@ test('download municipal funciona sem a origem e valida o termo do anexo', async
   try {
     await ingestMunicipalRecords(storage, await readMunicipalCatalog(storage), [input], { fetcher: async () => new Response(pdf) });
     const app = express();
-    const deps = tendersApiDepsFromPool(pool, store.reader, storage, null);
+    const deps = tendersApiDepsFromPool(pool, store.reader, storage);
     app.use('/contracts', contractRoutes(deps));
     const server = app.listen(0, '127.0.0.1');
     await new Promise<void>((done, fail) => { server.once('listening', done); server.once('error', fail); });

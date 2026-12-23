@@ -23,7 +23,6 @@ import { commercialRoutes } from './commercial';
 import { documentStudioRoutes } from './documentStudio';
 import { proposalDraftRoutes } from './proposalDrafts';
 import {preparationRoutes} from './preparations';
-import { sanctionRoutes } from './sanctions';
 import { savedSearchRoutes } from './savedSearches';
 import { teamRoutes } from './team';
 import { idParam } from './validators';
@@ -71,7 +70,6 @@ export function createTendersRoutes(deps: TendersApiDeps, authConfig: TendersAut
   routes.use('/proposal-drafts', proposalDraftRoutes(deps));
   routes.use('/proposal-ai', proposalAiRoutes(deps));
   routes.use('/preparations',preparationRoutes(deps));
-  routes.use('/sanctions', sanctionRoutes(deps));
   routes.use(overviewRoutes(deps));
 
   const adminRoutes = Router();

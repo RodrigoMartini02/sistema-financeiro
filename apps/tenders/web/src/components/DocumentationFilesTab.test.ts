@@ -43,7 +43,7 @@ const declaracao: VaultDocument = {
 type TabProps = React.ComponentProps<typeof DocumentationFilesTab>;
 
 function render(declarations: boolean, items = [atestado, declaracao], section?: TabProps['section'],
-  options?: Pick<TabProps, 'year' | 'person' | 'workspace'>, editorDocumentIds: number[] = []) {
+  options?: Pick<TabProps, 'person' | 'workspace'>, editorDocumentIds: number[] = []) {
   const client = new QueryClient();
   const previousReact = Object.getOwnPropertyDescriptor(globalThis, 'React');
   Object.defineProperty(globalThis, 'React', { configurable: true, value: React });
@@ -150,16 +150,6 @@ test('perfil usa a mesma grade de documentos e exibe somente anexos da pessoa', 
   assert.doesNotMatch(html, /Pré-visualizar outra-pessoa.pdf|Atestado de Capacidade Técnica|Cartão CNPJ|Todos os grupos|Adicionar documento/);
 });
 
-test('exercício novo tem os tipos contábeis da conta em uma grade', () => {
-  const legacy = { ...atestado, type: 'BALANCO_PATRIMONIAL', fileName: 'balanco-legado.pdf' };
-  const html = render(false, [legacy], 'accounting', { year: 2026 });
-  assert.equal([...html.matchAll(/<table /g)].length, 1);
-  assert.match(html, /aria-label="Anexar Balanço Patrimonial"/);
-  assert.match(html, /aria-label="Anexar Demonstração do Resultado do Exercício"/);
-  assert.equal([...html.matchAll(/>Sem arquivo<\/span>/g)].length, 2);
-  assert.doesNotMatch(html, /balanco-legado.pdf|Buscar documento|Todos os grupos|Adicionar documento|Cartão CNPJ/);
-  assert.match(render(false, [legacy], 'accounting'), /Pré-visualizar balanco-legado.pdf/);
-});
 const workspace = { actions: { current: null }, onClose: () => {}, noticeId: 44 };
 
 test('acervo omite só a emissão já no editor e respeita o edital inclusive com nomes iguais', () => {

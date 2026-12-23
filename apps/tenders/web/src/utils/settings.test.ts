@@ -60,6 +60,7 @@ test('documentos mantém as três abas, o acervo e os parâmetros do edital sem 
   }
   assert.equal(legacyTarget('/configuracoes/documentos-empresa', '?area=declaracoes', member)?.search,
     'area=declaracoes&aba=declaracoes');
-  assert.equal(legacyTarget('/sancoes', '', member)?.search, 'aba=habilitacao&area=sancoes');
+  assert.deepEqual(legacyTarget('/sancoes', '', member), { pathname: '/documentos', search: 'aba=habilitacao' });
+  assert.deepEqual(legacyTarget('/documentacao', '?aba=sancoes', member), { pathname: '/documentos', search: 'aba=habilitacao' });
   assert.equal(legacyTarget('/documentos', '?aba=declaracoes&novo=1&edital=2&exigencia=abc', member), null);
 });

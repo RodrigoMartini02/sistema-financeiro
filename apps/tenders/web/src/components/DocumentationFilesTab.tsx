@@ -35,14 +35,13 @@ interface DocumentationRow {
 
 /**
  * As grades do acervo. Cada uma mostra os tipos da conta pelos atributos: habilitação (página "habilitacao"), proposta
- * (página "proposta", só os anexos), exercício contábil, documentos de uma pessoa e atestados (vinculam contratos).
+ * (página "proposta", só os anexos), documentos de uma pessoa e atestados (vinculam contratos).
  */
-type DocumentSection = 'qualification' | 'proposal' | 'accounting' | 'personal' | 'contracts';
+type DocumentSection = 'qualification' | 'proposal' | 'personal' | 'contracts';
 
 const sectionLabels: Record<DocumentSection, string> = {
   qualification: 'Documentos de habilitação',
   proposal: 'Anexos da proposta',
-  accounting: 'Documentos contábeis',
   personal: 'Documentos pessoais',
   contracts: 'Atestados de capacidade técnica',
 };
@@ -53,7 +52,6 @@ function sectionAccepts(section: DocumentSection, declarations: boolean, type: D
   switch (section) {
     case 'qualification': return type.page === 'habilitacao';
     case 'proposal': return type.page === 'proposta';
-    case 'accounting': return type.accountingYear;
     case 'personal': return type.owner === 'PESSOA';
     case 'contracts': return type.linksContract;
   }
@@ -196,7 +194,7 @@ function PublicContractPicker({ certificateId, linkedKeys }: { certificateId: nu
 
 export type DocumentFilesActions = { editFile: (document: VaultDocument) => void };
 
-export function DocumentationFilesTab({ declarations = false, section = 'qualification', year, person, workspace }: {
+export function DocumentationFilesTab({ declarations = false, section = 'qualification', person, workspace }: {
   workspace?: {
     actions: Ref<DocumentFilesActions>;
     filters?: { search: string; category: string };
@@ -207,7 +205,6 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   };
   declarations?: boolean;
   section?: DocumentSection;
-  year?: number;
   person?: {
     id?: number;
     disabled?: boolean;
@@ -220,7 +217,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   const lists = useDomainLists();
   const qualification = section === 'qualification' && !declarations;
   const proposalsOnly = section === 'proposal';
-  const inProfile = section === 'accounting' || section === 'personal';
+  const inProfile = section === 'personal';
   const people = useVaultPeople(qualification);
   const opener = useOpenVaultDocument();
   const signature = useRecordDeclarationSignature();
@@ -245,8 +242,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   const scopedFiles = qualification ? allFiles : section === 'personal'
     ? allFiles.filter(({ personId }) => personId === person?.id) : companyDocuments(allFiles);
   const files = scopedFiles.filter((document) => (typeIds.has(document.type)
-    || (workspace && qualification && !typeOf(document.type)))
-    && (section !== 'accounting' || (document.accountingYear ?? undefined) === year));
+    || (workspace && qualification && !typeOf(document.type))));
   const previousEvidence = files.filter(({ type, supersededAt }) => supersededAt && typeOf(type)?.linksContract);
   const previousIds = new Set(previousEvidence.map(({ id }) => id));
   const entries = declarations
@@ -277,11 +273,10 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
     const type = typeOf(draft.values.type);
     if (type) rows.push({ type: type.id, title: type.name, category: typeCategory(type), draft });
   }
-  // Uma linha vazia por tipo ativo sem arquivo. Tipos de pessoa só têm linha vazia na ficha da pessoa; os contábeis, com o ano.
+  // Uma linha vazia por tipo ativo sem arquivo. Tipos de pessoa só têm linha vazia na ficha da pessoa.
   for (const type of types ?? []) {
     if (type.archived || withAttachment.has(type.id) || proposalsOnly
-      || (qualification && type.owner !== 'EMPRESA')
-      || (section === 'accounting' && year === undefined)) continue;
+      || (qualification && type.owner !== 'EMPRESA')) continue;
     rows.push({ type: type.id, title: type.name, category: typeCategory(type) });
   }
   // Tipos em que os arquivos convivem (ex.: procurações) ganham uma linha vazia para o próximo arquivo da mesma pessoa.
@@ -324,7 +319,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   function createDocument(type?: string, pending?: DocumentDraft) {
     openForm({ mode: 'create', owner: section === 'personal' ? 'PESSOA' : 'EMPRESA', type,
       byType: qualification && !type, personId: person?.id, declaration: declarations,
-      originNoticeId: declarations ? workspace?.noticeId : undefined, accountingYear: year, draft: pending });
+      originNoticeId: declarations ? workspace?.noticeId : undefined, draft: pending });
   }
 
   async function removeFile(document: VaultDocument) {
@@ -407,7 +402,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
               {(section === 'personal' || (workspace && row.document?.personId != null)) && (row.document || row.draft) && <p className="text-xs text-slate-500">
                 {(row.document?.description || row.draft?.values.description) || (row.document?.fileName ?? row.draft?.file.name)}
               </p>}
-              {(row.holder || (section !== 'accounting' && row.document?.accountingYear)) && <p className="text-xs text-slate-500">
+              {(row.holder || row.document?.accountingYear) && <p className="text-xs text-slate-500">
                 {[row.holder, row.document?.accountingYear].filter(Boolean).join(' · ')}
               </p>}
               {row.document?.updatedAt && <p className="text-xs text-slate-500 sm:hidden">

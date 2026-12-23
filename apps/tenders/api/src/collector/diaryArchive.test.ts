@@ -275,7 +275,7 @@ test('contrato incorporado aparece no catálogo normal, mantém vínculo e retor
     }));
     assert.deepEqual(foundTerm.rows.map((item) => item.numero_controle_pncp), [row.pncpControlNumber]);
     const app = express();
-    app.use('/contracts', contractRoutes(tendersApiDepsFromPool(pool, fixture.reader, storage, null)));
+    app.use('/contracts', contractRoutes(tendersApiDepsFromPool(pool, fixture.reader, storage)));
     const server = app.listen(0, '127.0.0.1');
     try {
       await new Promise<void>((done, fail) => { server.once('listening', done); server.once('error', fail); });

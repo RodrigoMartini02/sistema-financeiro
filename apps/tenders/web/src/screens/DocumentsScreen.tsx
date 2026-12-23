@@ -1,6 +1,6 @@
 import { TabPanel, Tabs } from '../components/Tabs';
 import { DocumentationFilesTab, type DocumentFilesActions } from '../components/DocumentationFilesTab';
-import { QualificationTools } from '../components/settings/CompanyProfileSection';
+import { DocumentIntake } from '../components/settings/DocumentIntake';
 import type { ProposalGuard } from '../components/ProposalDraftsTab';
 import { DocumentContext } from '../components/documents/DocumentContext';
 import { activeDocumentTab, documentTabs, documentTabSearch } from '../utils/documentTabs';
@@ -69,10 +69,10 @@ export default function DocumentsScreen({ mode = 'document' }: { mode?: Mode }) 
           <Library key={account + group} account={account} mode={mode} group={group} proposalGuard={proposalGuard}
             canConfigureAi={!!access.permissions.manageProposalAi} />
           {/* Manter a seleção local de arquivos durante a troca de aba. */}
-          {(group === 'habilitacao' || intakePending) && (
-            <div hidden={group !== 'habilitacao'} className="mt-4">
-              <QualificationTools key={account} canManageCompany={access.permissions.manageCompany}
-                onPending={setIntakePending} />
+          {access.permissions.manageCompany && (group === 'habilitacao' || intakePending) && (
+            <div hidden={group !== 'habilitacao'}
+              className="mt-4 rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800/50">
+              <DocumentIntake key={account} onPending={setIntakePending} />
             </div>
           )}
         </TabPanel>

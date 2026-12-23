@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { CloudUpload, ExternalLink, FileCheck2, History, X } from 'lucide-react';
+import { CloudUpload, X } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Input, Select } from '@ui/components/form';
 import { DOCUMENT_PAGE_NAMES, findDocumentType, isAccountingDocument } from '../../../../api/src/domains';
+import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import { useDocumentTypes } from '../../hooks/useDocumentTypes';
 import { useVaultDocuments, useVaultPeople } from '../../hooks/useVault';
 import { addVaultAccountingYear, createVaultDocument, fetchVaultDocumentFile } from '../../services/vaultService';
 import { tendersQueryKeys } from '../../services/queryKeys';
-import type { CompanyProfile, DocumentTypeInfo, VaultDocument, VaultPerson } from '../../types';
+import type { DocumentTypeInfo, VaultPerson } from '../../types';
 import { analyzeCompanyFile } from '../../utils/companyIntake';
-import { fiscalCertificates } from '../../utils/companyReadiness';
-import { formatIsoDate } from '../../utils/dates';
 import { attachableTypes, readFileAsDataUrl, validateDocumentFile } from '../../utils/vault';
 import { LoadError, LoadingBlock } from '../LoadStates';
 
@@ -40,10 +39,8 @@ function problem(draft: Draft, people: VaultPerson[], drafts: Draft[], types: re
     && (type.owner === 'EMPRESA' || other.personId === draft.personId))) return 'Escolha somente uma versão para ficar vigente.';
 }
 
-export function DocumentIntake({ company, onPending }: {
-  company: CompanyProfile;
-  onPending: (pending: boolean) => void;
-}) {
+export function DocumentIntake({ onPending }: { onPending: (pending: boolean) => void }) {
+  const company = useCompanyProfile().data?.company;
   const vault = useVaultDocuments();
   const profiles = useVaultPeople(true);
   const catalog = useDocumentTypes();
@@ -70,7 +67,7 @@ export function DocumentIntake({ company, onPending }: {
   const enabled = vault.data?.storageAvailable && !busy;
 
   async function add(files: File[]) {
-    if (!enabled || !files.length) return;
+    if (!enabled || !company || !files.length) return;
     const controller = new AbortController();
     task.current = controller;
     const { signal } = controller;
@@ -147,6 +144,7 @@ export function DocumentIntake({ company, onPending }: {
     }
   }
 
+  if (!company) return null;
   if (vault.isPending || profiles.isPending || !catalog) return <LoadingBlock label="Carregando documentos…" />;
   if (!vault.data || !profiles.data) return <LoadError message="Não foi possível carregar o cofre." retrying={vault.isFetching || profiles.isFetching}
     onRetry={() => { void vault.refetch(); void profiles.refetch(); }} />;
@@ -207,33 +205,5 @@ export function DocumentIntake({ company, onPending }: {
     {!!drafts.length && <Button type="button" disabled={!enabled || !ready.length} className="justify-self-end" onClick={() => void save()}>
       Salvar selecionados ({ready.length})
     </Button>}
-    <Renewals documents={docs} types={types} />
   </section>;
-}
-
-function Renewals({ documents, types }: { documents: VaultDocument[]; types: readonly DocumentTypeInfo[] }) {
-  const certificates = fiscalCertificates(types);
-  return <div className="grid gap-2">
-    <h2 className="flex items-center gap-2 font-semibold"><FileCheck2 size={17} /> Regularidade fiscal e trabalhista</h2>
-    <p className="text-xs text-slate-500 dark:text-slate-300">Avisos a 30, 15, 7 e 1 dia do vencimento. Emita uma nova via no órgão responsável e anexe o arquivo acima.</p>
-    {!certificates.length && <p className="text-xs text-slate-500 dark:text-slate-300">
-      Nenhum tipo de certidão com validade. Marque "Exige validade" nos tipos em Configurações → Tipos de documento.
-    </p>}
-    {certificates.map(type => {
-      const id = type.id;
-      const versions = documents.filter(d => d.type === id);
-      const doc = versions.find(d => d.current);
-      return <div key={id} className="flex flex-wrap items-center gap-2 border-t py-2 text-xs dark:border-slate-700">
-        <span className="mr-auto font-medium">{type.name}</span>
-        <span className={doc?.status === 'EXPIRED' ? 'text-red-600' : doc?.status === 'VALID' ? 'text-teal-700 dark:text-teal-300' : 'text-amber-700 dark:text-amber-300'}>
-          {!doc ? 'Pendente' : doc.validUntil ? (doc.status === 'EXPIRED' ? 'Venceu em ' : 'Validade ') + formatIsoDate(doc.validUntil) : 'Revisão interna'}
-        </span>
-        {type.issuerUrl && <a target="_blank" rel="noopener noreferrer" href={type.issuerUrl} className="inline-flex items-center gap-1 font-semibold underline">Emitir <ExternalLink size={12} /></a>}
-        {versions.length > 0 && <details className="basis-full text-slate-500 dark:text-slate-300">
-          <summary className="cursor-pointer"><History size={12} className="mr-1 inline" />Histórico ({versions.length})</summary>
-          {versions.map(item => <p key={item.id} className="break-words py-1">{item.fileName} · {item.validUntil && formatIsoDate(item.validUntil)} {item.current && '· Atual'}</p>)}
-        </details>}
-      </div>;
-    })}
-  </div>;
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { analyzeCompanyFile } from './companyIntake';
-import { companyReadiness, suggestedTerms } from './companyReadiness';
+import { suggestedTerms } from './keywordSuggestions';
 import { parseSearchSubmission } from './searchKeywords';
 import { matchContract, preparePartners } from './partnerImport';
 import type { CompanyProfile, DocumentTypeInfo, VaultDocument } from '../types';
@@ -84,17 +84,12 @@ test('leitura só sugere tipos ativos da conta e, sem tipo compatível, deixa a 
   assert.equal(inspect(header + 'Certidão de falência e recuperação judicial').type, '', 'a conta não tem esse tipo');
 });
 
-test('checklist ignora via vencida ou histórica e buscas combinam atividades e atestado', () => {
+test('buscas combinam atividades e atestado vigente, sem via vencida ou histórica', () => {
   const profile = { ...company, mainCnae: { code: '7112000', description: 'Serviços de engenharia' },
     secondaryCnaes: [{ code: '7111100', description: 'Serviços de arquitetura' }] } as CompanyProfile;
   const docs = [{ type: 'ATESTADO_CAPACIDADE', status: 'VALID', current: true, description: 'Objeto Manutenção elétrica' },
     { type: 'BALANCO', status: 'EXPIRED', current: true },
     { type: 'BALANCO', status: 'VALID', current: false }] as VaultDocument[];
-  const readiness = companyReadiness(profile, [], docs, TYPES);
-  assert.equal(readiness.progress, 17);
-  assert.equal(readiness.checks.find(check => check.label === 'Regularidade fiscal')?.hint, '0 de 5 certidões vigentes');
-  assert.equal(companyReadiness(profile, [], docs, []).checks.find(check => check.label === 'Regularidade fiscal')?.hint,
-    'Cadastre os tipos de certidão com validade');
   assert.deepEqual(suggestedTerms(profile, docs, TYPES), ['engenharia', 'manutenção elétrica', 'arquitetura']);
   assert.deepEqual(suggestedTerms(profile, docs), ['engenharia', 'arquitetura'], 'sem o catálogo, não há atestado');
 });

@@ -1,83 +1,17 @@
-import {Sanctions} from '../Sanctions';
-import { useState, type FormEvent, type ReactNode } from 'react';
-import { Contact, Files, Landmark, MapPin, Pencil, UserRound, type LucideIcon } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Contact, Landmark, MapPin, Pencil, UserRound, type LucideIcon } from 'lucide-react';
 import { Button } from '@ui/components/button';
-import { Dialog } from '@ui/components/dialog';
-import { Field, Input, Select } from '@ui/components/form';
 import { formatCep } from '@ui/utils/brazilDocuments';
-import { findDocumentType, isAccountingDocument } from '../../../../api/src/domains';
-import { useDocumentTypes } from '../../hooks/useDocumentTypes';
 import { useDomainLists } from '../../hooks/useDomainLists';
-import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import { useOwnerProfile } from '../../hooks/useOwnerProfile';
-import { useAddVaultAccountingYear, useVaultDocuments } from '../../hooks/useVault';
 import type { CompanyProfile } from '../../types';
-import { formatIsoDate, getBrasiliaTodayIso } from '../../utils/dates';
+import { formatIsoDate } from '../../utils/dates';
 import { cnaeLabel, legalNatureLabel } from '../../utils/companyProfile';
 import { fullName } from '../../utils/teamMembers';
-import { DocumentationFilesTab } from '../DocumentationFilesTab';
 import { LoadError } from '../LoadStates';
 import { CompanyDetailsEditor, CompanyFact, CompanyLookupDialog } from './CompanyDetailsDialogs';
-import { DocumentIntake } from './DocumentIntake';
 import { useCompanyRegistry } from './PartnerSuggestions';
 import { CompanyPartners } from './CompanyPartners';
-
-function CompanyAccountingDocuments() {
-  const documents = useVaultDocuments();
-  const types = useDocumentTypes();
-  const addYear = useAddVaultAccountingYear();
-  const [selectedYear, setSelectedYear] = useState<string>();
-  const [newYear, setNewYear] = useState('');
-  const [adding, setAdding] = useState(false);
-  const currentYear = getBrasiliaTodayIso().slice(0, 4);
-  const years = documents.data?.accountingYears ?? [];
-  const hasUnassigned = documents.data?.items.some((document) => {
-    return document.accountingYear == null && isAccountingDocument(findDocumentType(types, document.type));
-  });
-  const latestYear = years[0]?.toString() ?? '';
-  const active = selectedYear === '' && hasUnassigned ? '' : selectedYear || latestYear;
-
-  function saveYear(event: FormEvent) {
-    event.preventDefault();
-    if (!/^\d{4}$/.test(newYear)) return;
-    addYear.mutate(Number(newYear), {
-      onSuccess: ({ year }) => {
-        setSelectedYear(String(year));
-        setAdding(false);
-      },
-    });
-  }
-
-  return <div className="grid min-w-0 gap-4">
-    <section className="grid gap-3" aria-label="Ano">
-      <div className="flex flex-wrap items-end gap-2">
-        <Field label="Ano">
-          <Select aria-label="Ano" value={active} disabled={documents.isPending}
-            onChange={(event) => setSelectedYear(event.target.value)}>
-            {(!years.length || hasUnassigned) && <option value="">{hasUnassigned ? 'Exercício a informar' : 'Selecione um ano'}</option>}
-            {years.map((year) => <option key={year} value={year}>
-              {year}{String(year) === currentYear ? ' · Ano vigente' : ''}
-            </option>)}
-          </Select>
-        </Field>
-        {!adding && <Button type="button" variant="secondary" onClick={() => {
-          setNewYear(currentYear);
-          addYear.reset();
-          setAdding(true);
-        }}>Adicionar ano</Button>}
-      </div>
-      {adding && <form className="flex flex-wrap items-end gap-2" onSubmit={saveYear}>
-        <Field label="Novo ano" error={addYear.error?.message}>
-          <Input aria-label="Novo ano" type="number" min={1900} max={2100} value={newYear} required
-            onChange={(event) => setNewYear(event.target.value)} />
-        </Field>
-        <Button type="submit" disabled={addYear.isPending}>Salvar ano</Button>
-        <Button type="button" variant="ghost" disabled={addYear.isPending} onClick={() => setAdding(false)}>Cancelar</Button>
-      </form>}
-    </section>
-    <DocumentationFilesTab key={active} section="accounting" year={active ? Number(active) : undefined} />
-  </div>;
-}
 
 const factsGrid = 'grid grid-cols-2 gap-x-4 gap-y-3 lg:grid-cols-4';
 const panelClass = 'divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white dark:divide-slate-700 dark:border-slate-700 dark:bg-slate-800/50';
@@ -189,25 +123,5 @@ export function CompanyProfileSection({ company, canManageCompany, canManageTeam
       onSaved={() => saved('Dados da empresa atualizados.')} />}
     {canManageCompany && dialog === 'lookup' && <CompanyLookupDialog company={company} lists={lists.data} onClose={close}
       onSaved={() => saved('Dados da Receita Federal atualizados.')} />}
-  </div>;
-}
-
-
-export function QualificationTools({ canManageCompany, onPending }: {
-  canManageCompany: boolean;
-  onPending: (pending: boolean) => void;
-}) {
-  const company = useCompanyProfile().data?.company;
-  const [accounting, setAccounting] = useState(false);
-  if (!company) return null;
-  return <div className={panelClass}>
-    {canManageCompany && <DocumentIntake company={company} onPending={onPending} />}
-    <Sanctions/>
-    <ProfileBlock icon={Files} label="Habilitação econômico-financeira" action={
-      <Button type="button" size="sm" variant="secondary" onClick={() => setAccounting(true)}>Ver exercícios e certidão</Button>
-    } />
-    {accounting && <Dialog portal open centered title="Habilitação econômico-financeira" size="xl" onClose={() => setAccounting(false)}>
-      <CompanyAccountingDocuments />
-    </Dialog>}
   </div>;
 }

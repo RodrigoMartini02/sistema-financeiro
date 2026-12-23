@@ -5,7 +5,7 @@ import { tendersQueryKeys } from '../services/queryKeys';
 import { fetchCompany } from '../services/settingsService';
 import { fetchVaultDocuments } from '../services/vaultService';
 import { fetchDomainLists } from '../services/overviewService';
-import { suggestedTerms } from '../utils/companyReadiness';
+import { suggestedTerms } from '../utils/keywordSuggestions';
 
 interface Props {
   accountId: number;

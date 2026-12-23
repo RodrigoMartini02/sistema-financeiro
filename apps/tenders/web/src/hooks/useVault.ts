@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { tendersQueryKeys } from '../services/queryKeys';
 import type { TendersApiError } from '../services/tendersApiError';
 import {
-  addVaultAccountingYear,
   createVaultDocument,
   createVaultPerson,
   deleteVaultDocument,
@@ -84,11 +83,6 @@ export function useSetTechnicalEvidence() {
 export function useSetPublicTechnicalEvidence() {
   const invalidate = useInvalidateVault();
   return useMutation({ mutationFn: setPublicTechnicalEvidence, onSuccess: invalidate });
-}
-
-export function useAddVaultAccountingYear() {
-  const invalidate = useInvalidateVault();
-  return useMutation({ mutationFn: addVaultAccountingYear, onSuccess: invalidate });
 }
 
 export function useOpenVaultDocument() {

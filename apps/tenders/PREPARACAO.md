@@ -41,13 +41,12 @@ O avatar mantém **Meus dados** e **Sair**. A edição de senha depende da sess�
 | Documentação, habilitação | Arquivos permanentes em **Documentos da empresa**. Conferência, seleção, envio e substituição no checklist por edital. |
 | Documentação, declarações | Acervo, vias e confirmação de assinatura em **Documentos da empresa**. Criação, vínculo e conferência por exigência na preparação. |
 | Contabilidade, atestados e contratos, ficha do fornecedor | Acervo da empresa, incluindo exercícios, documentos relacionados e ficha cadastral. |
-| Consultas de sanções | Acesso contextual na preparação e no acervo. A API restringe as consultas de pessoas ao titular. |
 | Pessoas, representantes e quadro societário | **Dependentes** e **Empresa**. O preenchimento de dados ausentes e a concessão de login continuam explícitos. |
 | Modelos, timbrados e variáveis | Grades em Configurações e painel de variáveis dentro do editor. Oito modelos iniciais e criação em branco. |
 
-`legacyTarget` trata `/documentacao`, `/pessoas`, `/sancoes`, `/admin/contas`, `/configuracoes` e consultas antigas `config` e `aba`. Preserva o contexto do edital quando presente e os parâmetros de retorno da cobrança. A página `DocumentationScreen`, o modal `SettingsModal`, o hook `useSettingsModal` e `NotificationPreferences` foram removidos.
+`legacyTarget` trata `/documentacao`, `/pessoas`, `/sancoes` (abre Documentos → Habilitação), `/admin/contas`, `/configuracoes` e consultas antigas `config` e `aba`. Preserva o contexto do edital quando presente e os parâmetros de retorno da cobrança. A página `DocumentationScreen`, o modal `SettingsModal`, o hook `useSettingsModal` e `NotificationPreferences` foram removidos.
 
-`SettingsScreen` usa `CompanyWorkspace`, `CompanyProfileSection`, `DependentsSection`, `DocumentationFilesTab`, `DocumentIntake`, `ProposalAiSettingsPanel`, `BillingPanel`, `AdminAccountsScreen` e `CollectionPanel`. `PreparationScreen` usa `ProposalDraftsTab`, `ProposalAnalysisPanel`, `DocumentFormDialog`, `NoticeFilesTab` e `AttachmentPreviewDialog`. `DocumentsScreen` compartilha `Session`, `WritingEditor`, `FieldLibrary` e `Preview` entre as operações de produção e configuração.
+`SettingsScreen` usa `CompanyWorkspace`, `CompanyProfileSection`, `DependentsSection`, `DocumentationFilesTab`, `ProposalAiSettingsPanel`, `BillingPanel`, `AdminAccountsScreen` e `CollectionPanel`. `PreparationScreen` usa `ProposalDraftsTab`, `ProposalAnalysisPanel`, `DocumentFormDialog`, `NoticeFilesTab` e `AttachmentPreviewDialog`. `DocumentsScreen` mostra a área de arrastar documentos (`DocumentIntake`) na aba de habilitação e compartilha `Session`, `WritingEditor`, `FieldLibrary` e `Preview` entre as operações de produção e configuração.
 
 ## API e persistência
 
