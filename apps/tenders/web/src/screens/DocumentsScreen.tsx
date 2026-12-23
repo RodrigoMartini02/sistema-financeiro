@@ -66,15 +66,15 @@ export default function DocumentsScreen({ mode = 'document' }: { mode?: Mode }) 
             setParams(documentTabSearch(params, tab));
           }} />
         <TabPanel idPrefix="documents" tabId={group}>
-          <Library key={account + group} account={account} mode={mode} group={group} proposalGuard={proposalGuard}
-            canConfigureAi={!!access.permissions.manageProposalAi} />
-          {/* Manter a seleção local de arquivos durante a troca de aba. */}
+          {/* Acima da grade e fora do Library (recriado a cada aba): a seleção local de arquivos continua na troca de aba. */}
           {access.permissions.manageCompany && (group === 'habilitacao' || intakePending) && (
             <div hidden={group !== 'habilitacao'}
-              className="mt-4 rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800/50">
+              className="mb-4 rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800/50">
               <DocumentIntake key={account} onPending={setIntakePending} />
             </div>
           )}
+          <Library key={account + group} account={account} mode={mode} group={group} proposalGuard={proposalGuard}
+            canConfigureAi={!!access.permissions.manageProposalAi} />
         </TabPanel>
       </div>
     </section>

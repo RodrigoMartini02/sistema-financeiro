@@ -11,6 +11,7 @@ import {
   DOCUMENT_GROUP_NAMES, isCertificateDocument, isContractEvidenceDocument, isPersonalDocument,
 } from '../../../api/src/domains';
 import { useDomainLists } from '../hooks/useDomainLists';
+import { useNow } from '../hooks/useNow';
 import { useDeleteVaultDocument, useOpenVaultDocument, useRecordDeclarationSignature, useSetPublicTechnicalEvidence, useSetTechnicalEvidence, useVaultDocuments, useVaultPeople } from '../hooks/useVault';
 import { fetchContracts } from '../services/contractsService';
 import { tendersQueryKeys } from '../services/queryKeys';
@@ -210,7 +211,8 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   const documents = useVaultDocuments();
   const lists = useDomainLists();
   const qualification = section === 'qualification' && !declarations;
-  const today = getBrasiliaTodayIso();
+  // O dia de Brasília, renovado pelo relógio: a situação e o contador viram de um dia para o outro com a tela aberta.
+  const today = getBrasiliaTodayIso(useNow());
   const proposalsOnly = section === 'proposal';
   const inProfile = section === 'personal';
   const people = useVaultPeople(qualification);
@@ -399,17 +401,19 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
                 || (row.document?.description && !isCertificateDocument(typeOf(row.document.type)))) && <p className="text-xs text-slate-500">
                 {(row.document?.description || row.draft?.values.description) || (row.document?.fileName ?? row.draft?.file.name)}
               </p>}
-              {(row.holder || row.document?.accountingYear) && <p className="text-xs text-slate-500">
-                {[row.holder, row.document?.accountingYear].filter(Boolean).join(' · ')}
-              </p>}
+              {row.holder && <p className="text-xs text-slate-500">{row.holder}</p>}
               {row.document?.updatedAt && <p className="text-xs text-slate-500 sm:hidden">
                 {formatIsoDateTime(row.document.updatedAt)}
               </p>}
             </div> },
             ...(showCategory ? [{ key: 'category', label: 'Grupo', render: (row: DocumentationRow) => row.category }] : []),
+            ...(qualification ? [{ key: 'accountingYear', label: 'Exercício',
+              render: ({ document }: DocumentationRow) => document?.accountingYear ?? '—' }] : []),
             { key: 'status', label: 'Situação', render: ({ document, draft }) => {
               if (!document && !draft?.values.validUntil) return <Pill tone="muted">Sem arquivo</Pill>;
-              const state = standing(document ?? { ...documentStandingOn(draft!.values.validUntil, today) }, declarations);
+              // A situação sai do vencimento e do dia de hoje (não do momento em que a lista foi carregada).
+              const state = standing(document ? { ...document, ...documentStandingOn(document.validUntil, today) }
+                : documentStandingOn(draft!.values.validUntil, today), declarations);
               // No celular, o contador desce para baixo da pílula e a coluna Documento não fica espremida.
               return <div className="grid justify-items-start gap-0.5">
                 <Pill tone={state.tone}>{state.label}{state.detail && <span className="hidden sm:inline">{' · ' + state.detail}</span>}</Pill>

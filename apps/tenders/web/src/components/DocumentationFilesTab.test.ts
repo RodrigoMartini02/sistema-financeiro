@@ -6,12 +6,17 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { ConfirmProvider } from '@ui/context/ConfirmContext';
 import { tendersQueryKeys } from '../services/queryKeys';
 import type { DocumentPage, DocumentTypeInfo, VaultDocument } from '../types';
+import { addDaysToIsoDate, getBrasiliaTodayIso } from '../utils/dates';
 import { DocumentationFilesTab } from './DocumentationFilesTab';
 
 /** Um catálogo de conta qualquer: as grades seguem o grupo e a página de cada tipo. */
 function documentType(id: string, name: string, page: DocumentPage, extra: Partial<DocumentTypeInfo> = {}): DocumentTypeInfo {
   return { id, name, page, group: 'EMPRESA', system: false, archived: false, ...extra };
 }
+
+/** Datas relativas a hoje: a grade calcula a situação pelo vencimento e pelo dia atual. */
+const inDays = (days: number) => addDaysToIsoDate(getBrasiliaTodayIso(), days);
+const brDate = (iso: string) => iso.split('-').reverse().join('/');
 
 const TYPES: DocumentTypeInfo[] = [
   documentType('CARTAO_CNPJ', 'Cartão CNPJ', 'habilitacao'),
@@ -31,7 +36,7 @@ const TYPES: DocumentTypeInfo[] = [
 ];
 
 const atestado: VaultDocument = {
-  id: 1, type: 'ATESTADO_CAPACIDADE', personId: null, description: null, issuedOn: '2026-01-10', validUntil: '2027-06-30',
+  id: 1, type: 'ATESTADO_CAPACIDADE', personId: null, description: null, issuedOn: '2026-01-10', validUntil: inDays(190),
   fileName: 'atestado.pdf', fileType: 'application/pdf', fileSize: 15, status: 'VALID', daysToExpire: 190,
   current: true, createdAt: '2026-12-14T10:00:00-03:00', updatedAt: '2026-12-14T10:00:00-03:00',
 };
@@ -86,15 +91,28 @@ test('declarações mostram situação e prazo na grade, sem filtros por situaç
   assert.doesNotMatch(html, /Filtrar por situação|Atestado de Capacidade Técnica/);
 });
 
-test('situação com contador de dias e o vencimento que vem da API', () => {
-  const certidao: VaultDocument = { ...atestado, type: 'CERTIDAO_MUNICIPAL', issuedOn: '2026-12-20',
-    validUntil: '2027-01-07', status: 'EXPIRING', daysToExpire: 3 };
+test('situação e contador saem do vencimento e do dia de hoje, não do que a lista trouxe ao carregar', () => {
+  // A API mandou "Válido, 40 dias" quando a lista carregou; a grade recalcula pelo dia atual.
+  const certidao: VaultDocument = { ...atestado, type: 'CERTIDAO_MUNICIPAL', issuedOn: inDays(-20),
+    validUntil: inDays(3), status: 'VALID', daysToExpire: 40 };
   const html = render(false, [certidao]);
-  assert.match(html, /07\/01\/2027/);
+  assert.ok(html.includes(brDate(inDays(3))), 'o vencimento aparece na grade');
   assert.match(html, />Vencendo<span class="hidden sm:inline"> · vence em 3 dias<\/span><\/span><span class="text-xs text-slate-500 dark:text-slate-400 sm:hidden">vence em 3 dias</);
-  assert.match(render(false, [{ ...certidao, status: 'EXPIRED', daysToExpire: -2 }]), />Vencido<span class="hidden sm:inline"> · vencido há 2 dias<\/span><\/span><span class="text-xs text-slate-500 dark:text-slate-400 sm:hidden">vencido há 2 dias</);
-  assert.match(render(false, [{ ...certidao, status: 'VALID', daysToExpire: 40 }]), />Válido<span class="hidden sm:inline"> · vence em 40 dias<\/span><\/span><span class="text-xs text-slate-500 dark:text-slate-400 sm:hidden">vence em 40 dias</);
+  assert.match(render(false, [{ ...certidao, validUntil: inDays(0) }]), />Vencendo<span class="hidden sm:inline"> · vence hoje<\/span><\/span><span class="text-xs text-slate-500 dark:text-slate-400 sm:hidden">vence hoje</);
+  assert.match(render(false, [{ ...certidao, validUntil: inDays(-2) }]), />Vencido<span class="hidden sm:inline"> · vencido há 2 dias<\/span><\/span><span class="text-xs text-slate-500 dark:text-slate-400 sm:hidden">vencido há 2 dias</);
+  assert.match(render(false, [{ ...certidao, validUntil: inDays(40), status: 'EXPIRED', daysToExpire: -1 }]), />Válido<span class="hidden sm:inline"> · vence em 40 dias<\/span><\/span><span class="text-xs text-slate-500 dark:text-slate-400 sm:hidden">vence em 40 dias</);
   assert.doesNotMatch(html, /Revisar|Sem validade|Aguarda envio/);
+});
+
+test('habilitação mostra o exercício em coluna própria; as outras grades não têm a coluna', () => {
+  const balanco: VaultDocument = { ...atestado, id: 5, type: 'BALANCO_PATRIMONIAL', fileName: 'balanco.pdf', accountingYear: 2025 };
+  const html = render(false, [balanco, atestado]);
+  assert.match(html, /<th[^>]*>Exercício<\/th>/);
+  assert.match(html, /<td[^>]*>2025<\/td>/);
+  assert.match(html, /<td[^>]*>—<\/td>/, 'documento sem exercício mostra um traço');
+  assert.doesNotMatch(html, /<p class="text-xs text-slate-500">2025<\/p>/, 'o ano saiu da linha de baixo do título');
+  assert.doesNotMatch(render(false, [atestado], 'contracts'), />Exercício</);
+  assert.doesNotMatch(render(true), />Exercício</);
 });
 
 test('conta sem arquivos já pode anexar os tipos ativos de cada grade', () => {

@@ -43,6 +43,7 @@ const brasiliaDateFormatter = new Intl.DateTimeFormat('sv-SE', {
   day: '2-digit',
 });
 
-export function getBrasiliaTodayIso(): string {
-  return brasiliaDateFormatter.format(new Date());
+/** O dia (AAAA-MM-DD) de `now` em Brasília; sem argumento, o de agora. */
+export function getBrasiliaTodayIso(now: Date = new Date()): string {
+  return brasiliaDateFormatter.format(now);
 }
