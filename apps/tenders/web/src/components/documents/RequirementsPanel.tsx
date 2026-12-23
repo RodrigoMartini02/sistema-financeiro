@@ -453,7 +453,6 @@ export function RequirementsPanel({ account, noticeId, group, canConfigure, onOp
             types={catalog}
             people={people.data.items}
             storageAvailable={data.storageAvailable}
-            companyCnpj={formData.data.companyCnpj}
             accountingYears={formData.data.accountingYears}
             onClose={() => setForm(null)}
             onSaved={(file) => {

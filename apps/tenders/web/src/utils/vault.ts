@@ -11,7 +11,7 @@ import type {
   VaultPerson,
 } from '../types';
 import { addDaysToIsoDate, isValidIsoDate } from './dates';
-import type { CertificateDates } from './certificateDates';
+import type { DocumentDatesReading } from './documentDates';
 
 // Agrupamento, formulários e validação de documentos e de pessoas.
 
@@ -221,19 +221,17 @@ export function suggestedValidUntil(issuedOn: string): string {
 }
 
 /**
- * Aplica as datas lidas do arquivo nos campos que a pessoa não mexeu. Sem vencimento lido, sugere emissão + 60 dias e pede
- * conferência. Datas que se contradizem ou leitura incerta não mudam nada e pedem conferência.
+ * Aplica as datas lidas do arquivo nos campos que a pessoa não mexeu. Sem vencimento lido, sugere emissão + 60 dias. Pede
+ * conferência (o primeiro "Salvar" para) quando a leitura avisou algo, quando as datas vieram de imagem, quando sugeriu o
+ * vencimento ou quando a leitura difere do que já estava no formulário; datas fora de ordem não mudam nada.
  */
 export function applyDocumentDateReading(
   values: DocumentFormValues,
-  reading: CertificateDates,
+  reading: DocumentDatesReading,
   edited: Readonly<Record<'issuedOn' | 'validUntil', boolean>>,
 ): { values: DocumentFormValues; needsReview: boolean } {
   const issued = reading.issuedOn?.date;
   const validity = reading.validUntil?.date;
-  if (reading.requiresConfirmation) {
-    return { values, needsReview: true };
-  }
   const issuedOn = !values.issuedOn && !edited.issuedOn && issued ? issued : values.issuedOn;
   let validUntil = !values.validUntil && !edited.validUntil && validity ? validity : values.validUntil;
   const suggested = Boolean(issuedOn && !validUntil && !edited.validUntil);
@@ -243,7 +241,8 @@ export function applyDocumentDateReading(
   }
   return {
     values: { ...values, issuedOn, validUntil },
-    needsReview: Boolean(reading.warning || suggested || (issued && issued !== issuedOn) || (validity && validity !== validUntil)),
+    needsReview: Boolean(reading.warning || reading.fromImage || suggested || (issued && issued !== issuedOn)
+      || (validity && validity !== validUntil)),
   };
 }
 
@@ -268,7 +267,10 @@ export function validateDocumentForm(
     errors.personId = 'Escolha a pessoa do documento';
   }
   if (mode === 'create' && isAccountingDocument(type) && values.accountingYear == null) {
-    errors.accountingYear = 'Escolha o exercício contábil.';
+    errors.accountingYear = 'Informe o exercício contábil.';
+  } else if (isAccountingDocument(type) && values.accountingYear != null
+    && !(Number.isInteger(values.accountingYear) && values.accountingYear >= 1900 && values.accountingYear <= 2100)) {
+    errors.accountingYear = 'Informe um exercício entre 1900 e 2100.';
   }
   const description = values.description.trim();
   if (description.length > MAX_DOCUMENT_DESCRIPTION_LENGTH) {

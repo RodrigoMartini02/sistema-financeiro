@@ -1,11 +1,14 @@
 import { getDocument, GlobalWorkerOptions, OPS, type PDFDocumentProxy } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { readDocumentDates, type CertificateDates, type DocumentTextPage } from './certificateDates';
+import { readDocumentDates, type DocumentDatesReading, type DocumentTextPage } from './documentDates';
+
+// Leitura local do arquivo escolhido (task D): o texto do PDF pelo pdf.js; página sem texto, JPG ou PNG pelo OCR.
 
 const MAX_IMAGE_SIDE = 2200;
 const MAX_IMAGE_PIXELS = 32_000_000;
 const MAX_PDF_TEXT_PAGES = 40;
 const MAX_PDF_OCR_PAGES = 8;
+const PARTIAL_READING_WARNING = 'A leitura foi parcial. Confira as datas no arquivo.';
 const imageOperators = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintInlineImageXObjectGroup,
   OPS.paintImageXObjectRepeat, OPS.paintImageMaskXObject, OPS.paintImageMaskXObjectGroup, OPS.paintImageMaskXObjectRepeat]);
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -24,19 +27,14 @@ function limitPages(pages: number[], limit: number): number[] {
   return [...pages.slice(0, front), ...pages.slice(-(limit - front))];
 }
 
-function partialReading(dates: CertificateDates): CertificateDates {
-  return {
-    ...dates,
-    validityNotInformed: undefined,
-    noExplicitValidity: undefined,
-    requiresConfirmation: true,
-    warning: ['A leitura foi parcial. Confira as datas no arquivo.', dates.warning].filter(Boolean).join(' '),
-  };
+/** As datas lidas, com o aviso de leitura parcial quando nem todas as páginas foram lidas. */
+function partial(dates: DocumentDatesReading): DocumentDatesReading {
+  return { ...dates, warning: [PARTIAL_READING_WARNING, dates.warning].filter(Boolean).join(' ') };
 }
 
 async function ocrPages(pdf: PDFDocumentProxy | null, file: File, pages: number[], signal: AbortSignal) {
-  const { recognizeCertificatePages } = await import('./certificateOcr');
-  return recognizeCertificatePages(pages, signal, async (pageNumber) => {
+  const { recognizePages } = await import('./documentOcr');
+  return recognizePages(pages, signal, async (pageNumber) => {
     signal.throwIfAborted();
     if (pdf) {
       const page = await pdf.getPage(pageNumber);
@@ -67,16 +65,15 @@ async function ocrPages(pdf: PDFDocumentProxy | null, file: File, pages: number[
   });
 }
 
-export async function readDocumentFile(
-  file: File, type: string, companyCnpj: string | null | undefined, signal: AbortSignal,
-): Promise<CertificateDates> {
+/** A emissão e o vencimento do arquivo (PDF, JPG ou PNG), iguais para todo tipo de documento. */
+export async function readDocumentFile(file: File, signal: AbortSignal): Promise<DocumentDatesReading> {
   signal.throwIfAborted();
   if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
     const pages = await ocrPages(null, file, [1], signal);
-    const dates = readDocumentDates(type, pages, companyCnpj);
-    return pages.length === 1 ? dates : partialReading(dates);
+    const dates = readDocumentDates(pages);
+    return pages.length === 1 ? dates : partial(dates);
   }
-  return withPdf(file, signal, pdf => readCertificatePdf(pdf, file, type, companyCnpj, signal));
+  return withPdf(file, signal, pdf => readPdfDates(pdf, file, signal));
 }
 
 async function withPdf<T>(file: File, signal: AbortSignal, read: (pdf: PDFDocumentProxy) => Promise<T>): Promise<T> {
@@ -102,7 +99,7 @@ async function pageText(pdf: PDFDocumentProxy, page: number) {
   return content.items.map(item => 'str' in item ? item.str + (item.hasEOL ? '\n' : '') : '').join(' ').trim();
 }
 
-/** Extração local. Páginas escaneadas sem texto usam o mesmo OCR das certidões. */
+/** O texto do contrato social para a leitura dos sócios. Páginas escaneadas sem texto usam o mesmo OCR. */
 export async function readContractPages(file: File, signal: AbortSignal): Promise<DocumentTextPage[]> {
   if (file.size > 10 * 1024 * 1024) throw new Error('Escolha um contrato de até 10 MB.');
   if (/^image\/(jpeg|png)$/.test(file.type)) return ocrPages(null, file, [1], signal);
@@ -123,14 +120,13 @@ export async function readContractPages(file: File, signal: AbortSignal): Promis
   });
 }
 
-async function readCertificatePdf(pdf: PDFDocumentProxy, file: File, type: string,
-  companyCnpj: string | null | undefined, signal: AbortSignal): Promise<CertificateDates> {
+async function readPdfDates(pdf: PDFDocumentProxy, file: File, signal: AbortSignal): Promise<DocumentDatesReading> {
   const pages: DocumentTextPage[] = [];
   const pageNumbers = limitPages(Array.from({ length: pdf.numPages }, (_, index) => index + 1), MAX_PDF_TEXT_PAGES);
   const imagePages = new Set<number>();
   let incomplete = pageNumbers.length < pdf.numPages;
   for (const page of pageNumbers) {
-    if (signal.aborted) return partialReading(readDocumentDates(type, pages, companyCnpj));
+    if (signal.aborted) return partial(readDocumentDates(pages));
     try {
       const text = await pageText(pdf, page);
       if (!text) imagePages.add(page);
@@ -140,10 +136,10 @@ async function readCertificatePdf(pdf: PDFDocumentProxy, file: File, type: strin
       imagePages.add(page);
     }
   }
-  const detected = readDocumentDates(type, pages, companyCnpj);
+  const detected = readDocumentDates(pages);
   if (!detected.issuedOn || !detected.validUntil) {
     for (const page of pageNumbers) {
-      if (signal.aborted) return partialReading(detected);
+      if (signal.aborted) return partial(detected);
       if (imagePages.has(page)) continue;
       try {
         const operators = await (await pdf.getPage(page)).getOperatorList();
@@ -154,14 +150,14 @@ async function readCertificatePdf(pdf: PDFDocumentProxy, file: File, type: strin
       }
     }
   }
-  if (imagePages.size === 0) return incomplete ? partialReading(detected) : detected;
+  if (imagePages.size === 0) return incomplete ? partial(detected) : detected;
 
   const candidates = limitPages(pageNumbers.filter((page) => imagePages.has(page)), MAX_PDF_OCR_PAGES);
   try {
     const recognized = await ocrPages(pdf, file, candidates, signal);
-    const dates = readDocumentDates(type, [...pages, ...recognized], companyCnpj);
-    return incomplete || recognized.length < imagePages.size ? partialReading(dates) : dates;
+    const dates = readDocumentDates([...pages, ...recognized]);
+    return incomplete || recognized.length < imagePages.size ? partial(dates) : dates;
   } catch {
-    return partialReading(detected);
+    return partial(detected);
   }
 }

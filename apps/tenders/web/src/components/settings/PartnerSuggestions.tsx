@@ -9,11 +9,10 @@ import { tendersQueryKeys } from '../../services/queryKeys';
 import { fetchPartnerSuggestions, savePartners } from '../../services/vaultService';
 import type { VaultPersonList } from '../../types';
 import { matchContract, partnerReview, preparePartners, type PartnerRow } from '../../utils/partnerImport';
-import { analyzeCompanyFile } from '../../utils/companyIntake';
 import { PartnerFields } from './PartnerFields';
 import { LoadError, LoadingBlock } from '../LoadStates';
 
-type Props = { cnpj: string; legalName: string | null; people: VaultPersonList; onSaved: (message: string) => void };
+type Props = { cnpj: string; people: VaultPersonList; onSaved: (message: string) => void };
 const muted = 'text-xs text-slate-600 dark:text-slate-300';
 const warning = 'text-sm text-red-700 dark:text-red-300';
 
@@ -43,12 +42,11 @@ export function PartnerSuggestions(props: Props) {
   </>;
 }
 
-function PartnerReview({ cnpj, legalName, people, suggestions, onSaved }: Props & { suggestions: PartnerSuggestion[] }) {
+function PartnerReview({ cnpj, people, suggestions, onSaved }: Props & { suggestions: PartnerSuggestion[] }) {
   const [saving, setSaving] = useState(false);
   const client = useQueryClient();
   const [rows, setRows] = useState(() => preparePartners(suggestions, people.items));
   const [reading, setReading] = useState(false);
-  const [summary, setSummary] = useState<string[]>([]);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
@@ -76,14 +74,11 @@ function PartnerReview({ cnpj, legalName, people, suggestions, onSaved }: Props 
     setRows(current => current.map(row => row.source === 'contract' ? { ...row, cpf: '', source: 'manual', details: undefined } : row));
     setError('');
     setMessage('');
-    setSummary([]);
     try {
-      const { readContractPages } = await import('../../utils/certificateReader');
+      const { readContractPages } = await import('../../utils/documentReader');
       const pages = await readContractPages(file, controller.signal);
       controller.signal.throwIfAborted();
       const next = matchContract(rows, pages, cnpj);
-      const info = analyzeCompanyFile(file.name, pages, { document: cnpj, legalName }, people.items);
-      setSummary([...info.summary, ...info.warnings.filter(note => note.includes('razão social') || note.includes('CNPJ'))]);
       setRows(next);
       setMessage(`${file.name} · CPFs encontrados no contrato: ${next.filter(row => row.source === 'contract').length}. Confira antes de confirmar.`);
     } catch (reason) {
@@ -124,10 +119,6 @@ function PartnerReview({ cnpj, legalName, people, suggestions, onSaved }: Props 
           onClick={() => fileInput.current?.click()}>Ler contrato social</Button>
       </div>
       <p role="status" className={muted + ' break-words'}>{reading ? 'Lendo o contrato…' : message || 'Leitura local, sem anexar o arquivo. PDF, JPG ou PNG de até 10 MB.'}</p>
-      {!!summary.length && <details className="text-xs">
-        <summary className="cursor-pointer font-semibold text-teal-800 dark:text-teal-200">Conferir contrato social</summary>
-        {summary.map((text, i) => <p key={i} className="mt-1 break-words">{text}</p>)}
-      </details>}
     </div>
     <ul className="min-w-0 divide-y divide-slate-200 dark:divide-slate-700">
       {rows.map((row, index) => {

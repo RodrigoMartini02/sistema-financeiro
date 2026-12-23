@@ -8,10 +8,9 @@ import { useCreateVaultDocument, useUpdateVaultDocument } from '../hooks/useVaul
 import { newDocumentTypeInput, useCreateDocumentType } from '../hooks/useDocumentTypes';
 import type { DocumentOwner, DocumentPage, DocumentTypeInfo, VaultDocument, VaultPerson } from '../types';
 import { DOCUMENT_PAGE_NAMES, isAccountingDocument, isCertificateDocument, isPersonalDocument } from '../../../api/src/domains';
-import { readingKind } from '../utils/companyIntake';
-import type { CertificateDates } from '../utils/certificateDates';
+import { IMAGE_READING_WARNING, type DocumentDatesReading } from '../utils/documentDates';
 import { readAttachmentDates } from '../utils/readAttachmentDates';
-import { fetchVaultDocumentFile } from '../services/vaultService';
+import { addVaultAccountingYear, fetchVaultDocumentFile } from '../services/vaultService';
 import { formatIsoDate } from '../utils/dates';
 import { AttachmentPreviewDialog, FilePreviewButton } from './AttachmentPreviewDialog';
 import { DocumentDateField } from './DocumentDateField';
@@ -60,7 +59,7 @@ interface DocumentFormDialogProps {
   people: readonly VaultPerson[];
   /** Sem R2 configurado, enviar arquivo fica indisponível. */
   storageAvailable: boolean;
-  companyCnpj?: string | null;
+  /** Exercícios já cadastrados na conta; um ano novo é cadastrado antes de salvar o documento. */
   accountingYears?: readonly number[];
   readOnly?: boolean;
   removing?: boolean;
@@ -100,7 +99,7 @@ type DocumentDates = Pick<DocumentFormValues, 'issuedOn' | 'validUntil'>;
 type ManualDates = Record<'issuedOn' | 'validUntil', boolean>;
 
 function DocumentForm({
-  target, types, options, allowCreateType, people, storageAvailable, companyCnpj, accountingYears, readOnly, removing, fileActions,
+  target, types, options, allowCreateType, people, storageAvailable, accountingYears, readOnly, removing, fileActions,
   children, onSaveDraft, onClose, onSaved,
 }: DocumentFormProps) {
   const create = useCreateVaultDocument();
@@ -114,7 +113,7 @@ function DocumentForm({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [errors, setErrors] = useState<DocumentFormErrors>({});
   const [reading, setReading] = useState(false);
-  const [certificateDates, setCertificateDates] = useState<CertificateDates | null>(null);
+  const [dateReading, setDateReading] = useState<DocumentDatesReading | null>(null);
   const [scanning, setScanning] = useState(false);
   const scan = useRef<AbortController | null>(null);
   const lastRead = useRef<{ source: File | string; type: string } | null>(null);
@@ -146,7 +145,7 @@ function DocumentForm({
     const signal = AbortSignal.any([controller.signal, timeout]);
     scan.current = controller;
     setScanning(true);
-    setCertificateDates(null);
+    setDateReading(null);
     try {
       let selected = file;
       if (!selected) {
@@ -154,11 +153,11 @@ function DocumentForm({
         const { blob, filename } = await fetchVaultDocumentFile(storedId, signal);
         selected = new File([blob], filename, { type: blob.type });
       }
-      const dates = await readAttachmentDates(selected, readingKind(type), companyCnpj, signal);
+      const dates = await readAttachmentDates(selected, signal);
       if (controller.signal.aborted) return;
       const result = applyDocumentDateReading(latestValues.current, dates, manualDates.current);
       lastRead.current = { source, type: documentType };
-      setCertificateDates(dates);
+      setDateReading(dates);
       setValues(result.values);
       if (result.values.validUntil) {
         setErrors((current) => current.validUntil ? { ...current, validUntil: undefined } : current);
@@ -167,7 +166,7 @@ function DocumentForm({
     } catch {
       if (controller.signal.aborted) return;
       lastRead.current = { source, type: documentType };
-      setCertificateDates({ warning: timeout.aborted
+      setDateReading({ warning: timeout.aborted
         ? 'A leitura demorou demais. Tente novamente ou confira as datas no documento.'
         : 'Não foi possível ler o arquivo. Confira as datas no documento.' });
       return { values: latestValues.current, needsReview: true };
@@ -177,7 +176,7 @@ function DocumentForm({
         setScanning(false);
       }
     }
-  }, [canReadFile, companyCnpj, documentType, file, source, storedId, type]);
+  }, [canReadFile, documentType, file, source, storedId]);
 
   useEffect(() => {
     if (file && file !== draft?.file) void readDates();
@@ -193,13 +192,13 @@ function DocumentForm({
   function cancelReadingDates() {
     stopReadingDates();
     if (source) lastRead.current = { source, type: documentType };
-    setCertificateDates({ warning: 'Leitura cancelada. Confira as datas no documento ou tente ler novamente.' });
+    setDateReading({ warning: 'Leitura cancelada. Confira as datas no documento ou tente ler novamente.' });
   }
 
   const setField = <K extends keyof DocumentFormValues>(field: K, value: DocumentFormValues[K]) => {
     if (field === 'type') {
       stopReadingDates();
-      setCertificateDates(null);
+      setDateReading(null);
       lastRead.current = null;
       manualDates.current = { issuedOn: false, validUntil: false };
       if (datesBeforeFileChange.current) {
@@ -229,7 +228,7 @@ function DocumentForm({
     setErrors((current) => ({ ...current, file: error ?? undefined }));
     if (error) return;
     stopReadingDates();
-    setCertificateDates(null);
+    setDateReading(null);
     lastRead.current = null;
     if (!datesBeforeFileChange.current) {
       const { issuedOn, validUntil } = values;
@@ -249,7 +248,7 @@ function DocumentForm({
 
   function discardPickedFile() {
     stopReadingDates();
-    setCertificateDates(null);
+    setDateReading(null);
     lastRead.current = null;
     setFile(draft?.file ?? null);
     setErrors((current) => ({ ...current, file: undefined }));
@@ -279,6 +278,20 @@ function DocumentForm({
       onSaveDraft({ id: draft?.id ?? crypto.randomUUID(), values: formValues, file });
       onClose();
       return;
+    }
+
+    // Exercício novo: cadastrado na conta antes do documento (a API só aceita exercício cadastrado).
+    const year = isAccountingDocument(type) ? formValues.accountingYear : null;
+    if (year != null && !accountingYears?.includes(year)) {
+      setReading(true);
+      try {
+        await addVaultAccountingYear(year);
+      } catch (error) {
+        setErrors({ accountingYear: error instanceof Error ? error.message : 'Não foi possível cadastrar o exercício.' });
+        return;
+      } finally {
+        setReading(false);
+      }
     }
 
     let upload: { name: string; data: string } | null = null;
@@ -313,15 +326,16 @@ function DocumentForm({
   }
   const personalWithoutPeople = owner === 'PESSOA' && people.length === 0 && !fixedPerson && !onSaveDraft;
   const fileBlocked = !storageAvailable && (mode === 'create' || file !== null);
-  let readingWarning = certificateDates?.warning;
-  if (certificateDates?.validityNotInformed) {
-    readingWarning = values.validUntil && !manualDates.current.validUntil
-      ? 'A leitura não encontrou vencimento no arquivo: sugerimos a emissão + 60 dias. Confira a data.'
-      : undefined;
-  }
+  // O aviso da leitura: o que ela encontrou, as datas lidas de imagem (OCR) e o vencimento sugerido (emissão + 60 dias).
+  const readingWarning = dateReading && [
+    dateReading.warning,
+    dateReading.fromImage && IMAGE_READING_WARNING,
+    !dateReading.validUntil && values.validUntil && !manualDates.current.validUntil
+      && 'A leitura não encontrou vencimento no arquivo: sugerimos a emissão + 60 dias. Confira a data.',
+  ].filter(Boolean).join(' ');
   const dateSuggestions = [
-    { field: 'issuedOn', label: 'emissão', evidence: certificateDates?.issuedOn },
-    { field: 'validUntil', label: 'vencimento', evidence: certificateDates?.validUntil },
+    { field: 'issuedOn', label: 'emissão', evidence: dateReading?.issuedOn },
+    { field: 'validUntil', label: 'vencimento', evidence: dateReading?.validUntil },
   ] as const;
 
   return <>
@@ -376,11 +390,9 @@ function DocumentForm({
         {type && (
           <>
             {isAccountingDocument(type) && <Field label="Exercício contábil" required={mode === 'create'} error={errors.accountingYear}>
-              <Select aria-label="Exercício contábil" value={values.accountingYear ?? ''} onChange={(event) =>
-                setField('accountingYear', event.target.value === '' ? null : Number(event.target.value))}>
-                <option value="">Selecione o ano</option>
-                {accountingYears?.map((year) => <option key={year} value={year}>{year}</option>)}
-              </Select>
+              <Input type="number" inputMode="numeric" min={1900} max={2100} placeholder="Ex.: 2025" aria-label="Exercício contábil"
+                value={values.accountingYear ?? ''} onChange={(event) =>
+                  setField('accountingYear', event.target.value === '' ? null : Number(event.target.value))} />
             </Field>}
             <Field label="Descrição" error={errors.description}
               hint={isCertificateDocument(type) ? 'Contratante e objeto do atestado.' : 'Opcional. Ex.: matriz, filial, órgão emissor.'}>
@@ -420,12 +432,6 @@ function DocumentForm({
                   Usar {label} de {formatIsoDate(evidence.date)}
                 </Button>}
               </div>)}
-            {certificateDates?.noExplicitValidity && <p className="text-xs text-slate-500">
-              Página {certificateDates.noExplicitValidity.page} · {certificateDates.noExplicitValidity.excerpt}
-            </p>}
-            {certificateDates?.conflicts?.map(({ page, excerpt }, index) =>
-              <p key={index} className="text-xs text-slate-500">Página {page} · {excerpt}</p>)}
-
           </>
         )}
       </fieldset>

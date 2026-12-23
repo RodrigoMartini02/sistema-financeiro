@@ -31,7 +31,7 @@ function maskedCpf(cpf: string): string {
   return digits.length === 11 ? `***.${digits.slice(3, 6)}.${digits.slice(6, 9)}-**` : '—';
 }
 
-export function CompanyPartners({ cnpj, legalName }: { cnpj: string | null; legalName: string | null }) {
+export function CompanyPartners({ cnpj }: { cnpj: string | null }) {
   const [notice, setNotice] = useState('');
   const people = useVaultPeople(true);
   const update = useUpdateVaultPerson();
@@ -62,7 +62,7 @@ export function CompanyPartners({ cnpj, legalName }: { cnpj: string | null; lega
       </div>
     </div>
     {notice && <p role="status" className="text-sm">{notice}</p>}
-    {cnpj && people.data && <PartnerSuggestions cnpj={cnpj} legalName={legalName} people={people.data} onSaved={setNotice} />}
+    {cnpj && people.data && <PartnerSuggestions cnpj={cnpj} people={people.data} onSaved={setNotice} />}
     {people.isPending && <LoadingBlock label="Carregando o quadro societário…" />}
     {people.isError && <LoadError message={people.error.message} retrying={people.isFetching} onRetry={() => void people.refetch()} />}
     {update.error && <p role="alert" className={profileError}>{update.error.message}</p>}

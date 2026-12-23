@@ -39,7 +39,7 @@ O avatar mantém **Meus dados** e **Sair**. A edição de senha depende da sess�
 | Oportunidades | **Editais → Sugestões para sua empresa**. Os links `/configuracoes/oportunidades` e `?config=oportunidades` levam a `/buscar`. |
 | Proposta antiga sem edital | **Meus editais → Propostas sem edital** permite conferir e vincular o original e a readequada a uma participação. |
 | Documentação, habilitação | Arquivos permanentes em **Documentos da empresa**. Conferência, seleção, envio e substituição no checklist por edital. |
-| Tipos de documento | **Configurações → Tipos de documento**: nome, página e grupo; os tipos padrão do sistema são só leitura. Todo documento tem emissão e vencimento e fica Vencendo a partir de 5 dias antes. |
+| Tipos de documento | **Configurações → Tipos de documento**: nome, página e grupo; os tipos padrão do sistema são só leitura. Todo documento tem emissão e vencimento e fica Vencendo a partir de 5 dias antes. Ao anexar no "Adicionar documento", a leitura no navegador (`utils/documentReader.ts`: texto do PDF ou OCR da imagem) preenche só a emissão e o vencimento; sem vencimento no arquivo, emissão + 60 dias; datas lidas de imagem pedem conferência antes de salvar. |
 | Documentação, declarações | Acervo, vias e confirmação de assinatura em **Documentos da empresa**. Criação, vínculo e conferência por exigência na preparação. |
 | Contabilidade, atestados e contratos, ficha do fornecedor | Acervo da empresa, incluindo exercícios, documentos relacionados e ficha cadastral. |
 | Pessoas, representantes e quadro societário | **Dependentes** e **Empresa**. O preenchimento de dados ausentes e a concessão de login continuam explícitos. |
@@ -47,7 +47,7 @@ O avatar mantém **Meus dados** e **Sair**. A edição de senha depende da sess�
 
 `legacyTarget` trata `/documentacao`, `/pessoas`, `/sancoes` (abre Documentos → Habilitação), `/admin/contas`, `/configuracoes` e consultas antigas `config` e `aba`. Preserva o contexto do edital quando presente e os parâmetros de retorno da cobrança. A página `DocumentationScreen`, o modal `SettingsModal`, o hook `useSettingsModal` e `NotificationPreferences` foram removidos.
 
-`SettingsScreen` usa `CompanyWorkspace`, `CompanyProfileSection`, `DependentsSection`, `DocumentationFilesTab`, `ProposalAiSettingsPanel`, `BillingPanel`, `AdminAccountsScreen` e `CollectionPanel`. `PreparationScreen` usa `ProposalDraftsTab`, `ProposalAnalysisPanel`, `DocumentFormDialog`, `NoticeFilesTab` e `AttachmentPreviewDialog`. `DocumentsScreen` mostra a área de arrastar documentos (`DocumentIntake`) na aba de habilitação e compartilha `Session`, `WritingEditor`, `FieldLibrary` e `Preview` entre as operações de produção e configuração.
+`SettingsScreen` usa `CompanyWorkspace`, `CompanyProfileSection`, `DependentsSection`, `DocumentationFilesTab`, `ProposalAiSettingsPanel`, `BillingPanel`, `AdminAccountsScreen` e `CollectionPanel`. `PreparationScreen` usa `ProposalDraftsTab`, `ProposalAnalysisPanel`, `DocumentFormDialog`, `NoticeFilesTab` e `AttachmentPreviewDialog`. `DocumentsScreen` compartilha `Session`, `WritingEditor`, `FieldLibrary` e `Preview` entre as operações de produção e configuração.
 
 ## API e persistência
 

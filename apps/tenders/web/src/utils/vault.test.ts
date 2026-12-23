@@ -69,15 +69,20 @@ test('leitura sugere novas datas sem substituir datas gravadas ou alteradas', ()
   assert.equal(read.needsReview, false);
   assert.equal(read.values.issuedOn, '2026-12-20');
   assert.equal(read.values.validUntil, '2027-03-03');
+  // Datas lidas de imagem (OCR) entram no formulário, mas o primeiro "Salvar" para e pede conferência.
   const empty = { ...EMPTY_DOCUMENT_FORM, type: 'CERTIDAO_FGTS' };
-  const partial = applyDocumentDateReading(empty, { ...dates, requiresConfirmation: true }, { issuedOn: false, validUntil: false });
-  assert.deepEqual(partial, { values: empty, needsReview: true });
+  const image = applyDocumentDateReading(empty, { ...dates, fromImage: true }, { issuedOn: false, validUntil: false });
+  assert.equal(image.needsReview, true);
+  assert.equal(image.values.issuedOn, '2026-12-20');
+  assert.equal(image.values.validUntil, '2027-03-03');
+  const reversed = applyDocumentDateReading(empty, { issuedOn: dates.validUntil, validUntil: dates.issuedOn }, { issuedOn: false, validUntil: false });
+  assert.deepEqual(reversed, { values: empty, needsReview: true }, 'datas fora de ordem não mudam nada');
 });
 
 test('sem vencimento lido, a leitura sugere a emissão + 60 dias e pede conferência', () => {
   const values = { ...EMPTY_DOCUMENT_FORM, type: 'CERTIDAO_FGTS' };
   const manual = { issuedOn: false, validUntil: false };
-  const reading = { issuedOn: { date: '2026-12-20', page: 1, excerpt: 'Emitido em 20/12/2026' }, validityNotInformed: true as const };
+  const reading = { issuedOn: { date: '2026-12-20', page: 1, excerpt: 'Emitido em 20/12/2026' } };
   const suggested = applyDocumentDateReading(values, reading, manual);
   assert.equal(suggested.values.issuedOn, '2026-12-20');
   assert.equal(suggested.values.validUntil, '2027-02-18');

@@ -439,7 +439,6 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
       <DocumentFormDialog target={selected ? { mode: 'edit', document: selected } : form}
         types={catalog} options={(type) => sectionAccepts(section, declarations, type)} allowCreateType={qualification}
         people={people.data?.items ?? []} storageAvailable={storageAvailable} readOnly={readOnly} removing={remove.isPending}
-        companyCnpj={section === 'personal' ? undefined : documents.data?.companyCnpj}
         accountingYears={documents.data?.accountingYears} onSaveDraft={stage} onClose={() => { setForm(null); workspace?.onClose(); }}
         fileActions={selected ? <>
           <FilePreviewButton filename={selected.fileName} compact disabled={!storageAvailable} onClick={() => opener.open(selected)} />

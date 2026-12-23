@@ -92,7 +92,7 @@ export function CompanyProfileSection({ company, canManageCompany, canManageTeam
         </div>
         {notice && <p role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{notice}</p>}
       </ProfileBlock>
-      {canManageCompany && <CompanyPartners key={company.document} cnpj={company.document} legalName={company.legalName} />}
+      {canManageCompany && <CompanyPartners key={company.document} cnpj={company.document} />}
       <ProfileBlock icon={Contact} label="Contato">
         <dl className="grid gap-3 sm:grid-cols-2">
           <CompanyFact label="E-mail da empresa">{company.email}</CompanyFact>

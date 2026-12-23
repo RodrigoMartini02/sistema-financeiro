@@ -1,7 +1,7 @@
 import { isValidCpf, onlyDigits } from '@ui/utils/brazilDocuments';
 import { isCompanyPartnerRole, partnerNameKey, type PartnerImportItem, type PartnerSuggestion } from '../../../api/src/domains';
 import type { VaultPerson } from '../types';
-import type { DocumentTextPage } from './certificateDates';
+import type { DocumentTextPage } from './documentDates';
 
 type KnownPerson = Pick<VaultPerson, 'name' | 'cpf' | 'roles'>;
 export type PartnerRow = PartnerSuggestion & {

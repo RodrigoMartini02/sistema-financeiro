@@ -2,9 +2,10 @@ import { createWorker, OEM } from 'tesseract.js';
 import workerPath from 'tesseract.js/dist/worker.min.js?url';
 import corePath from 'tesseract.js-core/tesseract-core-lstm.wasm.js?url';
 import portugueseModel from '@tesseract.js-data/por/4.0.0_best_int/por.traineddata.gz?url';
-import type { DocumentTextPage } from './certificateDates';
+import type { DocumentTextPage } from './documentDates';
 
-export async function recognizeCertificatePages(
+/** OCR em português das páginas desenhadas por `render`; só entra o texto com confiança de pelo menos 75. */
+export async function recognizePages(
   pages: number[], signal: AbortSignal, render: (page: number) => Promise<HTMLCanvasElement>,
 ) {
   signal.throwIfAborted();

@@ -1,6 +1,5 @@
 import { TabPanel, Tabs } from '../components/Tabs';
 import { DocumentationFilesTab, type DocumentFilesActions } from '../components/DocumentationFilesTab';
-import { DocumentIntake } from '../components/settings/DocumentIntake';
 import type { ProposalGuard } from '../components/ProposalDraftsTab';
 import { DocumentContext } from '../components/documents/DocumentContext';
 import { activeDocumentTab, documentTabs, documentTabSearch } from '../utils/documentTabs';
@@ -50,7 +49,6 @@ export default function DocumentsScreen({ mode = 'document' }: { mode?: Mode }) 
   const access = useTenderAccess(true).data;
   const [params, setParams] = useSearchParams();
   const proposalGuard = useRef<ProposalGuard>(null);
-  const [intakePending, setIntakePending] = useState(false);
   const documentTypes = useDocumentTypes();
   if (!access) return null;
   const account = access.account.id;
@@ -66,13 +64,6 @@ export default function DocumentsScreen({ mode = 'document' }: { mode?: Mode }) 
             setParams(documentTabSearch(params, tab));
           }} />
         <TabPanel idPrefix="documents" tabId={group}>
-          {/* Acima da grade e fora do Library (recriado a cada aba): a seleção local de arquivos continua na troca de aba. */}
-          {access.permissions.manageCompany && (group === 'habilitacao' || intakePending) && (
-            <div hidden={group !== 'habilitacao'}
-              className="mb-4 rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800/50">
-              <DocumentIntake key={account} onPending={setIntakePending} />
-            </div>
-          )}
           <Library key={account + group} account={account} mode={mode} group={group} proposalGuard={proposalGuard}
             canConfigureAi={!!access.permissions.manageProposalAi} />
         </TabPanel>
