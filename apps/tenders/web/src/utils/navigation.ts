@@ -14,7 +14,6 @@ export type TendersRouteKey =
   | 'buscas'
   | 'favoritos'
   | 'acompanhamento'
-  | 'preparacao'
   | 'clientes'
   | 'produtos'
   | 'orcamentos'
@@ -44,7 +43,6 @@ export const TENDERS_ROUTES: readonly TendersRoute[] = [
   { key: 'buscas', path: '/buscas', title: 'Minhas buscas', inMenu: false, platformAdminOnly: false },
   { key: 'favoritos', path: '/favoritos', title: 'Favoritos', inMenu: false, platformAdminOnly: false },
   { key: 'acompanhamento', path: '/acompanhamento', title: TRACKING_PAGE_TITLE, inMenu: true, platformAdminOnly: false },
-  { key:'preparacao',path:'/editais/:id/preparacao',title:'Preparar licitação',inMenu:false,platformAdminOnly:false },
   { key: 'documentos', path: '/documentos', title: 'Documentos', inMenu: true, platformAdminOnly: false },
   { key: 'clientes', path: '/clientes', title: 'Clientes', inMenu: true, platformAdminOnly: false },
   { key: 'produtos', path: '/produtos', title: 'Produtos', inMenu: true, platformAdminOnly: false },

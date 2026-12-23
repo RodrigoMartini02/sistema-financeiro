@@ -5,6 +5,7 @@ import { createMemoryStorage } from '../objectStorageTestSupport';
 import type { DocumentUpload } from './documentUpload';
 import { createDocument, type VaultActor } from './vaultDocuments';
 import { readNewDocumentInput } from './vaultInput';
+import { TEST_DOCUMENT_TYPES } from './documentTypesTestSupport';
 
 // Guardar documento, sem banco: a linha já gravada nunca fica sem o arquivo. Se só a leitura da resposta falhar depois do
 // insert, o objeto no R2 continua (apagá-lo deixaria um documento que aponta para um arquivo que não existe).
@@ -40,7 +41,7 @@ test('guardar documento: se só a leitura da resposta falha depois do insert, o 
   } as unknown as TendersDb;
 
   await assert.rejects(
-    createDocument({ db, storage, now: () => new Date('2026-11-11T12:00:00-03:00') }, ACTOR, readNewDocumentInput({ type: 'CONTRATO_SOCIAL' }), PDF),
+    createDocument({ db, storage, now: () => new Date('2026-11-11T12:00:00-03:00') }, ACTOR, readNewDocumentInput({ type: 'CONTRATO_SOCIAL' }, TEST_DOCUMENT_TYPES), PDF),
     /leitura falhou/,
   );
   assert.equal(inserts, 1, 'a linha foi gravada');
@@ -58,7 +59,7 @@ test('guardar documento: se o insert falha, o arquivo enviado é apagado', async
   } as unknown as TendersDb;
   try {
     await assert.rejects(
-      createDocument({ db, storage, now: () => new Date() }, ACTOR, readNewDocumentInput({ type: 'CONTRATO_SOCIAL' }), PDF),
+      createDocument({ db, storage, now: () => new Date() }, ACTOR, readNewDocumentInput({ type: 'CONTRATO_SOCIAL' }, TEST_DOCUMENT_TYPES), PDF),
       /insert falhou/,
     );
   } finally {

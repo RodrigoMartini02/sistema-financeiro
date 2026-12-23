@@ -81,6 +81,8 @@ export default function Session({
     if (pending.current) await pending.current;
     const snapshot = latest.current;
     if (!snapshot.title.trim()) throw Error('Dê um nome ao documento para salvar.');
+    if ((snapshot.payload.kind === 'document' || snapshot.payload.kind === 'template') && !snapshot.payload.documentType)
+      throw Error('Escolha o tipo de documento no painel Dados para salvar.');
     if (snapshot === lastSaved.current && !pdf) return { ...snapshot, revision: revision.current };
     if (pending.current) return persist(pdf);
     setStatus('Salvando…');

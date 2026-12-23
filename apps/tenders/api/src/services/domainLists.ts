@@ -5,7 +5,6 @@ import {
   COMPANY_SIZES,
   CONTRACT_CATEGORIES,
   CONTRACT_TYPES,
-  DOCUMENT_TYPES,
   GOVERNMENT_SPHERES,
   LEGAL_TYPES,
   MEMBER_JOB_TITLES,
@@ -37,8 +36,7 @@ export interface DomainLists {
   /** Porte e tipo jurídico da empresa (perfil da empresa). */
   companySizes: typeof COMPANY_SIZES;
   legalTypes: typeof LEGAL_TYPES;
-  /** Tipos de documento do cofre (com o dono, a validade padrão e o site do órgão emissor) e papéis das pessoas. */
-  documentTypes: typeof DOCUMENT_TYPES;
+  /** Papéis das pessoas. Os tipos de documento são da conta e saem de `GET /domains` à parte (services/documentTypes.ts). */
   personRoles: typeof PERSON_ROLES;
   municipalities: ReadonlyArray<Municipality>;
 }
@@ -60,7 +58,6 @@ export function readDomainLists(coverage?: TenderCoverage): DomainLists {
     memberJobTitles: MEMBER_JOB_TITLES,
     companySizes: COMPANY_SIZES,
     legalTypes: LEGAL_TYPES,
-    documentTypes: DOCUMENT_TYPES,
     personRoles: PERSON_ROLES,
     municipalities: IBGE_MUNICIPALITIES,
   };

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readProposalDraftInput } from './proposalDrafts';
+import { readProposalDraftInput as readDraft } from './proposalDrafts';
+import { TEST_DOCUMENT_TYPES } from './documentTypesTestSupport';
+
+const readProposalDraftInput = (body: unknown) => readDraft(body, TEST_DOCUMENT_TYPES);
 import { priceProposalLine, type ProposalLine } from './proposalPricing';
 
 const sample: ProposalLine = {

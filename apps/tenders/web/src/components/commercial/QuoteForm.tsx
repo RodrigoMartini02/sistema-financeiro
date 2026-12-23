@@ -1,7 +1,7 @@
 import { ArrowLeft, Eye } from 'lucide-react';
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import {
   customerKeys,
@@ -149,8 +149,9 @@ export default function QuoteForm({
   });
   const unlistedNotice = form.noticeId && !notices.data?.some((notice) => notice.id === form.noticeId);
   const templates = useQuery({
-    queryKey: [...keys, 'templates'],
-    queryFn: ({ signal }) => listItems(signal, undefined, 'template'),
+    // Só os modelos de tipo da página Orçamento: a proposta de preço é emitida em Documentos.
+    queryKey: [...keys, 'templates', 'orcamento'],
+    queryFn: ({ signal }) => listItems(signal, undefined, 'template', 'orcamento'),
   });
   const ref = form.template;
   const selected = ref ? ref.id + '/' + ref.revision : '';
@@ -375,7 +376,11 @@ export default function QuoteForm({
             </p>
           )}
           {templates.data?.length === 0 && (
-            <p role="status">Cadastre um modelo em Modelos de documentos com a variável Tabela de itens.</p>
+            <p role="status">
+              Nenhum modelo de orçamento. Cadastre em{' '}
+              <Link className="underline" to="/configuracoes/modelos-documentos">Modelos de documentos</Link>{' '}
+              um modelo vinculado a um tipo da página Orçamento, com a variável Tabela de itens.
+            </p>
           )}
           {model.data && !hasTable && (
             <p role="alert">Escolha um modelo com a variável Tabela de itens da proposta.</p>

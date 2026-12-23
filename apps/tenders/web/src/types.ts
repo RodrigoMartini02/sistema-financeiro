@@ -1002,25 +1002,29 @@ export type DocumentOwner = 'EMPRESA' | 'PESSOA';
 /** Situação do documento no dia, calculada pela API (válido, vencendo em até 30 dias ou vencido). */
 export type DocumentStatus = 'VALID' | 'EXPIRING' | 'EXPIRED';
 
-/** Um tipo do catálogo de documentos (`GET /domains`, `documentTypes`). */
+/** Página onde o tipo aparece: as três abas de Documentos e o Orçamento, emitido só no Comercial. */
+export type DocumentPage = 'proposta' | 'habilitacao' | 'declaracoes' | 'orcamento';
+
+/** Um tipo de documento criado pela conta (`GET /domains`, `documentTypes`; CRUD em `/document-types`). */
 export interface DocumentTypeInfo {
   id: string;
   name: string;
+  page: DocumentPage;
   owner: DocumentOwner;
-  category?: string | null;
-  legacy?: boolean;
-  holderOnly?: boolean;
-  procuratorOnly?: boolean;
   /** Certidões e registros que vencem: a validade é obrigatória. */
   validityRequired: boolean;
   /** Dias de validade a partir da emissão, só para sugerir a data (o prazo real varia). */
   defaultValidityDays: number | null;
-  /** O tipo é genérico ("Outro documento"): a descrição é obrigatória. */
-  descriptionRequired: boolean;
   /** Um documento novo do mesmo tipo (e da mesma pessoa) substitui o anterior, que vai para o histórico. */
   latestOnly: boolean;
-  /** O site oficial para emitir o documento, quando há um só para o país; senão nulo. */
+  /** Balanços e demonstrações: o documento pertence a um exercício contábil. */
+  accountingYear: boolean;
+  /** Atestados: o documento pode ser vinculado aos contratos que o comprovam. */
+  linksContract: boolean;
+  /** O site para emitir o documento, quando houver. */
   issuerUrl: string | null;
+  /** Tipo arquivado: some das listas de escolha, mas os documentos antigos continuam com ele. */
+  archived: boolean;
 }
 
 /** Documento do cofre (API `/vault/documents`); a chave do arquivo no R2 nunca vem. */

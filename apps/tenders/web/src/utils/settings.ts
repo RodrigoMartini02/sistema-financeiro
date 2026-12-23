@@ -3,6 +3,7 @@ import type { TendersPermissions } from './navigation';
 export const settingsPages = [
   ['empresa', 'Empresa', 'viewCompany'],
   ['dependentes', 'Dependentes', 'manageVaultPeople'],
+  ['tipos-documento', 'Tipos de documento', 'viewCompany'],
   ['modelos-documentos', 'Modelos de documentos', 'manageCompany'],
   ['timbrados', 'Timbrados', 'manageCompany'],
   ['regras-de-precificacao', 'Regras de precificação', 'manageCompany'],
@@ -50,9 +51,8 @@ export function legacyTarget(path: string, search: string, permissions: TendersP
     p.delete('aba');
     if (tab === 'pessoas') to = settings('dependentes');
     else if (tab !== 'cofre' && id && /^[1-9]\d*$/.test(id)) {
-      to = '/editais/' + id + '/preparacao';
-      p.delete('edital');
-      if (tab) p.set('area', tab);
+      to = '/documentos';
+      p.set('aba', tab === 'declaracoes' || tab === 'proposta' ? tab : 'habilitacao');
     } else {
       to = '/documentos';
       const area = tab === 'declaracoes' || p.get('area') === 'declaracoes' ? 'declaracoes'

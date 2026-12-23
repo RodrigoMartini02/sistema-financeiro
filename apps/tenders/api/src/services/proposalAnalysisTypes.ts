@@ -31,10 +31,18 @@ export interface AnalyzedRequirement {
   officialModel?:string|null;
   anonymous?:boolean;
   label: string;
+  /** Código do tipo da conta que atende a exigência; nulo quando a conta não tem tipo equivalente. */
   type: string | null;
+  /** Sem tipo equivalente: o tipo que a IA sugere criar, com a página em que ele deve aparecer. */
+  suggestedType?: SuggestedDocumentType | null;
   maxAgeDays: number | null;
   condition: string | null;
   evidence: ProposalEvidence;
+}
+
+export interface SuggestedDocumentType {
+  name: string;
+  page: 'proposta' | 'habilitacao' | 'declaracoes';
 }
 
 export interface AnalyzedProposalItem {

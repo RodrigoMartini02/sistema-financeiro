@@ -21,6 +21,7 @@ import { createCollectorLogger } from './logger';
 import { payloadHash, type TenderNoticeRow } from './mapping';
 import { PncpClient } from './pncpClient';
 import type { CollectorContext } from './runs';
+import { seedTestDocumentTypes } from '../services/documentTypesTestSupport';
 
 // Apoio dos testes de banco (*.db.test.ts). Eles só rodam pelo script
 // test:tenders-db (TENDERS_DB_TESTS=1), só no banco local de Licitações
@@ -108,6 +109,8 @@ export async function createTestAccount(
   if (options.enabled) {
     await tx.insert(tenderEnabledAccounts).values({ accountId: account.id, active: true });
   }
+  // Os tipos de documento são da conta (migration 0031): os testes usam os mesmos códigos de exemplo.
+  await seedTestDocumentTypes(tx, account.id);
   return { accountId: account.id, ownerId };
 }
 

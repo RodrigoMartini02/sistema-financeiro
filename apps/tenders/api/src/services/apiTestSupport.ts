@@ -3,6 +3,7 @@ import { accountMembers, accounts } from '../db/identity';
 import type { TendersDb } from '../collector/database';
 import { createTestUser } from '../collector/dbTestSupport';
 import { tenderEnabledAccounts, tenderMemberAccess } from '../db/schema';
+import { seedTestDocumentTypes } from './documentTypesTestSupport';
 
 // Apoio dos testes de banco da API (*.db.test.ts), junto do dbTestSupport do
 // coletor. Tudo roda dentro da transação desfeita de cada teste.
@@ -81,5 +82,6 @@ export async function addOwnedAccount(
   if (options.enabled) {
     await tx.insert(tenderEnabledAccounts).values({ accountId: account.id, active: true });
   }
+  await seedTestDocumentTypes(tx, account.id);
   return account.id;
 }

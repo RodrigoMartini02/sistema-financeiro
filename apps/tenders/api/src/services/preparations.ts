@@ -15,7 +15,8 @@ import {
   tenderDocuments,
 } from '../db/schema';
 import { RequestInputError } from '../utils/requestInput';
-import { findDocumentType, isDeclarationType } from '../domains';
+import { DOCUMENT_TYPE_CODE, findDocumentType, isDeclaration } from '../domains';
+import { listDocumentTypes } from './documentTypes';
 import { listDocuments, recordDeclarationSignature, type VaultActor } from './vaultDocuments';
 import {
   evaluate,
@@ -53,11 +54,10 @@ const edit = z
 const command = z
   .object({
     revision: z.number().int().nonnegative(),
-    action: z.enum(['sync', 'add', 'edit', 'link', 'sign', 'review', 'reopen', 'validate', 'finish', 'package']),
+    action: z.enum(['sync', 'add', 'edit', 'link', 'sign', 'review', 'reopen', 'validate', 'finish']),
     id: z.string().uuid().optional(),
     fields: edit.optional(),
     files: z.array(positive).max(300).optional(),
-    category: z.string().trim().min(1).max(100).optional(),
     versions: z.array(z.string().max(100)).max(300).optional(),
   })
   .strict();
@@ -151,42 +151,6 @@ function reviewStatus(
   return { pending, outdated, token, needsValidation, covered: !needsValidation && !pending && !analysis?.running };
 }
 
-export async function preparationSummaries(db: TendersDb, actor: VaultActor, ids: number[]) {
-  const tenant = actor.accountId;
-  const saved = await db
-    .selectDistinctOn([history.noticeId], {
-      id: history.noticeId,
-      state: history.state,
-      hash: notices.payloadHash,
-      deadline: notices.proposalClosesAt,
-    })
-    .from(history)
-    .innerJoin(notices, eq(notices.id, history.noticeId))
-    .where(and(eq(history.accountId, tenant), inArray(history.noticeId, ids)))
-    .orderBy(history.noticeId, desc(history.revision));
-  if (!saved.length) return [];
-  const savedIds = saved.map((entry) => entry.id);
-  const assets = await loadResources(db, actor, savedIds);
-  const analysesById = await db
-    .selectDistinctOn([analyses.noticeId], {
-      id: analyses.noticeId,
-      ...analysisFields,
-    })
-    .from(analyses)
-    .where(and(eq(analyses.accountId, tenant), inArray(analyses.noticeId, savedIds)))
-    .orderBy(analyses.noticeId, desc(analyses.updatedAt));
-  const byNotice = new Map(analysesById.map((entry) => [entry.id, entry]));
-  return saved.map(({ id, state, hash, deadline }) => {
-    const { files, drafts } = assets(id);
-    const due = toBrasiliaIso(deadline)?.slice(0, 10) ?? brasiliaDate(new Date());
-    const { covered } = reviewStatus(state, [hash, deadline].join('|'), byNotice.get(id));
-    const { total, done, canFinish } = progress(
-      state.items.map((item) => evaluate(item, files, drafts, due)),
-      covered,
-    );
-    return { id, total, done, ready: !!state.ready && canFinish };
-  });
-}
 async function context(db: TendersDb, actor: VaultActor, noticeId: number, write: boolean) {
   const { accountId } = actor;
   const query = db
@@ -218,8 +182,9 @@ async function context(db: TendersDb, actor: VaultActor, noticeId: number, write
   const deadline = toBrasiliaIso(notice.deadline)?.slice(0, 10) ?? brasiliaDate(new Date());
   const assets = await loadResources(db, actor, [noticeId]);
   const { files, drafts } = assets(noticeId);
+  const catalog = await listDocumentTypes(db, accountId);
   function summary() {
-    const rows = state.items.map((item) => evaluate(item, files, drafts, deadline));
+    const rows = state.items.map((item) => evaluate(item, files, drafts, deadline, catalog));
     const counts = progress(rows, status.covered);
     return { rows, counts };
   }
@@ -232,6 +197,7 @@ async function context(db: TendersDb, actor: VaultActor, noticeId: number, write
     deadline,
     files,
     drafts,
+    catalog,
     summary,
   };
 }
@@ -250,11 +216,16 @@ export async function readPreparation(db: TendersDb, actor: VaultActor, noticeId
     deadline,
     files,
     counts,
-    rows: rows.map(({ item, versions, draft, status, files }) => ({
+    /** Tipos que a análise sugere criar, sem repetir o nome: a conta cria em Tipos de documento e depois vincula. */
+    toCreate: [...new Map(rows.flatMap(({ missingType, item }) =>
+      missingType && !item.removed && item.scope !== 'excluded' ? [[missingType.name.toLocaleLowerCase('pt-BR'), missingType]] : [],
+    )).values()],
+    rows: rows.map(({ item, versions, draft, status, files, missingType }) => ({
       item,
       versions,
       draft,
       status,
+      missingType,
       ids: files.map((f) => f.id),
     })),
   };
@@ -272,12 +243,11 @@ export async function changePreparation(db: TendersDb, actor: VaultActor, notice
     if (input.revision !== data.revision) throw conflict();
     const { rows, counts } = data.summary();
     const row = rows.find((r) => r.item.id === input.id);
-    delete state.package;
-    if (input.action !== 'package' && input.action !== 'finish') state.ready = false;
+    if (input.action !== 'finish') state.ready = false;
     switch (input.action) {
       case 'sync': {
         if (!data.pending || !analysis?.result) return;
-        mergeAnalysis(state, analysis.result);
+        mergeAnalysis(state, analysis.result, data.catalog);
         state.noticeVersion = noticeVersion;
         state.analysis = data.token;
         state.provider = analysis.provider;
@@ -294,44 +264,13 @@ export async function changePreparation(db: TendersDb, actor: VaultActor, notice
           throw new RequestInputError('Resolva as pendências e confira as fontes antes de concluir.', 409);
         state.ready = true;
         break;
-      case 'package': {
-        const selected = new Set(input.files);
-        const manifest = new Map<number, { id: number; name: string; version: string }>();
-        for (const result of rows) {
-          if (
-            (input.category !== undefined && result.item.category !== input.category) ||
-            result.item.removed ||
-            result.item.scope !== 'current' ||
-            ['Revisão necessária', 'Fora do prazo de emissão', 'Proposta desatualizada', 'Vencido'].includes(
-              result.status,
-            )
-          )
-            continue;
-          for (const file of result.files) {
-            if (
-              !selected.has(file.id) ||
-              !file.current ||
-              file.supersededAt ||
-              file.outdated ||
-              (file.validUntil && file.validUntil < (result.item.due || data.deadline))
-            )
-              continue;
-            if (!manifest.has(file.id))
-              manifest.set(file.id, {
-                id: file.id,
-                name: result.item.category + '/' + file.fileName,
-                version: file.version,
-              });
-          }
-        }
-        if (!selected.size || selected.size !== manifest.size) throw conflict();
-        state.package = [...manifest.values()];
-        break;
-      }
       case 'add':
       case 'edit': {
         const values = input.fields;
-        if (!values || (values.type && !findDocumentType(values.type)))
+        // Só vincula tipos ativos da conta; criar tipo é em Tipos de documento ou ao anexar.
+        const chosen = values?.type ? findDocumentType(data.catalog, values.type) : undefined;
+        if (!values || (values.type && (!DOCUMENT_TYPE_CODE.test(values.type) || !chosen || chosen.page === 'orcamento'
+          || (chosen.archived && values.type !== row?.item.type))))
           throw new RequestInputError('Confira o tipo documental.');
         if (values.personId) {
           const [person] = await tx
@@ -342,7 +281,7 @@ export async function changePreparation(db: TendersDb, actor: VaultActor, notice
         }
         if (input.action === 'add') {
           if (state.items.length >= 600) throw new RequestInputError('Limite de exigências atingido.');
-          state.items.push({ ...newRequirement(values.label, values.type), ...values, manual: true });
+          state.items.push({ ...newRequirement(values.label, values.type, data.catalog), ...values, manual: true });
         } else {
           if (!row) throw conflict();
           if (row.item.type !== values.type) row.item.files = [];
@@ -404,12 +343,6 @@ export async function changePreparation(db: TendersDb, actor: VaultActor, notice
     const refs = state.items.flatMap((item) =>
       item.files.map((documentId) => ({ accountId, noticeId, revision, requirementId: item.id, documentId })),
     );
-    if (state.package)
-      for (const file of state.package) {
-        const owner = rows.find((r) => r.files.some((f) => f.id === file.id));
-        if (owner && !refs.some((r) => r.documentId === file.id))
-          refs.push({ accountId, noticeId, revision, requirementId: owner.item.id, documentId: file.id });
-      }
     if (refs.length > 5000) throw new RequestInputError('Excesso de vínculos.');
     if (refs.length) {
       const ids = [...new Set(refs.map((r) => r.documentId))];
@@ -427,7 +360,7 @@ export async function changePreparation(db: TendersDb, actor: VaultActor, notice
     }
     if (input.action === 'sign' && row) {
       for (const file of row.files) {
-        if (isDeclarationType(file.type) && !file.signatureConfirmedAt) {
+        if (isDeclaration(findDocumentType(data.catalog, file.type)) && !file.signatureConfirmedAt) {
           await recordDeclarationSignature({ db: tx, storage: null, now: () => new Date() }, actor, file.id, true);
         }
       }

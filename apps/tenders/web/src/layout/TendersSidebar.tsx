@@ -29,7 +29,6 @@ const ICONS: Record<TendersRouteKey, LucideIcon> = {
   buscas: Bookmark,
   favoritos: Heart,
   acompanhamento: ClipboardList,
-  preparacao: ClipboardList,
   clientes: Building2,
   produtos: Boxes,
   orcamentos: FileSpreadsheet,
@@ -81,7 +80,6 @@ export function TendersSidebar({ routes, expanded, onNavigate, expand, settings 
       >
         <p className={`${labelClass} px-3 pb-2 text-xs font-semibold text-slate-300`}>Rastreador</p>
         {routes.map((route) => {
-          const preparing = route.key === 'acompanhamento' && pathname.endsWith('/preparacao');
           const Icon = ICONS[route.key];
           return (
             <Fragment key={route.key}>
@@ -101,7 +99,7 @@ export function TendersSidebar({ routes, expanded, onNavigate, expand, settings 
                   [
                     'relative flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0EC4D8]',
                     'shrink-0 whitespace-nowrap',
-                    isActive || preparing
+                    isActive
                       ? 'bg-[rgba(14,196,216,0.10)] font-semibold text-[#0EC4D8]'
                       : 'text-[#E8F4F5] hover:bg-[rgba(14,196,216,0.06)]',
                   ].join(' ')
@@ -109,7 +107,7 @@ export function TendersSidebar({ routes, expanded, onNavigate, expand, settings 
               >
                 {({ isActive }) => (
                   <>
-                    {(isActive || preparing) && (
+                    {(isActive) && (
                       <span className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-r-full bg-[#0EC4D8]" />
                     )}
                     <Icon size={17} className="shrink-0" aria-hidden="true" />

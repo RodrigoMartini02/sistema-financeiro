@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
-import { ExternalLink, Paperclip, ScanText, Square, Trash2 } from 'lucide-react';
+import { ExternalLink, Paperclip, Plus, ScanText, Square, Trash2 } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
 import { Field, Input, Select } from '@ui/components/form';
 import { InfoBanner } from '@ui/components/InfoBanner';
 import { useCreateVaultDocument, useUpdateVaultDocument } from '../hooks/useVault';
-import type { DocumentOwner, DocumentTypeInfo, VaultDocument, VaultPerson } from '../types';
-import { DEFAULT_DOCUMENT_REVIEW_DAYS, isAccountingDocument } from '../../../api/src/domains';
+import { newDocumentTypeInput, useCreateDocumentType } from '../hooks/useDocumentTypes';
+import type { DocumentOwner, DocumentPage, DocumentTypeInfo, VaultDocument, VaultPerson } from '../types';
+import { DOCUMENT_PAGE_NAMES, DEFAULT_DOCUMENT_REVIEW_DAYS, isAccountingDocument } from '../../../api/src/domains';
+import { readingKind } from '../utils/companyIntake';
 import type { CertificateDates } from '../utils/certificateDates';
 import { readAttachmentDates } from '../utils/readAttachmentDates';
 import { fetchVaultDocumentFile } from '../services/vaultService';
@@ -24,6 +26,7 @@ import {
   documentFormFrom,
   documentReviewOn,
   fileSizeText,
+  attachableTypes,
   findDocumentTypeInfo,
   readFileAsDataUrl,
   suggestedReviewOn,
@@ -48,7 +51,12 @@ export type DocumentFormTarget =
 interface DocumentFormDialogProps {
   onSaved?:(document:VaultDocument)=>void;
   target: DocumentFormTarget | null;
+  /** O catálogo da conta (com os arquivados, que ainda nomeiam documentos antigos). */
   types: readonly DocumentTypeInfo[] | undefined;
+  /** Os tipos que esta tela oferece na escolha; sem filtro, todos os que aceitam arquivo. */
+  options?: (type: DocumentTypeInfo) => boolean;
+  /** Permite criar um tipo na hora (nome, página e titular); as outras opções ficam em Configurações. */
+  allowCreateType?: boolean;
   /** Pessoas da conta disponíveis para associar ao documento. */
   people: readonly VaultPerson[];
   /** Sem R2 configurado, enviar arquivo fica indisponível. */
@@ -93,7 +101,8 @@ type DocumentDates = Pick<DocumentFormValues, 'issuedOn' | 'validUntil' | 'revie
 type ManualDates = Record<'issuedOn' | 'validUntil', boolean>;
 
 function DocumentForm({
-  target, types, people, storageAvailable, companyCnpj, accountingYears, readOnly, removing, fileActions, children, onSaveDraft, onClose,onSaved,
+  target, types, options, allowCreateType, people, storageAvailable, companyCnpj, accountingYears, readOnly, removing, fileActions,
+  children, onSaveDraft, onClose, onSaved,
 }: DocumentFormProps) {
   const create = useCreateVaultDocument();
   const update = useUpdateVaultDocument();
@@ -146,7 +155,7 @@ function DocumentForm({
         const { blob, filename } = await fetchVaultDocumentFile(storedId, signal);
         selected = new File([blob], filename, { type: blob.type });
       }
-      const dates = await readAttachmentDates(selected, documentType, companyCnpj, signal);
+      const dates = await readAttachmentDates(selected, readingKind(type), companyCnpj, signal);
       if (controller.signal.aborted) return;
       const result = applyDocumentDateReading(latestValues.current, dates, manualDates.current);
       lastRead.current = { source, type: documentType };
@@ -170,7 +179,7 @@ function DocumentForm({
         setScanning(false);
       }
     }
-  }, [canReadFile, companyCnpj, documentType, file, source, storedId]);
+  }, [canReadFile, companyCnpj, documentType, file, source, storedId, type]);
 
   useEffect(() => {
     if (file && file !== draft?.file) void readDates();
@@ -270,7 +279,7 @@ function DocumentForm({
       if (!result || result.needsReview) return;
       current = result.values;
     }
-    const formValues = type?.descriptionRequired ? current : { ...current, description: '' };
+    const formValues = current;
     const found = validateDocumentForm(formValues, file, types, onSaveDraft ? 'draft' : mode);
     setErrors(found);
     if (Object.keys(found).length > 0) return;
@@ -294,19 +303,18 @@ function DocumentForm({
     }
     if (target.mode === 'edit') {
       const changes = buildDocumentChanges(formValues, upload);
-      if (!type?.descriptionRequired) delete changes.description;
       update.mutate({ id: target.document.id, changes }, { onSuccess: document=>{onSaved?.(document);onClose()} });
       return;
     }
     if (upload) create.mutate({...buildNewDocument(formValues, upload, types),originNoticeId:target.mode==="create"?target.originNoticeId:undefined}, { onSuccess: document=>{onSaved?.(document);onClose()} });
   };
 
-  const isProcurator = people.some(({ id, roles }) => String(id) === values.personId && roles.includes('PROCURADOR'));
-  const typeOptions = (byType ? types ?? [] : typesOfOwner(types, owner)).filter((entry) => !entry.legacy && (!entry.procuratorOnly || isProcurator))
+  const typeOptions = (byType ? attachableTypes(types) : typesOfOwner(types, owner))
+    .filter((entry) => entry.id === values.type || !options || options(entry))
     .sort((left, right) => left.name.localeCompare(right.name, 'pt-BR'));
   const optionsByCategory = new Map<string, DocumentTypeInfo[]>();
   for (const entry of typeOptions) {
-    const category = entry.category ?? (entry.owner === 'PESSOA' ? 'Documentos pessoais' : 'Outros documentos');
+    const category = DOCUMENT_PAGE_NAMES[entry.page] + (entry.owner === 'PESSOA' ? ' · pessoa' : '');
     const group = optionsByCategory.get(category) ?? [];
     group.push(entry);
     optionsByCategory.set(category, group);
@@ -335,14 +343,19 @@ function DocumentForm({
 
       <fieldset disabled={readOnly} className="grid min-w-0 gap-3.5">
         {!fixedType && <Field label="Tipo de documento" required error={errors.type}>
-          <Select aria-label="Tipo de documento" value={values.type} onChange={(event) => setField('type', event.target.value)} data-dialog-autofocus>
-            <option value="">Escolha o tipo</option>
-            {[...optionsByCategory].map(([category, entries]) => (
-              <optgroup key={category} label={category}>
-                {entries.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </optgroup>
-            ))}
-          </Select>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Select aria-label="Tipo de documento" className="min-w-0 flex-1" value={values.type}
+              onChange={(event) => setField('type', event.target.value)} data-dialog-autofocus>
+              <option value="">Escolha o tipo</option>
+              {[...optionsByCategory].map(([category, entries]) => (
+                <optgroup key={category} label={category}>
+                  {entries.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </optgroup>
+              ))}
+            </Select>
+            {allowCreateType && !readOnly && <QuickTypeCreate owner={byType ? undefined : owner}
+              onCreated={(created) => setField('type', created.id)} />}
+          </div>
         </Field>}
 
         {owner === 'PESSOA' && fixedPerson && <p className="text-sm font-medium">
@@ -380,15 +393,15 @@ function DocumentForm({
                 {accountingYears?.map((year) => <option key={year} value={year}>{year}</option>)}
               </Select>
             </Field>}
-            {type.descriptionRequired && <Field label="Nome do documento" required error={errors.description}>
+            <Field label="Descrição" error={errors.description}
+              hint={type.linksContract ? 'Contratante e objeto do atestado.' : 'Opcional. Ex.: matriz, filial, órgão emissor.'}>
               <Input
-                aria-label="Nome do documento"
+                aria-label="Descrição"
                 value={values.description}
-                data-dialog-autofocus={fixedType && !readOnly ? '' : undefined}
                 onChange={(event) => setField('description', event.target.value)}
                 maxLength={MAX_DOCUMENT_DESCRIPTION_LENGTH}
               />
-            </Field>}
+            </Field>
 
             <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
               <Field label="Emitido em" required={values.confirmNoValidity} error={errors.issuedOn}>
@@ -498,4 +511,51 @@ function DocumentForm({
     </form>
     {pickedFile && previewOpen && <AttachmentPreviewDialog file={pickedFile} title={pickedFile.name} onClose={() => setPreviewOpen(false)} />}
   </>;
+}
+
+const quickPages: DocumentPage[] = ['habilitacao', 'proposta', 'declaracoes'];
+
+/** Cria um tipo na hora, só com nome, página e titular; validade e as outras opções se ajustam em Configurações. */
+function QuickTypeCreate({ owner, onCreated }: { owner?: DocumentOwner; onCreated: (type: DocumentTypeInfo) => void }) {
+  const create = useCreateDocumentType();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [page, setPage] = useState<DocumentPage>('habilitacao');
+  const [holder, setHolder] = useState<DocumentOwner>(owner ?? 'EMPRESA');
+  const personal = (owner ?? holder) === 'PESSOA';
+  if (!open) return <Button type="button" variant="secondary" size="sm" icon={<Plus size={14} aria-hidden="true" />}
+    onClick={() => { create.reset(); setOpen(true); }}>Criar tipo</Button>;
+  function save() {
+    if (!name.trim() || create.isPending) return;
+    create.mutate(newDocumentTypeInput(name, personal ? 'habilitacao' : page, owner ?? holder), {
+      onSuccess: (created) => { setOpen(false); setName(''); onCreated(created); },
+    });
+  }
+  return <div className="grid w-full gap-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700" role="group" aria-label="Criar tipo de documento">
+    <Field label="Nome do tipo" required error={create.error?.message}>
+      <Input aria-label="Nome do tipo" value={name} maxLength={120} autoFocus onChange={(event) => setName(event.target.value)}
+        onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); save(); } }} />
+    </Field>
+    <div className="grid gap-2 sm:grid-cols-2">
+      <Field label="Página">
+        <Select aria-label="Página do tipo" value={personal ? 'habilitacao' : page} disabled={personal}
+          onChange={(event) => setPage(event.target.value as DocumentPage)}>
+          {quickPages.map((item) => <option key={item} value={item}>{DOCUMENT_PAGE_NAMES[item]}</option>)}
+        </Select>
+      </Field>
+      {!owner && <Field label="Titular">
+        <Select aria-label="Titular do tipo" value={holder} onChange={(event) => setHolder(event.target.value as DocumentOwner)}>
+          <option value="EMPRESA">Empresa</option>
+          <option value="PESSOA">Pessoa</option>
+        </Select>
+      </Field>}
+    </div>
+    <p className="text-xs text-slate-500 dark:text-slate-400">Validade, substituição e link do emissor se ajustam em Configurações → Tipos de documento.</p>
+    <div className="flex justify-end gap-2">
+      <Button type="button" variant="ghost" size="sm" disabled={create.isPending} onClick={() => setOpen(false)}>Cancelar</Button>
+      <Button type="button" size="sm" disabled={!name.trim() || create.isPending} onClick={save}>
+        {create.isPending ? 'Criando…' : 'Criar e usar'}
+      </Button>
+    </div>
+  </div>;
 }

@@ -1,4 +1,4 @@
-import { usePreparationProgress } from '../hooks/usePreparationProgress';
+import { noticeDocumentsLink } from '../utils/documentTabs';
 import { LegacyProposals } from '../components/LegacyProposals';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
@@ -65,8 +65,7 @@ export function TrackingScreen() {
   const allNotices = TRACKING_STATUSES.flatMap((status) => columns[status]);
   const resultKey = `${accountKey}:${sphere}:${byDeadline}`;
   const participating = new Set(columns.PARTICIPAR.map((notice) => notice.id));
-  const preparationFor = usePreparationProgress([...participating]);
-  const board = <TrackingBoard columns={columns} preparationFor={preparationFor} totals={totals} movingIds={movingIds} onMove={move}
+  const board = <TrackingBoard columns={columns} totals={totals} movingIds={movingIds} onMove={move}
     detailLink={detailLink} detailState={detailState} empty={allNotices.length === 0} />;
 
   let content;
@@ -97,8 +96,8 @@ export function TrackingScreen() {
             <TrackAction notice={notice} />
             {participating.has(notice.id) && (
               <Link className="text-xs font-semibold text-teal-700 dark:text-teal-300"
-                onClick={(event) => event.stopPropagation()} to={'/editais/' + notice.id + '/preparacao'}>
-                {preparationFor(notice.id)}
+                onClick={(event) => event.stopPropagation()} to={noticeDocumentsLink(notice.id)}>
+                Documentos do edital
               </Link>
             )}
           </div>

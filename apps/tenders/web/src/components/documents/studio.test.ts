@@ -4,7 +4,7 @@ import { amountWords, money } from './money';
 import { signature } from './format';
 import { paginate, pageSizes } from './pagination';
 import { definition, proposalPreviewDefinition } from './pdfDefinition';
-import { modelBody, models, token } from './models';
+import { modelBody, modelPages, models, token } from './models';
 import { companyPaper, emptySettings, newWriting, noPaper } from './studio';
 import { fill, inspect, previewContext, resolveFields } from './variables';
 import type { CompanyProfile, VaultPerson } from '../../types';
@@ -16,9 +16,11 @@ const people = [
   { id: 2, name: 'Pessoa 2', roles: ['SOCIO'] },
 ] as VaultPerson[];
 
-test('todos os marcadores dos oito modelos têm uma variável cadastrada', () => {
+test('todos os marcadores dos sete modelos têm uma variável cadastrada e uma página', () => {
   const ctx = resolveFields(emptySettings, company, people);
-  assert.equal(models.length, 8);
+  assert.equal(models.length, 7);
+  assert.equal(modelPages.length, models.length);
+  assert.equal(modelPages[0], 'proposta');
   for (const index of models.keys()) {
     const result = inspect(modelBody(index), companyPaper(false), ctx);
     assert.deepEqual(result.invalid, []);
@@ -81,7 +83,7 @@ test('valores da proposta respeitam os centavos do servidor, descontos e preços
   draft.items[0].total = null;
   const pending = resolveFields(emptySettings, company, people, undefined, undefined, draft);
   assert.equal(pending.values['proposal.total'], '');
-  assert.ok(inspect(modelBody(1), noPaper, pending).missing.includes('proposal.items'));
+  assert.ok(inspect(modelBody(0), noPaper, pending).missing.includes('proposal.items'));
 });
 test('prévia da proposta usa os preços salvos e não inclui dados de identificação da empresa', () => {
   const proposal = { items: [{ number: '7', description: 'Licença', quantity: '12', unit: 'mês',

@@ -23,7 +23,8 @@
     "test:collector-panel": "node --test scripts/collector-panel/*.test.mjs",
     "migrations:status": "tsx scripts/migrations.ts status",
     "migrations:aplicar": "tsx scripts/migrations.ts aplicar",
-    "migrations:registrar-existentes": "tsx scripts/migrations.ts registrar-existentes"
+    "migrations:registrar-existentes": "tsx scripts/migrations.ts registrar-existentes",
+    "documentos:limpar-teste": "tsx scripts/limpar-documentos-teste.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1146.0",

@@ -1,38 +1,47 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
 import { Input, Select } from '@ui/components/form';
-import { DOCUMENT_TYPES } from '../../../api/src/domains';
+import { DOCUMENT_PAGE_NAMES, findDocumentType } from '../../../api/src/domains';
 import type { ChecklistItem } from '../../../api/src/services/preparationRules';
+import type { SuggestedDocumentType } from '../../../api/src/services/proposalAnalysisTypes';
 import type { PreparationCommand } from '../../../api/src/services/preparations';
 import { useVaultPeople } from '../hooks/useVault';
+import type { DocumentTypeInfo } from '../types';
+import { attachableTypes } from '../utils/vault';
+import { typeCreationLink } from '../utils/documentTabs';
 
-const categories = [
-  'Habilitação jurídica',
-  'Regularidade fiscal e trabalhista',
-  'Qualificação econômico-financeira',
-  'Qualificação técnica',
-  'Declarações',
-  'Proposta comercial',
-  'Garantias',
-  'Obrigações complementares',
-  'Obrigações futuras',
-];
+const OTHER_CATEGORIES = ['Garantias', 'Obrigações complementares', 'Obrigações futuras'];
+const PAGE_CATEGORIES = [DOCUMENT_PAGE_NAMES.proposta, DOCUMENT_PAGE_NAMES.habilitacao, DOCUMENT_PAGE_NAMES.declaracoes];
+
+/** Inclui ou revisa uma exigência: só vincula tipos que a conta já tem; o que falta, a análise aponta para criar. */
 export function RequirementDialog({
   item,
+  missingType,
+  noticeId,
+  types,
   save,
   close,
   busy,
   error,
 }: {
   item?: ChecklistItem;
+  missingType?: SuggestedDocumentType;
+  noticeId: number;
+  types: readonly DocumentTypeInfo[] | undefined;
   save: (fields: NonNullable<PreparationCommand['fields']>) => void;
   close: () => void;
   busy: boolean;
   error?: string;
 }) {
   const people = useVaultPeople(true);
-  const [type, setType] = useState(item?.type ?? '');
+  const [type, setType] = useState(item?.type && findDocumentType(types, item.type) ? item.type : '');
+  const chosen = findDocumentType(types, type);
+  const [category, setCategory] = useState(item?.category ?? DOCUMENT_PAGE_NAMES.habilitacao);
+  const options = attachableTypes(types).filter((entry) => entry.id !== item?.type || !entry.archived);
+  const current = item?.type ? findDocumentType(types, item.type) : undefined;
+  const categories = [...new Set([...PAGE_CATEGORIES, ...OTHER_CATEGORIES, category])];
   return (
     <Dialog portal open centered title={item ? 'Revisar exigência' : 'Incluir exigência'} size="lg" onClose={close}>
       <form
@@ -44,7 +53,7 @@ export function RequirementDialog({
           save({
             label: get('label'),
             type: type || null,
-            category: get('category'),
+            category: chosen && chosen.page !== 'orcamento' ? DOCUMENT_PAGE_NAMES[chosen.page] : category,
             reference: get('reference'),
             condition: get('condition'),
             notes: get('notes'),
@@ -66,24 +75,33 @@ export function RequirementDialog({
           <Input required name="label" defaultValue={item?.label} maxLength={280} />
         </label>
         <label>
-          Categoria
-          <Select name="category" defaultValue={item?.category}>
+          Tipo de documento
+          <Select value={type} onChange={(e) => setType(e.target.value)}>
+            <option value="">Conferência manual com observação</option>
+            {current?.archived && <option value={current.id}>{current.name} (arquivado)</option>}
+            {options.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name} · {DOCUMENT_PAGE_NAMES[t.page]}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label>
+          Grupo
+          <Select value={chosen && chosen.page !== 'orcamento' ? DOCUMENT_PAGE_NAMES[chosen.page] : category}
+            disabled={!!chosen} onChange={(e) => setCategory(e.target.value)}>
             {categories.map((c) => (
               <option key={c}>{c}</option>
             ))}
           </Select>
         </label>
-        <label>
-          Tipo documental
-          <Select value={type} onChange={(e) => setType(e.target.value)}>
-            <option value="">Conferência manual com observação</option>
-            {DOCUMENT_TYPES.filter((t) => !t.legacy || t.id === type).map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </Select>
-        </label>
+        {missingType && !type && (
+          <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900 sm:col-span-2 dark:bg-amber-950 dark:text-amber-200">
+            A análise sugere o tipo «{missingType.name}» ({DOCUMENT_PAGE_NAMES[missingType.page]}), que a conta ainda não tem.{' '}
+            <Link className="font-semibold underline" to={typeCreationLink(noticeId, missingType.name, missingType.page)}>Criar tipo</Link>
+            {' '}e depois vincule aqui.
+          </p>
+        )}
         <label>
           Aplicabilidade
           <Select name="scope" defaultValue={item?.scope ?? 'current'}>

@@ -1,7 +1,8 @@
 import { recipientBody } from './recipient';
 import { CustomerFields } from './CustomerFields';
 import { customerKeys, getAssociation, getCustomer } from '../../services/customers';
-import { DOCUMENT_TYPES, findDocumentType } from '../../../../api/src/domains';
+import { DOCUMENT_PAGE_NAMES, findDocumentType } from '../../../../api/src/domains';
+import { useDocumentTypes } from '../../hooks/useDocumentTypes';
 import { FieldLibrary } from './FieldLibrary';
 import { DocumentOwner } from './NewDocument';
 import { Overlay } from './Session';
@@ -24,6 +25,7 @@ import { companyPaper, imageKey, message, noPaper, openItem, readImage, type Stu
 import type { Resources } from './Session';
 import { createPdf } from './print';
 import { Preview } from './Preview';
+import { TENDERS_APP_BASE } from '../../utils/modulePaths';
 
 type Props = {
   writing: StudioWriting;
@@ -49,7 +51,10 @@ export function WritingEditor({ writing: w, resources, status, title, change, no
   const client = useQueryClient();
   const custom = items.filter((i) => i.kind === 'letterhead');
   const template = w.kind === 'template';
-  const personal = !template && findDocumentType(w.documentType ?? '')?.owner === 'PESSOA';
+  const catalog = useDocumentTypes();
+  const personal = !template && findDocumentType(catalog, w.documentType)?.owner === 'PESSOA';
+  // Modelos podem ser de orçamento (usados no Comercial); documentos do editor, só das três abas de Documentos.
+  const typeOptions = (catalog ?? []).filter((t) => t.id === w.documentType || (!t.archived && (template || t.page !== 'orcamento')));
   const needsOwner = personal && !w.representativeId && !w.partnerId;
   const editor = useEditor({
     extensions,
@@ -180,7 +185,7 @@ export function WritingEditor({ writing: w, resources, status, title, change, no
       .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase();
   async function preview(word = false) {
-    if (!template && !w.documentType) {
+    if (!w.documentType) {
       setPanel('Dados');
       return notify('Escolha o tipo documental.');
     }
@@ -365,7 +370,7 @@ export function WritingEditor({ writing: w, resources, status, title, change, no
                     disabled={!!w.requirementId && !!w.documentType}
                     value={w.documentType ?? ''}
                     onChange={(e) => {
-                      const next = findDocumentType(e.target.value);
+                      const next = findDocumentType(catalog, e.target.value);
                       patch({
                         documentType: next?.id,
                         representativeId: personal && next?.owner !== 'PESSOA' ? null : w.representativeId,
@@ -373,26 +378,20 @@ export function WritingEditor({ writing: w, resources, status, title, change, no
                     }}
                   >
                     <option value="">Selecione o tipo</option>
-                    {DOCUMENT_TYPES.filter((t) => !t.legacy || t.id === w.documentType).map((t) => (
+                    {typeOptions.map((t) => (
                       <option value={t.id} key={t.id}>
-                        {t.name}
+                        {t.name} · {DOCUMENT_PAGE_NAMES[t.page]}{t.archived ? ' (arquivado)' : ''}
                       </option>
                     ))}
                   </select>
+                  <span>
+                    {template ? 'Obrigatório: define em que página o modelo aparece. ' : ''}
+                    Novos tipos se criam em <a href={TENDERS_APP_BASE + '/configuracoes/tipos-documento'} target="_blank" rel="noopener noreferrer">
+                      Configurações → Tipos de documento</a>.
+                  </span>
                 </label>
                 {needsOwner && (
                   <DocumentOwner people={people} value="" onChange={(id) => patch({ representativeId: Number(id) || null })} />
-                )}
-                {w.documentType?.startsWith('OUTRO_') && (
-                  <label>
-                    Tipo personalizado
-                    <input
-                      maxLength={100}
-                      value={w.customType ?? ''}
-                      placeholder="Informe o tipo para conferência"
-                      onChange={(e) => patch({ customType: e.target.value || undefined })}
-                    />
-                  </label>
                 )}
                 <label>
                   Timbrado

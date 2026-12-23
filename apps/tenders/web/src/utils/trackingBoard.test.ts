@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { NoticeListItem, TrackingStatus } from '../types';
-import { buildBoardColumns, preparationLabel } from './trackingBoard';
+import { buildBoardColumns } from './trackingBoard';
 
 const NOW = new Date('2026-10-06T12:00:00-03:00');
 
@@ -80,14 +80,4 @@ test('quadro: edital que veio em duas colunas entra uma vez só', () => {
   );
   assert.deepEqual(ids(columns.ANALISAR), [7]);
   assert.deepEqual(columns.PARTICIPAR, []);
-});
-
-test('preparação distingue consulta, erro, início, andamento e conclusão em todas as visualizações', () => {
-  const saved = { id: 10, total: 3, done: 1, ready: false };
-  assert.equal(preparationLabel('pending'), 'Abrir preparação · Consultando progresso…');
-  assert.equal(preparationLabel('error'), 'Abrir preparação · Progresso indisponível');
-  assert.equal(preparationLabel('error', saved), 'Abrir preparação · Progresso indisponível');
-  assert.equal(preparationLabel('success'), 'Preparar licitação');
-  assert.equal(preparationLabel('success', saved), 'Continuar preparação · 1/3');
-  assert.equal(preparationLabel('success', { ...saved, done: 3, ready: true }), 'Ver preparação · 3/3');
 });

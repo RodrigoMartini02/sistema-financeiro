@@ -16,6 +16,7 @@ export async function downloadPreparationFile(path: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+/** Escolhe os arquivos do acervo que atendem uma exigência: só os do tipo vinculado (e da pessoa, quando houver). */
 export function PreparationFiles({
   data,
   close,
@@ -26,46 +27,22 @@ export function PreparationFiles({
 }: {
   data: PreparationView;
   close: () => void;
-  save: (ids: number[], category?: string) => void;
-  row?: PreparationView['rows'][number];
+  save: (ids: number[]) => void;
+  row: PreparationView['rows'][number];
   busy: boolean;
   error?: string;
 }) {
   const [preview, view] = useState<number>();
   const [problem, setProblem] = useState('');
-  const active = data.rows.filter(
-    (r) =>
-      !['Revisão necessária', 'Fora do prazo de emissão', 'Proposta desatualizada', 'Vencido'].includes(r.status) &&
-      r.item.scope === 'current' &&
-      !r.item.removed,
+  const files = data.files.filter(
+    (f) => (!row.item.type || row.item.type === f.type) && (!row.item.personId || row.item.personId === f.personId),
   );
-  const [category, filter] = useState('');
-  const files = row
-    ? data.files.filter(
-        (f) => (!row.item.type || row.item.type === f.type) && (!row.item.personId || row.item.personId === f.personId),
-      )
-    : data.files.filter((f) => active.some((r) => (!category || r.item.category === category) && r.ids.includes(f.id)));
-  const [selection, select] = useState(
-    row?.ids ?? active.filter((r) => r.status === 'Conferido').flatMap((r) => r.ids),
-  );
+  const [selection, select] = useState(row.ids);
   const selected = files.filter((f) => selection.includes(f.id));
   return (
-    <Dialog portal open centered title={row ? 'Selecionar documentos' : 'Conferir pacote'} size="lg" onClose={close}>
+    <Dialog portal open centered title="Selecionar documentos" size="lg" onClose={close}>
       <div className="grid gap-3 text-sm">
-        {row ? (
-          <p>{row.item.label}</p>
-        ) : (
-          <select
-            aria-label="Categoria do pacote"
-            className="rounded-md border bg-transparent p-2 dark:bg-slate-800"
-            onChange={(e) => filter(e.target.value)}
-          >
-            <option value="">Todas as categorias</option>
-            {[...new Set(active.map((r) => r.item.category))].map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
-        )}
+        <p>{row.item.label}</p>
         {!files.length && <p>Nenhum arquivo disponível.</p>}
         {files.map((f) => {
           const unavailable = !f.current || !!f.supersededAt || f.outdated;
@@ -119,11 +96,8 @@ export function PreparationFiles({
           <Button variant="secondary" onClick={close}>
             Cancelar
           </Button>
-          <Button
-            disabled={busy || (!row && !selected.length)}
-            onClick={() => save(selected.map((f) => f.id), category || undefined)}
-          >
-            {row ? (selected.length ? 'Vincular seleção' : 'Desvincular') : 'Baixar ZIP'} ({selected.length})
+          <Button disabled={busy} onClick={() => save(selected.map((f) => f.id))}>
+            {selected.length ? 'Vincular seleção' : 'Desvincular'} ({selected.length})
           </Button>
         </div>
         {preview && (

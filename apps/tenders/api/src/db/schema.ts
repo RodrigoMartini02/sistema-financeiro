@@ -36,7 +36,8 @@ import type {
   CoverageStatus,
   NotificationCategory,
   DetailCacheType,
-  DocumentTypeId,
+  DocumentOwner,
+  DocumentPage,
   PersonRole,
   SanctionBase,
   SanctionRecord,
@@ -427,13 +428,44 @@ export const tenderAccountingYears = tendersSchema.table(
   }),
 );
 
+/**
+ * Tipos de documento cadastrados pela conta (migration 0031). O código (`codigo`) é o que `documento.tipo` e os modelos
+ * gravam; a página decide a aba de Documentos ou o Comercial. Tipo em uso não se apaga: arquiva.
+ */
+export const tenderDocumentTypes = tendersSchema.table(
+  'tipo_documento',
+  {
+    accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+    id: varchar('codigo', { length: 30 }).notNull(),
+    name: varchar('nome', { length: 120 }).notNull(),
+    page: varchar('pagina', { length: 12 }).$type<DocumentPage>().notNull(),
+    owner: varchar('titular', { length: 7 }).$type<DocumentOwner>().notNull().default('EMPRESA'),
+    validityRequired: boolean('exige_validade').notNull().default(false),
+    defaultValidityDays: smallint('validade_padrao_dias'),
+    latestOnly: boolean('substitui_anterior').notNull().default(false),
+    accountingYear: boolean('por_exercicio').notNull().default(false),
+    linksContract: boolean('vincula_contrato').notNull().default(false),
+    issuerUrl: varchar('link_emissor', { length: 300 }),
+    archivedAt: timestampWithZone('arquivado_em'),
+    createdAt: timestampWithZone('criado_em').defaultNow().notNull(),
+    updatedAt: timestampWithZone('atualizado_em').defaultNow().notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.accountId, table.id] }),
+    nameKey: uniqueIndex('ux_tipo_documento_nome').on(table.accountId, sql`lower(${table.name})`),
+    validPage: check('tipo_documento_pagina', sql`${table.page} in ('proposta', 'habilitacao', 'declaracoes', 'orcamento')`),
+    validOwner: check('tipo_documento_titular', sql`${table.owner} in ('EMPRESA', 'PESSOA')`),
+    validDays: check('tipo_documento_validade', sql`${table.defaultValidityDays} is null or ${table.defaultValidityDays} between 1 and 3650`),
+  }),
+);
+
 /** Documentos da empresa ou da pessoa, com metadados e referência ao arquivo privado no R2. */
 export const tenderDocuments = tendersSchema.table(
   'documento',
   {
     id: bigserial('id', { mode: 'number' }).primaryKey(),
     accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
-    type: varchar('tipo', { length: 30 }).$type<DocumentTypeId>().notNull(),
+    type: varchar('tipo', { length: 30 }).notNull(),
     personId: bigint('pessoa_id', { mode: 'number' }),
     description: varchar('descricao', { length: 120 }),
     /** AAAA-MM-DD. */
@@ -470,8 +502,12 @@ export const tenderDocuments = tendersSchema.table(
       .where(sql`${table.accountingYear} IS NOT NULL`),
     accountTypeIdx: index('ix_documento_conta_tipo').on(table.accountId, table.type, table.personId),
     accountDocumentKey: unique('documento_conta_id_key').on(table.accountId, table.id),
-    declarationSignature: check('documento_estado_declaracao',
-      sql`${table.signatureConfirmedAt} is null or ${table.type} = 'DECLARACAO' or left(${table.type}, 11) = 'DECLARACAO_'`),
+    // O tipo é da própria conta. A assinatura só vale para tipos de Declarações (conferido no serviço).
+    typeFk: foreignKey({
+      name: 'documento_tipo_fkey',
+      columns: [table.accountId, table.type],
+      foreignColumns: [tenderDocumentTypes.accountId, tenderDocumentTypes.id],
+    }),
     validityIdx: index('ix_documento_validade').on(table.validUntil).where(sql`valido_ate IS NOT NULL`),
     personIdx: index('ix_documento_pessoa').on(table.personId, table.accountId).where(sql`pessoa_id IS NOT NULL`),
   }),
@@ -765,7 +801,7 @@ export const tenderProposalDrafts = tendersSchema.table(
     referenceDate: date('data_conferencia', { mode: 'string' }),
     representativeId: bigint('representante_id', { mode: 'number' }),
     noticeDeadline: timestampWithZone('prazo_edital_conferido'),
-    requirements: jsonb('exigencias').$type<Array<{ type: DocumentTypeId; maxAgeDays: number | null }>>().notNull().default([]),
+    requirements: jsonb('exigencias').$type<Array<{ type: string; maxAgeDays: number | null }>>().notNull().default([]),
     revision: integer('revisao').default(1).notNull(),
     updatedAt: timestampWithZone('atualizado_em').defaultNow().notNull(),
   },

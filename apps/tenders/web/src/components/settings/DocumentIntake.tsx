@@ -3,15 +3,16 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CloudUpload, ExternalLink, FileCheck2, History, X } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Input, Select } from '@ui/components/form';
-import { CONSTITUTION_DOCUMENT_TYPES, DOCUMENT_TYPES, findDocumentType, isAccountingDocument } from '../../../../api/src/domains';
+import { DOCUMENT_PAGE_NAMES, findDocumentType, isAccountingDocument } from '../../../../api/src/domains';
+import { useDocumentTypes } from '../../hooks/useDocumentTypes';
 import { useVaultDocuments, useVaultPeople } from '../../hooks/useVault';
 import { addVaultAccountingYear, createVaultDocument, fetchVaultDocumentFile } from '../../services/vaultService';
 import { tendersQueryKeys } from '../../services/queryKeys';
-import type { CompanyProfile, VaultDocument, VaultPerson } from '../../types';
+import type { CompanyProfile, DocumentTypeInfo, VaultDocument, VaultPerson } from '../../types';
 import { analyzeCompanyFile } from '../../utils/companyIntake';
 import { fiscalCertificates } from '../../utils/companyReadiness';
 import { formatIsoDate } from '../../utils/dates';
-import { readFileAsDataUrl, validateDocumentFile } from '../../utils/vault';
+import { attachableTypes, readFileAsDataUrl, validateDocumentFile } from '../../utils/vault';
 import { LoadError, LoadingBlock } from '../LoadStates';
 
 type Draft = ReturnType<typeof analyzeCompanyFile> & {
@@ -23,10 +24,10 @@ async function digest(file: Blob) {
   return Array.from(new Uint8Array(bytes)).join('.');
 }
 
-function problem(draft: Draft, people: VaultPerson[], drafts: Draft[]) {
+function problem(draft: Draft, people: VaultPerson[], drafts: Draft[], types: readonly DocumentTypeInfo[]) {
   if (draft.differentCompany) return 'CNPJ diferente da empresa. Arquivo bloqueado.';
-  const type = findDocumentType(draft.type);
-  if (!type) return 'Selecione o tipo de documento.';
+  const type = findDocumentType(types, draft.type);
+  if (!type || type.archived || type.page === 'orcamento') return 'Selecione o tipo de documento.';
   if (type.owner === 'PESSOA') {
     const person = people.find(p => String(p.id) === draft.personId);
     if (!person) return 'Selecione a pessoa.';
@@ -35,7 +36,6 @@ function problem(draft: Draft, people: VaultPerson[], drafts: Draft[]) {
   if (type.validityRequired && !draft.validUntil) return 'Informe a validade impressa.';
   if (draft.validUntil && draft.issuedOn > draft.validUntil) return 'A emissão é posterior à validade.';
   if (isAccountingDocument(type) && !/^(19\d\d|20\d\d|2100)$/.test(draft.year)) return 'Confira o exercício.';
-  if (type.descriptionRequired && !draft.description.trim()) return 'Informe a descrição.';
   if (type.latestOnly && drafts.some(other => other !== draft && other.selected && other.type === draft.type
     && (type.owner === 'EMPRESA' || other.personId === draft.personId))) return 'Escolha somente uma versão para ficar vigente.';
 }
@@ -46,6 +46,8 @@ export function DocumentIntake({ company, onPending }: {
 }) {
   const vault = useVaultDocuments();
   const profiles = useVaultPeople(true);
+  const catalog = useDocumentTypes();
+  const types = catalog ?? [];
   const client = useQueryClient();
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [busy, setBusy] = useState('');
@@ -64,7 +66,7 @@ export function DocumentIntake({ company, onPending }: {
   }, [pending]);
   const people = profiles.data?.items ?? [];
   const docs = vault.data?.items ?? [];
-  const ready = drafts.filter(row => row.selected && !problem(row, people, drafts));
+  const ready = drafts.filter(row => row.selected && !problem(row, people, drafts, types));
   const enabled = vault.data?.storageAvailable && !busy;
 
   async function add(files: File[]) {
@@ -92,8 +94,8 @@ export function DocumentIntake({ company, onPending }: {
         const { readContractPages } = await import('../../utils/certificateReader');
         const pages = await readContractPages(file, signal);
         signal.throwIfAborted();
-        const result = analyzeCompanyFile(file.name, pages, company, people);
-        const type = findDocumentType(result.type);
+        const result = analyzeCompanyFile(file.name, pages, company, people, types);
+        const type = findDocumentType(types, result.type);
         const replacing = type?.latestOnly && docs.some(d => d.current && d.type === result.type
           && (type.owner === 'EMPRESA' || String(d.personId) === result.personId));
         hashes.add(hash);
@@ -116,11 +118,10 @@ export function DocumentIntake({ company, onPending }: {
     const controller = new AbortController();
     task.current = controller;
     let saved = 0;
-    let contractSaved = false;
     try {
       for (const row of ready) {
         if (controller.signal.aborted) break;
-        const type = findDocumentType(row.type)!;
+        const type = findDocumentType(types, row.type)!;
         setBusy('Salvando ' + row.file.name);
         try {
           const year = isAccountingDocument(type) ? Number(row.year) : undefined;
@@ -134,7 +135,6 @@ export function DocumentIntake({ company, onPending }: {
             description: row.description.trim() || undefined, file: { name: row.file.name, data },
           });
           saved++;
-          if (CONSTITUTION_DOCUMENT_TYPES.includes(type.id)) contractSaved = true;
           setDrafts(list => list.filter(item => item !== row));
         } catch (error) {
           edit(row, { error: error instanceof Error ? error.message : 'Falha no envio.' });
@@ -142,13 +142,12 @@ export function DocumentIntake({ company, onPending }: {
       }
     } finally {
       await client.invalidateQueries({ queryKey: tendersQueryKeys.vault });
-      setNotice('Arquivos salvos no cofre · ' + saved + ' de ' + ready.length
-        + (contractSaved ? '. Confira as fichas dos sócios na aba Cadastro.' : ''));
+      setNotice('Arquivos salvos no cofre · ' + saved + ' de ' + ready.length);
       setBusy('');
     }
   }
 
-  if (vault.isPending || profiles.isPending) return <LoadingBlock label="Carregando documentos…" />;
+  if (vault.isPending || profiles.isPending || !catalog) return <LoadingBlock label="Carregando documentos…" />;
   if (!vault.data || !profiles.data) return <LoadError message="Não foi possível carregar o cofre." retrying={vault.isFetching || profiles.isFetching}
     onRetry={() => { void vault.refetch(); void profiles.refetch(); }} />;
   return <section className="grid min-w-0 gap-3 p-4 text-sm" aria-label="Envio de documentos">
@@ -168,8 +167,8 @@ export function DocumentIntake({ company, onPending }: {
     </button>
     {(busy || notice) && <p role="status" className="break-words text-xs">{busy || notice}</p>}
     {drafts.map(row => {
-      const type = findDocumentType(row.type);
-      const issue = problem(row, people, drafts);
+      const type = findDocumentType(types, row.type);
+      const issue = problem(row, people, drafts, types);
       const replacing = type?.latestOnly && docs.some(d => d.current && d.type === row.type &&
         (type.owner === 'EMPRESA' || String(d.personId) === row.personId));
       return <fieldset disabled={!!busy} key={row.hash} className="grid min-w-0 gap-2 rounded-xl border p-3 text-xs dark:border-slate-700">
@@ -183,8 +182,12 @@ export function DocumentIntake({ company, onPending }: {
         {!row.differentCompany && <div className="grid min-w-0 gap-2 sm:grid-cols-2">
           <label className="min-w-0">Tipo<Select className="w-full" value={row.type} onChange={e => edit(row, { type: e.target.value, selected: false })}>
             <option value="">Selecione</option>
-            {DOCUMENT_TYPES.filter(t => !t.legacy).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </Select></label>
+            {attachableTypes(types).map(t => <option key={t.id} value={t.id}>{t.name} · {DOCUMENT_PAGE_NAMES[t.page]}</option>)}
+          </Select>
+          {!row.type && <span className="mt-1 block text-slate-500 dark:text-slate-400">
+            Sem tipo compatível? Crie em Configurações → Tipos de documento.
+          </span>}
+          </label>
           {type?.owner === 'PESSOA' && <label>Pessoa<Select value={row.personId} onChange={e => edit(row, { personId: e.target.value, selected: false })}>
             <option value="">Selecione a ficha</option>
             {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -204,16 +207,20 @@ export function DocumentIntake({ company, onPending }: {
     {!!drafts.length && <Button type="button" disabled={!enabled || !ready.length} className="justify-self-end" onClick={() => void save()}>
       Salvar selecionados ({ready.length})
     </Button>}
-    <Renewals documents={docs} />
+    <Renewals documents={docs} types={types} />
   </section>;
 }
 
-function Renewals({ documents }: { documents: VaultDocument[] }) {
+function Renewals({ documents, types }: { documents: VaultDocument[]; types: readonly DocumentTypeInfo[] }) {
+  const certificates = fiscalCertificates(types);
   return <div className="grid gap-2">
     <h2 className="flex items-center gap-2 font-semibold"><FileCheck2 size={17} /> Regularidade fiscal e trabalhista</h2>
     <p className="text-xs text-slate-500 dark:text-slate-300">Avisos a 30, 15, 7 e 1 dia do vencimento. Emita uma nova via no órgão responsável e anexe o arquivo acima.</p>
-    {fiscalCertificates.map(id => {
-      const type = findDocumentType(id)!;
+    {!certificates.length && <p className="text-xs text-slate-500 dark:text-slate-300">
+      Nenhum tipo de certidão com validade. Marque "Exige validade" nos tipos em Configurações → Tipos de documento.
+    </p>}
+    {certificates.map(type => {
+      const id = type.id;
       const versions = documents.filter(d => d.type === id);
       const doc = versions.find(d => d.current);
       return <div key={id} className="flex flex-wrap items-center gap-2 border-t py-2 text-xs dark:border-slate-700">

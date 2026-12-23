@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { fetchOfficialDocument, fileFormat, officialDocumentDownloadId, type OfficialDocument } from './officialDocuments';
 import type { ProposalAiPart, ProposalExtraction } from './proposalAiProvider';
 import type { AnalyzedProposalItem, AnalyzedRequirement, ProposalEvidence, ProposalSource } from './proposalAnalysisTypes';
-import { findDocumentType } from '../domains';
+import { findDocumentType, type DocumentTypeDefinition } from '../domains';
 
 const MAX_FILES = 12;
 const MAX_FILE_BYTES = 6 * 1024 * 1024;
@@ -149,6 +149,7 @@ export async function collectProposalSources(documents: OfficialDocument[], sign
 
 export function resolveProposalExtraction(
   output: ProposalExtraction, publicItems: AnalyzedProposalItem[], checkEvidence: Awaited<ReturnType<typeof collectProposalSources>>['checkEvidence'],
+  catalog: readonly DocumentTypeDefinition[] = [],
 ) {
   const items = new Map(publicItems.map((item) => [item.number, item]));
   const requirements = new Map<string, AnalyzedRequirement>();
@@ -157,12 +158,14 @@ export function resolveProposalExtraction(
     const evidence = checkEvidence(row.evidence);
     if (!evidence?.verified) complete = false;
     if (!evidence) continue;
-    const type = row.type && findDocumentType(row.type);
-    const catalogType = type && !type.legacy ? type.id : null;
+    // Só vale o código de um tipo ativo da conta; sem ele, fica a sugestão de tipo a criar.
+    const type = findDocumentType(catalog, row.type);
+    const catalogType = type && !type.archived && type.page !== 'orcamento' ? type.id : null;
+    const suggestedType = catalogType ? null : row.suggestedType ?? null;
     const key = JSON.stringify([catalogType, compact(row.label), row.maxAgeDays, row.condition && compact(row.condition),row.lot,row.phase,row.due,row.officialModel,row.anonymous,row.signature]);
     const existing = requirements.get(key);
     if (!existing || (!existing.evidence.verified && evidence.verified)) {
-      requirements.set(key, { ...row, type: catalogType, evidence });
+      requirements.set(key, { ...row, type: catalogType, suggestedType, evidence });
     }
   }
   for (const row of output.items) {

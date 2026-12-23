@@ -7,6 +7,8 @@ import { readRecipient } from './commercialRecipient';
 import { readCompanyProfile } from './companyProfile';
 import { openStudio, studioPeople, studioNotice } from './documentStudio';
 import { readProfile } from './profile';
+import { listDocumentTypes } from './documentTypes';
+import { findDocumentType } from '../domains';
 import { SETTINGS_ID, type StudioWriting } from './documentInput';
 import { fieldName, inspect, resolveDocumentFields } from './documentFields';
 import { selectMaterials, selectProducts } from './commercialCatalog';
@@ -58,6 +60,9 @@ async function loadTemplate(db: TendersDb, account: number, input: QuoteInput, a
   const { id, revision } = input.template;
   const { payload, title } = await openStudio(db, account, id, revision);
   if (payload.kind !== 'template') throw new RequestInputError('Escolha um modelo de documento da conta.');
+  // Orçamento usa só modelos de tipos da página Orçamento; proposta e declarações têm os seus.
+  if (findDocumentType(await listDocumentTypes(db, account), payload.documentType)?.page !== 'orcamento')
+    throw new RequestInputError('Escolha um modelo do tipo Orçamento.');
   const profile = await readProfile(db, actor);
   const salesperson = [profile.name, profile.lastName].filter(Boolean).join(' ').trim();
   const writing: StudioWriting = {

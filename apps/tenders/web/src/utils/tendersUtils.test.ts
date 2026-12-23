@@ -62,7 +62,6 @@ test('título da barra pela rota; rota desconhecida não tem título de menu', (
   assert.equal(routeForPath('/contratos/45')?.title, 'Contrato');
   assert.equal(routeForPath('/concorrentes')?.title, 'Concorrentes');
   assert.equal(routeForPath('/favoritos')?.title, 'Favoritos');
-  assert.equal(routeForPath('/editais/25/preparacao')?.title, 'Preparar licitação');
   assert.equal(routeForPath('/nao-existe'), null);
   assert.equal(NOT_FOUND_TITLE, 'Página não encontrada');
 });

@@ -4,24 +4,25 @@ import { recipientBody } from './recipient';
 import { useState } from 'react';
 import { Dialog } from '@ui/components/dialog';
 import { downloadPreparationFile } from '../PreparationFiles';
-import { DOCUMENT_TYPES, documentGroup, findDocumentType, type DocumentGroup } from '../../../../api/src/domains';
-import { models, modelBody } from './models';
+import { Link } from 'react-router-dom';
+import { DOCUMENT_PAGE_NAMES, documentGroup, findDocumentType, type DocumentGroup } from '../../../../api/src/domains';
+import { useDocumentTypes } from '../../hooks/useDocumentTypes';
+import { modelPages, models, modelBody } from './models';
 import { fresh, newWriting, openItem, type Item, type Summary } from './studio';
 import { canSign } from './variables';
-import type { VaultPerson } from '../../types';
+import type { DocumentPage, DocumentTypeInfo, VaultPerson } from '../../types';
 import type { ProposalNoticeOption } from '../../../../api/src/services/proposalAnalysisTypes';
 
-export const modelTypes = [
-  'FICHA_CADASTRAL_FORNECEDOR',
-  'PROPOSTA_COMERCIAL',
-  'DECLARACAO_UNIFICADA',
-  'DECLARACAO_ME_EPP',
-  'DECLARACAO_MENORES',
-  'CREDENCIAMENTO',
-  'PROCURACAO',
-  'RESPONSAVEL_TECNICO',
-];
-export const types = DOCUMENT_TYPES.filter((t) => !t.legacy);
+/** Os tipos ativos da conta numa página (ou em todas as que o editor emite, sem página). */
+export function typesForPage(types: readonly DocumentTypeInfo[] | undefined, page?: DocumentPage | null) {
+  return (types ?? []).filter((type) => !type.archived && (page ? type.page === page : type.page !== 'orcamento'));
+}
+
+/** O tipo que um modelo inicial recebe sozinho: só quando a página tem um único tipo ativo. */
+export function baseModelType(types: readonly DocumentTypeInfo[] | undefined, index: number) {
+  const options = typesForPage(types, modelPages[index]);
+  return options.length === 1 ? options[0]!.id : undefined;
+}
 export function DocumentOwner({
   people,
   value,
@@ -71,7 +72,9 @@ export function NewDocument({
   close: () => void;
   create: (item: Item) => void;
 }) {
+  const catalog = useDocumentTypes();
   const expected = params.get('tipo') ?? '';
+  const expectedPage = (['proposta', 'habilitacao', 'declaracoes'] as const).find((page) => page === params.get('pagina'));
   const requirementId = params.get('exigencia') ?? undefined;
   const official = params.get('oficial');
   const original = params.get('arquivo');
@@ -79,7 +82,9 @@ export function NewDocument({
   const [title, setTitle] = useState(params.get('nome') ?? '');
   const [type, setType] = useState(expected);
   const [ownerId, setOwnerId] = useState('');
-  const personal = findDocumentType(type)?.owner === 'PESSOA';
+  const personal = findDocumentType(catalog, type)?.owner === 'PESSOA';
+  const page = expectedPage ?? group;
+  const pageOf = (id?: string | null) => findDocumentType(catalog, id)?.page;
   const [customerId, setCustomerId] = useState(params.get('cliente') ?? '');
   const [notice, setNotice] = useState(params.get('edital') ?? '');
   const [paper, setPaper] = useState(anonymous || official ? 'none' : '');
@@ -95,10 +100,11 @@ export function NewDocument({
     official || anonymous
       ? []
       : [
-          ...modelsList.map((t) => ({ id: t.id, name: t.title, type: t.documentType })),
-          ...models.map(([name], i) => ({ id: 'base-' + i, name, type: modelTypes[i] })),
-        ].filter((o) => (!expected || !o.type || expected === o.type) &&
-          (!group || !o.type || documentGroup(o.type) === group));
+          ...modelsList.map((t) => ({ id: t.id, name: t.title, type: t.documentType, page: pageOf(t.documentType) })),
+          ...models.map(([name], i) => ({ id: 'base-' + i, name, type: baseModelType(catalog, i), page: modelPages[i] })),
+        ].filter((o) => o.page !== 'orcamento' && (!expected || !o.type || expected === o.type) &&
+          (!page || !o.page || o.page === page));
+  const typeOptions = typesForPage(catalog).filter((t) => t.id === type || !page || documentGroup(t) === page);
   function choose(id: string) {
     setSource(id);
     const model = options.find((m) => m.id === id);
@@ -125,7 +131,7 @@ export function NewDocument({
       create(
         fresh(
           (
-            (title.trim() || types.find((t) => t.id === type)?.name || 'Documento') +
+            (title.trim() || findDocumentType(catalog, type)?.name || 'Documento') +
             (description && !title.includes(description) ? ' — ' + description : '')
           ).slice(0, 150),
           {
@@ -219,12 +225,16 @@ export function NewDocument({
             onChange={(e) => setType(e.target.value)}
           >
             <option value="">Selecione</option>
-            {types.filter(t => !group || documentGroup(t.id) === group).map((t) => (
+            {typeOptions.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.name}
+                {t.name}{page ? '' : ' · ' + DOCUMENT_PAGE_NAMES[t.page]}
               </option>
             ))}
           </select>
+          {catalog && !typeOptions.length && <span>
+            Nenhum tipo {page ? 'em ' + DOCUMENT_PAGE_NAMES[page] : ''}. Crie em{' '}
+            <Link to="/configuracoes/tipos-documento">Configurações → Tipos de documento</Link>.
+          </span>}
         </label>
         {personal && <DocumentOwner people={people} value={ownerId} onChange={setOwnerId} />}
         <label>
@@ -232,7 +242,7 @@ export function NewDocument({
           <input
             maxLength={150}
             value={title}
-            placeholder={types.find((t) => t.id === type)?.name}
+            placeholder={findDocumentType(catalog, type)?.name}
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>

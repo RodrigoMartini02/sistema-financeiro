@@ -36,12 +36,15 @@ import {
 const type = (id: string, overrides: Partial<DocumentTypeInfo> = {}): DocumentTypeInfo => ({
   id,
   name: `Tipo ${id}`,
+  page: 'habilitacao',
   owner: 'EMPRESA',
   validityRequired: false,
   defaultValidityDays: null,
-  descriptionRequired: false,
   latestOnly: false,
+  accountingYear: false,
+  linksContract: false,
   issuerUrl: null,
+  archived: false,
   ...overrides,
 });
 
@@ -49,7 +52,9 @@ const TYPES: DocumentTypeInfo[] = [
   type('CONTRATO_SOCIAL', { name: 'Contrato social', latestOnly: true }),
   type('CERTIDAO_FGTS', { name: 'Certificado do FGTS', validityRequired: true, defaultValidityDays: 30, latestOnly: true, issuerUrl: 'https://caixa.exemplo/' }),
   type('ATESTADO', { name: 'Atestado' }),
-  type('OUTRO_EMPRESA', { name: 'Outro documento da empresa', descriptionRequired: true }),
+  type('OUTRO_EMPRESA', { name: 'Alvará de funcionamento' }),
+  type('ORCAMENTO', { name: 'Orçamento', page: 'orcamento' }),
+  type('ANTIGO', { name: 'Tipo arquivado', archived: true }),
   type('DOCUMENTO_IDENTIDADE', { name: 'Documento de identificação', owner: 'PESSOA', latestOnly: true }),
   type('PROCURACAO', { name: 'Procuração', owner: 'PESSOA' }),
 ];
@@ -166,13 +171,12 @@ test('tamanho do arquivo em bytes, KB e MB', () => {
   assert.equal(fileSizeText(MAX_DOCUMENT_BYTES), '10,0 MB');
 });
 
-test('catálogo: nome do tipo (ou o código, se saiu do catálogo), título com a descrição dos genéricos e tipos por dono', () => {
+test('catálogo: nome do tipo (ou o código, se saiu do catálogo), título pelo tipo e tipos por dono sem arquivados e orçamento', () => {
   assert.equal(documentTypeName(TYPES, 'CERTIDAO_FGTS'), 'Certificado do FGTS');
   assert.equal(documentTypeName(TYPES, 'SUMIU'), 'SUMIU');
   assert.equal(documentTypeName(undefined, 'CERTIDAO_FGTS'), 'CERTIDAO_FGTS', 'catálogo ainda carregando');
-  assert.equal(documentTitle({ type: 'OUTRO_EMPRESA', description: 'Alvará de funcionamento' }, TYPES), 'Alvará de funcionamento');
-  assert.equal(documentTitle({ type: 'ATESTADO', description: 'Prefeitura' }, TYPES), 'Atestado', 'a descrição dos outros tipos fica para a linha de detalhe');
-  assert.equal(documentTitle({ type: 'OUTRO_EMPRESA', description: null }, TYPES), 'Outro documento da empresa');
+  assert.equal(documentTitle({ type: 'OUTRO_EMPRESA', description: 'Matriz' }, TYPES), 'Alvará de funcionamento');
+  assert.equal(documentTitle({ type: 'ATESTADO', description: 'Prefeitura' }, TYPES), 'Atestado', 'a descrição fica para a linha de detalhe');
   assert.deepEqual(typesOfOwner(TYPES, 'EMPRESA').map((item) => item.id), ['CONTRATO_SOCIAL', 'CERTIDAO_FGTS', 'ATESTADO', 'OUTRO_EMPRESA']);
   assert.deepEqual(typesOfOwner(TYPES, 'PESSOA').map((item) => item.id), ['DOCUMENTO_IDENTIDADE', 'PROCURACAO']);
   assert.deepEqual(typesOfOwner(undefined, 'PESSOA'), []);
@@ -251,10 +255,9 @@ test('formulário de documento: tipo, pessoa, descrição, validade, ordem das d
   assert.deepEqual(validateDocumentForm(form, NO_FILE, TYPES, 'create'), { file: 'Escolha o arquivo do documento' });
   assert.deepEqual(validateDocumentForm(form, { name: 'a.zip', size: 10, type: 'application/zip' }, TYPES, 'create'), { file: FILE_TYPE_MESSAGE });
 
-  // Tipo genérico: descrição obrigatória e de até 120 caracteres.
+  // A descrição é opcional em todos os tipos, de até 120 caracteres.
   const generic = { ...EMPTY_DOCUMENT_FORM, type: 'OUTRO_EMPRESA' };
-  assert.deepEqual(validateDocumentForm(generic, PDF_FILE, TYPES, 'create'), { description: 'Informe o nome do documento' });
-  assert.deepEqual(validateDocumentForm({ ...generic, description: '   ' }, PDF_FILE, TYPES, 'create'), { description: 'Informe o nome do documento' });
+  assert.deepEqual(validateDocumentForm(generic, PDF_FILE, TYPES, 'create'), {});
   assert.deepEqual(validateDocumentForm({ ...generic, description: 'x'.repeat(121) }, PDF_FILE, TYPES, 'create'), { description: 'Até 120 caracteres' });
 
   // Tipo de pessoa: a pessoa é obrigatória ao guardar.

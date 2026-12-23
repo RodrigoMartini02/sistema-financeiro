@@ -54,6 +54,7 @@ import { createTendersRoutes } from './index';
 import { SANCTION_CHECK_RATE_LIMIT } from './sanctions';
 import { PREVIEW_RATE_LIMIT } from './savedSearches';
 import { DOCUMENT_UPLOAD_RATE_LIMIT } from './vault';
+import type { DocumentTypeDefinition } from '../domains';
 
 // Rotas por HTTP, montadas como no server.ts (authenticate simulado com o
 // usuário do teste) e com o banco da transação desfeita do teste.
@@ -1418,15 +1419,14 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           const people = async (as: TestUser) => (await call<PersonList>('GET', '/api/tenders/vault/people', { as })).body.data;
 
           // As listas do cofre vão em /domains.
-          const domains = await call<DomainLists>('GET', '/api/tenders/domains', { as: owner });
+          const domains = await call<DomainLists & { documentTypes: DocumentTypeDefinition[] }>('GET', '/api/tenders/domains', { as: owner });
           const catalog = domains.body.data.documentTypes;
           assert.equal(new Set(catalog.map(({ id }) => id)).size, catalog.length);
           assert.ok(catalog.every(({ id }) => id.length <= 30));
-          assert.equal(catalog.find(({ id }) => id === 'CPF_SOCIO')?.holderOnly, true);
-          assert.equal(catalog.find(({ id }) => id === 'CPF_PROCURADOR')?.owner, 'PESSOA');
-          assert.equal(catalog.find(({ id }) => id === 'DECLARACAO_CONJUNTA')?.category, 'Declarações');
+          assert.equal(catalog.find(({ id }) => id === 'PROCURACAO')?.owner, 'PESSOA');
+          assert.equal(catalog.find(({ id }) => id === 'DECLARACAO_ME_EPP')?.page, 'declaracoes');
           assert.ok(domains.body.data.personRoles.some(({ id }) => id === 'PROCURADOR'));
-          assert.equal(domains.body.data.documentTypes.find((type) => type.id === 'CERTIDAO_FGTS')?.defaultValidityDays, 30);
+          assert.equal(catalog.find((type) => type.id === 'CERTIDAO_FGTS')?.defaultValidityDays, 30);
           assert.deepEqual(domains.body.data.personRoles[0], { id: 'SOCIO', name: 'Sócio' });
 
           assert.deepEqual((await people(colleague)).items, []);

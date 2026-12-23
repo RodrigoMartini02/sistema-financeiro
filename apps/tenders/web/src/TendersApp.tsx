@@ -1,7 +1,7 @@
 import { CustomersScreen } from './screens/CustomersScreen';
 import { lazy, Suspense, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
+import { Navigate, Route, Routes, useParams, useSearchParams } from 'react-router-dom';
 import { LoadError, LoadingBlock } from './components/LoadStates';
 import { ScreenBoundary } from './components/ScreenBoundary';
 import { useTenderAccess } from './hooks/useTenderAccess';
@@ -30,7 +30,6 @@ const DocumentsScreen = lazy(() => import('./screens/DocumentsScreen'));
 const QuotesScreen = lazy(() => import('./screens/QuotesScreen'));
 const ProductsScreen = lazy(() => import('./screens/ProductsScreen'));
 const SettingsScreen = lazy(() => import('./screens/SettingsScreen'));
-const PreparationScreen = lazy(() => import('./screens/PreparationScreen'));
 const ExpiredScreen = lazy(() =>
   import('./screens/GateScreens').then(({ ExpiredScreen }) => ({ default: ExpiredScreen })),
 );
@@ -54,6 +53,18 @@ function LegacyFavorites() {
   const next = new URLSearchParams(contracts ? { favoritos: '1' } : {});
   if (sphere) next.set('sphere', sphere);
   return <Navigate to={{ pathname: contracts ? '/contratos' : '/acompanhamento', search: next.toString() }} replace />;
+}
+
+/** A antiga tela "Preparar licitação": as exigências ficam em Documentos, com o edital selecionado. */
+function LegacyPreparation() {
+  const id = Number(useParams().id);
+  const [params] = useSearchParams();
+  const area = params.get('area');
+  const next = new URLSearchParams({ aba: area === 'declaracoes' || area === 'proposta' ? area : 'habilitacao' });
+  if (Number.isSafeInteger(id) && id > 0) next.set('edital', String(id));
+  const focus = params.get('foco');
+  if (focus) next.set('foco', focus);
+  return <Navigate to={{ pathname: '/documentos', search: next.toString() }} replace />;
 }
 
 /** App de Licitações: entrada no módulo (sessão e acesso) e rotas dentro da moldura. */
@@ -124,7 +135,7 @@ export function TendersApp() {
             } />
             <Route path="orcamentos" element={<QuotesScreen />} />
             <Route path="documentos" element={<DocumentsScreen />} />
-            <Route path="editais/:id/preparacao" element={<PreparationScreen />} />
+            <Route path="editais/:id/preparacao" element={<LegacyPreparation />} />
             {visibleSettingsItems(activeAccess.permissions).map((item) => (
               <Route
                 key={item.id}

@@ -15,7 +15,8 @@ import { createMemoryStorage } from '../objectStorageTestSupport';
 import { RequestInputError } from '../utils/requestInput';
 import { addAccountMember, requesterOf, testCpf, type TestAccount } from './apiTestSupport';
 import { DOCUMENT_LINK_TTL_SECONDS, type DocumentUpload } from './documentUpload';
-import { createProposalAdaptation, getProposalDraft, readProposalDraftInput, saveProposalDraft } from './proposalDrafts';
+import { createProposalAdaptation, getProposalDraft, readProposalDraftInput as readDraft, saveProposalDraft } from './proposalDrafts';
+import { TEST_DOCUMENT_TYPES } from './documentTypesTestSupport';
 import {
   MAX_DOCUMENTS_PER_ACCOUNT,
   addAccountingYear,
@@ -36,6 +37,9 @@ import {
 } from './vaultDocuments';
 import { readNewDocumentInput, readPersonInput } from './vaultInput';
 import { createPerson, updatePerson } from './vaultPeople';
+
+const readProposalDraftInput = (body: unknown) => readDraft(body, TEST_DOCUMENT_TYPES);
+const readTypedDocumentInput = (body: unknown) => readNewDocumentInput(body, TEST_DOCUMENT_TYPES);
 
 // Documentos do cofre (item 5, migration 0006): guardar com o arquivo no R2 (simulado), a situação pelo dia, o documento
 // vigente de cada tipo, o isolamento dos arquivos por conta, o limite por conta, as falhas do R2 e do
@@ -67,7 +71,7 @@ function actorOf(account: TestAccount, role: TenderRole = 'TITULAR', userId = ac
 }
 
 function newDocument(type: string, overrides: Record<string, unknown> = {}) {
-  return readNewDocumentInput({ type, ...overrides });
+  return readTypedDocumentInput({ type, ...overrides });
 }
 
 async function rejectedWith(run: Promise<unknown>): Promise<RequestInputError> {
@@ -552,8 +556,9 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
         (await rejectedWith(updateDocument(deps(tx, storage), actorOf(account), created.id, { issuedOn: '2027-06-01' }, null))).message,
         'A emissão não pode ser depois da validade',
       );
+      // A descrição é opcional em qualquer tipo da conta (não há mais tipo "Outro" que a exija).
       const generic = await createDocument(deps(tx, storage), actorOf(account), newDocument('OUTRO_EMPRESA', { description: 'Alvará' }), PDF);
-      assert.equal((await rejectedWith(updateDocument(deps(tx, storage), actorOf(account), generic.id, { description: null }, null))).message, 'Descreva o documento');
+      assert.equal((await updateDocument(deps(tx, storage), actorOf(account), generic.id, { description: null }, null)).description, null);
       const [row] = await tx.select().from(tenderDocuments).where(eq(tenderDocuments.id, created.id));
       assert.equal(row?.validUntil, '2027-04-30', 'as recusas não gravaram nada');
       assert.ok(row && row.updatedAt >= row.createdAt);
