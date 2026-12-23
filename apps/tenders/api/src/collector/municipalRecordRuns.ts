@@ -18,7 +18,7 @@ import { readPncpContractDocuments, readPncpOriginDocuments } from '../services/
 import { isOfficialDocumentUrl } from '../services/officialDocuments';
 import { readMunicipalDocuments } from '../services/municipalDocuments';
 import { pncpAppReference } from './pncpAppReferences';
-import type { PncpContractKey } from './pncpClient';
+import { PNCP_CONTRACT_TERMS, PncpRequestError, type PncpContractKey } from './pncpClient';
 import { readTceMaPublicContract, tceMaCompanyDocument, tceMaPublicContractId, tceMaPublicDocument } from './tceMaSource';
 import { readTceRsContractEvidence, tceRsDetailLink } from './tceRsSource';
 import { CANONICAL_PNCP_ORIGIN } from '../pncpEndpoints';
@@ -28,6 +28,17 @@ const REFRESH_BATCH = 8;
 const REFRESH_TIME_MS = 120_000;
 const DAY_MS = 86_400_000;
 const PNCP_CONTRACT = /^(\d{14})-2-(\d+)\/(\d{4})$/;
+
+/**
+ * A consulta de termos esgotou as tentativas porque a API principal do PNCP está fora (conexão recusada, tempo
+ * esgotado, 5xx ou 429). Depois dela, os outros contratos da mesma revisão pulam as consultas ao PNCP: cairiam do
+ * mesmo jeito, com a trava de contratos ocupada. Prazo da revisão esgotado não conta.
+ */
+export function isPncpTermsOutage(error: unknown): boolean {
+  if (!(error instanceof PncpRequestError) || error.details.endpoint !== PNCP_CONTRACT_TERMS || error.details.deadline) return false;
+  const status = error.details.status;
+  return status === undefined || status >= 500 || status === 429;
+}
 const PNCP_ORIGIN = /^(\d{14})-1-(\d+)\/(\d{4})$/;
 
 function pncpKey(key: string | null, pattern: RegExp): PncpContractKey | null {
@@ -260,6 +271,8 @@ export async function refreshDueMunicipalRecords(
   context: CollectorContext, writer: ContractStoreWriter, tally: RunTally, stopAt = Infinity,
 ): Promise<void> {
   if (!context.storage || !writer.canContinue || Date.now() + 10_000 >= stopAt) return;
+  // Uma queda da API principal do PNCP vale para o resto desta revisão.
+  let pncpUnavailable = false;
   try {
     let catalog = await readMunicipalCatalog(context.storage);
     const suppliers = [...new Set(catalog.records.flatMap((record) => record.supplierCnpj ?? []))];
@@ -304,11 +317,17 @@ export async function refreshDueMunicipalRecords(
           tally.addDetailCount('municipalArchiveSourceFailures', 1);
         }
       };
-      if (reference) {
+      if (reference && pncpUnavailable) {
+        input.sources.push(`${CANONICAL_PNCP_ORIGIN}/app/contratos/${reference.agencyCnpj}/${reference.year}/${reference.sequence}`);
+        tally.addDetailCount('municipalTermsSkipped', 1);
+      } else if (reference) {
         const pncpSource = `${CANONICAL_PNCP_ORIGIN}/app/contratos/${reference.agencyCnpj}/${reference.year}/${reference.sequence}`;
         input.sources.push(pncpSource);
         await check(async () => {
-          const terms = await context.termsPncp.fetchContractTerms(reference, () => deadlineAt - Date.now());
+          const terms = await context.termsPncp.fetchContractTerms(reference, () => deadlineAt - Date.now()).catch((error: unknown) => {
+            if (isPncpTermsOutage(error)) pncpUnavailable = true;
+            throw error;
+          });
           if (terms === null) throw new Error('Termos do contrato indisponíveis na fonte.');
           for (const raw of terms) {
             const term = pncpMunicipalTerm(raw, pncpSource);
@@ -319,10 +338,10 @@ export async function refreshDueMunicipalRecords(
             });
           }
         });
-        await check(async () => {
+        if (!pncpUnavailable) await check(async () => {
           input.files = documentInputs(await readPncpContractDocuments(reference, undefined, timedFetch));
         });
-        if (purchase) await check(async () => {
+        if (purchase && !pncpUnavailable) await check(async () => {
           input.originFiles = documentInputs(await readPncpOriginDocuments(purchase, timedFetch));
         });
       }

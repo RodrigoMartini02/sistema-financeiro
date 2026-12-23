@@ -122,16 +122,19 @@ test('tipos que dividem a trava do banco não rodam juntos', () => {
   );
 });
 
-test('os contratos do PNCP rodam ao lado dos TCEs, mas não junto da publicação de diários', () => {
+test('os contratos do PNCP não rodam junto dos TCEs nem da publicação de diários; só um TCE por vez', () => {
   const registered = ['PNCP_DIARIA', 'PNCP_CONTRATOS', 'FONTE_MUNICIPAL', 'DIARIO_PUBLICACAO', 'DIARIO_COLETA'] as const;
   assert.deepEqual(
     availableKinds(registered, [{ source: 'pncp', kind: 'PNCP_CONTRATOS', running: 1 }], limits),
-    ['PNCP_DIARIA', 'FONTE_MUNICIPAL', 'DIARIO_COLETA'],
+    ['PNCP_DIARIA', 'DIARIO_COLETA'],
   );
   assert.deepEqual(
     availableKinds(registered, [{ source: 'tce-pe', kind: 'FONTE_MUNICIPAL', running: 1 }], limits),
-    ['PNCP_CONTRATOS', 'DIARIO_PUBLICACAO', 'DIARIO_COLETA'],
+    ['DIARIO_PUBLICACAO', 'DIARIO_COLETA'],
   );
+  // Um TCE em execução segura os outros, de qualquer fonte.
+  assert.deepEqual(availableKinds(['FONTE_MUNICIPAL', 'DIARIO_COLETA'], [{ source: 'tce-ce', kind: 'FONTE_MUNICIPAL', running: 1 }], limits),
+    ['DIARIO_COLETA']);
   // As duas partes do PNCP dividem a fonte: uma por vez, sem dobrar a carga sobre a API.
   assert.deepEqual(saturatedSources([{ source: 'pncp', kind: 'PNCP_DIARIA', running: 1 }], limits), ['pncp']);
 });
@@ -146,11 +149,11 @@ test('cada tipo de tarefa vira os comandos do coletor que já existem', () => {
   assert.deepEqual(jobCommands(job({ kind: 'DIARIO_PUBLICACAO', source: DIARY_PUBLICATION_SOURCE, slice: { state: 'SC', day: '2026-12-20' } })),
     [{ script: 'diaryArchiveCli.ts', args: ['--apply', '--max-files', '20', '--state', 'SC'] }]);
   assert.deepEqual(jobCommands(job({ kind: 'FONTE_MUNICIPAL', source: 'tce-pe', slice: { municipality: '2611606', year: 2024 } })), [
-    { script: 'cli.ts', args: ['municipal-history', '--window', 'tce-pe:2611606:2024', '--dataset', 'notices'] },
-    { script: 'cli.ts', args: ['municipal-history', '--window', 'tce-pe:2611606:2024', '--dataset', 'contracts'] },
+    { script: 'cli.ts', args: ['municipal-history', '--window', 'tce-pe:2611606:2024', '--dataset', 'notices', '--lock-wait-minutes', '10'] },
+    { script: 'cli.ts', args: ['municipal-history', '--window', 'tce-pe:2611606:2024', '--dataset', 'contracts', '--lock-wait-minutes', '10'] },
   ]);
   assert.deepEqual(jobCommands(job({ kind: 'FONTE_MUNICIPAL', source: 'tce-rs', slice: { municipality: '4314902', year: 2024, agency: '123' } }))[0]?.args,
-    ['municipal-history', '--window', 'tce-rs:4314902:2024:123', '--dataset', 'notices']);
+    ['municipal-history', '--window', 'tce-rs:4314902:2024:123', '--dataset', 'notices', '--lock-wait-minutes', '10']);
 });
 
 test('recorte inválido é falha definitiva, sem novas tentativas', () => {
@@ -172,7 +175,7 @@ test('o histórico municipal concluído marca o município em dia até o fim do 
 test('o tratador roda os comandos em ordem e para no primeiro que falha', async () => {
   const calls: string[] = [];
   const handler = childCommandHandler({}, async (command) => {
-    calls.push(command.args.at(-1) ?? '');
+    calls.push(command.args[command.args.indexOf('--dataset') + 1] ?? '');
     if (command.args.includes('contracts')) throw new Error('saiu com código 1');
   });
   const context = { signal: new AbortController().signal, heartbeat: async () => true };

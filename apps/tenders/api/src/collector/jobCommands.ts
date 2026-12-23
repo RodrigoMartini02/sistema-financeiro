@@ -8,6 +8,7 @@ import { MunicipalSource, parseMunicipalSource } from './municipalSources';
 import { PNCP_COVERAGE_SOURCE, SIGPUB_STATES, type CoverageUpdate } from './coverageMap';
 import { brasiliaDate } from './dates';
 import { JOB_LOG_DIR_ENV, jobLogFileName, tryOpenJobLog, withJobLogPath, type JobLogWriter } from './jobLogs';
+import { QUEUE_LOCK_WAIT_MINUTES } from './lockWait';
 
 // Tratadores que reaproveitam os comandos que já existem, cada tarefa num
 // processo filho: uma falha ou vazamento de memória num portal não derruba o
@@ -145,7 +146,10 @@ export function jobCommands(job: Pick<CollectionJob, 'kind' | 'source' | 'slice'
       }
       const window = [source, slice.municipality, slice.year, slice.agency].filter((part) => part !== undefined).join(':');
       const datasets = source === MunicipalSource.TceMaSacop ? ['notices'] : ['notices', 'contracts'];
-      return datasets.map((dataset) => ({ script: 'cli.ts', args: ['municipal-history', '--window', window, '--dataset', dataset] }));
+      return datasets.map((dataset) => ({
+        script: 'cli.ts',
+        args: ['municipal-history', '--window', window, '--dataset', dataset, '--lock-wait-minutes', String(QUEUE_LOCK_WAIT_MINUTES)],
+      }));
     }
     case 'DIARIO_COLETA':
       return [diaryCollectionCommand(job.source, slice.state, slice.year)];

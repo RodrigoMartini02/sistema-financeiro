@@ -245,6 +245,9 @@ test('recusa comando desconhecido, opção de outro comando e argumento a mais',
 test('histórico municipal com a trava ocupada é adiado pela fila; outros motivos e comandos, não', () => {
   const busy = { skipped: true as const, reason: COLLECTOR_LOCK_BUSY };
   assert.equal(deferredByBusyLock('municipal-history', busy), true);
+  assert.equal((parseCliArgs(['municipal-history', '--window', 'tce-pe:2611507:2026', '--dataset', 'contracts']) as { lockWaitMinutes: number }).lockWaitMinutes, 0);
+  assert.equal((parseCliArgs(['municipal-history', '--window', 'tce-pe:2611507:2026', '--dataset', 'contracts', '--lock-wait-minutes', '10']) as { lockWaitMinutes: number }).lockWaitMinutes, 10);
+  assert.throws(() => parseCliArgs(['municipal-history', '--window', 'tce-pe:2611507:2026', '--dataset', 'notices', '--lock-wait-minutes', '61']), CliUsageError);
   assert.equal(deferredByBusyLock('municipal-history', { skipped: true, reason: 'sem janela' }), false);
   assert.equal(deferredByBusyLock('contracts-daily', busy), false);
   assert.equal(deferredByBusyLock('municipal-history', null), false);

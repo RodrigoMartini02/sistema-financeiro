@@ -18,6 +18,7 @@ import { renderProbeReport, runResultProbe } from './resultProbe';
 import { runResultsBackfill, runResultsDaily } from './resultRuns';
 import { SOURCE_UNAVAILABLE_EXIT_CODE, stoppedBySourceOutage } from './sourceErrors';
 import { DEFERRED_EXIT_CODE } from './jobRunner';
+import { MAX_LOCK_WAIT_MINUTES, waitForCollectorLock } from './lockWait';
 import { renderSupplierCheck, runSupplierCheck } from './supplierCheck';
 import { runWinnersLookup, DEFAULT_LOOKUP_LIMIT, MAX_LOOKUP_LIMIT } from './winnersLookup';
 import {
@@ -94,7 +95,7 @@ export type CliCommand =
     }
   | { name: 'reprocess-notifications'; since: string }
   | { name: 'contracts-repair' | 'notices-repair'; from: string; to: string }
-  | { name: 'municipal-history'; window: MunicipalWindow; dataset: MunicipalDataset }
+  | { name: 'municipal-history'; window: MunicipalWindow; dataset: MunicipalDataset; lockWaitMinutes: number }
   | { name: 'municipal-records-import'; input: string; maxMinutes: number }
   | { name: 'local-recovery'; from: string; to: string; apply: boolean; maxMinutes: number; sources: MunicipalSource[]; pilotSphere?: PilotSphere }
   | { name: 'collect'; modality: number; state: BrazilianState | null; maxPages: number | null }
@@ -140,7 +141,7 @@ const USAGE = [
   'Uso: npm --prefix apps/tenders/api run tenders -- <comando>',
   '  sweep | incremental | deadline-reminders | cleanup | status',
   '  notices-repair --from AAAA-MM-DD --to AAAA-MM-DD',
-  '  municipal-history --window fonte:IBGE:ano --dataset notices|contracts',
+  '  municipal-history --window fonte:IBGE:ano --dataset notices|contracts [--lock-wait-minutes N]',
   '  municipal-records-import --input lote.json [--max-minutes N]',
   '  local-recovery --from AAAA-MM-DD --to AAAA-MM-DD [--mode plan|apply] [--max-minutes N] [--history-source fonte[,fonte]] [--sphere E|F]',
   '  reprocess-notifications --since AAAA-MM-DD',
@@ -179,6 +180,7 @@ const CLI_OPTIONS = {
   mode: { type: 'string' },
   'history-source': { type: 'string' },
   sphere: { type: 'string' },
+  'lock-wait-minutes': { type: 'string' },
 } as const;
 type CliOptionName = keyof typeof CLI_OPTIONS;
 
@@ -186,7 +188,7 @@ const OPTIONS_BY_COMMAND: Record<CliCommandName, readonly CliOptionName[]> = {
   sweep: [],
   incremental: [],
   'notices-repair': ['from', 'to'],
-  'municipal-history': ['window', 'dataset'],
+  'municipal-history': ['window', 'dataset', 'lock-wait-minutes'],
   'municipal-records-import': ['input', 'max-minutes'],
   'local-recovery': ['from', 'to', 'mode', 'max-minutes', 'history-source', 'sphere'],
   'deadline-reminders': [],
@@ -219,6 +221,15 @@ const MAX_BACKFILL_MINUTES = 600;
 
 function isCliCommandName(value: string): value is CliCommandName {
   return (CLI_COMMANDS as readonly string[]).includes(value);
+}
+
+/** --lock-wait-minutes: espera pela trava do banco antes de adiar (0 = uma tentativa só). */
+function readLockWaitMinutes(value: string | undefined): number {
+  if (value === undefined) return 0;
+  if (!/^\d+$/.test(value) || Number(value) > MAX_LOCK_WAIT_MINUTES) {
+    throw new CliUsageError(`--lock-wait-minutes deve ser um número inteiro de 0 a ${MAX_LOCK_WAIT_MINUTES}`);
+  }
+  return Number(value);
 }
 
 function readPositiveInteger(value: string, option: string, max: number): number {
@@ -323,8 +334,9 @@ export function parseCliArgs(argv: string[]): CliCommand {
     if (dataset !== 'notices' && dataset !== 'contracts') {
       throw new CliUsageError('--dataset deve ser notices ou contracts.');
     }
+    const lockWaitMinutes = readLockWaitMinutes(values['lock-wait-minutes']);
     try {
-      return { name, window: parseMunicipalWindow(values.window ?? ''), dataset };
+      return { name, window: parseMunicipalWindow(values.window ?? ''), dataset, lockWaitMinutes };
     } catch (error) {
       throw new CliUsageError(errorMessage(error));
     }
@@ -511,7 +523,10 @@ async function runCommand(context: CollectorContext, command: Exclude<CliCommand
     case 'notices-repair':
       return runIncremental(context, { historicalWindow: { from: command.from, to: command.to } });
     case 'municipal-history':
-      return runMunicipalHistory(context, command.window, command.dataset);
+      return waitForCollectorLock(() => runMunicipalHistory(context, command.window, command.dataset), {
+        maxMs: command.lockWaitMinutes * 60_000,
+        onWait: (waitedMs) => context.logger.info('Trava ocupada; esperando', { dataset: command.dataset, waitedSeconds: Math.round(waitedMs / 1000) }),
+      });
     case 'municipal-records-import':
       return runMunicipalRecordsImport(context, command.input, command.maxMinutes);
     case 'local-recovery': {
