@@ -16,7 +16,7 @@ import { readTceRnUnits, tceRnWindows } from './tceRnSource';
 import { IBGE_MUNICIPALITIES } from '../services/domainLists';
 import { collectionQueueSummary, enqueueCollectionJobs, retryFailedCollectionJob, setCollectionSourcePaused } from './jobQueue';
 import { defaultRunnerLimits, runCollectionQueue, type RunnerEvent } from './jobRunner';
-import { describeQueueProblem, superviseCollectionQueue } from './queueSupervisor';
+import { describeQueueProblem, QUEUE_NO_DEMAND_EXIT_CODE, queueHasDemand, readQueueDemand, superviseCollectionQueue } from './queueSupervisor';
 import { errorMessage } from './logger';
 
 export const QUEUE_USAGE = [
@@ -24,12 +24,13 @@ export const QUEUE_USAGE = [
   '  plan [--seed-coverage]       enfileira as tarefas do dia (e semeia o mapa de cobertura)',
   '  run [--max-parallel N] [--exit-when-idle]',
   '  supervise                    devolve tarefas travadas, pausa fontes que só falham; uma linha JSON por problema',
+  '  demand                       se a fila tem trabalho (tarefa vencida ou dia sem plano): código 0; sem trabalho: 4',
   '  status                       fila por fonte e estado, e o mapa de cobertura',
   '  gaps                         municípios que dependem só do PNCP, por UF (sem banco)',
   '  pause --source FONTE | resume --source FONTE | retry --id N',
 ].join('\n');
 
-const COMMANDS = ['plan', 'run', 'supervise', 'status', 'gaps', 'pause', 'resume', 'retry'] as const;
+const COMMANDS = ['plan', 'run', 'supervise', 'demand', 'status', 'gaps', 'pause', 'resume', 'retry'] as const;
 type QueueCommand = (typeof COMMANDS)[number];
 
 export interface QueueCliOptions {
@@ -187,6 +188,13 @@ async function main() {
           console.log(JSON.stringify({ level: 'warn', time: now.toISOString(), msg: describeQueueProblem(problem), problem }));
         }
         if (problems.length > 0) process.exitCode = 3;
+        break;
+      }
+      case 'demand': {
+        const demand = await readQueueDemand(db, now);
+        const pending = queueHasDemand(demand);
+        log('demanda da fila', { due: demand.dueJobs, todayPlanned: demand.todayPlanned, pending });
+        if (!pending) process.exitCode = QUEUE_NO_DEMAND_EXIT_CODE;
         break;
       }
       case 'status':

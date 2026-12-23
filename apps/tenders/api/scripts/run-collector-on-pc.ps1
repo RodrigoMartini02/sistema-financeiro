@@ -11,7 +11,10 @@
     queue      Fila unica (plano .plans/coleta-estruturada-licitacoes.md): `queue plan` e `queue run`. Roda o PNCP do dia,
                os diarios (com -DiaryWorkDir), a publicacao dos diarios do R2 e o historico dos TCEs, ate a fila esvaziar.
     supervise  Uma passada do supervisor da fila (`queue supervise`): devolve tarefas travadas, pausa fontes que so falham
-               e mostra uma notificacao do Windows para cada problema. Precisa da migration 0032 aplicada.
+               e mostra uma notificacao do Windows para cada problema. Precisa da migration 0032 aplicada. Depois religa
+               a tarefa da fila (-QueueTaskName) quando ela esta parada e ha trabalho (`queue demand`): tarefa vencida
+               ou o dia ainda sem plano. Nao religa tarefa desativada nem religa de novo antes de 30 min (fila que cai
+               logo apos subir vira aviso).
 
   O script so define variaveis do proprio processo: nao edita nenhum .env. Do arquivo de ambiente (-EnvFile) ele le
   as 5 variaveis do banco e do R2 (aceita aliases antigos), a data opcional de historico de editais no modo daily
@@ -63,6 +66,9 @@
 .PARAMETER ScheduledAt
   Horario HH:mm em Brasilia da tarefa diaria. Habilita a retomada persistente das rodadas agendadas.
 
+.PARAMETER QueueTaskName
+  Nome da tarefa agendada da fila, que o modo supervise religa. Padrao: Licitacoes - fila de coleta.
+
 .PARAMETER DryRun
   Confere tudo (arquivo de ambiente, banco, Node, dependencias) e mostra o que rodaria, sem gravar nem executar nada.
 
@@ -107,6 +113,8 @@ param(
     [ValidatePattern('^([01]\d|2[0-3]):[0-5]\d$')]
     [string]$ScheduledAt,
 
+    [string]$QueueTaskName = 'Licitacoes - fila de coleta',
+
     [switch]$DryRun
 )
 
@@ -118,6 +126,14 @@ $ShortBlockMinutes = 5
 $MaxShortBlocksInARow = 6
 $MaxFailedBlocksInARow = 3
 $WaitBetweenAttemptsSeconds = 60
+
+# Supervisor: `queue demand` sai com este codigo quando a fila nao tem trabalho; religada recente bloqueia outra por
+# este tempo (plano .plans/fila-sem-limite-e-religada-pelo-supervisor.md).
+$QueueNoDemandExitCode = 4
+$RestartLoopMinutes = 30
+if (-not $QueueTaskName -or -not $QueueTaskName.Trim()) {
+    $QueueTaskName = 'Licitacoes - fila de coleta'
+}
 
 $RequiredKeys = @(
     'TENDERS_COLLECTOR_DATABASE_URL',
@@ -313,6 +329,72 @@ function Show-WindowsNotification {
     }
 }
 
+function Write-SuperviseLog {
+    param([string]$Message)
+    $line = '[{0}] {1}' -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'), $Message
+    Write-Host $line
+    Add-Content -LiteralPath $LogFile -Value $line -Encoding UTF8
+}
+
+# Religa a tarefa da fila quando ela esta parada e ha trabalho: o Windows a encerrou, ela caiu, o PC acordou ou ela saiu
+# ociosa e depois venceu tarefa ou virou o dia. Nao religa tarefa desativada (foi o usuario) nem em laco.
+function Invoke-QueueRestartIfNeeded {
+    if (-not $IsWindowsHost -or -not (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue)) {
+        return
+    }
+    $task = Get-ScheduledTask -TaskName $QueueTaskName -ErrorAction SilentlyContinue
+    if (-not $task) {
+        Write-SuperviseLog "Tarefa da fila '$QueueTaskName' nao encontrada: nada a religar."
+        return
+    }
+    if ("$($task.State)" -eq 'Running') {
+        return
+    }
+    if ("$($task.State)" -eq 'Disabled') {
+        Write-SuperviseLog "Tarefa da fila '$QueueTaskName' desativada: o supervisor nao religa."
+        return
+    }
+    $demand = Invoke-CollectorCommand -NpmArguments @('--prefix', $ApiDirectory, 'run', '--silent', 'queue', '--', 'demand') -LogFile $LogFile
+    if ($demand.ExitCode -eq $QueueNoDemandExitCode) {
+        return
+    }
+    if ($demand.ExitCode -ne 0) {
+        Write-SuperviseLog "Nao foi possivel medir o trabalho da fila (codigo $($demand.ExitCode)); a fila nao foi religada."
+        return
+    }
+    $markerFile = Join-Path $WorkDir 'supervisor-religou.json'
+    if (Test-Path -LiteralPath $markerFile) {
+        $last = $null
+        try {
+            $stored = (Get-Content -LiteralPath $markerFile -Raw | ConvertFrom-Json).religadaEm
+            $last = [DateTime]::Parse($stored, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
+        } catch {
+            $last = $null
+        }
+        if ($last -and ((Get-Date) - $last).TotalMinutes -lt $RestartLoopMinutes) {
+            $queueLog = Get-ChildItem -LiteralPath $LogDirectory -Filter 'queue-*.log' -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            $where = if ($queueLog) { $queueLog.FullName } else { $LogDirectory }
+            $message = "A fila caiu logo apos ser religada; o supervisor so tenta de novo depois de $RestartLoopMinutes min. Veja o log: $where"
+            Write-SuperviseLog $message
+            Show-WindowsNotification -Title 'Coleta de licitacoes' -Message $message
+            return
+        }
+    }
+    try {
+        Start-ScheduledTask -TaskName $QueueTaskName -ErrorAction Stop
+    } catch {
+        $message = "Nao foi possivel religar a fila de coleta: $($_.Exception.Message)"
+        Write-SuperviseLog $message
+        Show-WindowsNotification -Title 'Coleta de licitacoes' -Message $message
+        return
+    }
+    @{ religadaEm = (Get-Date).ToString('o') } | ConvertTo-Json | Set-Content -LiteralPath $markerFile -Encoding UTF8
+    $message = 'Fila de coleta religada pelo supervisor: estava parada e havia trabalho.'
+    Write-SuperviseLog $message
+    Show-WindowsNotification -Title 'Coleta de licitacoes' -Message $message
+}
+
 function Invoke-Supervise {
     $result = Invoke-CollectorCommand -NpmArguments @('--prefix', $ApiDirectory, 'run', '--silent', 'queue', '--', 'supervise') -LogFile $LogFile
     $problems = @(Get-Content -LiteralPath $LogFile -Encoding UTF8 | Where-Object { $_ -match '^\{"level":"warn"' } | ForEach-Object {
@@ -324,6 +406,8 @@ function Invoke-Supervise {
     if ($problems.Count -gt 3) {
         Show-WindowsNotification -Title 'Coleta de licitacoes' -Message "Mais $($problems.Count - 3) aviso(s) no log: $LogFile"
     }
+    # A religada nunca muda o codigo de saida da passada.
+    Invoke-QueueRestartIfNeeded | Out-Null
     # Codigo 3: o supervisor encontrou problemas (ja avisados); nao e falha do script.
     if ($result.ExitCode -eq 3) {
         return 0
@@ -452,6 +536,7 @@ if ($DryRun) {
         Write-Host "e depois: npm --prefix `"$ApiDirectory`" run queue -- run --exit-when-idle"
     } elseif ($Mode -eq 'supervise') {
         Write-Host "Rodaria: npm --prefix `"$ApiDirectory`" run queue -- supervise (com notificacao do Windows por problema)"
+        Write-Host "e religaria a tarefa '$QueueTaskName' se estivesse parada com trabalho (npm --prefix `"$ApiDirectory`" run queue -- demand)"
     } else {
         $scheduleArguments = if ($ScheduledAt) { " -- --scheduled-at $ScheduledAt" } else { '' }
         Write-Host "Rodaria: npm --prefix `"$ApiDirectory`" run daily-jobs$scheduleArguments"

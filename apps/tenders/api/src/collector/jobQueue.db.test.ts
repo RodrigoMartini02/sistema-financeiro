@@ -3,7 +3,10 @@ import { after, describe, test } from 'node:test';
 import { closeLocalTestDatabase, databaseTestsSkipReason, withRollback } from './dbTestSupport';
 import {
   COLLECTION_JOB_PRIORITY,
+  collectionJobExists,
+  collectionJobKey,
   completeCollectionJob,
+  countDueCollectionJobs,
   deferCollectionJob,
   deferCollectionSource,
   enqueueCollectionJobs,
@@ -26,6 +29,22 @@ const later = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
 
 describe('fila da coleta', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
+
+  test('a demanda conta só as tarefas reserváveis vencidas e acha a tarefa pela chave', async () => {
+    await withRollback(async (tx) => {
+      const before = await countDueCollectionJobs(tx, now);
+      const due = { kind: 'FONTE_MUNICIPAL' as const, source: 'tce-demanda-teste', slice: { year: 2029 }, priority: 300 };
+      await enqueueCollectionJobs(tx, [
+        due,
+        { kind: 'FONTE_MUNICIPAL', source: 'tce-demanda-teste', slice: { year: 2028 }, priority: 300, notBefore: later(60) },
+        { kind: 'FONTE_MUNICIPAL', source: 'tce-pausada-teste', slice: { year: 2029 }, priority: 300 },
+      ]);
+      await setCollectionSourcePaused(tx, 'tce-pausada-teste', true, now);
+      assert.equal(await countDueCollectionJobs(tx, now), before + 1);
+      assert.equal(await collectionJobExists(tx, collectionJobKey(due.kind, due.source, due.slice)), true);
+      assert.equal(await collectionJobExists(tx, collectionJobKey('PNCP_DIARIA', 'pncp-teste', { day: '2030-12-31' })), false);
+    });
+  });
 
   test('enfileirar duas vezes a mesma chave cria uma tarefa só', async () => {
     await withRollback(async (tx) => {

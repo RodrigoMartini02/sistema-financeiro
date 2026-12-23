@@ -3,7 +3,8 @@ import { tenderCollectionJobs } from '../db/schema';
 import type { TendersDb } from './database';
 import type { CollectionJobKind } from '../domains';
 import { PNCP_COVERAGE_SOURCE } from './coverageMap';
-import { releaseStalledCollectionJobs, setCollectionSourcePaused } from './jobQueue';
+import { brasiliaDate } from './dates';
+import { collectionJobExists, collectionJobKey, countDueCollectionJobs, releaseStalledCollectionJobs, setCollectionSourcePaused } from './jobQueue';
 
 // Supervisor da fila: roda a cada poucos minutos, separado do executor. Devolve
 // à fila o que travou (sem batimento), pausa a fonte que só falha (portal fora
@@ -126,6 +127,27 @@ export async function superviseCollectionQueue(db: TendersDb, options: Supervisi
     }
   }
   return problems;
+}
+
+/**
+ * Se a fila tem trabalho: tarefa vencida ou o dia de Brasília ainda sem a tarefa de editais do PNCP (o dia virou com a
+ * fila parada, e só o plano da fila cria as tarefas do dia). O supervisor do PC religa a fila parada quando há trabalho.
+ */
+export interface QueueDemand {
+  dueJobs: number;
+  todayPlanned: boolean;
+}
+
+/** Código de saída de `queue demand` quando a fila não tem trabalho (0: tem). */
+export const QUEUE_NO_DEMAND_EXIT_CODE = 4;
+
+export function queueHasDemand(demand: QueueDemand): boolean {
+  return demand.dueJobs > 0 || !demand.todayPlanned;
+}
+
+export async function readQueueDemand(db: TendersDb, now: Date): Promise<QueueDemand> {
+  const todayKey = collectionJobKey('PNCP_DIARIA', PNCP_COVERAGE_SOURCE, { day: brasiliaDate(now) });
+  return { dueJobs: await countDueCollectionJobs(db, now), todayPlanned: await collectionJobExists(db, todayKey) };
 }
 
 const UNDEFINED_TABLE = '42P01';

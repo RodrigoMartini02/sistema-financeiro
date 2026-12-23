@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseQueueArgs } from './queueCli';
-import { describeQueueProblem, failingSources, pncpIsLate } from './queueSupervisor';
+import { describeQueueProblem, failingSources, pncpIsLate, queueHasDemand } from './queueSupervisor';
 
 test('pausa só a fonte que falhou várias vezes sem concluir nada na janela', () => {
   assert.deepEqual(failingSources([
@@ -37,13 +37,21 @@ test('cada problema vira uma frase para o painel e a notificação', () => {
     'Os contratos do PNCP: nada concluído desde 2026-12-19T05:26:00Z.');
 });
 
+test('a fila tem trabalho com tarefa vencida ou com o dia ainda sem plano', () => {
+  assert.equal(queueHasDemand({ dueJobs: 0, todayPlanned: true }), false);
+  assert.equal(queueHasDemand({ dueJobs: 3, todayPlanned: true }), true);
+  assert.equal(queueHasDemand({ dueJobs: 0, todayPlanned: false }), true);
+  assert.equal(queueHasDemand({ dueJobs: 3, todayPlanned: false }), true);
+});
+
 test('o comando da fila valida os argumentos', () => {
   assert.deepEqual(parseQueueArgs(['run', '--max-parallel', '6', '--exit-when-idle']),
     { command: 'run', seedCoverage: false, exitWhenIdle: true, maxParallel: 6 });
   assert.deepEqual(parseQueueArgs(['pause', '--source', 'diario-sigpub']),
     { command: 'pause', seedCoverage: false, exitWhenIdle: false, source: 'diario-sigpub' });
   assert.equal(parseQueueArgs(['retry', '--id', '42']).id, 42);
-  for (const args of [[], ['explodir'], ['pause'], ['retry', '--id', '0'], ['run', '--max-parallel', '0'], ['status', 'extra']]) {
+  assert.equal(parseQueueArgs(['demand']).command, 'demand');
+  for (const args of [[], ['explodir'], ['pause'], ['retry', '--id', '0'], ['run', '--max-parallel', '0'], ['status', 'extra'], ['demand', 'extra']]) {
     assert.throws(() => parseQueueArgs(args), /Uso:/, args.join(' '));
   }
 });

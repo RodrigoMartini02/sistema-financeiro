@@ -343,6 +343,25 @@ export async function nextDueCollectionJobAt(db: TendersDb, kinds: readonly Coll
   return row?.nextAt ? new Date(row.nextAt) : null;
 }
 
+/** Tarefas reserváveis já vencidas: a fila tem o que fazer agora. Fonte pausada não conta (fica em PAUSADA). */
+export async function countDueCollectionJobs(db: TendersDb, now: Date): Promise<number> {
+  const [row] = await db
+    .select({ jobs: count() })
+    .from(tenderCollectionJobs)
+    .where(and(inArray(tenderCollectionJobs.state, RESERVABLE_STATES), lte(tenderCollectionJobs.nextAttemptAt, now.toISOString())));
+  return Number(row?.jobs ?? 0);
+}
+
+/** Se já existe tarefa com essa chave, em qualquer estado. */
+export async function collectionJobExists(db: TendersDb, key: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: tenderCollectionJobs.id })
+    .from(tenderCollectionJobs)
+    .where(eq(tenderCollectionJobs.key, key))
+    .limit(1);
+  return row !== undefined;
+}
+
 export interface QueueSummaryRow {
   source: string;
   state: CollectionJobState;

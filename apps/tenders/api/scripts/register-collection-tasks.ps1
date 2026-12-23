@@ -5,7 +5,9 @@
 .DESCRIPTION
   Plano .plans/coleta-estruturada-licitacoes.md. Duas tarefas:
     Licitacoes - fila de coleta       todo dia as 19:00 e ao entrar no Windows: run-collector-on-pc.ps1 -Mode queue
-    Licitacoes - supervisor da fila   a cada 10 minutos: run-collector-on-pc.ps1 -Mode supervise
+                                      (sem limite de duracao: a fila sai sozinha quando fica ociosa)
+    Licitacoes - supervisor da fila   a cada 10 minutos: run-collector-on-pc.ps1 -Mode supervise, que tambem religa a
+                                      fila parada quando ha trabalho
   Sem -Apply so mostra o que faria. Com -Apply cria ou substitui essas duas tarefas. Com -DisableLegacyTasks tambem
   desativa as tarefas antigas ("Licitacoes - rotina diaria" e "Licitacoes - incorporar diarios R2"), que a fila
   substitui: rodando juntas, a rotina do PNCP de uma espera a trava da outra.
@@ -64,11 +66,11 @@ $limitArguments = ''
 if ($DuckDbMemoryMb -gt 0) { $limitArguments += " -DuckDbMemoryMb $DuckDbMemoryMb" }
 if ($DiskLimitMb -gt 0) { $limitArguments += " -DiskLimitMb $DiskLimitMb" }
 $queueArguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" -Mode queue -Yes$limitArguments -DiaryWorkDir `"$DiaryWorkDir`""
-$supervisorArguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" -Mode supervise -Yes"
+$supervisorArguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" -Mode supervise -Yes -QueueTaskName `"$QueueTask`""
 
 Write-Host "Versao: $release"
-Write-Host "[$QueueTask] 19:00 diario e ao entrar no Windows: $powershell $queueArguments"
-Write-Host "[$SupervisorTask] a cada 10 minutos: $powershell $supervisorArguments"
+Write-Host "[$QueueTask] 19:00 diario e ao entrar no Windows, sem limite de duracao: $powershell $queueArguments"
+Write-Host "[$SupervisorTask] a cada 10 minutos (religa a fila parada com trabalho): $powershell $supervisorArguments"
 if ($DisableLegacyTasks) {
     Write-Host ('Desativaria: ' + ($LegacyTasks -join ', '))
 }
@@ -78,7 +80,7 @@ if (-not $Apply) {
     exit 0
 }
 
-$queueSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 20) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$queueSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 $queueTriggers = @((New-ScheduledTaskTrigger -Daily -At '19:00'), (New-ScheduledTaskTrigger -AtLogOn -User $taskUser))
 Register-ScheduledTask -TaskName $QueueTask -Action (New-ScheduledTaskAction -Execute $powershell -Argument $queueArguments) `
     -Trigger $queueTriggers -Settings $queueSettings -Description 'Fila unica da coleta de licitacoes (plano coleta-estruturada).' -Force | Out-Null
