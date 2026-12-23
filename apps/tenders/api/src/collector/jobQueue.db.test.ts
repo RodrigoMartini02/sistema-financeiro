@@ -15,12 +15,13 @@ import {
   nextDueCollectionJobAt,
   releaseStalledCollectionJobs,
   reserveCollectionJob,
+  reserveCollectionJobs,
   runningCollectionJobs,
   setCollectionSourcePaused,
 } from './jobQueue';
 import { coverageSummary, plannedCoverageRows, recordCoverage, seedCoverage } from './coverageMap';
 import { IBGE_MUNICIPALITIES } from '../services/domainLists';
-import { defaultRunnerLimits, PermanentJobError, runCollectionQueue, SourceUnavailableJobError } from './jobRunner';
+import { DeferredJobError, defaultRunnerLimits, PermanentJobError, runCollectionQueue, SourceUnavailableJobError, type JobBatchItem } from './jobRunner';
 
 // Precisa da migration 0032 no banco local de testes.
 
@@ -218,6 +219,60 @@ describe('executor da fila', { skip: databaseTestsSkipReason }, () => {
       const waiting = await reserveCollectionJob(tx, { worker: 'w1', now: later(16) });
       assert.equal(waiting?.source, 'fora-teste');
       assert.equal(waiting?.attempts, 1);
+    });
+  });
+});
+
+describe('lote de tarefas', { skip: databaseTestsSkipReason }, () => {
+  after(closeLocalTestDatabase);
+
+  test('reserva as tarefas vencidas do mesmo tipo e da mesma fonte, até o limite', async () => {
+    await withRollback(async (tx) => {
+      await enqueueCollectionJobs(tx, [
+        ...[1, 2, 3].map((year) => ({ kind: 'FONTE_MUNICIPAL' as const, source: 'lote-teste', slice: { municipality: '1100015', year: 2030 + year }, priority: 1 })),
+        { kind: 'FONTE_MUNICIPAL', source: 'outra-teste', slice: { municipality: '1100015', year: 2031 }, priority: 1 },
+      ]);
+      const reserved = await reserveCollectionJobs(tx, { worker: 'w1', now, kind: 'FONTE_MUNICIPAL', source: 'lote-teste', limit: 2 });
+      assert.equal(reserved.length, 2);
+      assert.ok(reserved.every((job) => job.source === 'lote-teste' && job.state === 'EXECUTANDO'));
+      assert.ok(reserved[0]!.id < reserved[1]!.id);
+      const rest = await reserveCollectionJobs(tx, { worker: 'w2', now, kind: 'FONTE_MUNICIPAL', source: 'lote-teste', limit: 5 });
+      assert.equal(rest.length, 1);
+    });
+  });
+
+  test('o executor junta as tarefas da fonte num lote e fecha cada uma pelo resultado dela', async () => {
+    await withRollback(async (tx) => {
+      await enqueueCollectionJobs(tx, [1, 2, 3].map((year) => (
+        { kind: 'FONTE_MUNICIPAL' as const, source: 'lote-teste', slice: { municipality: '1100015', year: 2030 + year }, priority: 1 })));
+      const batches: number[] = [];
+      const summary = await runCollectionQueue({
+        db: tx,
+        worker: 'teste',
+        limits: { ...defaultRunnerLimits(2), minFreeMemoryBytes: 0 },
+        signal: new AbortController().signal,
+        now: () => now,
+        freeMemory: () => 8 * 1024 ** 3,
+        pollMs: 5,
+        exitWhenIdle: true,
+        handlers: {},
+        batchHandlers: {
+          FONTE_MUNICIPAL: {
+            size: 25,
+            run: async (jobs) => {
+              batches.push(jobs.length);
+              const byYear = new Map(jobs.map((job) => [job.slice.year, job.id]));
+              return new Map<number, JobBatchItem>([
+                [byYear.get(2031)!, { ok: true, result: {} }],
+                [byYear.get(2032)!, { ok: false, error: new DeferredJobError('trava ocupada') }],
+                [byYear.get(2033)!, { ok: false, error: new PermanentJobError('recorte quebrado') }],
+              ]);
+            },
+          },
+        },
+      });
+      assert.deepEqual(batches, [3]);
+      assert.deepEqual(summary, { completed: 1, failed: 1, deferred: 1, lost: 0 });
     });
   });
 });

@@ -105,6 +105,55 @@ export interface ReserveOptions {
   kinds?: readonly CollectionJobKind[];
 }
 
+/** O que a reserva grava na tarefa. */
+function reservation(now: string, worker: string) {
+  return {
+    state: 'EXECUTANDO' as const,
+    attempts: sql`${tenderCollectionJobs.attempts} + 1`,
+    startedAt: now,
+    heartbeatAt: now,
+    finishedAt: null,
+    worker,
+    error: null,
+    updatedAt: now,
+  };
+}
+
+export interface ReserveBatchOptions {
+  worker: string;
+  now: Date;
+  kind: CollectionJobKind;
+  source: string;
+  limit: number;
+}
+
+/**
+ * Companheiras de um lote: até `limit` tarefas livres e vencidas do mesmo tipo e da mesma fonte, na ordem da fila.
+ * Outra reserva simultânea pula as linhas travadas.
+ */
+export async function reserveCollectionJobs(db: TendersDb, options: ReserveBatchOptions): Promise<CollectionJob[]> {
+  if (options.limit < 1) return [];
+  const now = options.now.toISOString();
+  const candidates = db
+    .select({ id: tenderCollectionJobs.id })
+    .from(tenderCollectionJobs)
+    .where(and(
+      inArray(tenderCollectionJobs.state, RESERVABLE_STATES),
+      lte(tenderCollectionJobs.nextAttemptAt, now),
+      eq(tenderCollectionJobs.kind, options.kind),
+      eq(tenderCollectionJobs.source, options.source),
+    ))
+    .orderBy(asc(tenderCollectionJobs.priority), asc(tenderCollectionJobs.nextAttemptAt), asc(tenderCollectionJobs.id))
+    .limit(options.limit)
+    .for('update', { skipLocked: true });
+  const jobs = await db
+    .update(tenderCollectionJobs)
+    .set(reservation(now, options.worker))
+    .where(inArray(tenderCollectionJobs.id, candidates))
+    .returning();
+  return jobs.sort((left, right) => left.id - right.id);
+}
+
 /** Reserva a próxima tarefa livre: outra reserva simultânea pula a linha travada em vez de esperar. */
 export async function reserveCollectionJob(db: TendersDb, options: ReserveOptions): Promise<CollectionJob | null> {
   const now = options.now.toISOString();
@@ -122,16 +171,7 @@ export async function reserveCollectionJob(db: TendersDb, options: ReserveOption
     .for('update', { skipLocked: true });
   const [job] = await db
     .update(tenderCollectionJobs)
-    .set({
-      state: 'EXECUTANDO',
-      attempts: sql`${tenderCollectionJobs.attempts} + 1`,
-      startedAt: now,
-      heartbeatAt: now,
-      finishedAt: null,
-      worker: options.worker,
-      error: null,
-      updatedAt: now,
-    })
+    .set(reservation(now, options.worker))
     .where(inArray(tenderCollectionJobs.id, candidate))
     .returning();
   return job ?? null;

@@ -252,3 +252,14 @@ test('histórico municipal com a trava ocupada é adiado pela fila; outros motiv
   assert.equal(deferredByBusyLock('contracts-daily', busy), false);
   assert.equal(deferredByBusyLock('municipal-history', null), false);
 });
+
+test('o lote municipal lê as janelas separadas por vírgula e recusa lote inválido', () => {
+  const parsed = parseCliArgs(['municipal-batch', '--windows', 'tce-pe:2611606:2026, tce-pe:2611507:2026', '--lock-wait-minutes', '10']) as
+    { windows: Array<{ municipality: { code: string } }>; lockWaitMinutes: number };
+  assert.deepEqual(parsed.windows.map((window) => window.municipality.code), ['2611606', '2611507']);
+  assert.equal(parsed.lockWaitMinutes, 10);
+  assertUsageError(['municipal-batch', '--windows', ''], /de 1 a 25/);
+  assertUsageError(['municipal-batch', '--windows', 'tce-pe:2611606:2026,tce-pe:2611606:2026'], /repetido/);
+  assertUsageError(['municipal-batch', '--windows', 'tce-pe:2611606:2026,tce-ce:2304400:2026'], /mesma fonte/);
+  assertUsageError(['municipal-batch', '--window', 'tce-pe:2611606:2026']);
+});

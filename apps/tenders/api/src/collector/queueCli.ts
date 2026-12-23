@@ -9,7 +9,7 @@ import { loadCollectorConfig } from './config';
 import { coverageGapsByState, coverageSummary, plannedCoverageRows, seedCoverage } from './coverageMap';
 import { createCollectorDatabase } from './database';
 import { withDbRetry } from './dbRetry';
-import { childCommandHandlers } from './jobCommands';
+import { childBatchHandlers, childCommandHandlers } from './jobCommands';
 import { JOB_LOG_DIR_ENV, pruneJobLogs } from './jobLogs';
 import { historyYears, plannedCollectionJobs } from './jobPlanner';
 import { readTceRnUnits, tceRnWindows } from './tceRnSource';
@@ -171,6 +171,7 @@ async function main() {
         const summary = await runCollectionQueue({
           db,
           handlers: childCommandHandlers(process.env),
+          batchHandlers: childBatchHandlers(process.env),
           worker: `${hostname()}-${process.pid}`,
           limits: options.maxParallel ? { ...limits, maxParallel: options.maxParallel } : limits,
           signal: controller.signal,

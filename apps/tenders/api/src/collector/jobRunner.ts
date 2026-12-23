@@ -13,6 +13,7 @@ import {
   heartbeatCollectionJob,
   nextDueCollectionJobAt,
   reserveCollectionJob,
+  reserveCollectionJobs,
   runningCollectionJobs,
   type CollectionJob,
   type RunningJobs,
@@ -37,6 +38,19 @@ export interface JobHandlerResult {
 
 export type JobHandler = (job: CollectionJob, context: JobHandlerContext) => Promise<JobHandlerResult>;
 export type JobHandlers = Partial<Record<CollectionJobKind, JobHandler>>;
+
+/** Resultado de uma tarefa dentro de um lote: o que o tratador simples devolveria ou lançaria. */
+export type JobBatchItem = { ok: true; result: JobHandlerResult } | { ok: false; error: unknown };
+
+/**
+ * Tratador que atende várias tarefas do mesmo tipo e da mesma fonte de uma vez (o lote dos TCEs). O executor reserva a
+ * tarefa principal e mais até `size - 1` companheiras; cada uma tem batimento e fechamento próprios.
+ */
+export interface JobBatchHandler {
+  size: number;
+  run(jobs: readonly CollectionJob[], context: JobHandlerContext): Promise<ReadonlyMap<number, JobBatchItem>>;
+}
+export type JobBatchHandlers = Partial<Record<CollectionJobKind, JobBatchHandler>>;
 
 /** Falha que não melhora com nova tentativa (recorte inválido, fonte que mudou de formato). */
 export class PermanentJobError extends Error {
@@ -195,6 +209,8 @@ export type RunnerEvent =
 export interface RunnerOptions {
   db: TendersDb;
   handlers: JobHandlers;
+  /** Tipos atendidos em lote; valem no lugar do tratador simples do mesmo tipo. */
+  batchHandlers?: JobBatchHandlers;
   worker: string;
   limits: RunnerLimits;
   signal: AbortSignal;
@@ -234,7 +250,10 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
   const freeMemory = options.freeMemory ?? freemem;
   const heartbeatMs = options.heartbeatMs ?? 60_000;
   const pollMs = options.pollMs ?? 30_000;
-  const kinds = (Object.keys(options.handlers) as CollectionJobKind[]).filter((kind) => options.handlers[kind]);
+  const kinds = [...new Set([
+    ...(Object.keys(options.handlers) as CollectionJobKind[]).filter((kind) => options.handlers[kind]),
+    ...(Object.keys(options.batchHandlers ?? {}) as CollectionJobKind[]).filter((kind) => options.batchHandlers?.[kind]),
+  ])];
   const running = new Map<number, Promise<void>>();
   const summary: RunnerSummary = { completed: 0, failed: 0, deferred: 0, lost: 0 };
   const cooldowns = new SourceCooldowns();
@@ -243,7 +262,8 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
   // Gravações do resultado: numa queda curta de conexão, tenta de novo em vez de perder o resultado.
   const retrying = <T>(operation: () => Promise<T>) => withDbRetry(operation);
 
-  const execute = async (job: CollectionJob, handler: JobHandler) => {
+  // Acompanha uma tarefa em execução: batimento periódico e cancelamento quando ela deixa de ser deste executor.
+  const watch = (job: CollectionJob) => {
     const controller = new AbortController();
     const stop = () => controller.abort(options.signal.reason);
     options.signal.addEventListener('abort', stop, { once: true });
@@ -266,9 +286,23 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
     };
     const timer = setInterval(() => { heartbeat().catch(() => undefined); }, heartbeatMs);
     emit({ type: 'started', job });
+    return {
+      signal: controller.signal,
+      heartbeat,
+      owned: () => owned,
+      dispose: () => {
+        clearInterval(timer);
+        options.signal.removeEventListener('abort', stop);
+      },
+    };
+  };
+  type Watched = ReturnType<typeof watch>;
+
+  // Fecha a tarefa na fila com o resultado do tratador (ou o erro dele), como sempre fez.
+  const settle = async (job: CollectionJob, watched: Watched, produce: () => Promise<JobHandlerResult>) => {
     try {
-      const result = await handler(job, { signal: controller.signal, heartbeat });
-      if (!owned || !await retrying(() => completeCollectionJob(options.db, job, now(), result))) {
+      const result = await produce();
+      if (!watched.owned() || !await retrying(() => completeCollectionJob(options.db, job, now(), result))) {
         summary.lost += 1;
         emit({ type: 'lost', job });
         return;
@@ -280,7 +314,7 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
       summary.completed += 1;
       emit({ type: 'completed', job });
     } catch (error) {
-      if (!owned) {
+      if (!watched.owned()) {
         summary.lost += 1;
         emit({ type: 'lost', job });
         return;
@@ -315,9 +349,50 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
         failCollectionJob(options.db, job, now(), error, { retryable: !(error instanceof PermanentJobError) }));
       summary.failed += 1;
       emit({ type: 'failed', job, error: message(error), willRetry: outcome?.state === 'AGUARDANDO' });
+    }
+  };
+
+  const execute = async (job: CollectionJob, handler: JobHandler) => {
+    const watched = watch(job);
+    try {
+      await settle(job, watched, () => handler(job, { signal: watched.signal, heartbeat: watched.heartbeat }));
     } finally {
-      clearInterval(timer);
-      options.signal.removeEventListener('abort', stop);
+      watched.dispose();
+    }
+  };
+
+  // Lote: um tratador para várias tarefas; cada uma fecha com o próprio resultado. Uma tarefa que deixou de ser deste
+  // executor cancela o lote (como a tarefa sozinha), e as outras recebem o erro do cancelamento.
+  const executeBatch = async (jobs: readonly CollectionJob[], handler: JobBatchHandler) => {
+    const watched = jobs.map(watch);
+    try {
+      const signal = AbortSignal.any(watched.map((entry) => entry.signal));
+      const heartbeat = async (details?: Record<string, unknown>) =>
+        (await Promise.all(watched.map((entry) => entry.heartbeat(details)))).every(Boolean);
+      let items: ReadonlyMap<number, JobBatchItem> | null = null;
+      let batchError: unknown = null;
+      try {
+        items = await handler.run(jobs, { signal, heartbeat });
+      } catch (error) {
+        batchError = error;
+      }
+      for (const [index, job] of jobs.entries()) {
+        const item = items?.get(job.id);
+        const produce = async (): Promise<JobHandlerResult> => {
+          if (batchError !== null) throw batchError;
+          if (!item) throw new Error('O lote terminou sem resultado para esta tarefa.');
+          if (!item.ok) throw item.error;
+          return item.result;
+        };
+        try {
+          await settle(job, watched[index]!, produce);
+        } catch (error) {
+          // A gravação do resultado falhou mesmo depois das novas tentativas: o supervisor devolve a tarefa à fila.
+          emit({ type: 'db-unavailable', error: message(error), since: now().toISOString(), jobId: job.id });
+        }
+      }
+    } finally {
+      for (const entry of watched) entry.dispose();
     }
   };
 
@@ -362,9 +437,23 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
         );
         if (!job) break;
         reserved += 1;
+        const batchHandler = options.batchHandlers?.[job.kind];
         const handler = options.handlers[job.kind];
-        if (!handler) throw new Error(`Sem tratador para ${job.kind}.`);
-        const task = execute(job, handler)
+        if (!batchHandler && !handler) throw new Error(`Sem tratador para ${job.kind}.`);
+        let work: Promise<void>;
+        if (batchHandler) {
+          // As companheiras saem da mesma fonte; se a reserva delas falhar, o lote segue só com a principal.
+          const companions = await withDbRetry(() => reserveCollectionJobs(options.db, {
+            worker: options.worker, now: now(), kind: job.kind, source: job.source, limit: batchHandler.size - 1,
+          }), loopRetry).catch((error: unknown) => {
+            emit({ type: 'db-unavailable', error: message(error), since: now().toISOString(), jobId: job.id });
+            return [];
+          });
+          work = executeBatch([job, ...companions], batchHandler);
+        } else {
+          work = execute(job, handler!);
+        }
+        const task = work
           .catch((error: unknown) => {
             // A gravação do resultado falhou mesmo depois das novas tentativas: o supervisor devolve a tarefa à fila.
             emit({ type: 'db-unavailable', error: message(error), since: now().toISOString(), jobId: job.id });

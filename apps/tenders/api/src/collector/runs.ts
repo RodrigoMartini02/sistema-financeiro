@@ -185,12 +185,9 @@ export async function withCollectionRun(
 
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   let heartbeatUpdate: Promise<unknown> | undefined;
-  const recording = <T>(operation: () => Promise<T>) => withDbRetry(operation, {
-    delaysMs: runRecords.delaysMs,
-    onRetry: (error, attempt) => context.logger.warn('Banco caiu ao gravar a execução; nova tentativa', { type, attempt, error: errorMessage(error) }),
-  });
   try {
-    const runId = await recording(() => runRecords.start(context.db, type, sweepDeadline));
+    const record = await openRunRecord(context, type, requestCount, sweepDeadline);
+    const { runId, tally, archive } = record;
     if (sweepDeadline !== undefined) {
       onSweepHeartbeat?.(runId);
       heartbeatTimer = setInterval(() => {
@@ -203,49 +200,96 @@ export async function withCollectionRun(
       }, SWEEP_HEARTBEAT_INTERVAL_MS);
       heartbeatTimer.unref();
     }
-    const tally = new RunTally(requestCount());
-    tally.details['coverage'] = collectionScope(context.config);
-    const archive = new RunArchive({
-      storage: context.storage,
-      runId,
-      day: brasiliaDate(context.now()),
-      now: context.now,
-      logger: context.logger,
-      onFailure: (failure) => tally.addError({ kind: 'archive', ...failure }),
-    });
-    context.logger.info('Execução iniciada', { runId, type });
-
-    let status: CollectionRunStatus;
     try {
       await work(tally, archive, runId);
-      await archive.flush();
-      status = tally.resolveStatus();
     } catch (error) {
-      tally.addError({ kind: 'fatal', message: errorMessage(error) });
-      markSourceOutage(tally.details, error);
-      markDatabaseDrop(tally.details, error);
-      status = 'FALHA';
-      context.logger.error('Execução interrompida', { runId, type, error });
-      await archive.flush();
+      return await record.close(error);
     }
-
-    const archiveSummary = archive.summary();
-    if (archiveSummary) {
-      tally.details['archive'] = archiveSummary;
-    }
-    if (context.resourceBudget) {
-      tally.details['resources'] = context.resourceBudget.summary();
-    }
-    const summary = tally.summarize(status, requestCount());
-    await recording(() => runRecords.finish(context.db, runId, summary));
-    const { details, ...counters } = summary;
-    context.logger.info('Execução finalizada', { runId, type, ...counters, omittedErrors: details.omittedErrors });
-    return { skipped: false, runId, ...summary };
+    return await record.close();
   } finally {
     clearInterval(heartbeatTimer);
     await heartbeatUpdate;
     await lock.release();
   }
+}
+
+/** Uma execução registrada em coleta_execucao, aberta e ainda não fechada; a trava fica com quem a abriu. */
+export interface OpenRunRecord {
+  runId: number;
+  tally: RunTally;
+  archive: RunArchive;
+  /**
+   * Fecha a execução: envia o arquivo bruto pendente, resolve o status (FALHA quando há `error` ou o envio falha),
+   * grava o resumo e devolve o resultado. Chamar uma vez só.
+   */
+  close(error?: unknown): Promise<RunOutcome>;
+}
+
+/**
+ * Abre o registro de uma execução sem pegar trava: o ciclo de `withCollectionRun`, usado também pelo lote de
+ * contratos municipais, que segura a trava uma vez para várias execuções (uma por município).
+ */
+export async function openRunRecord(
+  context: CollectorContext,
+  type: CollectionRunType,
+  requestCount: () => number = () => context.pncp.requestCount,
+  sweepDeadline?: number,
+): Promise<OpenRunRecord> {
+  const recording = <T>(operation: () => Promise<T>) => withDbRetry(operation, {
+    delaysMs: runRecords.delaysMs,
+    onRetry: (error, attempt) => context.logger.warn('Banco caiu ao gravar a execução; nova tentativa', { type, attempt, error: errorMessage(error) }),
+  });
+  const runId = await recording(() => runRecords.start(context.db, type, sweepDeadline));
+  const tally = new RunTally(requestCount());
+  tally.details['coverage'] = collectionScope(context.config);
+  const archive = new RunArchive({
+    storage: context.storage,
+    runId,
+    day: brasiliaDate(context.now()),
+    now: context.now,
+    logger: context.logger,
+    onFailure: (failure) => tally.addError({ kind: 'archive', ...failure }),
+  });
+  context.logger.info('Execução iniciada', { runId, type });
+
+  const fail = async (error: unknown): Promise<CollectionRunStatus> => {
+    tally.addError({ kind: 'fatal', message: errorMessage(error) });
+    markSourceOutage(tally.details, error);
+    markDatabaseDrop(tally.details, error);
+    context.logger.error('Execução interrompida', { runId, type, error });
+    await archive.flush();
+    return 'FALHA';
+  };
+  return {
+    runId,
+    tally,
+    archive,
+    async close(error?: unknown): Promise<RunOutcome> {
+      let status: CollectionRunStatus;
+      if (error !== undefined) {
+        status = await fail(error);
+      } else {
+        try {
+          await archive.flush();
+          status = tally.resolveStatus();
+        } catch (flushError) {
+          status = await fail(flushError);
+        }
+      }
+      const archiveSummary = archive.summary();
+      if (archiveSummary) {
+        tally.details['archive'] = archiveSummary;
+      }
+      if (context.resourceBudget) {
+        tally.details['resources'] = context.resourceBudget.summary();
+      }
+      const summary = tally.summarize(status, requestCount());
+      await recording(() => runRecords.finish(context.db, runId, summary));
+      const { details, ...counters } = summary;
+      context.logger.info('Execução finalizada', { runId, type, ...counters, omittedErrors: details.omittedErrors });
+      return { skipped: false, runId, ...summary };
+    },
+  };
 }
 
 interface CollectionQuery {

@@ -1,6 +1,6 @@
 import { and, eq, getTableColumns, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { tenderNotices, tenderNoticeSourceRefs, type NewTenderNotice } from '../db/schema';
-import { ARCHIVE_DATASETS, type ArchiveDataset } from './archive';
+import { ARCHIVE_DATASETS, type ArchiveDataset, type RunArchive } from './archive';
 import type { TendersDb } from './database';
 import { collectionStopReason, flushArchiveOrAbort } from './blockTime';
 import { brasiliaDate } from './dates';
@@ -24,7 +24,7 @@ import { tceRsDetailLink } from './tceRsSource';
 import type { SourceVersion } from './municipalSourceIo';
 import { RunContractStore } from './runContractStore';
 import { refreshDueMunicipalRecords } from './municipalRecordRuns';
-import { withCollectionRun, type CollectorContext, type RunOutcome } from './runs';
+import { withCollectionRun, type CollectorContext, type RunOutcome, type RunTally } from './runs';
 
 export interface MunicipalRefreshCheckpoint {
   cadenceMinutes: number;
@@ -231,8 +231,43 @@ export function runMunicipalHistory(
   refresh?: MunicipalRefreshCheckpoint,
 ): Promise<RunOutcome> {
   const lock = dataset === 'contracts' ? COLLECTOR_LOCK_KEYS.contracts : COLLECTOR_LOCK_KEYS.collection;
+  const work = municipalHistoryWork(context, window, dataset, deadlineAt, refresh);
+  return withCollectionRun(context, 'MANUAL', lock, work.run, work.requestCount);
+}
+
+/**
+ * Armazém de contratos dividido pelas janelas de um lote (municipalBatch.ts): aberto pelo lote na primeira janela que
+ * tiver contratos, publicado uma vez no fim e fechado pelo lote.
+ */
+export interface SharedContractStore {
+  get(): Promise<RunContractStore>;
+}
+
+export interface MunicipalHistoryWork {
+  run: (tally: RunTally, archive: RunArchive, runId: number) => Promise<void>;
+  requestCount: () => number;
+  /**
+   * Só com armazém compartilhado: a conclusão da janela, chamada pelo lote depois da publicação do armazém comum.
+   * Nula enquanto a leitura não chegou ao fim (parou num limite ou falhou).
+   */
+  pendingCompletion: () => (() => Promise<void>) | null;
+}
+
+/**
+ * O trabalho de uma janela municipal dentro de uma execução já aberta (a trava é de quem chama). Sem `shared`, abre,
+ * publica e fecha o próprio armazém de contratos; com ele, grava no armazém do lote e deixa a conclusão pendente.
+ */
+export function municipalHistoryWork(
+  context: CollectorContext,
+  window: MunicipalWindow,
+  dataset: MunicipalDataset,
+  deadlineAt = Number.POSITIVE_INFINITY,
+  refresh?: MunicipalRefreshCheckpoint,
+  shared?: SharedContractStore,
+): MunicipalHistoryWork {
   let requests = 0;
-  return withCollectionRun(context, 'MANUAL', lock, async (tally, archive, runId) => {
+  let completion: (() => Promise<void>) | null = null;
+  const run = async (tally: RunTally, archive: RunArchive, runId: number): Promise<void> => {
     let deadlineReached = false;
     const countedFetch: typeof fetch = async (input, init) => {
       const remaining = deadlineAt - context.now().getTime();
@@ -334,7 +369,7 @@ export function runMunicipalHistory(
             return [{ row: mapped, officialControlNumber: municipalPncpContractNumber(window.source, raw) }];
           });
           tally.addDetailCount('accepted', contracts.length);
-          if (contracts.length > 0) store ??= await RunContractStore.open(context, tally, runId, brasiliaDate(context.now()));
+          if (contracts.length > 0) store ??= shared ? await shared.get() : await RunContractStore.open(context, tally, runId, brasiliaDate(context.now()));
           const matches = await store?.writer.findMunicipalContractMatches(contracts);
           if (matches?.size) tally.addDetailCount('pncpDuplicates', matches.size);
           if (!refresh) {
@@ -385,7 +420,11 @@ export function runMunicipalHistory(
           if (unchanged) tally.details['unchangedVersion'] = true;
         }
       };
-      if (store) {
+      if (shared) {
+        // Os brutos desta janela vão ao R2 antes da publicação do armazém comum, como na publicação de uma janela só.
+        await flushArchiveOrAbort(archive);
+        completion = complete;
+      } else if (store) {
         await store.publish(archive, complete);
         await refreshDueMunicipalRecords(context, store.writer, tally, deadlineAt);
       } else {
@@ -400,9 +439,10 @@ export function runMunicipalHistory(
       if (readingSource) tally.details['sourceUnavailable'] ??= { reason: 'invalid-response', retry: 'next-round' };
       throw error;
     } finally {
-      await store?.close();
+      if (!shared) await store?.close();
     }
-  }, () => requests);
+  };
+  return { run, requestCount: () => requests, pendingCompletion: () => completion };
 }
 
 export async function readMunicipalHistoryQueue(context: CollectorContext, queue: readonly MunicipalWindow[]) {

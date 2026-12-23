@@ -19,6 +19,7 @@ import { runResultsBackfill, runResultsDaily } from './resultRuns';
 import { SOURCE_UNAVAILABLE_EXIT_CODE, stoppedBySourceOutage } from './sourceErrors';
 import { DEFERRED_EXIT_CODE } from './jobRunner';
 import { MAX_LOCK_WAIT_MINUTES, waitForCollectorLock } from './lockWait';
+import { assertMunicipalBatch, MUNICIPAL_BATCH_LINE, runMunicipalBatch } from './municipalBatch';
 import { renderSupplierCheck, runSupplierCheck } from './supplierCheck';
 import { runWinnersLookup, DEFAULT_LOOKUP_LIMIT, MAX_LOOKUP_LIMIT } from './winnersLookup';
 import {
@@ -58,6 +59,7 @@ export const CLI_COMMANDS = [
   'incremental',
   'notices-repair',
   'municipal-history',
+  'municipal-batch',
   'municipal-records-import',
   'local-recovery',
   'deadline-reminders',
@@ -96,6 +98,7 @@ export type CliCommand =
   | { name: 'reprocess-notifications'; since: string }
   | { name: 'contracts-repair' | 'notices-repair'; from: string; to: string }
   | { name: 'municipal-history'; window: MunicipalWindow; dataset: MunicipalDataset; lockWaitMinutes: number }
+  | { name: 'municipal-batch'; windows: MunicipalWindow[]; lockWaitMinutes: number }
   | { name: 'municipal-records-import'; input: string; maxMinutes: number }
   | { name: 'local-recovery'; from: string; to: string; apply: boolean; maxMinutes: number; sources: MunicipalSource[]; pilotSphere?: PilotSphere }
   | { name: 'collect'; modality: number; state: BrazilianState | null; maxPages: number | null }
@@ -142,6 +145,7 @@ const USAGE = [
   '  sweep | incremental | deadline-reminders | cleanup | status',
   '  notices-repair --from AAAA-MM-DD --to AAAA-MM-DD',
   '  municipal-history --window fonte:IBGE:ano --dataset notices|contracts [--lock-wait-minutes N]',
+  '  municipal-batch --windows fonte:IBGE:ano[,fonte:IBGE:ano...] [--lock-wait-minutes N]   (até 25 da mesma fonte; uma linha por município)',
   '  municipal-records-import --input lote.json [--max-minutes N]',
   '  local-recovery --from AAAA-MM-DD --to AAAA-MM-DD [--mode plan|apply] [--max-minutes N] [--history-source fonte[,fonte]] [--sphere E|F]',
   '  reprocess-notifications --since AAAA-MM-DD',
@@ -181,6 +185,7 @@ const CLI_OPTIONS = {
   'history-source': { type: 'string' },
   sphere: { type: 'string' },
   'lock-wait-minutes': { type: 'string' },
+  windows: { type: 'string' },
 } as const;
 type CliOptionName = keyof typeof CLI_OPTIONS;
 
@@ -189,6 +194,7 @@ const OPTIONS_BY_COMMAND: Record<CliCommandName, readonly CliOptionName[]> = {
   incremental: [],
   'notices-repair': ['from', 'to'],
   'municipal-history': ['window', 'dataset', 'lock-wait-minutes'],
+  'municipal-batch': ['windows', 'lock-wait-minutes'],
   'municipal-records-import': ['input', 'max-minutes'],
   'local-recovery': ['from', 'to', 'mode', 'max-minutes', 'history-source', 'sphere'],
   'deadline-reminders': [],
@@ -337,6 +343,17 @@ export function parseCliArgs(argv: string[]): CliCommand {
     const lockWaitMinutes = readLockWaitMinutes(values['lock-wait-minutes']);
     try {
       return { name, window: parseMunicipalWindow(values.window ?? ''), dataset, lockWaitMinutes };
+    } catch (error) {
+      throw new CliUsageError(errorMessage(error));
+    }
+  }
+
+  if (name === 'municipal-batch') {
+    const lockWaitMinutes = readLockWaitMinutes(values['lock-wait-minutes']);
+    try {
+      const windows = (values.windows ?? '').split(',').map((text) => text.trim()).filter(Boolean).map(parseMunicipalWindow);
+      assertMunicipalBatch(windows);
+      return { name, windows, lockWaitMinutes };
     } catch (error) {
       throw new CliUsageError(errorMessage(error));
     }
@@ -527,6 +544,16 @@ async function runCommand(context: CollectorContext, command: Exclude<CliCommand
         maxMs: command.lockWaitMinutes * 60_000,
         onWait: (waitedMs) => context.logger.info('Trava ocupada; esperando', { dataset: command.dataset, waitedSeconds: Math.round(waitedMs / 1000) }),
       });
+    case 'municipal-batch': {
+      const outcomes = await runMunicipalBatch(context, command.windows, {
+        lockWait: { maxMs: command.lockWaitMinutes * 60_000 },
+        onLockWait: (dataset, waitedMs) => context.logger.info('Trava ocupada; esperando', { dataset, waitedSeconds: Math.round(waitedMs / 1000) }),
+      });
+      for (const outcome of outcomes) {
+        console.log(JSON.stringify({ level: 'info', time: new Date().toISOString(), msg: MUNICIPAL_BATCH_LINE, ...outcome }));
+      }
+      return null;
+    }
     case 'municipal-records-import':
       return runMunicipalRecordsImport(context, command.input, command.maxMinutes);
     case 'local-recovery': {

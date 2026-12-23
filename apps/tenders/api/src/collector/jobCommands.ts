@@ -2,13 +2,16 @@ import { spawn } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { BRAZILIAN_STATES } from '../domains';
 import type { CollectionJob } from './jobQueue';
-import { DEFERRED_EXIT_CODE, DeferredJobError, PermanentJobError, SourceUnavailableJobError, type JobHandler, type JobHandlers } from './jobRunner';
+import {
+  DEFERRED_EXIT_CODE, DeferredJobError, PermanentJobError, SourceUnavailableJobError,
+  type JobBatchHandler, type JobBatchHandlers, type JobBatchItem, type JobHandler, type JobHandlers,
+} from './jobRunner';
 import { SOURCE_UNAVAILABLE_EXIT_CODE } from './sourceErrors';
 import { MunicipalSource, parseMunicipalSource } from './municipalSources';
 import { PNCP_COVERAGE_SOURCE, SIGPUB_STATES, type CoverageUpdate } from './coverageMap';
 import { brasiliaDate } from './dates';
 import { JOB_LOG_DIR_ENV, jobLogFileName, tryOpenJobLog, withJobLogPath, type JobLogWriter } from './jobLogs';
-import { QUEUE_LOCK_WAIT_MINUTES } from './lockWait';
+import { MUNICIPAL_BATCH_MAX_WINDOWS, MunicipalBatchResult, parseMunicipalBatchLine, QUEUE_LOCK_WAIT_MINUTES, type MunicipalBatchOutcome } from './municipalBatchProtocol';
 
 // Tratadores que reaproveitam os comandos que já existem, cada tarefa num
 // processo filho: uma falha ou vazamento de memória num portal não derruba o
@@ -140,11 +143,8 @@ export function jobCommands(job: Pick<CollectionJob, 'kind' | 'source' | 'slice'
       }];
     }
     case 'FONTE_MUNICIPAL': {
+      const window = municipalJobWindow(job);
       const source = parseMunicipalSource(job.source);
-      if (!source || !slice.municipality || slice.year === undefined) {
-        throw new PermanentJobError(`Recorte municipal incompleto: ${job.source}`);
-      }
-      const window = [source, slice.municipality, slice.year, slice.agency].filter((part) => part !== undefined).join(':');
       const datasets = source === MunicipalSource.TceMaSacop ? ['notices'] : ['notices', 'contracts'];
       return datasets.map((dataset) => ({
         script: 'cli.ts',
@@ -154,6 +154,16 @@ export function jobCommands(job: Pick<CollectionJob, 'kind' | 'source' | 'slice'
     case 'DIARIO_COLETA':
       return [diaryCollectionCommand(job.source, slice.state, slice.year)];
   }
+}
+
+/** Janela do `municipal-history` (fonte:IBGE:ano[:órgão]) de uma tarefa FONTE_MUNICIPAL; recorte incompleto é definitivo. */
+export function municipalJobWindow(job: Pick<CollectionJob, 'source' | 'slice'>): string {
+  const source = parseMunicipalSource(job.source);
+  const { slice } = job;
+  if (!source || !slice.municipality || slice.year === undefined) {
+    throw new PermanentJobError(`Recorte municipal incompleto: ${job.source}`);
+  }
+  return [source, slice.municipality, slice.year, slice.agency].filter((part) => part !== undefined).join(':');
 }
 
 /** O que a tarefa concluída diz sobre o mapa: o município do recorte em dia com a fonte até o fim do ano (ou hoje). */
@@ -175,6 +185,8 @@ export interface ChildRunOptions {
   timeoutMs?: number;
   /** Chamado a cada linha de saída do filho: o progresso do filho conta como batimento. */
   onOutput?: () => void;
+  /** Recebe a saída padrão do filho, em pedaços (o lote lê dela o resultado de cada município). */
+  onStdout?: (text: string) => void;
   /** Recebe toda a saída do filho (stdout e stderr), com o comando no início e o código de saída no fim. */
   log?: JobLogWriter;
 }
@@ -200,7 +212,9 @@ export function runChildCommand(command: ChildCommand, options: ChildRunOptions)
     const kill = () => child.kill('SIGKILL');
     signal.addEventListener('abort', kill, { once: true });
     child.stdout.on('data', (chunk: Buffer) => {
-      log?.write(chunk.toString('utf8'));
+      const text = chunk.toString('utf8');
+      log?.write(text);
+      options.onStdout?.(text);
       options.onOutput?.();
     });
     child.stderr.on('data', (chunk: Buffer) => {
@@ -264,6 +278,96 @@ export function childCommandHandler(
       coverage: jobCoverage(job, new Date()),
     };
   };
+}
+
+/** O resultado de um município do lote no resultado da tarefa dele, como o tratador simples devolveria ou lançaria. */
+export function municipalBatchItem(
+  job: CollectionJob, line: MunicipalBatchOutcome | undefined, fallback: unknown, details: Record<string, unknown>, logPath: string | null,
+): JobBatchItem {
+  const withLog = (error: Error) => (logPath ? withJobLogPath(error, logPath) : error);
+  if (!line) return { ok: false, error: fallback ?? withLog(new Error('O lote terminou sem resultado para o município.')) };
+  const reason = line.reason ?? 'sem detalhe';
+  switch (line.result) {
+    case MunicipalBatchResult.Completed:
+      return { ok: true, result: { details: { ...details, runIds: line.runIds }, coverage: jobCoverage(job, new Date()) } };
+    case MunicipalBatchResult.Deferred:
+      return { ok: false, error: withLog(new DeferredJobError(`municipal-batch adiou trabalho (trava ocupada ou limite da rodada): ${reason}`)) };
+    case MunicipalBatchResult.SourceUnavailable:
+      return { ok: false, error: withLog(new SourceUnavailableJobError(`municipal-batch adiou trabalho (fonte fora do ar): ${reason}`)) };
+    case MunicipalBatchResult.Failed:
+      return { ok: false, error: withLog(new Error(`municipal-batch ${line.window}: ${reason}`)) };
+  }
+}
+
+/**
+ * Lote de FONTE_MUNICIPAL: um `municipal-batch` para até 25 municípios da mesma fonte, com um log por lote. Cada
+ * linha de resultado vira o fechamento da tarefa do município; tarefa sem linha recebe o erro do filho.
+ */
+export function municipalBatchHandler(
+  env: NodeJS.ProcessEnv,
+  run: typeof runChildCommand = runChildCommand,
+  openLog: (directory: string, fileName: string) => (JobLogWriter & { path: string; close(): void }) | null = tryOpenJobLog,
+): JobBatchHandler {
+  return {
+    size: MUNICIPAL_BATCH_MAX_WINDOWS,
+    async run(jobs, context) {
+      const items = new Map<number, JobBatchItem>();
+      const byWindow = new Map<string, CollectionJob>();
+      for (const job of jobs) {
+        try {
+          byWindow.set(municipalJobWindow(job), job);
+        } catch (error) {
+          items.set(job.id, { ok: false, error });
+        }
+      }
+      if (byWindow.size === 0) return items;
+      const command: ChildCommand = {
+        script: 'cli.ts',
+        args: ['municipal-batch', '--windows', [...byWindow.keys()].join(','), '--lock-wait-minutes', String(QUEUE_LOCK_WAIT_MINUTES)],
+      };
+      let lastBeat = 0;
+      const onOutput = () => {
+        if (Date.now() - lastBeat < 60_000) return;
+        lastBeat = Date.now();
+        context.heartbeat().catch(() => undefined);
+      };
+      const lines = new Map<string, MunicipalBatchOutcome>();
+      let pendingText = '';
+      const readLines = (text: string, final = false) => {
+        pendingText += text;
+        const parts = pendingText.split(/\r?\n/);
+        pendingText = final ? '' : parts.pop() ?? '';
+        for (const part of parts) {
+          const line = parseMunicipalBatchLine(part);
+          if (line) lines.set(line.window, line);
+        }
+      };
+      const logDirectory = env[JOB_LOG_DIR_ENV]?.trim();
+      const first = jobs[0]!;
+      const log = (logDirectory ? openLog(logDirectory, jobLogFileName(first, new Date())) : null) ?? undefined;
+      const batchIds = jobs.map((job) => job.id);
+      if (log) await context.heartbeat({ log: log.path, batch: batchIds }).catch(() => undefined);
+      let childError: unknown = null;
+      try {
+        await run(command, { env, signal: context.signal, onOutput, onStdout: (text) => readLines(text), ...(log ? { log } : {}) });
+      } catch (error) {
+        childError = log ? withJobLogPath(error, log.path) : error;
+      } finally {
+        readLines('', true);
+        log?.close();
+      }
+      const details = { commands: [[command.script, ...command.args].join(' ')], batch: batchIds, ...(log ? { log: log.path } : {}) };
+      for (const [window, job] of byWindow) {
+        items.set(job.id, municipalBatchItem(job, lines.get(window), childError, details, log?.path ?? null));
+      }
+      return items;
+    },
+  };
+}
+
+/** Tipos atendidos em lote pelo executor da fila. */
+export function childBatchHandlers(env: NodeJS.ProcessEnv): JobBatchHandlers {
+  return { FONTE_MUNICIPAL: municipalBatchHandler(env) };
 }
 
 /** Tratadores do executor; a coleta de diários só entra com DIARY_WORK_DIR definida. */

@@ -7,8 +7,6 @@ import { COLLECTOR_LOCK_BUSY, type RunOutcome } from './runs';
 
 /** Intervalo entre as tentativas de pegar a trava. */
 export const LOCK_WAIT_POLL_MS = 15_000;
-/** Espera padrão da fila. */
-export const QUEUE_LOCK_WAIT_MINUTES = 10;
 /** Teto aceito em --lock-wait-minutes. */
 export const MAX_LOCK_WAIT_MINUTES = 60;
 
@@ -22,22 +20,32 @@ export interface LockWaitOptions {
   onWait?: (waitedMs: number) => void;
 }
 
-/** Roda `run` e, enquanto ela for pulada por trava ocupada, tenta de novo a cada intervalo, até a espera máxima. */
-export async function waitForCollectorLock(run: () => Promise<RunOutcome>, options: LockWaitOptions): Promise<RunOutcome> {
+/** Tenta `attempt` até ela devolver algo (não nulo) ou acabar a espera; nulo quando a espera acabou. */
+export async function retryUntilAvailable<T>(attempt: () => Promise<T | null>, options: LockWaitOptions): Promise<T | null> {
   const now = options.now ?? Date.now;
   const intervalMs = options.intervalMs ?? LOCK_WAIT_POLL_MS;
   const pause = options.pause ?? ((ms: number) => delay(ms));
   const startedAt = now();
   let reportedAt = startedAt;
   for (;;) {
-    const outcome = await run();
-    if (!outcome.skipped || outcome.reason !== COLLECTOR_LOCK_BUSY) return outcome;
+    const value = await attempt();
+    if (value !== null) return value;
     const current = now();
-    if (current + intervalMs > startedAt + options.maxMs) return outcome;
+    if (current + intervalMs > startedAt + options.maxMs) return null;
     if (current - reportedAt >= 60_000) {
       reportedAt = current;
       options.onWait?.(current - startedAt);
     }
     await pause(intervalMs);
   }
+}
+
+/** Roda `run` e, enquanto ela for pulada por trava ocupada, tenta de novo a cada intervalo, até a espera máxima. */
+export async function waitForCollectorLock(run: () => Promise<RunOutcome>, options: LockWaitOptions): Promise<RunOutcome> {
+  let last: RunOutcome | null = null;
+  const outcome = await retryUntilAvailable(async () => {
+    last = await run();
+    return last.skipped && last.reason === COLLECTOR_LOCK_BUSY ? null : last;
+  }, options);
+  return outcome ?? last!;
 }
