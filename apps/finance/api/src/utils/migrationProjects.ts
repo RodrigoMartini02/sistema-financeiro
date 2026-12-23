@@ -1,6 +1,7 @@
 // Projetos e bancos que o runner de migrations (scripts/migrations.ts) conhece. Cada projeto tem a sua pasta
-// de migrations, a sua tabela schema_migrations e, em cada ambiente, um banco só: o .env.dev aponta para o banco
-// local e o .env para a produção. Sem acesso ao banco: só confere se a URL é a esperada antes de qualquer conexão.
+// de migrations, a sua tabela schema_migrations e, em cada ambiente, um banco só: o .env.dev da raiz aponta para o
+// banco local e o .env da raiz para a produção. Sem acesso ao banco: só confere se a URL é a esperada antes de
+// qualquer conexão.
 import { MigrationRefusal, REGISTRY_MIGRATION } from './migrationStatus';
 
 export const PROJECT_NAMES = ['finance'] as const;

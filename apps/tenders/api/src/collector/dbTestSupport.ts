@@ -25,7 +25,7 @@ import { seedTestDocumentTypes } from '../services/documentTypesTestSupport';
 
 // Apoio dos testes de banco (*.db.test.ts). Eles só rodam pelo script
 // test:tenders-db (TENDERS_DB_TESTS=1), só no banco local de Licitações
-// (TENDERS_DATABASE_URL do .env.dev) e cada teste numa transação desfeita no
+// (TENDERS_DATABASE_URL do .env.dev da raiz) e cada teste numa transação desfeita no
 // fim: nada fica gravado.
 
 const LOCAL_DATABASE_URL = /@localhost:5433\/fingerence_licitacoes_dev$/;

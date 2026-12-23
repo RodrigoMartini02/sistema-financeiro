@@ -106,7 +106,7 @@ Runtime de referência: Node `22.17.0` e npm `10.9.2`. Os comandos partem da rai
 | API de Finanças | `npm --prefix apps/finance/api ci` | `npm --prefix apps/finance/api run dev` | `npm --prefix apps/finance/api run build`; `npm --prefix apps/finance/api test` |
 | API de Licitações | `npm --prefix apps/tenders/api ci` | `npm --prefix apps/tenders/api run dev` | `npm --prefix apps/tenders/api run build`; `npm --prefix apps/tenders/api test` |
 
-As APIs têm lockfiles próprios e não fazem parte dos workspaces frontend. Os scripts que usam `set ...&&` são para o shell npm do Windows. `dev`, `tenders:dev`, `tenders:create-admin:dev` e os testes de banco selecionam explicitamente `.env.dev`, a partir da API correspondente. `dev:prod-db` de Finanças seleciona o `.env` da raiz e não é o modo local padrão. Em outros CLIs, um `DOTENV_CONFIG_PATH` informado é relativo à pasta atual do processo; arquivo explícito ausente é erro. Sem essa variável, os CLIs usam somente o ambiente do processo. Os servidores HTTP de produção usam as variáveis dos serviços e não procuram `.env`. Os runners de migrations têm seleção própria, descrita em [Assinatura](#assinatura).
+As APIs têm lockfiles próprios e não fazem parte dos workspaces frontend. Os scripts que usam `set ...&&` são para o shell npm do Windows. `dev`, `tenders:dev`, `tenders:create-admin:dev` e os testes de banco selecionam explicitamente o `.env.dev` da raiz (`../../../.env.dev`, relativo à API), o mesmo das duas APIs; o modelo das chaves está em `.env.dev.example`. O arquivo não tem `PORT`: cada API usa a sua porta padrão (3010 e 3011), e o `dev` de Licitações define `BACKEND_URL=http://localhost:3011`. `dev:prod-db` de Finanças seleciona o `.env` da raiz e não é o modo local padrão. Em outros CLIs, um `DOTENV_CONFIG_PATH` informado é relativo à pasta atual do processo; arquivo explícito ausente é erro. Sem essa variável, os CLIs usam somente o ambiente do processo. Os servidores HTTP de produção usam as variáveis dos serviços e não procuram `.env`. Os runners de migrations têm seleção própria, descrita em [Assinatura](#assinatura).
 
 A API escuta em `3011` no desenvolvimento; Finanças usa `3010`. O Vite usa `5173`, encaminhando `/api/tenders` para `3011` antes de `/api` para `3010`. O servidor HTTP não executa coletas: o coletor e a rotina diária são processos separados, com `TENDERS_COLLECTOR_DATABASE_URL` e a trava de escrita existentes.
 
@@ -197,7 +197,7 @@ Nomes de ambiente por processo, sem copiar valores entre produtos:
 | `R2_BUCKET` | — | Bucket privado do R2 (minúsculas, números e hífen). |
 | `R2_ACCESS_KEY_ID` | — | Chave do token do R2 ("Object Read & Write", restrito ao bucket). Só no ambiente, nunca no repositório. |
 | `R2_SECRET_ACCESS_KEY` | — | Segredo do mesmo token. |
-| `R2_STORAGE_PREFIX` | — | Pasta do ambiente no bucket: `producao` no Render, `local` no `.env.dev`. Minúsculas, números e hífen. Com o banco local, `producao` é recusada. As 5 do R2 vão juntas: parte delas é erro de configuração, e a mensagem só cita os nomes. |
+| `R2_STORAGE_PREFIX` | — | Pasta do ambiente no bucket: `producao` no Render, `local` no `.env.dev` da raiz. Minúsculas, números e hífen. Com o banco local, `producao` é recusada. As 5 do R2 vão juntas: parte delas é erro de configuração, e a mensagem só cita os nomes. |
 | `TENDERS_COLLECTOR_LOG_LEVEL` | `info` | `debug`, `info`, `warn` ou `error`. |
 
 Os aliases antigos `TENDERS_ARCHIVE_ENDPOINT`, `TENDERS_ARCHIVE_BUCKET`, `TENDERS_ARCHIVE_ACCESS_KEY_ID`, `TENDERS_ARCHIVE_SECRET_ACCESS_KEY` e `TENDERS_STORAGE_PREFIX` continuam aceitos, respectivamente, pelas cinco `R2_*`. Um valor canônico não vazio prevalece por campo. Sua retirada depende da atualização futura do PC e da conferência dos demais CLIs. Preservar bucket, prefixo e credenciais existentes; não mover objetos. Alterar o arquivo real de ambiente do PC ou variáveis da Render exige autorização específica.
@@ -243,7 +243,7 @@ npm --prefix apps/tenders/api run tenders -- federal-load [--orgao 26238] [--fro
 npm --prefix apps/tenders/api run tenders -- federal-cycle [--orgao 26238] [--max-minutes 60]   # ciclo de 7 dias: os vigentes e os iniciados nos últimos 120 dias dos órgãos com contrato
 ```
 
-No banco local, o mesmo comando vai com `tenders:dev`, que lê o `.env.dev`:
+No banco local, o mesmo comando vai com `tenders:dev`, que lê o `.env.dev` da raiz:
 
 ```bash
 npm --prefix apps/tenders/api run tenders:dev -- sweep
@@ -512,7 +512,7 @@ GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA licitacoes TO licitacoes_coletor;
 - **Tabelas criadas depois do GRANT não herdam permissão.** Toda migration que cria uma tabela que a rotina diária lê precisa conceder `SELECT` (e o que mais precisar) ao papel, num bloco `DO $$ ... IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'licitacoes_coletor') ... $$` (no banco local o coletor usa o usuário do app). A `0005` não o fez (`concorrente_monitorado`); a `0006` corrige isso e concede o das tabelas do cofre e o da view `usuario_com_acesso`. Conferência de leitura, sem gravar nada (com autorização para consultar o banco): `SELECT has_table_privilege('licitacoes_coletor', 'licitacoes.concorrente_monitorado', 'SELECT')`.
 - A identidade em `public` (`usuarios`, `contas`, `conta_membros`) continua **fechada** para o coletor. O que ele precisa saber de lá (quem é o titular e quem são os colaboradores com acesso) vem da view `licitacoes.usuario_com_acesso`, que expõe só `(conta_id, usuario_id, papel)`.
 - O usuário do backend é o dono das tabelas e já tem todas as permissões.
-- No banco local, o coletor pode usar o mesmo usuário do `.env.dev`.
+- No banco local, o coletor pode usar o mesmo usuário do `.env.dev` da raiz.
 
 ## Testes
 
@@ -533,7 +533,7 @@ O cofre de documentos, também sem banco: a situação por data, com o dia da va
 
 `test:tenders-db` roda os testes de banco do módulo:
 - **Um arquivo por vez** (`--test-concurrency=1`): vários arquivos disputam a mesma trava dos contratos e dos vencedores (a mesma, de propósito: os dois gravadores publicam no mesmo manifesto). Em paralelo, uma execução de um arquivo sai "coleta já em execução" por causa da de outro.
-- **Onde:** só no banco local, pelo `TENDERS_DATABASE_URL` do `.env.dev`; recusa URL diferente de `localhost:5433/fingerence_licitacoes_dev`.
+- **Onde:** só no banco local, pelo `TENDERS_DATABASE_URL` do `.env.dev` da raiz; recusa URL diferente de `localhost:5433/fingerence_licitacoes_dev`.
 - **Isolamento:** cada teste roda numa transação desfeita no fim, então nada fica gravado.
 - **O que cobre:**
   - upsert, trava e limpeza (encerrados há 12 meses e editais sem prazo; o favoritado fica);
@@ -1030,7 +1030,7 @@ npm --prefix apps/tenders/api run tenders:create-admin:dev -- --email admin@empr
 
 O comando do admin mostra o destino e exige confirmação antes da senha, que é digitada sem eco e nunca passada por argumento. Fora do script `:dev`, exportar `TENDERS_DATABASE_URL` no terminal; não carrega o `.env` de produção por padrão. O admin nasce com conta PJ em cortesia.
 
-A troca anterior está descrita no [roteiro da 3B](../../../docs/tenders-3b-cutover.md). Agora cada API tem seu runner: Licitações usa `apps/tenders/api/scripts/migrations.ts` e `migrations/`; Finanças usa `apps/finance/api/scripts/migrations.ts` e `drizzle/`. `--projeto` é opcional e aceita somente o projeto da própria API. O runner escolhe `DOTENV_CONFIG_PATH` quando explícito; senão, o `.env.dev` da própria API para o banco local ou o `.env` da raiz para produção, se existir. Sem arquivo, usa as variáveis do processo. `--banco` continua obrigatório e a URL é validada antes da conexão. Produção só grava com `--confirmo` e aprovação do usuário.
+A troca anterior está descrita no [roteiro da 3B](../../../docs/tenders-3b-cutover.md). Agora cada API tem seu runner: Licitações usa `apps/tenders/api/scripts/migrations.ts` e `migrations/`; Finanças usa `apps/finance/api/scripts/migrations.ts` e `drizzle/`. `--projeto` é opcional e aceita somente o projeto da própria API. O runner escolhe `DOTENV_CONFIG_PATH` quando explícito; senão, o `.env.dev` da raiz para o banco local ou o `.env` da raiz para produção, se existir. Sem arquivo, usa as variáveis do processo. `--banco` continua obrigatório e a URL é validada antes da conexão. Produção só grava com `--confirmo` e aprovação do usuário.
 
 A **`0002_member_profile.sql`** (item 1A, `.plans/licitacoes-1a-configuracoes-e-usuarios.md`) acrescenta só colunas opcionais: `usuarios.foto_chave` e, em `conta_membros`, `setor`, `cargo` e `data_admissao`. É aditiva (o código anterior continua funcionando sem ela), mas o código novo lê as colunas, inclusive o login, que lê `usuarios` inteira: **aplicar a 0002 em cada banco antes de publicar a API que a usa**, com autorização explícita, pelo runner (`migrations:aplicar -- 0002 --banco local|producao --projeto tenders`, produção com `--confirmo`).
 

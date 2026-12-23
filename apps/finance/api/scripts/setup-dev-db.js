@@ -17,7 +17,7 @@ const fs = require('fs');
 
 const url = process.env.DATABASE_URL;
 if (!url) {
-    console.error('❌ DATABASE_URL não encontrada em .env.dev');
+    console.error('❌ DATABASE_URL não encontrada no arquivo indicado em DOTENV_CONFIG_PATH (ex.: ../../../.env.dev).');
     process.exit(1);
 }
 
