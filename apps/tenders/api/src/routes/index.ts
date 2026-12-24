@@ -1,7 +1,7 @@
 import { Router, type RequestHandler } from 'express';
 import { body } from 'express-validator';
 import { validate } from '../middleware/validation';
-import { createRequireTenderAccess } from '../middleware/tenderAccess';
+import { createRequireRequiredDocuments, createRequireTenderAccess } from '../middleware/tenderAccess';
 import type { TendersAuthConfig } from '../services/authTokens';
 import type { ProfileEmailChangeSender } from '../services/recoveryEmail';
 import { listAccountsForTenders, setAccountCourtesy } from '../services/team';
@@ -39,7 +39,8 @@ export { tendersApiDepsFromPool, tendersAuthDepsFromEnv, type TendersApiDeps, ty
  * - `adminRoutes` em /api/tenders/admin, com authenticate + requireAdmin;
  * - `routes` em /api/tenders, com authenticate. A cobrança vem antes da trava do
  *   módulo (a conta pode estar vencida); o resto passa pela trava (acesso
- *   valendo + acesso por pessoa).
+ *   valendo + acesso por pessoa) e pelo bloqueio de documentos obrigatórios
+ *   pendentes (task F), que deixa passar só o necessário para resolvê-los.
  * O login, o cadastro e a recuperação de senha são do `createTendersAuth`
  * (./auth.ts), montado em /api/tenders/auth antes de tudo isso.
  * Nenhuma usa requireActivePlan: o módulo tem assinatura própria.
@@ -52,6 +53,7 @@ export function createTendersRoutes(deps: TendersApiDeps, authConfig: TendersAut
   const routes = Router();
   routes.use('/billing', billingRoutes(deps));
   routes.use(createRequireTenderAccess(deps.db));
+  if (deps.requiredDocumentsGate !== false) routes.use(createRequireRequiredDocuments(deps.db, deps.now));
   routes.use('/notices', noticeRoutes(deps));
   routes.use('/saved-searches', savedSearchRoutes(deps));
   routes.use('/contracts', contractRoutes(deps));

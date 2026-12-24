@@ -15,6 +15,9 @@ test('entrada no módulo: cada situação de sessão e de /access', () => {
   assert.equal(resolveGateState({ hasToken: true, accessStatus: 'error', errorStatus: 402 }), 'expired');
   assert.equal(resolveGateState({ hasToken: true, accessStatus: 'error', errorStatus: 500 }), 'error');
   assert.equal(resolveGateState({ hasToken: true, accessStatus: 'error', errorStatus: 0 }), 'error');
+  // Documento obrigatório pendente (task F): o acesso vale, mas o app mostra a tela de pendências.
+  assert.equal(resolveGateState({ hasToken: true, accessStatus: 'success', errorStatus: null, documentsPending: 2 }), 'documentsPending');
+  assert.equal(resolveGateState({ hasToken: true, accessStatus: 'success', errorStatus: null, documentsPending: 0 }), 'ready');
 });
 
 test('assinatura vencida (402): papel e conta vêm em data; resposta incompleta vira null', () => {

@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { TendersDb } from '../collector/database';
 import { resolveTenderAccess, type TenderAccess } from '../services/access';
+import { listRequiredDocuments } from '../services/requiredDocuments';
 import { measureTenderRequest } from '../utils/serverTiming';
 
 declare global {
@@ -17,6 +18,13 @@ const TITULAR_ONLY = 'Só o titular da conta pode fazer isso no módulo de Licit
 const ACCESS_CHECK_FAILED = 'Não foi possível conferir o acesso ao módulo agora. Tente de novo em instantes.';
 const SUBSCRIPTION_EXPIRED_TITULAR = 'A assinatura de Licitações desta conta venceu. Assine para continuar.';
 const SUBSCRIPTION_EXPIRED_MEMBER = 'A assinatura de Licitações da conta venceu. Peça ao titular para renovar.';
+
+/** Código do 403 de quem tem documento obrigatório faltando ou vencido (task F): o app volta à tela de pendências. */
+export const TENDERS_DOCUMENTS_PENDING = 'TENDERS_DOCUMENTS_PENDING';
+const DOCUMENTS_PENDING = 'Há documentos obrigatórios faltando ou vencidos. Anexe-os para continuar.';
+const DOCUMENTS_CHECK_FAILED = 'Não foi possível conferir os documentos obrigatórios agora. Tente de novo em instantes.';
+/** Quem está em dia não é conferido de novo a cada pedido: a conferência vale por um minuto. */
+const COMPLETE_TTL_MS = 60_000;
 
 /** Código do 402: o app mostra a assinatura ao titular e o aviso ao dependente. */
 export const TENDERS_SUBSCRIPTION_EXPIRED = 'TENDERS_SUBSCRIPTION_EXPIRED';
@@ -83,6 +91,49 @@ export function createRequireTenderAccess(db: TendersDb) {
     } catch (error) {
       console.error('Tender access check failed:', { userId: req.tendersUser.id, error: (error as Error).message });
       res.status(500).json({ success: false, message: ACCESS_CHECK_FAILED });
+    }
+  };
+}
+
+/**
+ * O que continua liberado com documento obrigatório pendente: o acesso, as listas (domínios e tipos), o cofre inteiro
+ * (documentos, fichas, exercícios e formulário), a leitura da empresa e o próprio perfil. O login e a cobrança ficam antes
+ * da trava.
+ */
+export function isAllowedWithPendingDocuments(method: string, path: string): boolean {
+  const under = (prefix: string) => path === prefix || path.startsWith(prefix + '/');
+  if (path === '/access' || path === '/domains' || under('/vault') || under('/profile')) return true;
+  return method === 'GET' && (under('/document-types') || under('/company'));
+}
+
+/** Bloqueio por documento obrigatório (task F): com pendência, só passa o necessário para resolvê-la. */
+export function createRequireRequiredDocuments(db: TendersDb, now: () => Date) {
+  const completeUntil = new Map<string, number>();
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    if (isAllowedWithPendingDocuments(req.method, req.path)) {
+      next();
+      return;
+    }
+    const access = tenderAccessOf(req);
+    const key = `${access.account.id}:${access.userId}`;
+    const instant = now();
+    if ((completeUntil.get(key) ?? 0) > instant.getTime()) {
+      next();
+      return;
+    }
+    try {
+      const actor = { accountId: access.account.id, userId: access.userId, role: access.role };
+      const { pending } = await measureTenderRequest(req)('documents', () => listRequiredDocuments(db, actor, instant));
+      if (pending > 0) {
+        completeUntil.delete(key);
+        res.status(403).json({ success: false, code: TENDERS_DOCUMENTS_PENDING, message: DOCUMENTS_PENDING, data: { pending } });
+        return;
+      }
+      completeUntil.set(key, instant.getTime() + COMPLETE_TTL_MS);
+      next();
+    } catch (error) {
+      console.error('Tender required documents check failed:', { userId: access.userId, error: (error as Error).message });
+      res.status(500).json({ success: false, message: DOCUMENTS_CHECK_FAILED });
     }
   };
 }

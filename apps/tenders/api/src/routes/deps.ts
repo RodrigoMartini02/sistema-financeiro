@@ -29,6 +29,11 @@ export interface TendersApiDeps {
   /** O R2 dos arquivos dos usuários (foto de perfil); null sem as variáveis `R2_*`: o envio de foto fica indisponível. */
   userFiles: ObjectStorage | null;
   now: () => Date;
+  /**
+   * Bloqueio por documento obrigatório pendente (task F). Ligado se ausente; os testes de rota que não tratam dos
+   * obrigatórios o desligam para não precisar anexá-los em cada conta de teste.
+   */
+  requiredDocumentsGate?: boolean;
 }
 
 /**

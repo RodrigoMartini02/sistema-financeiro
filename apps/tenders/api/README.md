@@ -800,6 +800,12 @@ Item 5 de Licitações (plano `.plans/licitacoes-5-cofre-de-documentos.md`, migr
   - `PATCH /vault/documents/:id { description?, issuedOn?, validUntil?, accountingYear?, file? }`: o tipo e a pessoa não mudam; campo ausente mantém; descrição vazia limpa; as datas não podem ficar vazias;
   - `DELETE /vault/documents/:id`; `GET /vault/documents/:id/link` → `{ url, expiresInSeconds, fileName }`;
   - `GET /vault/people` traz `{ items, limit: 50 }` com `documentCount` de cada pessoa. `POST /vault/people`, `PATCH /vault/people/:id` e `DELETE /vault/people/:id` operam nos registros da conta (o `DELETE`, para o dependente, só na própria ficha). CPF repetido na conta dá 400. Falhas inesperadas registram apenas o código do Postgres e o nome da restrição.
+- **Documentos obrigatórios** (task F, parte F2; `services/requiredDocuments.ts`, sem tabela; as regras puras ficam em `domains.ts`):
+  - empresa, com o titular: Cartão CNPJ, Contrato Social e pelo menos um Balanço não vencido, de qualquer exercício (alterações contratuais e atestados são opcionais);
+  - cada ficha: Documento pessoal e, se for Representante sem ser sócio-administrador, a Procuração. A ficha com login (`usuario_id`) é do próprio usuário; a sem login, do titular;
+  - quem entrou sem ficha precisa cadastrá-la; o titular sócio cuja ficha do quadro tem o CPF do login não precisa;
+  - cumprido = documento vigente (não substituído) do tipo, da pessoa certa (ou da empresa), vencendo hoje ou depois (dia de Brasília); vencendo em até 5 dias ainda vale;
+  - `GET /vault/required-documents` → `{ items: [{ type, personId, personName, status: 'OK' | 'MISSING' | 'EXPIRED', validUntil, needsPerson? }], pending }`; `GET /access` devolve `documentsPending`. Com pendência, o app mostra a tela de pendências (`PendingDocumentsScreen`); a mesma lista fica no perfil da empresa para o titular. A ficha nova do dependente só salva com os obrigatórios anexados (enviados logo depois de criar a ficha).
 - **Aviso** (`collector/documentNotifications.ts`, `notifyExpiringDocuments`, chamado por `runDeadlineReminders`, a etapa `tenders-deadline-reminders`, sem etapa nova; o resultado vai para `details.documents` da execução `LEMBRETES`: documentos que vencem e avisos criados):
   - um **único aviso** `DOCUMENTO_VENCE_5D` por documento vigente, quando faltam de 0 a 5 dias para o vencimento, para cada destinatário autorizado. Documentos vencidos e vias substituídas não geram aviso;
   - a referência é a data de vencimento: o índice único com `ON CONFLICT DO NOTHING` impede duplicatas, e um vencimento novo avisa de novo.
@@ -934,7 +940,8 @@ Coleção completa em `tenders.http`. Montagem no `server.ts`:
 - **Recusas:**
   - conta sem o módulo, desligada, inativa ou de outra pessoa: 404, igual à rota inexistente;
   - dependente sem linha em `acesso_membro`: 403;
-  - assinatura vencida: 402 `{ code: 'TENDERS_SUBSCRIPTION_EXPIRED', message, data: { role, account } }`. O app mostra a assinatura ao titular e o aviso ao dependente.
+  - assinatura vencida: 402 `{ code: 'TENDERS_SUBSCRIPTION_EXPIRED', message, data: { role, account } }`. O app mostra a assinatura ao titular e o aviso ao dependente;
+  - documento obrigatório faltando ou vencido (task F, `createRequireRequiredDocuments` em `middleware/tenderAccess.ts`): 403 `{ code: 'TENDERS_DOCUMENTS_PENDING', message, data: { pending } }`, menos no que resolve a pendência (`isAllowedWithPendingDocuments`: `GET /access`, `GET /domains`, todo o `/vault`, o `/profile` e a leitura de `/company` e `/document-types`). Quem está em dia é conferido de novo a cada minuto; quem tem pendência, a cada pedido.
 
 **Convenções:**
 - Envelope `{ success, data }`. Listas paginadas: `{ items, page, perPage, total, totalPages }`, com 20 por página e no máximo 100.
@@ -1071,6 +1078,7 @@ O app tem workspace próprio em `apps/tenders/web` e build separado de site e Fi
   - 404: erro de acesso, sem oferta de ativação;
   - 402: o titular vê a assinatura da conta vencida e paga ali mesmo; o dependente, "peça ao titular para renovar";
   - 403: "peça ao titular";
+  - acesso liberado com `documentsPending` acima de zero: a tela de pendências, que anexa o que falta; um 403 `TENDERS_DOCUMENTS_PENDING` no meio do uso confere o acesso de novo;
   - outro erro: "tentar de novo".
 - **Servidor local:** `npm run dev` usa a configuração combinada do Vite para as entradas dos dois produtos. `npm run preview:main` e `npm run preview:tenders` servem seus builds próprios; a configuração compartilhada preserva `/licitacoes/app` e suas rotas no alvo que contém Licitações.
 

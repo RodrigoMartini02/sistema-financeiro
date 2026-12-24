@@ -1,14 +1,16 @@
 import { useState, type ReactNode } from 'react';
-import { Contact, Landmark, MapPin, Pencil, UserRound, type LucideIcon } from 'lucide-react';
+import { Contact, FileCheck2, Landmark, MapPin, Pencil, UserRound, type LucideIcon } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { formatCep } from '@ui/utils/brazilDocuments';
 import { useDomainLists } from '../../hooks/useDomainLists';
 import { useOwnerProfile } from '../../hooks/useOwnerProfile';
+import { useTenderAccountKey } from '../../hooks/useTenderAccess';
 import type { CompanyProfile } from '../../types';
 import { formatIsoDate } from '../../utils/dates';
 import { cnaeLabel, legalNatureLabel } from '../../utils/companyProfile';
 import { fullName } from '../../utils/teamMembers';
 import { LoadError } from '../LoadStates';
+import { RequiredDocumentsList } from '../RequiredDocumentsList';
 import { CompanyDetailsEditor, CompanyFact, CompanyLookupDialog } from './CompanyDetailsDialogs';
 import { useCompanyRegistry } from './PartnerSuggestions';
 import { CompanyPartners } from './CompanyPartners';
@@ -42,6 +44,7 @@ export function CompanyProfileSection({ company, canManageCompany, canManageTeam
   const registry = useCompanyRegistry(canManageCompany ? company.document : null).data;
   const yesNo = (value?: boolean | null) => value == null ? 'Não informado' : value ? 'Sim' : 'Não';
   const ownerQuery = useOwnerProfile(canManageTeam);
+  const accountKey = useTenderAccountKey();
   const owner = ownerQuery.data?.profile;
   const [dialog, setDialog] = useState<'edit' | 'lookup' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -93,6 +96,10 @@ export function CompanyProfileSection({ company, canManageCompany, canManageTeam
         {notice && <p role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{notice}</p>}
       </ProfileBlock>
       {canManageCompany && <CompanyPartners key={company.document} cnpj={company.document} />}
+      {/* Os obrigatórios do titular (task F): empresa, sócios e fichas sem login; os mesmos da tela de pendências. */}
+      {canManageTeam && accountKey && <ProfileBlock icon={FileCheck2} label="Documentos obrigatórios">
+        <RequiredDocumentsList accountId={Number(accountKey)} canManageTeam />
+      </ProfileBlock>}
       <ProfileBlock icon={Contact} label="Contato">
         <dl className="grid gap-3 sm:grid-cols-2">
           <CompanyFact label="E-mail da empresa">{company.email}</CompanyFact>

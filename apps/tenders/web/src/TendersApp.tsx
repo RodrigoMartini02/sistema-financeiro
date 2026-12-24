@@ -1,5 +1,5 @@
 import { CustomersScreen } from './screens/CustomersScreen';
-import { lazy, Suspense, useEffect, useRef, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Navigate, Route, Routes, useParams, useSearchParams } from 'react-router-dom';
 import { LoadError, LoadingBlock } from './components/LoadStates';
@@ -12,6 +12,8 @@ import { NotFoundScreen } from './screens/NotFoundScreen';
 import { SearchScreen } from './screens/SearchScreen';
 import { getToken, rememberLoginDestination, subscribeToSession } from './services/session';
 import { NETWORK_ERROR_MESSAGE } from './services/tendersApiError';
+import { tendersQueryKeys } from './services/queryKeys';
+import { subscribeToDocumentsPending } from './services/tendersApi';
 import { expiredInfoFrom, resolveGateState } from './utils/gateState';
 import { TENDERS_LOGIN_ADDRESS } from './utils/loginAddress';
 import { visibleSettingsItems } from './utils/settings';
@@ -35,6 +37,9 @@ const ExpiredScreen = lazy(() =>
 );
 const NoAccessScreen = lazy(() =>
   import('./screens/GateScreens').then(({ NoAccessScreen }) => ({ default: NoAccessScreen })),
+);
+const PendingDocumentsScreen = lazy(() =>
+  import('./screens/GateScreens').then(({ PendingDocumentsScreen }) => ({ default: PendingDocumentsScreen })),
 );
 const NoticeScreen = lazy(() =>
   import('./screens/NoticeScreen').then(({ NoticeScreen }) => ({ default: NoticeScreen })),
@@ -77,7 +82,12 @@ export function TendersApp() {
     hasToken,
     accessStatus: access.status,
     errorStatus: access.error?.status ?? null,
+    documentsPending: access.data?.documentsPending,
   });
+  // Documento obrigatório pendente (task F): a API recusa com um código próprio; o acesso é conferido de novo e,
+  // se ainda faltar, o app volta à tela de pendências.
+  const recheckAccess = useCallback(() => void queryClient.invalidateQueries({ queryKey: tendersQueryKeys.access }), [queryClient]);
+  useEffect(() => subscribeToDocumentsPending(recheckAccess), [recheckAccess]);
 
   useEffect(() => {
     if (state === 'ready' && performance.getEntriesByName('tenders-access-ready').length === 0) {
@@ -94,6 +104,16 @@ export function TendersApp() {
     window.location.replace(TENDERS_LOGIN_ADDRESS);
   }, [state, queryClient]);
 
+  if (state === 'documentsPending' && access.data) {
+    return (
+      <ScreenBoundary>
+        <Suspense fallback={<LoadingBlock label="Conferindo acesso…" />}>
+          <PendingDocumentsScreen accountId={access.data.account.id} accountName={access.data.account.name}
+            titular={access.data.role === 'TITULAR'} onComplete={recheckAccess} />
+        </Suspense>
+      </ScreenBoundary>
+    );
+  }
   if (state === 'memberWithoutAccess' || state === 'expired') {
     return (
       <ScreenBoundary>

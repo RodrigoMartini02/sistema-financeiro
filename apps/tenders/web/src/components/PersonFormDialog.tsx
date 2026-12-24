@@ -4,25 +4,29 @@ import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
 import { Field, Input, PasswordInput, Select } from '@ui/components/form';
 import { useConfirm } from '@ui/context/ConfirmContext';
-import { BRAZIL_STATES, formatCep, formatCpf, formatPhone } from '@ui/utils/brazilDocuments';
+import { BRAZIL_STATES, formatCep, formatCpf, formatPhone, onlyDigits } from '@ui/utils/brazilDocuments';
+import { personRequiredDocumentTypes } from '../../../api/src/domains';
+import { useDomainLists } from '../hooks/useDomainLists';
 import { useTeamMemberPhoto } from '../hooks/useTeam';
 import { useTeamAccess } from '../hooks/useTeamAccess';
 import { useDocumentWriteAccess } from '../hooks/useDocumentWriteAccess';
-import { useDeleteVaultPerson } from '../hooks/useVault';
+import { useDeleteVaultPerson, useVaultPeople } from '../hooks/useVault';
 import { fetchBilling } from '../services/billingService';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { getUser, logout } from '../services/session';
 import { TendersApiError } from '../services/tendersApiError';
-import { saveDependent } from '../services/vaultService';
+import { createVaultDocument, saveDependent } from '../services/vaultService';
 import type { VaultPerson, VaultPersonDetails } from '../types';
 import { formatCents, priceNote, usersLabel } from '../utils/billing';
 import { rememberLoggedUserName } from '../utils/loggedUser';
 import { MIN_PASSWORD_LENGTH } from '../utils/teamMembers';
 import {
   MAX_PERSON_EMAIL_LENGTH, MAX_PERSON_NAME_LENGTH, MAX_PERSON_PHONE_LENGTH,
-  buildNewPerson, personFormFrom, validatePersonForm, withRepresentative,
+  buildNewDocument, buildNewPerson, findDocumentTypeInfo, personFormFrom, readFileAsDataUrl, validatePersonForm, withRepresentative,
   type PersonFormErrors, type PersonFormValues,
 } from '../utils/vault';
+import { DocumentationFilesTab } from './DocumentationFilesTab';
+import type { DocumentDraft } from './DocumentFormDialog';
 import { PhotoControl } from './settings/PhotoControl';
 
 export interface PersonFormTarget {
@@ -62,6 +66,7 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
   const removePerson = useDeleteVaultPerson();
   // Excluir a ficha apaga os documentos dela: o dependente só exclui a própria (task F).
   const { canWrite: canWriteDocuments } = useDocumentWriteAccess();
+  const catalog = useDomainLists().data?.documentTypes;
   const access = useTeamAccess();
   const photo = useTeamMemberPhoto();
   const running = useRef(false);
@@ -81,6 +86,14 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
   const [errors, setErrors] = useState<PersonFormErrors & { password?: string }>({});
   const [saveError, setSaveError] = useState<Error | null>(null);
   const [saving, setSaving] = useState(false);
+  // Ficha nova (task F): os documentos vão como rascunhos e são enviados logo depois de salvar; o Documento pessoal (e a
+  // Procuração, se Representante) é obrigatório. Só quem poderá alterar a ficha anexa: o titular ou a própria pessoa.
+  const [drafts, setDrafts] = useState<DocumentDraft[]>([]);
+  const [documentsError, setDocumentsError] = useState('');
+  const draftsHere = personId === undefined && (canWriteDocuments(null) || isSelf);
+  // O CPF de uma ficha que já existe liga o login a ela: os documentos dela já contam, sem anexar de novo.
+  const people = useVaultPeople(draftsHere);
+  const existingSheet = draftsHere && people.data?.items.some((person) => person.cpf === onlyDigits(values.cpf));
   const initialPasswordRequired = canManageTeam && userId === undefined && personId === undefined;
   const loginRequired = initialPasswordRequired || (canManageTeam && userId !== undefined);
   const busy = saving || access.isPending || removePerson.isPending || photo.isPending;
@@ -98,6 +111,11 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
     else if (password && password.length < MIN_PASSWORD_LENGTH) found.password = `Use pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`;
     setErrors(found);
     if (Object.keys(found).length) return;
+    const typeName = (id: string) => findDocumentTypeInfo(catalog, id)?.name ?? id;
+    const missing = draftsHere && !existingSheet
+      ? personRequiredDocumentTypes(values.roles).filter((type) => !drafts.some((draft) => draft.values.type === type)) : [];
+    setDocumentsError(missing.length ? 'Anexe ' + missing.map(typeName).join(' e ') + ' antes de salvar.' : '');
+    if (missing.length) return;
 
     running.current = true;
     setSaving(true);
@@ -105,19 +123,36 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
     try {
       const result = await saveDependent({ personId, userId, person: { ...buildNewPerson(values), ...details }, password });
       const saved = result.person;
-      setPersonId(saved.id);
-      setUserId(saved.userId ?? undefined);
       const passwordField = form.elements.namedItem('password');
       if (passwordField instanceof HTMLInputElement) passwordField.value = '';
       if (result.ownerName) rememberLoggedUserName(result.ownerName.name, result.ownerName.lastName);
       onWarning(result.warning);
 
+      // Os rascunhos vão para a ficha recém-salva; o uploadId torna o reenvio seguro.
+      const failed: string[] = [];
+      for (const draft of drafts) {
+        try {
+          const data = await readFileAsDataUrl(draft.file);
+          await createVaultDocument({ ...buildNewDocument({ ...draft.values, personId: String(saved.id) },
+            { name: draft.file.name, data }, catalog), uploadId: draft.id });
+        } catch (error) {
+          failed.push(typeName(draft.values.type) + (error instanceof Error ? ': ' + error.message : ''));
+        }
+      }
+      // A lista do cofre é lida de novo antes de a grade passar à ficha salva: sem piscar "Sem arquivo" no meio.
       await client.invalidateQueries({ queryKey: tendersQueryKeys.vault });
+      setPersonId(saved.id);
+      setUserId(saved.userId ?? undefined);
+      setDrafts([]);
       if (result.ownerName) void client.invalidateQueries({ queryKey: tendersQueryKeys.ownerProfile });
       if (saved.userId != null) void client.invalidateQueries({ queryKey: tendersQueryKeys.team });
       if (result.accessCreated) {
         void client.invalidateQueries({ queryKey: tendersQueryKeys.billingAll });
         void client.invalidateQueries({ queryKey: tendersQueryKeys.access });
+      }
+      if (failed.length) {
+        setDocumentsError('A ficha foi salva, mas não foi possível enviar ' + failed.join('; ') + '. Anexe de novo abaixo.');
+        return;
       }
       onSaved(saved.id);
     } catch (error) {
@@ -154,7 +189,7 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
     </Field>;
   }
 
-  return <Dialog portal open title={target.person || target.user ? 'Editar dependente' : 'Adicionar dependente'}
+  return <Dialog portal open title={isSelf ? 'Sua ficha' : target.person || target.user ? 'Editar dependente' : 'Adicionar dependente'}
     onClose={() => { if (!running.current && !busy) onClose(); }} size="xl" scrollBody={false}>
     <form className="flex min-h-0 flex-col" onSubmit={(event) => void handleSubmit(event)} noValidate>
       <div className="scrollbar-thin min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-[var(--dialog-px)] py-4">
@@ -219,10 +254,23 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">{addressFields.map(detailInput)}</div>
         </fieldset>
 
+        {(personId !== undefined || draftsHere) && <fieldset className={sectionClass} disabled={saving}>
+          <legend className={legendClass}>Documentos pessoais</legend>
+          {draftsHere && !existingSheet && <p className="text-xs text-slate-500 dark:text-slate-400">
+            Obrigatórios: Documento pessoal{personRequiredDocumentTypes(values.roles).length > 1 ? ' e Procuração (Representante)' : ''}.
+            Os arquivos são enviados ao salvar.
+          </p>}
+          <DocumentationFilesTab section="personal" person={personId !== undefined ? { id: personId, disabled: saving } : {
+            drafts, disabled: saving,
+            onSaveDraft: (draft) => { setDocumentsError(''); setDrafts((current) => [...current.filter(({ id }) => id !== draft.id), draft]); },
+            onDiscardDraft: (id) => setDrafts((current) => current.filter((draft) => draft.id !== id)),
+          }} />
+        </fieldset>}
+
       </div>
       <div className="grid shrink-0 gap-2 border-t border-slate-200 px-[var(--dialog-px)] py-3 dark:border-slate-700">
-        {(saveError || access.error || removePerson.error) && <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-          {saveError?.message ?? access.error?.message ?? removePerson.error?.message}
+        {(saveError || access.error || removePerson.error || documentsError) && <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+          {saveError?.message ?? access.error?.message ?? removePerson.error?.message ?? documentsError}
         </p>}
         <div className="flex flex-wrap justify-end gap-2">
           {personId !== undefined && canWriteDocuments(personId) && <Button type="button" variant="ghost" className="mr-auto" disabled={busy}

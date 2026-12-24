@@ -1119,6 +1119,24 @@ export interface VaultPersonList {
   limit: number;
 }
 
+/** Documento obrigatório de quem entrou (task F, GET /vault/required-documents). */
+export interface RequiredDocument {
+  type: string;
+  /** null: documento da empresa, ou da ficha que ainda não existe (`needsPerson`). */
+  personId: number | null;
+  personName: string | null;
+  status: 'OK' | 'MISSING' | 'EXPIRED';
+  validUntil: string | null;
+  /** Quem entrou ainda não tem ficha: cadastrá-la, com o Documento pessoal, cumpre o item. */
+  needsPerson?: true;
+}
+
+export interface RequiredDocumentList {
+  items: RequiredDocument[];
+  /** Itens que faltam ou venceram: com algum, o módulo fica bloqueado para este usuário. */
+  pending: number;
+}
+
 export interface NewVaultPerson extends VaultPersonDetails {
   userId?: number;
   name: string;

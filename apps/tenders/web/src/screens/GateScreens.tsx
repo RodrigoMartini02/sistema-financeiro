@@ -1,11 +1,12 @@
-import { Clock, Lock } from 'lucide-react';
+import { Clock, FileWarning, Lock } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { BillingPanel } from '../components/BillingPanel';
+import { RequiredDocumentsList } from '../components/RequiredDocumentsList';
 import { logout } from '../services/session';
 import type { ExpiredSubscriptionInfo } from '../types';
 import { TENDERS_PUBLIC_ADDRESS } from '../utils/loginAddress';
 
-// Telas de entrada: dependente sem acesso, assinatura vencida e falha na conferência.
+// Telas de entrada: dependente sem acesso, assinatura vencida, documentos obrigatórios pendentes e falha na conferência.
 
 function GateCard({ wide = false, children }: { wide?: boolean; children: React.ReactNode }) {
   return (
@@ -42,6 +43,30 @@ export function NoAccessScreen() {
       <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
         O titular da conta ainda não liberou o seu acesso ao módulo. Peça a ele em Configurações → Dependentes.
       </p>
+      <GateActions />
+    </GateCard>
+  );
+}
+
+/** Documento obrigatório faltando ou vencido (task F): anexar aqui mesmo libera o app. */
+export function PendingDocumentsScreen({ accountId, accountName, titular, onComplete }: {
+  accountId: number;
+  accountName: string;
+  titular: boolean;
+  onComplete: () => void;
+}) {
+  return (
+    <GateCard wide>
+      <FileWarning size={28} className="mx-auto text-amber-500" aria-hidden="true" />
+      <h1 className="mt-3 text-lg font-bold text-slate-900 dark:text-slate-100">Documentos obrigatórios</h1>
+      <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+        {titular
+          ? <>Para usar Licitações na conta <strong>{accountName}</strong>, anexe os documentos da empresa e das pessoas sem login. Os vencidos precisam de um arquivo novo.</>
+          : <>Para usar Licitações na conta <strong>{accountName}</strong>, anexe os seus documentos. Os vencidos precisam de um arquivo novo.</>}
+      </p>
+      <div className="mt-5 text-left">
+        <RequiredDocumentsList accountId={accountId} canManageTeam={titular} onComplete={onComplete} />
+      </div>
       <GateActions />
     </GateCard>
   );

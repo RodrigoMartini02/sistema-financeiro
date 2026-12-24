@@ -14,6 +14,7 @@ import { addAccountingYear, assertDocumentWriteAllowed, createDocument, createPe
   listAccountingYears, listDocuments, readVaultDocumentFile, recordDeclarationSignature,
   updateDocument, type VaultActor, type VaultDeps } from '../services/vaultDocuments';
 import { createPerson, deletePerson, listPeople, updatePerson } from '../services/vaultPeople';
+import { listRequiredDocuments } from '../services/requiredDocuments';
 import { listDocumentTypes } from '../services/documentTypes';
 import { RequestInputError, readRecord } from '../utils/requestInput';
 import type { TendersApiDeps } from './deps';
@@ -60,6 +61,16 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
     '/document-form',
     tenderRoute('Tender document form failed:', 'Não foi possível carregar os dados do formulário.', async (req, res) => {
       const data = await documentFormData(actorOf(req).accountId);
+      res.set('Cache-Control', 'private, no-store').json({ success: true, data });
+    }),
+  );
+
+  // GET /api/tenders/vault/required-documents → { items, pending }: os obrigatórios de quem pediu (task F). Liberada com
+  // pendência, como o resto do cofre: é a lista da tela de pendências e do perfil da empresa.
+  router.get(
+    '/required-documents',
+    tenderRoute('Tender required documents failed:', 'Não foi possível carregar os documentos obrigatórios agora.', async (req, res) => {
+      const data = await listRequiredDocuments(deps.db, actorOf(req), deps.now());
       res.set('Cache-Control', 'private, no-store').json({ success: true, data });
     }),
   );

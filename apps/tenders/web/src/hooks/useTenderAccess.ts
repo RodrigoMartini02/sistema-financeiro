@@ -18,6 +18,8 @@ export interface TenderAccess {
   isPlatformAdmin: boolean;
   permissions: TendersPermissions;
   accounts: TenderAccount[];
+  /** Documentos obrigatórios faltando ou vencidos (task F): com algum, o app mostra a tela de pendências. */
+  documentsPending?: number;
 }
 
 /** Conta, papel e permissões no módulo. A cobrança usa sua própria leitura. */

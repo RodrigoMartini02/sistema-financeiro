@@ -13,6 +13,15 @@ interface ApiEnvelope<T> {
 
 const SUMMARY_TIMEOUT_MS = 15_000;
 
+/** Código do 403 de documento obrigatório pendente (task F): o app confere o acesso de novo e mostra as pendências. */
+export const DOCUMENTS_PENDING_CODE = 'TENDERS_DOCUMENTS_PENDING';
+const accessEvents = new EventTarget();
+
+export function subscribeToDocumentsPending(listener: () => void): () => void {
+  accessEvents.addEventListener('documents-pending', listener);
+  return () => accessEvents.removeEventListener('documents-pending', listener);
+}
+
 async function apiResponse(apiPath: string, init: RequestInit, token: string | null): Promise<Response> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has('Content-Type')) {
@@ -47,6 +56,9 @@ export async function apiJson<T>(apiPath: string, init: RequestInit = {}): Promi
     throw tendersErrorFrom(401, payload);
   }
   const envelope = payload && typeof payload === 'object' ? payload as ApiEnvelope<T> : null;
+  if (response.status === 403 && (envelope as { code?: unknown } | null)?.code === DOCUMENTS_PENDING_CODE) {
+    accessEvents.dispatchEvent(new Event('documents-pending'));
+  }
   if (!response.ok || envelope?.success === false) {
     throw tendersErrorFrom(response.status, payload);
   }

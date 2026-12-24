@@ -9,6 +9,7 @@ import {
   deleteVaultPerson,
   fetchVaultDocuments,
   fetchVaultPeople,
+  fetchRequiredDocuments,
   updateDeclarationSignature,
   updateVaultDocument,
   updateVaultPerson,
@@ -22,6 +23,7 @@ import type {
   VaultDocumentList,
   VaultPerson,
   VaultPersonChanges,
+  RequiredDocumentList,
   VaultPersonList,
 } from '../types';
 import { AttachmentPreviewDialog } from '../components/AttachmentPreviewDialog';
@@ -32,6 +34,11 @@ import { AttachmentPreviewDialog } from '../components/AttachmentPreviewDialog';
 /** Documentos da conta autenticada. */
 export function useVaultDocuments(enabled = true) {
   return useQuery<VaultDocumentList, TendersApiError>({ queryKey: tendersQueryKeys.vaultDocuments, queryFn: fetchVaultDocuments, enabled });
+}
+
+/** Os documentos obrigatórios de quem entrou: a tela de pendências e o perfil da empresa (task F). */
+export function useRequiredDocuments(enabled = true) {
+  return useQuery<RequiredDocumentList, TendersApiError>({ queryKey: tendersQueryKeys.requiredDocuments, queryFn: fetchRequiredDocuments, enabled });
 }
 
 /** As pessoas do cofre da conta, quando a tela precisa dos cadastros. */

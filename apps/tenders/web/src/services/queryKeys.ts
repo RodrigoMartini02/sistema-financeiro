@@ -54,6 +54,8 @@ export const tendersQueryKeys = {
   vaultDocuments: ['tenders', 'vault', 'documents'] as const,
   companySuggestions: ['tenders', 'vault', 'company-suggestions'] as const,
   vaultPeople: ['tenders', 'vault', 'people'] as const,
+  /** Sob o prefixo do cofre: guardar ou apagar um documento lê de novo os obrigatórios. */
+  requiredDocuments: ['tenders', 'vault', 'required-documents'] as const,
   dashboard: ['tenders', 'dashboard'] as const,
   dashboardView: (sphere: CatalogSphere) => ['tenders', 'dashboard', 'view', sphere] as const,
   domains: ['tenders', 'domains'] as const,

@@ -300,6 +300,21 @@ export const SIGNER_ROLES = ['SOCIO_ADMINISTRADOR', 'REPRESENTANTE'] as const sa
 export function canSignRoles(roles: readonly string[]): boolean {
   return roles.some((role) => SIGNER_ROLES.some((signer) => signer === role));
 }
+/**
+ * Documentos obrigatórios (task F, services/requiredDocuments.ts): os da empresa ficam com o titular; cada ficha precisa
+ * do Documento pessoal e, se for Representante sem ser sócio-administrador, da Procuração.
+ */
+export const COMPANY_REQUIRED_DOCUMENT_TYPES = ['CARTAO_CNPJ', 'CONTRATO_SOCIAL', 'BALANCO'] as const;
+export const PERSONAL_DOCUMENT_TYPE = 'DOCUMENTO_PESSOAL';
+export const POWER_OF_ATTORNEY_TYPE = 'PROCURACAO';
+export function needsPowerOfAttorney(roles: readonly string[]): boolean {
+  return roles.includes('REPRESENTANTE') && !roles.includes('SOCIO_ADMINISTRADOR');
+}
+/** Os tipos obrigatórios de uma ficha, na ordem em que aparecem. */
+export function personRequiredDocumentTypes(roles: readonly string[]): string[] {
+  return needsPowerOfAttorney(roles) ? [PERSONAL_DOCUMENT_TYPE, POWER_OF_ATTORNEY_TYPE] : [PERSONAL_DOCUMENT_TYPE];
+}
+
 export const COMPANY_PARTNER_ROLES = ['SOCIO', 'SOCIO_ADMINISTRADOR'] as const;
 export type CompanyPartnerRole = (typeof COMPANY_PARTNER_ROLES)[number];
 

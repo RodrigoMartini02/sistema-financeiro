@@ -68,6 +68,8 @@ interface ApiResponse<T> {
   body: {
     success: boolean;
     data: T;
+    /** Código de erro próprio do módulo (ex.: TENDERS_DOCUMENTS_PENDING). */
+    code?: string;
     message?: string;
     path?: string;
     errors?: Array<{ field: string; message: string }>;
@@ -182,6 +184,7 @@ async function withApi(
   contractStore: ContractStoreAccess = UPDATING_STORE,
   userFiles: ObjectStorage | null = null,
   companyLookup: CompanyLookupSource = UNAVAILABLE_COMPANY_LOOKUP,
+  { requiredDocumentsGate = false }: { requiredDocumentsGate?: boolean } = {},
 ): Promise<void> {
   let currentUser: TestUser | undefined;
   const app = express();
@@ -199,6 +202,8 @@ async function withApi(
     contractStore,
     userFiles,
     now: () => new Date(),
+    // O bloqueio por documento obrigatório tem o teste dele; nos outros, as contas de teste não têm os documentos.
+    requiredDocumentsGate,
   }, { jwtSecret: 'secret-for-company-preview-route-tests', jwtExpiresIn: '7d' });
   app.use(
     '/api/tenders/admin',
@@ -1587,6 +1592,48 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
       );
     });
   });
+
+  test('documentos obrigatórios: com pendência, só passa o que resolve; ao anexar, o módulo abre (task F)', () => withRollback(async (tx) => {
+    const account = await createTestAccount(tx, 'http-obrigatorios');
+    const memberId = await addAccountMember(tx, account, 'http-obrigatorios-dep', { access: true });
+    const owner = { id: account.ownerId, type: 'titular' as const };
+    const member = { id: memberId, type: 'membro' as const };
+    const { storage } = createMemoryStorage();
+    const today = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
+    const dates = { issuedOn: today, validUntil: '2099-12-31' };
+    await withApi(tx, async (call) => {
+      const blocked = await call<{ pending: number }>('GET', '/api/tenders/saved-searches', { as: owner });
+      assert.deepEqual([blocked.status, blocked.body.code], [403, 'TENDERS_DOCUMENTS_PENDING']);
+      assert.equal((await call<{ documentsPending: number }>('GET', '/api/tenders/access?compact=1', { as: owner })).body.data.documentsPending, 4);
+      for (const path of ['/api/tenders/domains', '/api/tenders/vault/documents', '/api/tenders/vault/people', '/api/tenders/company', '/api/tenders/document-types']) {
+        assert.equal((await call('GET', path, { as: owner })).status, 200, path + ' fica liberada');
+      }
+      assert.equal((await call('PATCH', '/api/tenders/company', { as: owner, body: {} })).body.code, 'TENDERS_DOCUMENTS_PENDING', 'editar a empresa espera');
+      type Required = { items: Array<{ type: string; status: string; needsPerson?: true }>; pending: number };
+      const required = (await call<Required>('GET', '/api/tenders/vault/required-documents', { as: owner })).body.data;
+      assert.deepEqual(required.items.map(({ type, status }) => type + ':' + status),
+        ['CARTAO_CNPJ:MISSING', 'CONTRATO_SOCIAL:MISSING', 'BALANCO:MISSING', 'DOCUMENTO_PESSOAL:MISSING']);
+
+      for (const type of ['CARTAO_CNPJ', 'CONTRATO_SOCIAL', 'BALANCO']) {
+        assert.equal((await call('POST', '/api/tenders/vault/documents', { as: owner, body: { type, ...dates, file: pdfFile() } })).status, 201);
+      }
+      const sheet = await call<{ person: PersonView }>('POST', '/api/tenders/vault/people/dependent', {
+        as: owner, body: { userId: account.ownerId, person: { name: 'Titular Teste', cpf: testCpf(5301), roles: ['EQUIPE'] } } });
+      assert.equal(sheet.status, 200, 'a própria ficha se cadastra com pendência');
+      assert.equal((await call('POST', '/api/tenders/vault/documents', { as: owner, body: {
+        type: 'DOCUMENTO_PESSOAL', personId: sheet.body.data.person.id, ...dates, file: pdfFile() } })).status, 201);
+      assert.equal((await call<{ documentsPending: number }>('GET', '/api/tenders/access?compact=1', { as: owner })).body.data.documentsPending, 0);
+      assert.equal((await call('GET', '/api/tenders/saved-searches', { as: owner })).status, 200, 'com os obrigatórios, o titular entra');
+
+      // O dependente sem ficha segue bloqueado; o titular não.
+      assert.equal((await call('GET', '/api/tenders/saved-searches', { as: member })).body.code, 'TENDERS_DOCUMENTS_PENDING');
+      const own = await call<{ person: PersonView }>('POST', '/api/tenders/vault/people/dependent', {
+        as: member, body: { userId: memberId, person: { name: 'Dependente Teste', cpf: testCpf(5302), roles: ['EQUIPE'] } } });
+      assert.equal((await call('POST', '/api/tenders/vault/documents', { as: member, body: {
+        type: 'DOCUMENTO_PESSOAL', personId: own.body.data.person.id, ...dates, file: pdfFile() } })).status, 201);
+      assert.equal((await call('GET', '/api/tenders/saved-searches', { as: member })).status, 200);
+    }, UPDATING_STORE, storage, UNAVAILABLE_COMPANY_LOOKUP, { requiredDocumentsGate: true });
+  }));
 
   test('cofre por HTTP: exercício e atestado como documento comum respeitam a conta', () => withRollback(async (tx) => {
     const account = await createTestAccount(tx, 'http-exercicio');

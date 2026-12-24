@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { tendersListRequest, tendersSummaryRequest } from './tendersApi';
+import { DOCUMENTS_PENDING_CODE, subscribeToDocumentsPending, tendersListRequest, tendersRequest, tendersSummaryRequest } from './tendersApi';
 import { TendersApiError, tenderReadRetry } from './tendersApiError';
 
 before(() => {
@@ -12,6 +12,20 @@ before(() => {
 
 after(() => {
   Reflect.deleteProperty(globalThis, 'window');
+});
+
+test('403 de documento obrigatório pendente avisa o app; outro 403, não (task F)', async (context) => {
+  let warned = 0;
+  const unsubscribe = subscribeToDocumentsPending(() => { warned += 1; });
+  let code: string | undefined = DOCUMENTS_PENDING_CODE;
+  context.mock.method(globalThis, 'fetch', async () => Response.json({ success: false, code, message: 'Pendente' }, { status: 403 }));
+  await assert.rejects(tendersRequest('/notices'), (error: unknown) => error instanceof TendersApiError && error.status === 403);
+  code = undefined;
+  await assert.rejects(tendersRequest('/notices'));
+  unsubscribe();
+  code = DOCUMENTS_PENDING_CODE;
+  await assert.rejects(tendersRequest('/notices'));
+  assert.equal(warned, 1);
 });
 
 test('a lista geral mantém GET, e a lista de termos vai no corpo com os filtros e a página na query', async (context) => {

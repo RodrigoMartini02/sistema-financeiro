@@ -3,13 +3,15 @@ import type { ExpiredSubscriptionInfo } from '../types';
 // Entrada no módulo: o que a tela mostra conforme a sessão e a resposta de
 // GET /api/tenders/access (escopo, seções 9.3 e 11; plano licitacoes-produto).
 
-export type TendersGateState = 'login' | 'loading' | 'memberWithoutAccess' | 'expired' | 'error' | 'ready';
+export type TendersGateState = 'login' | 'loading' | 'memberWithoutAccess' | 'expired' | 'documentsPending' | 'error' | 'ready';
 
 export interface TendersGateInput {
   hasToken: boolean;
   accessStatus: 'pending' | 'success' | 'error';
   /** Status HTTP do erro de /access; 0 = sem resposta (rede). */
   errorStatus: number | null;
+  /** `documentsPending` de /access: documentos obrigatórios faltando ou vencidos (task F). */
+  documentsPending?: number;
 }
 
 const HTTP_UNAUTHORIZED = 401;
@@ -20,9 +22,10 @@ const HTTP_FORBIDDEN = 403;
  * - sem token ou sessão vencida (401): login embutido;
  * - assinatura vencida (402): a assinatura para o titular, o aviso para o dependente;
  * - dependente sem acesso liberado (403): "sem acesso", pedindo ao titular;
+ * - acesso liberado com documento obrigatório pendente: a tela de pendências (task F);
  * - qualquer outro erro: mensagem e "tentar de novo".
  */
-export function resolveGateState({ hasToken, accessStatus, errorStatus }: TendersGateInput): TendersGateState {
+export function resolveGateState({ hasToken, accessStatus, errorStatus, documentsPending = 0 }: TendersGateInput): TendersGateState {
   if (!hasToken) {
     return 'login';
   }
@@ -30,7 +33,7 @@ export function resolveGateState({ hasToken, accessStatus, errorStatus }: Tender
     return 'loading';
   }
   if (accessStatus === 'success') {
-    return 'ready';
+    return documentsPending > 0 ? 'documentsPending' : 'ready';
   }
   switch (errorStatus) {
     case HTTP_UNAUTHORIZED:

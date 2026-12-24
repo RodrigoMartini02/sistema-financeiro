@@ -9,6 +9,7 @@ import type {
   VaultPerson,
   VaultPersonChanges,
   VaultPersonList,
+  RequiredDocumentList,
 } from '../types';
 import { fetchTenderDownload, tendersRequest } from './tendersApi';
 import { getToken, renewSessionToken } from './session';
@@ -70,6 +71,11 @@ export function savePartners(cnpj: string, partners: PartnerImportItem[]) {
 
 export function fetchVaultPeople(): Promise<VaultPersonList> {
   return tendersRequest<VaultPersonList>('/vault/people');
+}
+
+/** Os documentos obrigatórios de quem entrou (task F). */
+export function fetchRequiredDocuments(): Promise<RequiredDocumentList> {
+  return tendersRequest<RequiredDocumentList>('/vault/required-documents');
 }
 
 export async function createVaultPerson(body: NewVaultPerson): Promise<VaultPerson> {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { NextFunction, Request, Response } from 'express';
-import { readAccountIdParam } from './tenderAccess';
+import { isAllowedWithPendingDocuments, readAccountIdParam } from './tenderAccess';
 import { userRateLimiter } from './userRateLimiter';
 
 test('accountId: ausente é null; inteiro positivo vale; o resto é inválido', () => {
@@ -49,4 +49,20 @@ test('limite por usuário: passa até o máximo, depois 429; cada usuário tem a
   assert.equal(blocked.response.statusCode, 429);
   assert.deepEqual(blocked.response.body, { success: false, message: 'Muitas prévias' });
   assert.equal(run(2).passed, true, 'outro usuário não é afetado');
+});
+
+test('documento obrigatório pendente: passam só o acesso, as listas, o cofre, o perfil e a leitura da empresa (task F)', () => {
+  for (const [method, path] of [
+    ['GET', '/access'], ['GET', '/domains'], ['GET', '/vault/documents'], ['POST', '/vault/documents'], ['DELETE', '/vault/documents/7'],
+    ['POST', '/vault/people/dependent'], ['POST', '/vault/accounting-years'], ['GET', '/vault/required-documents'],
+    ['GET', '/profile'], ['PATCH', '/profile'], ['GET', '/company'], ['GET', '/company/logo'], ['GET', '/document-types'],
+  ] as const) {
+    assert.equal(isAllowedWithPendingDocuments(method, path), true, `${method} ${path}`);
+  }
+  for (const [method, path] of [
+    ['GET', '/notices'], ['GET', '/dashboard'], ['PATCH', '/company'], ['POST', '/document-types'], ['GET', '/team'],
+    ['GET', '/vaulty'], ['GET', '/accessories'], ['PUT', '/proposal-drafts/1'],
+  ] as const) {
+    assert.equal(isAllowedWithPendingDocuments(method, path), false, `${method} ${path}`);
+  }
 });

@@ -13,6 +13,7 @@ import { readDashboard, readDashboardActivity, readDashboardInsights, readDashbo
 import { readExpiringContracts } from '../services/dashboardContracts';
 import { readDomainLists } from '../services/domainLists';
 import { listDocumentTypes } from '../services/documentTypes';
+import { listRequiredDocuments } from '../services/requiredDocuments';
 import { readSearchCoverage } from '../services/searchCoverage';
 import { readSubscription } from '../services/subscription';
 import { tenderTiming } from '../utils/serverTiming';
@@ -123,9 +124,13 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
     tenderRoute('Tender access read failed:', 'Não foi possível carregar o acesso agora.', async (req, res) => {
       const access = tenderAccessOf(req);
       const timing = tenderTiming(req);
-      const billing = req.query['compact'] === '1' ? {} : {
-        subscription: await timing.measure('billing', () => readSubscription(deps.db, access.account.id, deps.now())),
-      };
+      const actor = { accountId: access.account.id, userId: access.userId, role: access.role };
+      const [billing, required] = await Promise.all([
+        req.query['compact'] === '1' ? {} : timing.measure('billing', () => readSubscription(deps.db, access.account.id, deps.now()))
+          .then((subscription) => ({ subscription })),
+        // Documentos obrigatórios faltando ou vencidos (task F): com algum, o app mostra a tela de pendências.
+        timing.measure('documents', () => listRequiredDocuments(deps.db, actor, deps.now())),
+      ]);
       res.set('Server-Timing', timing.header('access')).json({
         success: true,
         data: {
@@ -145,6 +150,7 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
             manageEnabledAccounts: access.isPlatformAdmin,
           },
           accounts: access.availableAccounts,
+          documentsPending: required.pending,
           ...billing,
         },
       });

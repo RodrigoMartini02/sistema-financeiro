@@ -8,7 +8,7 @@ import type { TendersDb } from './collector/database';
 import type { ContractStoreAccess } from './contractStore/reader';
 import { openTestContractStore, sampleContract } from './contractStore/storeTestSupport';
 import { accountMembers, accounts, users } from './db/identity';
-import { tenderContractFavorites, tenderMemberAccess } from './db/schema';
+import { tenderContractFavorites, tenderDocuments, tenderMemberAccess, tenderPeople } from './db/schema';
 import { createMemoryStorage } from './objectStorageTestSupport';
 import { signTendersToken } from './services/authTokens';
 import { CompanyLookupUnavailableError, CompanyNotFoundError, type CompanyLookup } from './services/companyLookup';
@@ -24,7 +24,9 @@ function dependencies(options: { env?: NodeJS.ProcessEnv; healthFails?: boolean 
     status: () => ({ ready: false, revision: null, publishedAt: null, today: null, totals: null }),
   };
   return {
-    api: { db, contractStore, userFiles: null, companyLookup: { lookup: async () => { throw new Error('Unexpected company lookup'); } }, now: () => new Date(), pncpDetails:{ fetchDetailList: async () => { throw new Error('Unexpected PNCP request'); } } },
+    api: { db, contractStore, userFiles: null, companyLookup: { lookup: async () => { throw new Error('Unexpected company lookup'); } }, now: () => new Date(), pncpDetails:{ fetchDetailList: async () => { throw new Error('Unexpected PNCP request'); } },
+      // O banco daqui é simulado; o bloqueio por documento obrigatório tem os testes de banco dele.
+      requiredDocumentsGate: false },
     auth: {
       db, config: AUTH_CONFIG, now: () => new Date(),
       sendRecoveryEmail: async () => { throw new Error('Unexpected email request'); },
@@ -165,6 +167,9 @@ test('dados e logo da empresa: membros autorizados gerenciam os da própria cont
             legalNatureCode: null, legalNature: null, registrationStatus: null, mainCnaeCode: null, lookedUpAt: null,
           }] }),
         };
+        // /access conta os documentos obrigatórios (task F): sem fichas nem documentos neste banco simulado.
+        if (table === tenderPeople) return { where: () => ({ orderBy: async () => [] }) };
+        if (table === tenderDocuments) return { where: () => ({ groupBy: async () => [] }) };
         assert.equal(table, tenderMemberAccess);
         return { where: () => ({ limit: async () => hasMemberGrant ? [{ userId: 1 }] : [] }) };
       },
