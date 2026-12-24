@@ -47,13 +47,16 @@ const declaracao: VaultDocument = {
 type TabProps = React.ComponentProps<typeof DocumentationFilesTab>;
 
 function render(declarations: boolean, items = [atestado, declaracao], section?: TabProps['section'],
-  options?: Pick<TabProps, 'person' | 'workspace'>, editorDocumentIds: number[] = []) {
+  options?: Pick<TabProps, 'person' | 'workspace'>, editorDocumentIds: number[] = [], role: 'TITULAR' | 'DEPENDENTE' = 'TITULAR') {
   const client = new QueryClient();
   const previousReact = Object.getOwnPropertyDescriptor(globalThis, 'React');
   Object.defineProperty(globalThis, 'React', { configurable: true, value: React });
   const { createElement } = React;
   client.setQueryData(tendersQueryKeys.domains, { documentTypes: TYPES });
   client.setQueryData(tendersQueryKeys.vaultDocuments, { items, editorDocumentIds, storageAvailable: true });
+  client.setQueryData(tendersQueryKeys.access, { role });
+  // A ficha 7 é de outra pessoa (sem login); o dependente do teste não tem ficha própria.
+  client.setQueryData(tendersQueryKeys.vaultPeople, { items: [{ id: 7, name: 'Ana', userId: null, roles: ['SOCIO'] }], limit: 50 });
   try {
     return renderToStaticMarkup(createElement(QueryClientProvider, { client },
       createElement(ConfirmProvider, { children: createElement(DocumentationFilesTab, { declarations, section, ...options }) })));
@@ -73,13 +76,11 @@ test('habilitação lista os tipos da página pelo grupo, sem declarações, pro
   assert.doesNotMatch(html, /Com validade|Sem validade/);
   assert.match(html, /Adicionar documento/);
   assert.match(html, /aria-label="Anexar Certidão Negativa Correcional da CGU"/);
-  assert.match(html, /Atestado de Capacidade Técnica · atestado\.pdf/);
+  assert.match(html, />Atestado de Capacidade Técnica</);
+  assert.doesNotMatch(html, /Atestado de Capacidade Técnica · atestado\.pdf/, 'o atestado é um documento comum (task F)');
   assert.doesNotMatch(html, /Filtrar por situação|Continuar para declarações|Declaração Conjunta|Proposta comercial|Orçamento/);
   assert.doesNotMatch(html, /Certidão antiga|Anexar Procuração|Anexar Documento Pessoal|Ficha Cadastral/);
-  const contracts = render(false, [atestado], 'contracts');
-  assert.match(contracts, /Atestado de Capacidade Técnica/);
-  assert.match(contracts, />Válido<span class="hidden sm:inline"> · vence em 190 dias<\/span><\/span><span class="text-xs text-slate-500 dark:text-slate-400 sm:hidden">vence em 190 dias</);
-  assert.doesNotMatch(contracts, /aria-label="Anexar Atestado de Capacidade Técnica"|Cartão CNPJ/);
+  assert.match(html, />Válido<span class="hidden sm:inline"> · vence em 190 dias<\/span><\/span><span class="text-xs text-slate-500 dark:text-slate-400 sm:hidden">vence em 190 dias</);
 });
 
 test('declarações mostram situação e prazo na grade, sem filtros por situação', () => {
@@ -111,7 +112,7 @@ test('habilitação mostra o exercício em coluna própria; as outras grades nã
   assert.match(html, /<td[^>]*>2025<\/td>/);
   assert.match(html, /<td[^>]*>—<\/td>/, 'documento sem exercício mostra um traço');
   assert.doesNotMatch(html, /<p class="text-xs text-slate-500">2025<\/p>/, 'o ano saiu da linha de baixo do título');
-  assert.doesNotMatch(render(false, [atestado], 'contracts'), />Exercício</);
+  assert.doesNotMatch(render(false, [atestado], 'proposal'), />Exercício</);
   assert.doesNotMatch(render(true), />Exercício</);
 });
 
@@ -199,4 +200,18 @@ test('anexos da proposta ficam disponíveis sem repetir a emissão do editor', (
   assert.match(html, /Anexos da proposta/);
   assert.doesNotMatch(html, /Declaração Conjunta|Ficha Cadastral/);
   assert.match(render(false, [proposal], 'proposal'), /Proposta comercial/);
+});
+
+test('dependente vê os documentos da empresa e de outra pessoa, mas não anexa nem exclui (task F)', () => {
+  const company = render(false, [atestado], 'qualification', undefined, [], 'DEPENDENTE');
+  assert.match(company, />Atestado de Capacidade Técnica</);
+  assert.doesNotMatch(company, /Adicionar documento/);
+  assert.doesNotMatch(company, /aria-label="Anexar /, 'linha vazia da empresa não abre o formulário');
+  assert.match(company, /aria-label="Atestado de Capacidade Técnica"/, 'o documento abre para consulta');
+  const declarations = render(true, [declaracao], undefined, undefined, [], 'DEPENDENTE');
+  assert.doesNotMatch(declarations, /Adicionar declaração/);
+  const others = render(false, [{ ...atestado, id: 9, type: 'PROCURACAO', personId: 7 }], 'personal', { person: { id: 7 } }, [], 'DEPENDENTE');
+  assert.match(others, />Procuração</);
+  assert.doesNotMatch(others, /aria-label="Anexar /, 'ficha de outra pessoa: sem anexar');
+  assert.match(render(false, [atestado], 'qualification'), /Adicionar documento/, 'o titular segue anexando');
 });

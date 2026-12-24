@@ -7,7 +7,7 @@ import { InfoBanner } from '@ui/components/InfoBanner';
 import { useCreateVaultDocument, useUpdateVaultDocument } from '../hooks/useVault';
 import { newDocumentTypeInput, useCreateDocumentType } from '../hooks/useDocumentTypes';
 import type { DocumentOwner, DocumentPage, DocumentTypeInfo, VaultDocument, VaultPerson } from '../types';
-import { DOCUMENT_PAGE_NAMES, isAccountingDocument, isCertificateDocument, isPersonalDocument } from '../../../api/src/domains';
+import { DOCUMENT_PAGE_NAMES, isAccountingDocument, isPersonalDocument } from '../../../api/src/domains';
 import { IMAGE_READING_WARNING, type DocumentDatesReading } from '../utils/documentDates';
 import { readAttachmentDates } from '../utils/readAttachmentDates';
 import { addVaultAccountingYear, fetchVaultDocumentFile } from '../services/vaultService';
@@ -395,7 +395,7 @@ function DocumentForm({
                   setField('accountingYear', event.target.value === '' ? null : Number(event.target.value))} />
             </Field>}
             <Field label="Descrição" error={errors.description}
-              hint={isCertificateDocument(type) ? 'Contratante e objeto do atestado.' : 'Opcional. Ex.: matriz, filial, órgão emissor.'}>
+              hint={type.id === 'ATESTADO_CAPACIDADE' ? 'Contratante e objeto do atestado.' : 'Opcional. Ex.: matriz, filial, órgão emissor.'}>
               <Input
                 aria-label="Descrição"
                 value={values.description}

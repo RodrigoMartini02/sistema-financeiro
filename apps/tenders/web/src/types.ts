@@ -1051,8 +1051,6 @@ export interface VaultDocument {
 export interface VaultDocumentList {
   items: VaultDocument[];
   editorDocumentIds?: number[];
-  technicalEvidence?: Array<{ certificateId: number; contractId: number }>;
-  publicTechnicalEvidence?: Array<{ certificateId: number; contractKey: string }>;
   accountingYears?: number[];
   companyCnpj?: string | null;
   /** O limite por conta (300). */
@@ -1113,7 +1111,6 @@ export interface VaultPerson extends VaultPersonDetails {
   /** Documentos da pessoa no cofre. */
   documentCount: number;
   createdAt: string | null;
-  powerOfAttorneyValidUntil?: string | null;
 }
 
 export interface VaultPersonList {

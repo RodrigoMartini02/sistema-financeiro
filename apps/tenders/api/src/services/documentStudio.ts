@@ -4,10 +4,10 @@ import { z } from 'zod';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import {
   canSignRoles, DEFAULT_DOCUMENT_VALIDITY_DAYS, DOCUMENT_PAGES, documentGroups, findDocumentType, isPersonalDocument, type DocumentGroup,
-  type DocumentTypeDefinition,
+  type DocumentTypeDefinition, type TenderRole,
 } from '../domains';
 import { listDocumentTypes } from './documentTypes';
-import { MAX_DOCUMENTS_PER_ACCOUNT } from './vaultDocuments';
+import { assertDocumentWriteAllowed, MAX_DOCUMENTS_PER_ACCOUNT } from './vaultDocuments';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, notInArray, or, sql, ilike, isNull, isNotNull, gte, lt, count } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
@@ -329,6 +329,7 @@ export async function saveStudio(
   id: string,
   body: unknown,
   userId?: number,
+  role: TenderRole = 'TITULAR',
 ) {
   const { revision, title, payload, pdf } = readStudioInput(id, body);
   await checkLinks(db, accountId, payload, !!pdf);
@@ -384,6 +385,8 @@ export async function saveStudio(
         const personal = isPersonalDocument(type);
         const personId = personal ? (payload.representativeId ?? payload.partnerId) : null;
         if (personal && !personId) throw new RequestInputError('Selecione a pessoa do documento.');
+        // A emissão vai para o cofre: o dependente só emite documento da própria ficha (task F).
+        if (userId !== undefined) await assertDocumentWriteAllowed(tx, { accountId, userId, role }, personId);
         const [total] = await tx
           .select({ n: count() })
           .from(tenderDocuments)

@@ -41,7 +41,7 @@ O avatar mantém **Meus dados** e **Sair**. A edição de senha depende da sess�
 | Documentação, habilitação | Arquivos permanentes em **Documentos da empresa**. Conferência, seleção, envio e substituição no checklist por edital. |
 | Tipos de documento | **Configurações → Tipos de documento**: nome, página e grupo; os tipos padrão do sistema são só leitura. Todo documento tem emissão e vencimento e fica Vencendo a partir de 5 dias antes. Ao anexar no "Adicionar documento", a leitura no navegador (`utils/documentReader.ts`: texto do PDF ou OCR da imagem) preenche só a emissão e o vencimento; sem vencimento no arquivo, emissão + 60 dias; datas lidas de imagem pedem conferência antes de salvar. |
 | Documentação, declarações | Acervo, vias e confirmação de assinatura em **Documentos da empresa**. Criação, vínculo e conferência por exigência na preparação. |
-| Contabilidade, atestados e contratos, ficha do fornecedor | Acervo da empresa, incluindo exercícios, documentos relacionados e ficha cadastral. |
+| Contabilidade, atestados, ficha do fornecedor | Acervo da empresa, incluindo exercícios e ficha cadastral. O atestado é um documento comum, sem vínculo com contratos (task F). O dependente vê o acervo e só altera os documentos da própria ficha. |
 | Pessoas, representantes e quadro societário | **Dependentes** e **Empresa**. O preenchimento de dados ausentes e a concessão de login continuam explícitos. |
 | Modelos, timbrados e variáveis | Grades em Configurações e painel de variáveis dentro do editor. Sem modelos prontos do sistema: cada conta cria os seus a partir do documento em branco. |
 

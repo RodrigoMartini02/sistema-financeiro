@@ -507,47 +507,6 @@ export const tenderDocuments = tendersSchema.table(
   }),
 );
 
-export const tenderTechnicalEvidence = tendersSchema.table(
-  'documento_atestado_contrato',
-  {
-    accountId: integer('conta_id').notNull(),
-    certificateId: bigint('atestado_id', { mode: 'number' }).notNull(),
-    contractId: bigint('contrato_id', { mode: 'number' }).notNull(),
-  },
-  (table) => ({
-    pk: primaryKey({ columns: [table.accountId, table.certificateId, table.contractId] }),
-    certificateFk: foreignKey({
-      name: 'documento_atestado_contrato_atestado_fkey',
-      columns: [table.accountId, table.certificateId],
-      foreignColumns: [tenderDocuments.accountId, tenderDocuments.id],
-    }).onDelete('cascade'),
-    contractFk: foreignKey({
-      name: 'documento_atestado_contrato_contrato_fkey',
-      columns: [table.accountId, table.contractId],
-      foreignColumns: [tenderDocuments.accountId, tenderDocuments.id],
-    }).onDelete('cascade'),
-    contractIdx: index('ix_documento_atestado_contrato_contrato').on(table.accountId, table.contractId),
-    differentDocuments: check('documento_atestado_contrato_distintos', sql`${table.certificateId} <> ${table.contractId}`),
-  }),
-);
-
-export const tenderPublicTechnicalEvidence = tendersSchema.table(
-  'documento_atestado_contrato_publico',
-  {
-    accountId: integer('conta_id').notNull(),
-    certificateId: bigint('atestado_id', { mode: 'number' }).notNull(),
-    contractKey: varchar('contrato_chave', { length: 60 }).notNull(),
-  },
-  (table) => ({
-    pk: primaryKey({ columns: [table.accountId, table.certificateId, table.contractKey] }),
-    certificateFk: foreignKey({
-      name: 'documento_atestado_contrato_publico_atestado_fkey',
-      columns: [table.accountId, table.certificateId],
-      foreignColumns: [tenderDocuments.accountId, tenderDocuments.id],
-    }).onDelete('cascade'),
-  }),
-);
-
 /** Favoritos de cada pessoa na conta (migration 0078): só ela vê os seus. */
 export const tenderFavorites = tendersSchema.table(
   'favorito',

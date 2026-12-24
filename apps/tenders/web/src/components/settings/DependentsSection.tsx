@@ -9,7 +9,6 @@ import { isCompanyPartnerRole, partnerNameKey } from '../../../../api/src/domain
 import { useDomainLists } from '../../hooks/useDomainLists';
 import { useTeam } from '../../hooks/useTeam';
 import { useVaultPeople } from '../../hooks/useVault';
-import { formatIsoDate, getBrasiliaTodayIso } from '../../utils/dates';
 import { fullName } from '../../utils/teamMembers';
 import { personRolesText } from '../../utils/vault';
 import { CompactTable } from '../ListView';
@@ -71,14 +70,12 @@ export function DependentsSection({ accountId, canManageTeam }: { accountId: num
     .map((person) => ({
       key: 'person-' + person.id, person, name: person.name, email: person.email ?? '', photoUrl: null,
     })));
-  const today = getBrasiliaTodayIso();
   const hasAccess = (row: DependentRow) => Boolean(row.user?.owner || row.user?.hasAccess);
-  const expired = (row: DependentRow) => Boolean(row.person?.powerOfAttorneyValidUntil && row.person.powerOfAttorneyValidUntil < today);
   const roles = lists.data.personRoles;
   const visibleRows = rows.filter(row => {
     const searchable = [row.name, row.email, row.person ? personRolesText(row.person.roles, roles) : 'Equipe'].join(' ');
     if (!partnerNameKey(searchable).includes(partnerNameKey(search))) return false;
-    return filter === 'all' || (filter === 'active' ? hasAccess(row) : filter === 'expired' ? expired(row) : !hasAccess(row));
+    return filter === 'all' || (filter === 'active' ? hasAccess(row) : !hasAccess(row));
   });
   const savedPerson = profiles.find(person => person.id === savedPersonId);
   const atLimit = profiles.length >= people.data.limit;
@@ -87,7 +84,7 @@ export function DependentsSection({ accountId, canManageTeam }: { accountId: num
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
       <div>
         <h2 className="font-semibold">Pessoas e acessos</h2>
-        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-300">{rows.length} no total · {rows.filter(hasAccess).length} com acesso · {rows.filter(expired).length} com procuração vencida</p>
+        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-300">{rows.length} no total · {rows.filter(hasAccess).length} com acesso</p>
       </div>
       {savedPerson && <Link className="ml-auto text-sm font-semibold text-brand-700 underline underline-offset-4 dark:text-cyan-300"
         to={'/documentos?aba=habilitacao&pessoa=' + savedPerson.id + '&anexar=1'}>
@@ -107,7 +104,6 @@ export function DependentsSection({ accountId, canManageTeam }: { accountId: num
         <option value="all">Todos</option>
         <option value="active">Com acesso</option>
         <option value="inactive">Sem acesso</option>
-        <option value="expired">Procuração vencida</option>
       </Select>
     </div>
     {atLimit && <p className="text-sm text-slate-600 dark:text-slate-300">Limite de {people.data.limit} fichas atingido.</p>}
@@ -136,9 +132,6 @@ export function DependentsSection({ accountId, canManageTeam }: { accountId: num
               {row.user?.owner ? 'Titular' : hasAccess(row) ? 'Com acesso' : 'Sem acesso'}
             </span>
           </div> },
-          { key: 'validity', label: 'Validade da procuração', className: 'whitespace-normal',
-            render: (row) => row.person?.powerOfAttorneyValidUntil ? <span className={expired(row) ? 'font-medium text-red-600 dark:text-red-300' : ''}>
-              {expired(row) && 'Vencida · '}{formatIsoDate(row.person.powerOfAttorneyValidUntil)}</span> : '—' },
         ]} />
     </div> : <p role="status" className="rounded-xl border border-slate-200 p-4 text-center text-sm text-slate-600 dark:border-slate-700 dark:text-slate-300">
       {rows.length ? 'Nenhuma pessoa encontrada com esses filtros.' : 'Nenhum dependente cadastrado.'}

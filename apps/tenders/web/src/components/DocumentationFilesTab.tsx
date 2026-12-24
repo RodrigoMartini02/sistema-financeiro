@@ -1,6 +1,4 @@
 import { useImperativeHandle, useState, type Ref } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Input, Select } from '@ui/components/form';
@@ -8,13 +6,12 @@ import { InfoBanner } from '@ui/components/InfoBanner';
 import { useConfirm } from '@ui/context/ConfirmContext';
 import { normalizeSearchText } from '@ui/utils/text';
 import {
-  DOCUMENT_GROUP_NAMES, isCertificateDocument, isContractEvidenceDocument, isPersonalDocument,
+  DOCUMENT_GROUP_NAMES, isPersonalDocument,
 } from '../../../api/src/domains';
+import { useDocumentWriteAccess } from '../hooks/useDocumentWriteAccess';
 import { useDomainLists } from '../hooks/useDomainLists';
 import { useNow } from '../hooks/useNow';
-import { useDeleteVaultDocument, useOpenVaultDocument, useRecordDeclarationSignature, useSetPublicTechnicalEvidence, useSetTechnicalEvidence, useVaultDocuments, useVaultPeople } from '../hooks/useVault';
-import { fetchContracts } from '../services/contractsService';
-import { tendersQueryKeys } from '../services/queryKeys';
+import { useDeleteVaultDocument, useOpenVaultDocument, useRecordDeclarationSignature, useVaultDocuments, useVaultPeople } from '../hooks/useVault';
 import type { DocumentTypeInfo, VaultDocument } from '../types';
 import { formatIsoDate, formatIsoDateTime, getBrasiliaTodayIso } from '../utils/dates';
 import {
@@ -39,15 +36,14 @@ interface DocumentationRow {
 
 /**
  * As grades do acervo. Cada uma mostra os tipos da conta pelos atributos: habilitação (página "habilitacao"), proposta
- * (página "proposta", só os anexos), documentos de uma pessoa e atestados (vinculam contratos).
+ * (página "proposta", só os anexos) e documentos de uma pessoa.
  */
-type DocumentSection = 'qualification' | 'proposal' | 'personal' | 'contracts';
+type DocumentSection = 'qualification' | 'proposal' | 'personal';
 
 const sectionLabels: Record<DocumentSection, string> = {
   qualification: 'Documentos de habilitação',
   proposal: 'Anexos da proposta',
   personal: 'Documentos pessoais',
-  contracts: 'Atestados de capacidade técnica',
 };
 
 function sectionAccepts(section: DocumentSection, declarations: boolean, type: DocumentTypeInfo): boolean {
@@ -57,7 +53,6 @@ function sectionAccepts(section: DocumentSection, declarations: boolean, type: D
     case 'qualification': return type.page === 'habilitacao';
     case 'proposal': return type.page === 'proposta';
     case 'personal': return isPersonalDocument(type);
-    case 'contracts': return isCertificateDocument(type);
   }
 }
 
@@ -68,10 +63,8 @@ function typeCategory(type: DocumentTypeInfo | undefined, document?: VaultDocume
 }
 
 /** Válido, Vencendo (até 5 dias) ou Vencido, com o contador de dias; declarações mostram a assinatura. */
-function standing(document: Pick<VaultDocument, 'status' | 'daysToExpire' | 'signatureConfirmedAt' | 'supersededAt'>,
+function standing(document: Pick<VaultDocument, 'status' | 'daysToExpire' | 'signatureConfirmedAt'>,
   declarations: boolean): { label: string; detail?: string; tone: PillTone } {
-  // Via antiga de atestado com contratos vinculados (aparece na grade até a task F).
-  if (document.supersededAt) return { label: 'Via anterior', tone: 'muted' };
   if (declarations) {
     return document.signatureConfirmedAt ? { label: 'Assinatura registrada', tone: 'success' } : { label: 'Pendente', tone: 'warning' };
   }
@@ -80,111 +73,6 @@ function standing(document: Pick<VaultDocument, 'status' | 'daysToExpire' | 'sig
     detail: documentCountdownLabel(document.daysToExpire),
     tone: DOCUMENT_STATUS_TONES[document.status],
   };
-}
-
-function TechnicalEvidence({ certificate, contracts, linkedIds, publicKeys, opener, storageAvailable }: {
-  certificate: VaultDocument;
-  contracts: VaultDocument[];
-  linkedIds: number[];
-  publicKeys: string[];
-  opener: ReturnType<typeof useOpenVaultDocument>;
-  storageAvailable: boolean;
-}) {
-  const change = useSetTechnicalEvidence();
-  const changePublic = useSetPublicTechnicalEvidence();
-  const [contractId, setContractId] = useState('');
-  const linked = contracts.filter((contract) => linkedIds.includes(contract.id));
-  const available = contracts.filter((contract) => !contract.supersededAt && !linkedIds.includes(contract.id));
-
-  return (
-    <section className="grid gap-2 border-t border-slate-200 pt-3 dark:border-slate-700" aria-label="Contratos comprobatórios">
-      <p>Contratos comprobatórios</p>
-      {linked.length === 0 && publicKeys.length === 0 && <p className="text-slate-500">Nenhum contrato vinculado.</p>}
-      {linked.length > 0 && <ul className="grid gap-2">
-        {linked.map((contract) => (
-          <li key={contract.id} className="flex flex-wrap items-center justify-between gap-2">
-            <span className="break-all">{contract.description || contract.fileName}</span>
-            <div className="flex flex-wrap gap-2">
-              <FilePreviewButton filename={contract.fileName} disabled={!storageAvailable} onClick={() => opener.open(contract)} />
-              {!certificate.supersededAt && <Button type="button" size="sm" variant="ghost" disabled={change.isPending}
-                onClick={() => change.mutate({ certificateId: certificate.id, contractId: contract.id, linked: false })}>Desvincular</Button>}
-            </div>
-          </li>
-        ))}
-      </ul>}
-      {publicKeys.length > 0 && <ul className="grid gap-2">
-        {publicKeys.map((contractKey) => <li key={contractKey} className="flex flex-wrap items-center justify-between gap-2">
-          <Link to={'/contratos/' + encodeURIComponent(contractKey)} target="_blank" rel="noopener noreferrer"
-            className="break-all text-brand-700 underline dark:text-brand-300">{contractKey}</Link>
-          {!certificate.supersededAt && <Button type="button" size="sm" variant="ghost" disabled={changePublic.isPending}
-            onClick={() => changePublic.mutate({ certificateId: certificate.id, contractKey, linked: false })}>Desvincular</Button>}
-        </li>)}
-      </ul>}
-      {!certificate.supersededAt && (available.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <Select aria-label="Contrato para vincular" value={contractId} className="min-w-0 flex-1"
-            onChange={(event) => setContractId(event.target.value)}>
-            <option value="">Selecione um contrato</option>
-            {available.map((contract) => <option key={contract.id} value={contract.id}>{contract.description || contract.fileName}</option>)}
-          </Select>
-          <Button type="button" size="sm" variant="secondary" disabled={!contractId || change.isPending}
-            onClick={() => change.mutate({ certificateId: certificate.id, contractId: Number(contractId), linked: true },
-              { onSuccess: () => setContractId('') })}>Vincular</Button>
-        </div>
-    ) : null)}
-      {!certificate.supersededAt && <PublicContractPicker key={certificate.id} certificateId={certificate.id} linkedKeys={publicKeys} />}
-      {(change.error || changePublic.error) && <p role="alert" className="text-red-700 dark:text-red-300">
-        {(change.error ?? changePublic.error)?.message}
-      </p>}
-    </section>
-  );
-}
-
-function PublicContractPicker({ certificateId, linkedKeys }: { certificateId: number; linkedKeys: string[] }) {
-  const [input, setInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const query = new URLSearchParams({ q: search, includeClosed: 'true', excludeCommitments: 'true', perPage: '10', page: String(page) }).toString();
-  const results = useQuery({
-    queryKey: tendersQueryKeys.contractSearch(query),
-    queryFn: ({ signal }) => fetchContracts(query, signal),
-    enabled: search !== '',
-  });
-  const link = useSetPublicTechnicalEvidence();
-  const submit = () => {
-    setSearch(input.trim());
-    setPage(1);
-  };
-  return <section className="grid gap-2" aria-label="Localizar contrato público">
-    <div className="flex flex-wrap gap-2">
-      <Input type="search" aria-label="Buscar contrato público" placeholder="Buscar contrato público" value={input}
-        maxLength={120} className="min-w-40 flex-1" onChange={(event) => setInput(event.target.value)}
-        onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); submit(); } }} />
-      <Button type="button" size="sm" variant="secondary" disabled={!input.trim()} onClick={submit}>Buscar</Button>
-    </div>
-    {search && results.isPending && <p role="status">Buscando contratos públicos…</p>}
-    {results.error && <LoadError message={results.error.message} onRetry={() => void results.refetch()} retrying={results.isFetching} />}
-    {results.data?.items.length === 0 && <p role="status">Nenhum contrato público encontrado.</p>}
-    {results.data && results.data.items.length > 0 && <ul className="grid gap-2">
-      {results.data.items.map((contract) => <li key={contract.pncpControlNumber}
-        className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 dark:border-slate-700">
-        <div className="min-w-0 flex-1">
-          <p className="line-clamp-2">{contract.contractObject}</p>
-          <p className="break-words text-xs text-slate-500">{contract.pncpControlNumber}</p>
-        </div>
-        <Button type="button" size="sm" variant="secondary"
-          disabled={link.isPending || linkedKeys.includes(contract.pncpControlNumber)}
-          onClick={() => link.mutate({ certificateId, contractKey: contract.pncpControlNumber, linked: true })}>
-          {linkedKeys.includes(contract.pncpControlNumber) ? 'Vinculado' : 'Vincular'}
-        </Button>
-      </li>)}
-    </ul>}
-    {results.data && results.data.totalPages > 1 && <div className="flex gap-2">
-      <Button type="button" size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Anterior</Button>
-      <Button type="button" size="sm" variant="secondary" disabled={page >= results.data.totalPages} onClick={() => setPage(page + 1)}>Próxima</Button>
-    </div>}
-    {link.error && <p role="alert" className="text-red-700 dark:text-red-300">{link.error.message}</p>}
-  </section>;
 }
 
 export type DocumentFilesActions = { editFile: (document: VaultDocument) => void };
@@ -220,6 +108,13 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   const signature = useRecordDeclarationSignature();
   const remove = useDeleteVaultDocument();
   const confirm = useConfirm();
+  const { canWrite, ownPersonIds } = useDocumentWriteAccess();
+  // Anexar nesta grade: a da ficha é da pessoa (ainda sem ficha, os anexos ficam pendentes); as outras são da empresa.
+  // Na habilitação, o dependente com ficha própria ainda anexa os documentos pessoais dele (task F).
+  const canAttachCompany = canWrite(null);
+  const canAttachRow = section === 'personal' ? person?.id === undefined || canWrite(person.id) : canAttachCompany;
+  const ownOnly = !canAttachCompany && qualification && ownPersonIds.size > 0;
+  const canAttach = canAttachRow || ownOnly;
   const [search, setSearch] = useState(workspace?.filters?.search ?? '');
   const [category, setCategory] = useState(workspace?.filters?.category ?? '');
   const [form, setForm] = useState<DocumentFormTarget | null>(() => workspace?.personId
@@ -240,21 +135,17 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
     ? allFiles.filter(({ personId }) => personId === person?.id) : companyDocuments(allFiles);
   const files = scopedFiles.filter((document) => (typeIds.has(document.type)
     || (workspace && qualification && !typeOf(document.type))));
-  const previousEvidence = files.filter(({ type, supersededAt }) => supersededAt && isCertificateDocument(typeOf(type)));
-  const previousIds = new Set(previousEvidence.map(({ id }) => id));
   // As vias antigas (inclusive das declarações) ficam só no histórico do documento.
   const entries = declarations
     ? buildDocumentEntries(files, types).sort((a, b) => b.document.id - a.document.id)
-    : [...buildDocumentEntries(files.filter(({ id }) => !previousIds.has(id)), types),
-      ...previousEvidence.map((document) => ({ document, history: [] }))];
+    : buildDocumentEntries(files, types);
 
   const peopleById = new Map(people.data?.items.map(({ id, name }) => [id, name]));
   const holderOf = (document: VaultDocument) => document.personId === null ? undefined : peopleById.get(document.personId);
   const titleOf = (document: VaultDocument) => {
     const type = typeOf(document.type);
     if (workspace && !type) return document.fileName + ' · A classificar';
-    const title = documentTitle(document, catalog);
-    return isCertificateDocument(type) ? title + ' · ' + (document.description || document.fileName) : title;
+    return documentTitle(document, catalog);
   };
   const drafts = person?.drafts ?? [];
   const withAttachment = new Set([
@@ -300,9 +191,8 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   const draft = form?.mode === 'create' ? form.draft : undefined;
   const history = entries.find(({ document }) => document.id === selected?.id)?.history ?? [];
   const readOnly = Boolean(selected && (!selected.current || selected.supersededAt ||
-    (workspace && !typeOf(selected.type))));
+    (workspace && !typeOf(selected.type)) || !canWrite(selected.personId)));
   const stage = form?.mode === 'create' && (person?.id === undefined || draft) ? person?.onSaveDraft : undefined;
-  const selectedType = selected ? typeOf(selected.type) : undefined;
 
   function openForm(target: DocumentFormTarget) {
     signature.reset();
@@ -335,10 +225,10 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
       <div className="ml-auto flex gap-1">
         <FilePreviewButton filename={document.fileName} compact disabled={!storageAvailable} onClick={() => opener.open(document)} />
         <DocumentIconButton icon={Pencil} tone="edit"
-          label={document.current && !document.supersededAt ? 'Editar arquivo' : 'Ver dados do arquivo'}
+          label={document.current && !document.supersededAt && canWrite(document.personId) ? 'Editar arquivo' : 'Ver dados do arquivo'}
           onClick={() => openForm({ mode: 'edit', document })} />
-        <DocumentIconButton icon={Trash2} tone="delete" label="Excluir arquivo"
-          disabled={remove.isPending} onClick={() => void removeFile(document)} />
+        {canWrite(document.personId) && <DocumentIconButton icon={Trash2} tone="delete" label="Excluir arquivo"
+          disabled={remove.isPending} onClick={() => void removeFile(document)} />}
       </div>
     </li>;
   }
@@ -364,7 +254,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
           <option value="">Todos os grupos</option>
           {categories.map((value) => <option key={value} value={value}>{value}</option>)}
         </Select>}
-        {!proposalsOnly && <Button type="button" icon={<Plus size={16} aria-hidden="true" />}
+        {!proposalsOnly && canAttach && <Button type="button" icon={<Plus size={16} aria-hidden="true" />}
           disabled={!storageAvailable || (!qualification && !types?.some((type) => !type.archived))} onClick={() => createDocument()}>
           {declarations ? (workspace ? 'Anexar declaração' : 'Adicionar declaração') : 'Adicionar documento'}
         </Button>}
@@ -385,7 +275,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
       ) : (
         <CompactTable scrollRows={!inProfile} label={label} items={visible} getKey={(row) => row.document?.id ?? row.draft?.id ?? row.type}
           rowAction={{
-            enabled: (row) => !person?.disabled && (Boolean(row.document || row.draft) || storageAvailable),
+            enabled: (row) => !person?.disabled && (Boolean(row.document || row.draft) || (storageAvailable && canAttachRow)),
             label: (row) => row.document || row.draft ? row.title : 'Anexar ' + row.title,
             run: (row, element) => {
               element.focus({ preventScroll: true });
@@ -396,9 +286,9 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
           columns={[
             { key: 'title', label: declarations ? 'Declaração' : 'Documento', render: (row) => <div className="min-w-0 break-words [overflow-wrap:anywhere]">
               {row.title}
-              {/* Documentos do mesmo tipo convivem: a descrição diferencia as linhas (o atestado já a traz no título). */}
+              {/* Documentos do mesmo tipo convivem: a descrição diferencia as linhas. */}
               {(((section === 'personal' || (workspace && row.document?.personId != null)) && (row.document || row.draft))
-                || (row.document?.description && !isCertificateDocument(typeOf(row.document.type)))) && <p className="text-xs text-slate-500">
+                || row.document?.description) && <p className="text-xs text-slate-500">
                 {(row.document?.description || row.draft?.values.description) || (row.document?.fileName ?? row.draft?.file.name)}
               </p>}
               {row.holder && <p className="text-xs text-slate-500">{row.holder}</p>}
@@ -437,26 +327,19 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
         {visibleFiles} de {totalFiles} {declarations ? 'declarações anexadas' : 'documentos anexados'}
       </p>}
       <DocumentFormDialog target={selected ? { mode: 'edit', document: selected } : form}
-        types={catalog} options={(type) => sectionAccepts(section, declarations, type)} allowCreateType={qualification}
-        people={people.data?.items ?? []} storageAvailable={storageAvailable} readOnly={readOnly} removing={remove.isPending}
+        types={catalog} options={(type) => sectionAccepts(section, declarations, type) && (canAttachCompany || isPersonalDocument(type))}
+        allowCreateType={qualification && canAttachCompany}
+        people={(people.data?.items ?? []).filter(({ id }) => !ownOnly || form?.mode !== 'create' || ownPersonIds.has(id))} storageAvailable={storageAvailable} readOnly={readOnly} removing={remove.isPending}
         accountingYears={documents.data?.accountingYears} onSaveDraft={stage} onClose={() => { setForm(null); workspace?.onClose(); }}
         fileActions={selected ? <>
           <FilePreviewButton filename={selected.fileName} compact disabled={!storageAvailable} onClick={() => opener.open(selected)} />
-          <DocumentIconButton label="Excluir arquivo" tone="delete" disabled={remove.isPending}
-            icon={Trash2} onClick={() => void removeFile(selected)} />
+          {canWrite(selected.personId) && <DocumentIconButton label="Excluir arquivo" tone="delete" disabled={remove.isPending}
+            icon={Trash2} onClick={() => void removeFile(selected)} />}
         </> : draft && <>
           <FilePreviewButton filename={draft.file.name} compact onClick={() => setDraftPreview(draft.file)} />
           <DocumentIconButton label="Descartar anexo pendente" tone="delete" icon={Trash2}
             onClick={() => { person?.onDiscardDraft?.(draft.id); setForm(null); }} />
         </>}>
-        {isCertificateDocument(selectedType) && selected && <TechnicalEvidence key={selected.id}
-          certificate={selected} opener={opener} storageAvailable={storageAvailable}
-          contracts={companyDocuments(allFiles).filter((file) => isContractEvidenceDocument(typeOf(file.type))
-            && (selected.supersededAt || !file.supersededAt))}
-          publicKeys={(documents.data?.publicTechnicalEvidence ?? [])
-            .filter(({ certificateId }) => certificateId === selected.id).map(({ contractKey }) => contractKey)}
-          linkedIds={(documents.data?.technicalEvidence ?? [])
-            .filter(({ certificateId }) => certificateId === selected.id).map(({ contractId }) => contractId)} />}
         {history.length > 0 && <section className="grid gap-2 border-t border-slate-200 pt-3 text-sm dark:border-slate-700">
           <p>Arquivos anteriores</p>
           <ul className="grid gap-1">{history.map((document) => relatedFile(document, formatIsoDate(document.issuedOn ?? document.createdAt)))}</ul>

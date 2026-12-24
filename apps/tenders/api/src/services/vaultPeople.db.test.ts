@@ -147,7 +147,7 @@ describe('pessoas do cofre (banco local)', { skip: databaseTestsSkipReason }, ()
     });
   });
 
-  test('usa o documento mais recente da ficha e vincula membros antigos sem duplicar o usuário', async () => {
+  test('a ficha conta os documentos dela e vincula membros antigos sem duplicar o usuário', async () => {
     await withRollback(async (tx) => {
       const { accountId, ownerId } = await createTestAccount(tx, 'dependente-procuracao');
       const session = { id: ownerId, type: 'titular' as const, document: '', passwordVersion: 0, authenticatedAt: 0 };
@@ -167,10 +167,7 @@ describe('pessoas do cofre (banco local)', { skip: databaseTestsSkipReason }, ()
         { ...record, fileKey: 'emissao-nova', issuedOn: '2026-05-01', validUntil: '2027-01-01' },
         { ...record, fileKey: 'emissao-mais-antiga', issuedOn: '2024-05-01', validUntil: '2028-01-01' },
       ]);
-      assert.equal((await listPeople(tx, accountId)).items[0]?.powerOfAttorneyValidUntil, '2027-01-01');
-      // Mesma emissão: vale o último enviado.
-      await tx.insert(tenderDocuments).values({ ...record, fileKey: 'emissao-empatada', issuedOn: '2026-05-01', validUntil: '2026-12-31' });
-      assert.equal((await listPeople(tx, accountId)).items[0]?.powerOfAttorneyValidUntil, '2026-12-31');
+      assert.equal((await listPeople(tx, accountId)).items[0]?.documentCount, 3);
 
       const ownerPerson = { ...personBody(32, { roles: ['EQUIPE'] }), email: 'nao-alterar@example.test' };
       await assert.rejects(saveDependent(tx, accountId, session, false, {

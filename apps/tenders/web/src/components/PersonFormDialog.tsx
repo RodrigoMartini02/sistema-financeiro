@@ -7,6 +7,7 @@ import { useConfirm } from '@ui/context/ConfirmContext';
 import { BRAZIL_STATES, formatCep, formatCpf, formatPhone } from '@ui/utils/brazilDocuments';
 import { useTeamMemberPhoto } from '../hooks/useTeam';
 import { useTeamAccess } from '../hooks/useTeamAccess';
+import { useDocumentWriteAccess } from '../hooks/useDocumentWriteAccess';
 import { useDeleteVaultPerson } from '../hooks/useVault';
 import { fetchBilling } from '../services/billingService';
 import { tendersQueryKeys } from '../services/queryKeys';
@@ -59,6 +60,8 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
   const client = useQueryClient();
   const confirm = useConfirm();
   const removePerson = useDeleteVaultPerson();
+  // Excluir a ficha apaga os documentos dela: o dependente só exclui a própria (task F).
+  const { canWrite: canWriteDocuments } = useDocumentWriteAccess();
   const access = useTeamAccess();
   const photo = useTeamMemberPhoto();
   const running = useRef(false);
@@ -222,7 +225,7 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
           {saveError?.message ?? access.error?.message ?? removePerson.error?.message}
         </p>}
         <div className="flex flex-wrap justify-end gap-2">
-          {personId !== undefined && <Button type="button" variant="ghost" className="mr-auto" disabled={busy}
+          {personId !== undefined && canWriteDocuments(personId) && <Button type="button" variant="ghost" className="mr-auto" disabled={busy}
             onClick={() => void deleteSheet()}>Excluir ficha</Button>}
           {canManageTeam && userId !== undefined && hasAccess !== undefined && <Button type="button" variant="secondary" disabled={busy}
             onClick={() => access.mutate({ userId, hasAccess: !hasAccess }, { onSuccess: (change) => onWarning(change.warning) })}>

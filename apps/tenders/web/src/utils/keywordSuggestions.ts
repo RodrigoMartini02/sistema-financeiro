@@ -1,4 +1,4 @@
-import { CERTIFICATE_DOCUMENT_TYPE, partnerNameKey } from '../../../api/src/domains';
+import { partnerNameKey } from '../../../api/src/domains';
 import type { CompanyProfile, DocumentTypeInfo, VaultDocument } from '../types';
 
 type Types = readonly DocumentTypeInfo[] | undefined;
@@ -6,7 +6,8 @@ type Types = readonly DocumentTypeInfo[] | undefined;
 /** Palavras-chave sugeridas para a busca: atividades da empresa (CNAE) e objetos dos atestados vigentes. */
 export function suggestedTerms(company: Pick<CompanyProfile, 'mainCnae' | 'secondaryCnaes'>, docs: VaultDocument[], types?: Types) {
   const terms = new Map<string, string>();
-  const certificate = (id: string) => id === CERTIFICATE_DOCUMENT_TYPE && !!types?.some(type => type.id === id);
+  // O atestado de capacidade técnica (tipo padrão do sistema): a descrição traz o objeto atestado.
+  const certificate = (id: string) => id === 'ATESTADO_CAPACIDADE' && !!types?.some(type => type.id === id);
   const descriptions = [
     company.mainCnae?.description,
     ...docs.filter(d => certificate(d.type) && d.current).map(d => d.description),

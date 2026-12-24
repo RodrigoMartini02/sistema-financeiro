@@ -61,6 +61,9 @@ describe('Exigências do edital por conta', { skip: databaseTestsSkipReason }, (
       assert.equal((await read()).rows[0]?.status, 'Rascunho');
       const content = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n');
       const final = { ...input, revision: 1, pdf: 'data:application/pdf;base64,' + content.toString('base64') };
+      // A emissão vai para o cofre como documento da empresa: o dependente não emite (task F) e o PDF não fica no R2.
+      await assert.rejects(saveStudio(db, storage, accountId, editor, final, userId, 'DEPENDENTE'), { status: 403 });
+      assert.equal(objects.size, 0);
       await saveStudio(db, storage, accountId, editor, final, userId);
       assert.equal((await saveStudio(db, storage, accountId, editor, final, userId)).revision, 2);
       await assert.rejects(saveStudio(db, storage, accountId, editor, { ...final, title: 'Alteração' }, userId), {

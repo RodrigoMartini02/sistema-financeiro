@@ -41,19 +41,6 @@ export function deleteVaultDocument(id: number): Promise<{ id: number }> {
   return tendersRequest<{ id: number }>(`/vault/documents/${id}`, { method: 'DELETE' });
 }
 
-export function setTechnicalEvidence({ certificateId, contractId, linked }: { certificateId: number; contractId: number; linked: boolean }) {
-  return tendersRequest<{ linked: boolean }>(`/vault/documents/${certificateId}/contracts/${contractId}`, {
-    method: 'PUT', body: JSON.stringify({ linked }),
-  });
-}
-
-export function setPublicTechnicalEvidence({ certificateId, contractKey, linked }: {
-  certificateId: number; contractKey: string; linked: boolean;
-}) {
-  return tendersRequest<{ linked: boolean }>(`/vault/documents/${certificateId}/public-contract`, {
-    method: 'PUT', body: JSON.stringify({ contractKey, linked }),
-  });
-}
 
 export function addVaultAccountingYear(year: number) {
   return tendersRequest<{ year: number }>('/vault/accounting-years', { method: 'POST', body: JSON.stringify({ year }) });

@@ -1,4 +1,4 @@
-import { findDocumentType, isAccountingDocument, isCertificateDocument, isDeclaration, isPersonalDocument } from '../../../api/src/domains';
+import { findDocumentType, isAccountingDocument, isDeclaration, isPersonalDocument } from '../../../api/src/domains';
 import type { AnalyzedRequirement } from '../../../api/src/services/proposalAnalysisTypes';
 import type { ProposalDocument, ProposalRequirement } from '../services/proposalDraftService';
 import type { DocumentTypeInfo, VaultDocument } from '../types';
@@ -38,9 +38,8 @@ export function matchProposalDocuments(
     const { type, condition, evidence, maxAgeDays } = requirement;
     const definition = findDocumentType(types, type);
     const conference = { status: 'Conferir' } as const;
-    // Exercício e atestados pedem escolha de quem confere.
-    if (!definition || !type || !evidence.verified || condition || counts.get(type) !== 1 || isAccountingDocument(definition)
-      || isCertificateDocument(definition)) return conference;
+    // O exercício pede escolha de quem confere.
+    if (!definition || !type || !evidence.verified || condition || counts.get(type) !== 1 || isAccountingDocument(definition)) return conference;
     if (maxAgeDays !== null && !new RegExp(`(?:^|[^\\d])${maxAgeDays}(?:[^\\d]|$)`).test(evidence.excerpt)) return conference;
     const personal = isPersonalDocument(definition);
     if (personal && !representativeId) return conference;

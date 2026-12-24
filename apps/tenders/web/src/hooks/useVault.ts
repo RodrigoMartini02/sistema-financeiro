@@ -9,8 +9,6 @@ import {
   deleteVaultPerson,
   fetchVaultDocuments,
   fetchVaultPeople,
-  setPublicTechnicalEvidence,
-  setTechnicalEvidence,
   updateDeclarationSignature,
   updateVaultDocument,
   updateVaultPerson,
@@ -75,15 +73,6 @@ export function useDeleteVaultDocument() {
   return useMutation<{ id: number }, TendersApiError, number>({ mutationFn: deleteVaultDocument, onSuccess: invalidate });
 }
 
-export function useSetTechnicalEvidence() {
-  const invalidate = useInvalidateVault();
-  return useMutation({ mutationFn: setTechnicalEvidence, onSuccess: invalidate });
-}
-
-export function useSetPublicTechnicalEvidence() {
-  const invalidate = useInvalidateVault();
-  return useMutation({ mutationFn: setPublicTechnicalEvidence, onSuccess: invalidate });
-}
 
 export function useOpenVaultDocument() {
   const [selected, open] = useState<Pick<VaultDocument, 'id' | 'fileName'> | null>(null);

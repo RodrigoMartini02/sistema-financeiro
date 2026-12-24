@@ -12,8 +12,6 @@ import {
   TENDER_NOTIFICATION_TYPES,
   findDocumentType,
   isAccountingDocument,
-  isCertificateDocument,
-  isContractEvidenceDocument,
   isPersonalDocument,
 } from './domains';
 import { readDocumentTypeInput, requireActiveType } from './services/documentTypes';
@@ -59,7 +57,7 @@ test('cadastro de tipo: só nome, página e grupo; grupo diferente de Empresa s�
   assert.throws(() => readDocumentTypeInput({ name: 'Z', page: 'habilitacao', owner: 'PESSOA' }), /Confira/);
 });
 
-test('tipo pelo código e tipo ativo; o grupo decide pessoa, exercício e atestado', () => {
+test('tipo pelo código e tipo ativo; o grupo decide pessoa e exercício', () => {
   assert.equal(findDocumentType(TEST_DOCUMENT_TYPES, 'CERTIDAO_FGTS')?.name, 'Certificado de Regularidade do FGTS');
   assert.equal(findDocumentType(TEST_DOCUMENT_TYPES, 'NAO_EXISTE'), undefined);
   assert.equal(findDocumentType(TEST_DOCUMENT_TYPES, ''), undefined);
@@ -70,10 +68,6 @@ test('tipo pelo código e tipo ativo; o grupo decide pessoa, exercício e atesta
   assert.equal(isAccountingDocument(findDocumentType(TEST_DOCUMENT_TYPES, 'BALANCO_PATRIMONIAL')), true);
   assert.equal(isPersonalDocument(findDocumentType(TEST_DOCUMENT_TYPES, 'DOCUMENTO_IDENTIDADE')), true);
   assert.equal(isPersonalDocument(undefined), false);
-  assert.equal(isCertificateDocument(findDocumentType(TEST_DOCUMENT_TYPES, 'ATESTADO_CAPACIDADE')), true);
-  assert.equal(isContractEvidenceDocument(findDocumentType(TEST_DOCUMENT_TYPES, 'CONTRATO_ATESTADO')), true);
-  assert.equal(isContractEvidenceDocument(findDocumentType(TEST_DOCUMENT_TYPES, 'ATESTADO_CAPACIDADE')), false);
-  assert.equal(isContractEvidenceDocument(findDocumentType(TEST_DOCUMENT_TYPES, 'PROCURACAO')), false);
 });
 
 test('papéis da pessoa, situações do documento e o aviso único de vencimento', () => {

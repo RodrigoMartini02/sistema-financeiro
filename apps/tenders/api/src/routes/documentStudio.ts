@@ -94,6 +94,7 @@ export function documentStudioRoutes({ db, userFiles }: TendersApiDeps) {
         readId(req.params['id']),
         req.body,
         tenderAccessOf(req).userId,
+        tenderAccessOf(req).role,
       );
       res.json({ success: true, data });
     }),

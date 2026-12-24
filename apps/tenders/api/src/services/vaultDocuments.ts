@@ -2,10 +2,9 @@ import { createHash } from 'node:crypto';
 import { and, asc, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
-import { accounts } from '../db/identity';
-import { tenderTrackings, preparationDocuments, studioVersions, tenderAccountingYears, tenderDocuments, tenderPeople, tenderProposalDocuments, tenderPublicTechnicalEvidence, tenderTechnicalEvidence } from '../db/schema';
+import { tenderTrackings, preparationDocuments, studioVersions, tenderAccountingYears, tenderDocuments, tenderPeople, tenderProposalDocuments } from '../db/schema';
 import {
-  findDocumentType, isCertificateDocument, isContractEvidenceDocument, isDeclaration, isPersonalDocument, type DocumentStatus,
+  findDocumentType, isDeclaration, isPersonalDocument, type DocumentStatus,
   type TenderRole,
 } from '../domains';
 import { listDocumentTypes } from './documentTypes';
@@ -33,6 +32,25 @@ export interface VaultActor {
   accountId: number;
   userId: number;
   role: TenderRole;
+}
+
+export const DEPENDENT_WRITE_DENIED = 'Só o titular altera os documentos da empresa e os de outras pessoas. Você altera os documentos da sua ficha.';
+
+/**
+ * Quem grava no cofre (task F): o titular grava tudo na conta; o dependente só os documentos da própria ficha (a pessoa
+ * ligada ao usuário dele). Documento da empresa (sem pessoa) ou de outra pessoa: 403. Ler e abrir continuam liberados.
+ */
+export async function assertDocumentWriteAllowed(
+  db: TendersDb, actor: Pick<VaultActor, 'accountId' | 'userId' | 'role'>, personId: number | null,
+): Promise<void> {
+  if (actor.role === 'TITULAR') return;
+  if (personId !== null) {
+    const [own] = await db.select({ id: tenderPeople.id }).from(tenderPeople)
+      .where(and(eq(tenderPeople.accountId, actor.accountId), eq(tenderPeople.id, personId), eq(tenderPeople.userId, actor.userId)))
+      .limit(1);
+    if (own) return;
+  }
+  throw new RequestInputError(DEPENDENT_WRITE_DENIED, 403);
 }
 
 /** O que o cofre usa: o Postgres, o R2 dos arquivos (nulo sem as variáveis `R2_*`) e o relógio. */
@@ -182,19 +200,6 @@ async function assertPersonInAccount(db: TendersDb, accountId: number, personId:
   }
 }
 
-export function listTechnicalEvidence(db: TendersDb, accountId: number) {
-  return db.select({ certificateId: tenderTechnicalEvidence.certificateId, contractId: tenderTechnicalEvidence.contractId })
-    .from(tenderTechnicalEvidence).where(eq(tenderTechnicalEvidence.accountId, accountId))
-    .orderBy(asc(tenderTechnicalEvidence.certificateId), asc(tenderTechnicalEvidence.contractId));
-}
-
-export function listPublicTechnicalEvidence(db: TendersDb, accountId: number) {
-  const evidence = tenderPublicTechnicalEvidence;
-  return db.select({ certificateId: evidence.certificateId, contractKey: evidence.contractKey })
-    .from(evidence).where(eq(evidence.accountId, accountId))
-    .orderBy(asc(evidence.certificateId), asc(evidence.contractKey));
-}
-
 export async function listAccountingYears(db: TendersDb, accountId: number) {
   const rows = await db.select({ year: tenderAccountingYears.year }).from(tenderAccountingYears)
     .where(eq(tenderAccountingYears.accountId, accountId)).orderBy(desc(tenderAccountingYears.year));
@@ -210,76 +215,6 @@ async function assertAccountingYear(db: TendersDb, accountId: number, year: numb
   const [existing] = await db.select({ year: tenderAccountingYears.year }).from(tenderAccountingYears)
     .where(and(eq(tenderAccountingYears.accountId, accountId), eq(tenderAccountingYears.year, year))).limit(1);
   if (!existing) throw new RequestInputError('Adicione o exercício no perfil da empresa.', 404);
-}
-
-// Serializa a alteração dos vínculos com a troca de via dos dois documentos da mesma conta.
-async function lockTechnicalEvidence(db: TendersDb, accountId: number): Promise<void> {
-  await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, accountId)).for('no key update');
-}
-
-export function setTechnicalEvidence(db: TendersDb, actor: VaultActor, certificateId: number, contractId: number, linked: boolean) {
-  return db.transaction(async (tx) => {
-    await lockTechnicalEvidence(tx, actor.accountId);
-    const files = await tx.select({ id: tenderDocuments.id, type: tenderDocuments.type, replaced: tenderDocuments.supersededAt })
-      .from(tenderDocuments).where(and(eq(tenderDocuments.accountId, actor.accountId), inArray(tenderDocuments.id, [certificateId, contractId])))
-      .orderBy(asc(tenderDocuments.id)).for('update');
-    const certificate = files.find(({ id }) => id === certificateId);
-    const contract = files.find(({ id }) => id === contractId);
-    if (!certificate || !contract) throw new RequestInputError(NOT_FOUND_MESSAGE, 404);
-    const catalog = await listDocumentTypes(tx, actor.accountId);
-    if (!isCertificateDocument(findDocumentType(catalog, certificate.type))
-      || !isContractEvidenceDocument(findDocumentType(catalog, contract.type))) {
-      throw new RequestInputError('Escolha um atestado e um contrato comprobatório.');
-    }
-    const { accountId } = actor;
-    if (linked) {
-      if (certificate.replaced || contract.replaced) throw new RequestInputError('Selecione os arquivos atuais.', 409);
-      await tx.insert(tenderTechnicalEvidence).values({ accountId, certificateId, contractId }).onConflictDoNothing();
-    } else {
-      await tx.delete(tenderTechnicalEvidence).where(and(eq(tenderTechnicalEvidence.accountId, accountId),
-        eq(tenderTechnicalEvidence.certificateId, certificateId), eq(tenderTechnicalEvidence.contractId, contractId)));
-    }
-  });
-}
-
-export function setPublicTechnicalEvidence(
-  db: TendersDb, actor: VaultActor, certificateId: number, contractKey: string, linked: boolean,
-) {
-  return db.transaction(async (tx) => {
-    const { accountId } = actor;
-    await lockTechnicalEvidence(tx, accountId);
-    const certificate = await findVisibleDocument(tx, actor, certificateId);
-    const catalog = await listDocumentTypes(tx, accountId);
-    if (!isCertificateDocument(findDocumentType(catalog, certificate.type))) throw new RequestInputError('Escolha um atestado.');
-    const evidence = tenderPublicTechnicalEvidence;
-    if (linked) {
-      if (certificate.supersededAt) throw new RequestInputError('Selecione a via atual do atestado.', 409);
-      await tx.insert(evidence).values({ accountId, certificateId, contractKey }).onConflictDoNothing();
-    } else {
-      await tx.delete(evidence).where(and(eq(evidence.accountId, accountId),
-        eq(evidence.certificateId, certificateId), eq(evidence.contractKey, contractKey)));
-    }
-  });
-}
-
-async function copyTechnicalEvidence(db: TendersDb, accountId: number, previous: number, replacement: number, isCertificate: boolean) {
-  const evidence = tenderTechnicalEvidence;
-  const sourceId = isCertificate ? evidence.certificateId : evidence.contractId;
-  const otherId = isCertificate ? evidence.contractId : evidence.certificateId;
-  const links = await db.select({ otherId }).from(evidence)
-    .innerJoin(tenderDocuments, and(eq(tenderDocuments.id, otherId), eq(tenderDocuments.accountId, accountId)))
-    .where(and(eq(evidence.accountId, accountId), eq(sourceId, previous), isNull(tenderDocuments.supersededAt)));
-  if (links.length) await db.insert(evidence).values(links.map(({ otherId }) => ({
-    accountId, certificateId: isCertificate ? replacement : otherId, contractId: isCertificate ? otherId : replacement,
-  }))).onConflictDoNothing();
-  if (isCertificate) {
-    const publicLinks = tenderPublicTechnicalEvidence;
-    const rows = await db.select({ contractKey: publicLinks.contractKey }).from(publicLinks)
-      .where(and(eq(publicLinks.accountId, accountId), eq(publicLinks.certificateId, previous)));
-    if (rows.length) await db.insert(publicLinks).values(rows.map(({ contractKey }) => ({
-      accountId, certificateId: replacement, contractKey,
-    }))).onConflictDoNothing();
-  }
 }
 
 async function assertDocumentCreationAllowed(db: TendersDb, actor: VaultActor, input: NewDocumentInput) {
@@ -308,6 +243,7 @@ export async function createDocument(
     .where(and(eq(tenderTrackings.accountId,actor.accountId),eq(tenderTrackings.noticeId,input.originNoticeId)));
    if(!tracked)throw new RequestInputError('Edital não encontrado.',404);
   }
+  await assertDocumentWriteAllowed(deps.db, actor, input.personId);
   await assertDocumentCreationAllowed(deps.db, actor, input);
   await assertAccountingYear(deps.db, actor.accountId, input.accountingYear);
   const storage = requireDocumentStorage(deps.storage);
@@ -372,6 +308,7 @@ export async function createPersonDocumentOnce(
     || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(uploadId)) {
     throw new RequestInputError('Envio de documento pessoal inválido.');
   }
+  await assertDocumentWriteAllowed(deps.db, actor, personId);
   // Os metadados e os bytes fazem parte da chave para que um mesmo ID nunca substitua outro arquivo.
   const fileId = createHash('sha256')
     .update(JSON.stringify([uploadId, input, upload.fileName])).update(upload.bytes).digest('hex');
@@ -399,6 +336,7 @@ export async function updateDocument(
   upload: DocumentUpload | null,
 ): Promise<DocumentView> {
   const current = await findVisibleDocument(deps.db, actor, documentId);
+  await assertDocumentWriteAllowed(deps.db, actor, current.personId);
   if (current.supersededAt) throw new RequestInputError('Esta via já foi substituída.', 409);
   const merged: DocumentFields = {
     description: changes.description !== undefined ? changes.description : current.description,
@@ -424,11 +362,9 @@ export async function updateDocument(
   // Arquivo novo: o objeto vai para o R2 antes da linha (sem R2, 503 e nada muda).
   const storage = upload ? requireDocumentStorage(deps.storage) : null;
   const replacement = upload && storage ? { storage, upload, key: await storeDocumentFile(storage, actor.accountId, upload) } : null;
-  const technicalEvidence = isCertificateDocument(type) || isContractEvidenceDocument(type);
   let savedId: number;
   try {
     savedId = await deps.db.transaction(async (tx) => {
-      if (technicalEvidence && replacement) await lockTechnicalEvidence(tx, actor.accountId);
       const target = and(eq(tenderDocuments.accountId, actor.accountId), eq(tenderDocuments.id, documentId),
         eq(tenderDocuments.updatedAt, current.updatedAt), isNull(tenderDocuments.supersededAt));
       const [locked] = await tx.select({ id: tenderDocuments.id }).from(tenderDocuments).where(target).for('update');
@@ -457,7 +393,6 @@ export async function updateDocument(
             ...merged, ...newFile, originNoticeId:current.originNoticeId, accountId: actor.accountId, type: current.type, personId: current.personId, createdBy: actor.userId,
           }).returning({ id: tenderDocuments.id });
           if (!newVersion) throw new Error('Nova via não gravada');
-          if (technicalEvidence) await copyTechnicalEvidence(tx, actor.accountId, documentId, newVersion.id, isCertificateDocument(type));
           return newVersion.id;
         }
       }
@@ -480,6 +415,7 @@ export async function recordDeclarationSignature(
   deps: VaultDeps, actor: VaultActor, id: number, signed: boolean,
 ): Promise<DocumentView> {
   const current = await findVisibleDocument(deps.db, actor, id);
+  await assertDocumentWriteAllowed(deps.db, actor, current.personId);
   if (!isDeclaration(findDocumentType(await listDocumentTypes(deps.db, actor.accountId), current.type))) {
     throw new RequestInputError(NOT_FOUND_MESSAGE, 404);
   }
@@ -494,6 +430,7 @@ export async function recordDeclarationSignature(
 
 /** Apaga o documento (e os avisos dele, por cascata) e, depois, o arquivo no R2. */
 export async function deleteDocument(deps: VaultDeps, actor: VaultActor, documentId: number): Promise<void> {
+  await assertDocumentWriteAllowed(deps.db, actor, (await findVisibleDocument(deps.db, actor, documentId)).personId);
   try {
     const [removed] = await deps.db.transaction((tx) => tx.delete(tenderDocuments)
       .where(and(eq(tenderDocuments.accountId, actor.accountId), eq(tenderDocuments.id, documentId))).returning({ fileKey: tenderDocuments.fileKey }));

@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { addCalendarDays } from '../collector/dates';
 import {
-  DOCUMENT_PAGE_NAMES, findDocumentType, isAccountingDocument, isCertificateDocument, isDeclaration, isPersonalDocument,
+  DOCUMENT_PAGE_NAMES, findDocumentType, isAccountingDocument, isDeclaration, isPersonalDocument,
   type DocumentTypeDefinition,
 } from '../domains';
 import type { AnalyzedRequirement, ProposalAnalysisResult, ProposalSource } from './proposalAnalysisTypes';
@@ -192,8 +192,8 @@ export function evaluate(item: ChecklistItem, all: Candidate[], drafts: WorkFile
       (f, i) => !(isDeclaration(findDocumentType(catalog, f.type)) && f.signatureConfirmedAt) && !item.signed?.includes(versions[i] ?? ''),
     );
   const checked = !!item.review && JSON.stringify(item.review.versions) === JSON.stringify(versions);
-  // Documentos de pessoa, atestados e contábeis dependem de titular, contrato ou exercício: sempre pedem conferência.
-  const special = !!type && (isPersonalDocument(type) || isCertificateDocument(type) || isAccountingDocument(type));
+  // Documentos de pessoa e contábeis dependem do titular ou do exercício: sempre pedem conferência.
+  const special = !!type && (isPersonalDocument(type) || isAccountingDocument(type));
   const missingType = typeToCreate(item, catalog);
   function status() {
     if (item.removed || item.scope === 'excluded') return 'Não aplicável';

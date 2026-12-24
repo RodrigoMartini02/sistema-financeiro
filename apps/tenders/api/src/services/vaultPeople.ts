@@ -1,7 +1,7 @@
-import { and, asc, count, eq, exists, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, exists, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import { accountMembers, accounts, users } from '../db/identity';
-import { tenderDocuments, tenderDocumentTypes, tenderPeople } from '../db/schema';
+import { tenderDocuments, tenderPeople } from '../db/schema';
 import { COMPANY_PARTNER_ROLES, isCompanyPartnerRole, type CompanyPartnerRole, type PersonRole } from '../domains';
 import type { ObjectStorage } from '../objectStorage';
 import { isValidCpf } from '../middleware/validation';
@@ -9,7 +9,6 @@ import { isUniqueViolation } from '../utils/dbErrors';
 import { RequestInputError } from '../utils/requestInput';
 import { toBrasiliaIso } from './dates';
 import { planPartnerImport, readPartnerBatch } from './partnerImport';
-import { documentRecencyOrder } from './documentRecency';
 import type { PersonChanges, PersonDetails, PersonInput } from './vaultInput';
 import { removeDocumentFiles } from './vaultFiles';
 
@@ -39,7 +38,6 @@ export interface PersonView extends PersonDetails {
   /** Quantos documentos a pessoa tem no cofre (a tela avisa antes de apagar). */
   documentCount: number;
   createdAt: string | null;
-  powerOfAttorneyValidUntil: string | null;
 }
 
 export interface PersonList {
@@ -50,7 +48,7 @@ export interface PersonList {
 
 type PersonRow = typeof tenderPeople.$inferSelect;
 
-function toView(row: PersonRow, documentCount: number, powerOfAttorneyValidUntil: string | null = null): PersonView {
+function toView(row: PersonRow, documentCount: number): PersonView {
   return {
     id: row.id,
     userId: row.userId,
@@ -75,7 +73,6 @@ function toView(row: PersonRow, documentCount: number, powerOfAttorneyValidUntil
     state: row.state,
     documentCount,
     createdAt: toBrasiliaIso(row.createdAt),
-    powerOfAttorneyValidUntil,
   };
 }
 
@@ -202,30 +199,14 @@ async function countDocumentsByPerson(db: TendersDb, accountId: number): Promise
   return new Map(rows.flatMap((row) => (row.personId === null ? [] : [[row.personId, row.total] as const])));
 }
 
-async function latestPowerOfAttorneyByPerson(db: TendersDb, accountId: number) {
-  const rows = await db.selectDistinctOn([tenderDocuments.personId], {
-    personId: tenderDocuments.personId,
-    validUntil: tenderDocuments.validUntil,
-  }).from(tenderDocuments)
-    // Os tipos são da conta: a validade da procuração vem dos tipos do grupo Pessoais cujo nome fala em procuração.
-    .innerJoin(tenderDocumentTypes, and(eq(tenderDocumentTypes.accountId, tenderDocuments.accountId),
-      eq(tenderDocumentTypes.id, tenderDocuments.type), eq(tenderDocumentTypes.group, 'PESSOAIS'),
-      ilike(tenderDocumentTypes.name, '%procura%')))
-    .where(and(eq(tenderDocuments.accountId, accountId),
-      isNotNull(tenderDocuments.personId), isNull(tenderDocuments.supersededAt)))
-    .orderBy(asc(tenderDocuments.personId), ...documentRecencyOrder);
-  return new Map(rows.map(({ personId, validUntil }) => [personId, validUntil]));
-}
-
 /** As pessoas da conta, em ordem alfabética. */
 export async function listPeople(db: TendersDb, accountId: number): Promise<PersonList> {
-  const [rows, documentCounts, validity] = await Promise.all([
+  const [rows, documentCounts] = await Promise.all([
     db.select().from(tenderPeople).where(eq(tenderPeople.accountId, accountId)).orderBy(asc(tenderPeople.name), asc(tenderPeople.id)),
     countDocumentsByPerson(db, accountId),
-    latestPowerOfAttorneyByPerson(db, accountId),
   ]);
   return {
-    items: rows.map((row) => toView(row, documentCounts.get(row.id) ?? 0, validity.get(row.id))),
+    items: rows.map((row) => toView(row, documentCounts.get(row.id) ?? 0)),
     limit: MAX_PEOPLE_PER_ACCOUNT,
   };
 }

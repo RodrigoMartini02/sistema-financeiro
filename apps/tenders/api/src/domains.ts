@@ -227,16 +227,13 @@ export interface DocumentTypeDefinition {
 /** Código de tipo aceito em `documento.tipo` e nos modelos. */
 export const DOCUMENT_TYPE_CODE = /^[A-Z0-9_]{1,30}$/;
 
-/** O atestado de capacidade técnica: o tipo padrão que se vincula a contratos (até a task F). */
-export const CERTIFICATE_DOCUMENT_TYPE = 'ATESTADO_CAPACIDADE';
-
 /** Tipos padrão do sistema, todos de habilitação (a migration 0035 grava a mesma lista em cada conta). */
 export const SYSTEM_DOCUMENT_TYPES: readonly DocumentTypeDefinition[] = ([
   ['CARTAO_CNPJ', 'Cartão CNPJ', 'EMPRESA'],
   ['CONTRATO_SOCIAL', 'Contrato Social', 'EMPRESA'],
   ['ALTERACAO_CONTRATUAL', 'Alteração contratual', 'EMPRESA'],
   ['BALANCO', 'Balanço patrimonial', 'CONTABEIS'],
-  [CERTIFICATE_DOCUMENT_TYPE, 'Atestado de capacidade técnica', 'EMPRESA'],
+  ['ATESTADO_CAPACIDADE', 'Atestado de capacidade técnica', 'EMPRESA'],
   ['DOCUMENTO_PESSOAL', 'Documento pessoal', 'PESSOAIS'],
   ['VINCULO_EMPRESA', 'Vínculo com a empresa', 'PESSOAIS'],
   ['CERTIFICACAO', 'Certificação', 'PESSOAIS'],
@@ -283,16 +280,6 @@ export function isAccountingDocument(type: Pick<DocumentTypeDefinition, 'group'>
 /** Grupo Pessoais (identidade, procuração): o documento é de uma pessoa e só quem vê documentos pessoais o recebe. */
 export function isPersonalDocument(type: Pick<DocumentTypeDefinition, 'group'> | undefined): boolean {
   return type?.group === 'PESSOAIS';
-}
-
-/** O atestado de capacidade técnica (vincula contratos até a task F). */
-export function isCertificateDocument(type: Pick<DocumentTypeDefinition, 'id'> | undefined): boolean {
-  return type?.id === CERTIFICATE_DOCUMENT_TYPE;
-}
-
-/** O contrato que comprova um atestado: documento de habilitação da empresa (fora de Pessoais) que não é o atestado. */
-export function isContractEvidenceDocument(type: DocumentTypeDefinition | undefined): boolean {
-  return !!type && type.page === 'habilitacao' && !isPersonalDocument(type) && !isCertificateDocument(type);
 }
 
 /** Papéis da pessoa na empresa (item 5), gravados em `pessoa.papeis`: a pessoa pode ter mais de um. */
