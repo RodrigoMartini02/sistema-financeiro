@@ -6,6 +6,7 @@ import {
   saveAiIntegration,
   testAiIntegration,
 } from '../services/aiIntegrations';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -13,7 +14,7 @@ router.get('/', authenticate, requireAdmin, async (_req: Request, res: Response)
   try {
     res.json({ success: true, data: await listAiIntegrationSettings() });
   } catch (error) {
-    console.error('List AI integrations failed:', (error as Error).message);
+    console.error('List AI integrations failed:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Não foi possível carregar as integrações de IA.' });
   }
 });
@@ -35,7 +36,7 @@ router.put('/:provider', authenticate, requireAdmin, async (req: Request, res: R
       res.status(400).json({ success: false, message: error.message });
       return;
     }
-    console.error('Save AI integration failed:', (error as Error).message);
+    console.error('Save AI integration failed:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Não foi possível salvar a integração de IA.' });
   }
 });
@@ -50,7 +51,7 @@ router.post('/test', authenticate, requireAdmin, async (req: Request, res: Respo
       res.status(400).json({ success: false, message: error.message });
       return;
     }
-    console.error('Test AI integration failed:', (error as Error).message);
+    console.error('Test AI integration failed:', errorLogDetails(error));
     res.status(400).json({ success: false, message: 'Não foi possível validar esta integração.' });
   }
 });

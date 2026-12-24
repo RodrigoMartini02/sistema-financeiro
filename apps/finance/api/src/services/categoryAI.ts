@@ -1,5 +1,6 @@
 import { pool } from '../db/client';
 import { CATEGORY_KEYWORDS, inferCategory } from '../utils/expenseNormalizer';
+import { errorLogDetails } from '../utils/errorLog';
 
 interface LearningEntry {
   texto: string;
@@ -70,7 +71,7 @@ export async function saveLearning(userId: number, text: string, category: strin
       [userId, text.toLowerCase().trim().substring(0, 100), category],
     );
   } catch (err) {
-    console.error('Save learning error:', (err as Error).message);
+    console.error('Save learning error:', errorLogDetails(err));
   }
 }
 

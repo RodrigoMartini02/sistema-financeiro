@@ -35,6 +35,7 @@ import { hasInvoiceProtectedRows, isCreditWithCardExpense } from '../services/ca
 import { paidCreditRefusal, recurringPaymentRefusal } from '../services/expenseSeries';
 import fixedExpenseRoutes from './fixedExpenses';
 import { cancelFixedOccurrence, fixedEndMonth, moveFixedOccurrence, writeFixedOccurrence } from '../services/fixedExpenseService';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 // Herda plano ativo, acesso à tela e autenticação do router de despesas.
@@ -177,7 +178,7 @@ router.get('/', authenticate, async (req: Request, res: Response): Promise<void>
       return { ...row, fixa_mes_final: source?.userId === row.usuario_id && source.accountId === row.conta_id ? fixedEndMonth(source) : null };
     }) });
   } catch (error) {
-    console.error('List expenses error:', error);
+    console.error('List expenses error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to list expenses' });
   }
 });
@@ -190,7 +191,7 @@ router.get('/vencidas', authenticate, async (req: Request, res: Response): Promi
     const data = await listOverdueExpenses(req.user!.id, Number.isNaN(accountId) ? null : accountId, getTodayIsoInTimezone());
     res.json({ success: true, data });
   } catch (error) {
-    console.error('List overdue expenses error:', error);
+    console.error('List overdue expenses error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to list overdue expenses' });
   }
 });
@@ -209,7 +210,7 @@ router.post('/mover-vencidas', authenticate, async (req: Request, res: Response)
     const moved = await moveOverdueExpenses(req.user!.id, accountId, ids as number[], getTodayIsoInTimezone());
     res.json({ success: true, data: { moved } });
   } catch (error) {
-    console.error('Move overdue expenses error:', error);
+    console.error('Move overdue expenses error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to move overdue expenses' });
   }
 });
@@ -246,7 +247,7 @@ router.get('/categories', authenticate, async (req: Request, res: Response): Pro
     );
     res.json({ success: true, data: result.rows });
   } catch (error) {
-    console.error('Get categories error:', error);
+    console.error('Get categories error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to get categories' });
   }
 });
@@ -455,7 +456,7 @@ router.get('/group/:grupoId', authenticate, async (req: Request, res: Response):
 
     res.json({ success: true, data: await withEntryAttachments('expense', result.rows) });
   } catch (error) {
-    console.error('List expense group error:', error);
+    console.error('List expense group error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to list expense group' });
   }
 });

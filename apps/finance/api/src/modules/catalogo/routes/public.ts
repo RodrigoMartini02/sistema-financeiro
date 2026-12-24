@@ -9,6 +9,7 @@ import {
   findPublicProductImage, findPublicStorefront, listPublicProducts, type PublicStorefront,
 } from '../../../services/storefront';
 import { sendRequestError } from '../../../utils/requestInput';
+import { errorLogDetails } from '../../../utils/errorLog';
 
 const STORE_NOT_FOUND_MESSAGE = 'Loja não encontrada';
 const STORE_UNAVAILABLE_MESSAGE = 'Loja indisponível';
@@ -46,7 +47,7 @@ router.post('/mercado-pago/webhook', (req: Request, res: Response): void => {
   const queryPaymentId = req.query['data.id'] ?? req.query['id'];
   const paymentId = data?.id ?? queryPaymentId;
   void syncOrderPayment(orderId, paymentId === undefined || paymentId === null ? null : String(paymentId))
-    .catch((error: unknown) => console.error('Order payment webhook error:', { orderId, error }));
+    .catch((error: unknown) => console.error('Order payment webhook error:', { orderId, ...errorLogDetails(error) }));
 });
 
 // GET /api/catalogo/public/:vitrine — loja e produtos ativos da conta, pelo link
@@ -88,7 +89,7 @@ router.get('/:storefront', async (req: Request, res: Response): Promise<void> =>
       },
     });
   } catch (error) {
-    console.error('Public storefront error:', { storefront: req.params['storefront'], error });
+    console.error('Public storefront error:', { storefront: req.params['storefront'], ...errorLogDetails(error) });
     res.status(500).json({ success: false, message: 'Não foi possível carregar a loja agora.' });
   }
 });

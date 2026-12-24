@@ -2,6 +2,7 @@ import { desc, eq } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import { tenderBillingHistory } from '../db/schema';
 import type { BillingCancelOrigin, BillingEventStatus, BillingEventType, BillingMethod } from '../domains';
+import { errorLogDetails } from '../utils/errorLog';
 import { toBrasiliaIso } from './dates';
 import type { PaymentInfo } from './mercadoPagoCharges';
 
@@ -104,7 +105,7 @@ export async function recordRefusedPayment(
       detail: input.detail ?? null,
     });
   } catch (error) {
-    console.error('Tender billing refusal record failed:', { accountId: input.accountId, error: (error as Error).message });
+    console.error('Tender billing refusal record failed:', { accountId: input.accountId, ...errorLogDetails(error) });
     return false;
   }
 }

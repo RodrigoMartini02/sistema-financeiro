@@ -4,6 +4,7 @@ import { db } from '../db/client';
 import { pushSubscriptions } from '../db/schema';
 import { authenticate } from '../middleware/auth';
 import { getVapidPublicKey } from '../services/webPush';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -46,7 +47,7 @@ router.post('/subscribe', authenticate, async (req: Request, res: Response): Pro
 
     res.status(201).json({ success: true });
   } catch (error) {
-    console.error('Save push subscription error:', error);
+    console.error('Save push subscription error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to save subscription' });
   }
 });
@@ -67,7 +68,7 @@ router.delete('/subscribe', authenticate, async (req: Request, res: Response): P
 
     res.json({ success: true });
   } catch (error) {
-    console.error('Delete push subscription error:', error);
+    console.error('Delete push subscription error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to remove subscription' });
   }
 });

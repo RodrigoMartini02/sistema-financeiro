@@ -10,6 +10,7 @@ import { resolveCompanyAccount } from '../utils/accountAccess';
 import { RequestInputError } from '../utils/requestInput';
 import { readConnectState, signConnectState } from './mercadoPagoState';
 import { SecretKeyError, decryptSecret, encryptSecret, readSecretKey } from './tokenCrypto';
+import { errorLogDetails } from '../utils/errorLog';
 
 const AUTHORIZATION_URL = 'https://auth.mercadopago.com.br/authorization';
 /** Renova o token quando faltam menos de 7 dias (ele vale cerca de 180). */
@@ -177,7 +178,7 @@ async function refreshTokens(row: CatalogoMercadoPagoConta, key: Buffer, current
       .where(eq(catalogoMercadoPagoContas.id, row.id));
     return tokens.access_token;
   } catch (error) {
-    console.error('Mercado Pago token refresh error:', { accountId: row.contaId, error });
+    console.error('Mercado Pago token refresh error:', { accountId: row.contaId, ...errorLogDetails(error) });
     return stillValid ? currentToken : null;
   }
 }

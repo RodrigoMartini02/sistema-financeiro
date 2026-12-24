@@ -2,6 +2,7 @@ import webpush from 'web-push';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/client';
 import { pushSubscriptions } from '../db/schema';
+import { errorLogDetails } from '../utils/errorLog';
 
 let configured = false;
 
@@ -59,7 +60,7 @@ export async function sendPushToUser(userId: number, payload: PushPayload): Prom
         await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, subscription.id));
         removed += 1;
       } else {
-        console.error(`[web push] Failed to send to subscription ${subscription.id}:`, (error as Error).message);
+        console.error(`[web push] Failed to send to subscription ${subscription.id}:`, errorLogDetails(error));
       }
     }
   }

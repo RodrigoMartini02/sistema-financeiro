@@ -2,6 +2,7 @@ import { Request, Response, Router } from 'express';
 import { authenticate } from '../middleware/auth';
 import { requireScreenAccess } from '../middleware/permissions';
 import { BudgetInputError, deleteBudgetTarget, getBudgetOverview, saveBudgetTarget } from '../services/budgetService';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -54,7 +55,7 @@ router.get('/resumo', authenticate, async (req: Request, res: Response): Promise
       res.status(400).json({ success: false, message: error.message });
       return;
     }
-    console.error('Budget overview failed:', (error as Error).message);
+    console.error('Budget overview failed:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Não foi possível carregar o orçamento.' });
   }
 });
@@ -75,7 +76,7 @@ router.put('/metas', authenticate, requireScreenAccess('accessBudget'), async (r
       res.status(400).json({ success: false, message: error.message });
       return;
     }
-    console.error('Save budget target failed:', (error as Error).message);
+    console.error('Save budget target failed:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Não foi possível salvar a meta.' });
   }
 });
@@ -92,7 +93,7 @@ router.delete('/metas/:categoryId', authenticate, requireScreenAccess('accessBud
       res.status(400).json({ success: false, message: error.message });
       return;
     }
-    console.error('Delete budget target failed:', (error as Error).message);
+    console.error('Delete budget target failed:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Não foi possível remover a meta.' });
   }
 });

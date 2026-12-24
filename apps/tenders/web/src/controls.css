@@ -654,9 +654,10 @@
     justify-self: end;
   }
 
-  .tenders-profile-dependents tbody td:last-child::before {
-    content: 'Validade da procuração';
-    display: block;
-    font-size: 0.75rem;
+  /* Dependentes tem só duas colunas (task F): a função fica embaixo do nome, sem rótulo. */
+  .tenders-profile-dependents tbody td:last-child {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
   }
 }

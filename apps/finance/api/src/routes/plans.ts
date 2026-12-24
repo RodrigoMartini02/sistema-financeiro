@@ -26,6 +26,7 @@ import {
   getRecurring,
   type CheckoutPaymentType,
 } from '../services/mercadoPagoCharges';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -79,7 +80,7 @@ router.get('/status', authenticate, async (req: Request, res: Response): Promise
       },
     });
   } catch (error) {
-    console.error('Get plan status error:', error);
+    console.error('Get plan status error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to get plan status' });
   }
 });
@@ -106,13 +107,14 @@ router.post('/subscribe', authenticate, requireNotAccountMember, async (req: Req
       amount: PLAN_OFFERS[plan].amount,
       reference: buildPaymentReference(req.user!.id, plan),
       notificationUrl: NOTIFICATION_URL,
-      backUrl: `${FRONTEND_URL}/dashboard.html`,
+      // Volta do Mercado Pago para a assinatura no app (`dashboard.html` não existe mais; auditoria /limpar, 24/12/2026).
+      backUrl: `${FRONTEND_URL}/app.html?config=assinatura`,
       paymentType: readCheckoutPaymentType(forma_pagamento),
     });
 
     res.json({ success: true, data: { payment_url: paymentUrl } });
   } catch (error) {
-    console.error('Subscribe error:', error);
+    console.error('Subscribe error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to generate payment link' });
   }
 });
@@ -138,7 +140,7 @@ router.post('/pix', authenticate, requireNotAccountMember, async (req: Request, 
 
     res.json({ success: true, data: { payment_id: pix.paymentId, qr_code: pix.qrCode, qr_code_base64: pix.qrCodeBase64 } });
   } catch (error) {
-    console.error('PIX error:', error);
+    console.error('PIX error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to generate PIX' });
   }
 });
@@ -180,7 +182,7 @@ router.post('/pay-card', authenticate, requireNotAccountMember, async (req: Requ
       res.json({ success: false, message: `Payment declined (${payment.statusDetail ?? payment.status}). Check your card details.` });
     }
   } catch (error) {
-    console.error('Pay card error:', error);
+    console.error('Pay card error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to process payment' });
   }
 });
@@ -207,7 +209,7 @@ router.post('/subscribe-recurring', authenticate, requireNotAccountMember, async
       try {
         await cancelRecurring(user.preapproval_id);
       } catch (e) {
-        console.warn('Could not cancel previous subscription:', (e as Error).message);
+        console.warn('Could not cancel previous subscription:', errorLogDetails(e));
       }
     }
 
@@ -231,7 +233,7 @@ router.post('/subscribe-recurring', authenticate, requireNotAccountMember, async
       res.json({ success: false, message: `Subscription not authorized (${result.status})` });
     }
   } catch (error) {
-    console.error('Subscribe recurring error:', error);
+    console.error('Subscribe recurring error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to create subscription' });
   }
 });
@@ -250,7 +252,7 @@ router.post('/cancel', authenticate, requireNotAccountMember, async (req: Reques
       try {
         await cancelRecurring(user.preapproval_id);
       } catch (e) {
-        console.warn('Could not cancel preapproval on MP:', (e as Error).message);
+        console.warn('Could not cancel preapproval on MP:', errorLogDetails(e));
       }
     }
 
@@ -261,7 +263,7 @@ router.post('/cancel', authenticate, requireNotAccountMember, async (req: Reques
 
     res.json({ success: true, message: 'Subscription cancelled.' });
   } catch (error) {
-    console.error('Cancel subscription error:', error);
+    console.error('Cancel subscription error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to cancel subscription' });
   }
 });
@@ -364,7 +366,7 @@ router.post('/webhook', async (req: Request, res: Response): Promise<void> => {
       }
     }
   } catch (err) {
-    console.error('[Webhook] Error processing event:', (err as Error).message);
+    console.error('[Webhook] Error processing event:', errorLogDetails(err));
   }
 });
 

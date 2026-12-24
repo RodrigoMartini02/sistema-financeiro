@@ -7,6 +7,7 @@ import { authenticate } from '../middleware/auth';
 import { validate } from '../middleware/validation';
 import { recordAnalyticsEvent } from '../services/analytics';
 import { analyticsPagePath, canViewAnalytics } from '../utils/analytics';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -24,7 +25,7 @@ async function requireAnalyticsAccess(req: Request, res: Response, next: NextFun
 
     next();
   } catch (error) {
-    console.error('Analytics access check error:', error);
+    console.error('Analytics access check error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to verify analytics access' });
   }
 }
@@ -145,7 +146,7 @@ router.get(
         return;
       }
 
-      console.error('Analytics overview error:', error);
+      console.error('Analytics overview error:', errorLogDetails(error));
       res.status(500).json({ success: false, message: 'Failed to load analytics overview' });
     }
   },

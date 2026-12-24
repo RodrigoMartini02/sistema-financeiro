@@ -1,4 +1,5 @@
 import { pool } from '../db/client';
+import { errorLogDetails } from '../utils/errorLog';
 
 export type AnalyticsEventType = 'page_view' | 'login';
 
@@ -32,6 +33,6 @@ export async function recordAnalyticsEvent({
       return;
     }
 
-    console.error('[Analytics] Failed to record event:', error);
+    console.error('[Analytics] Failed to record event:', errorLogDetails(error));
   }
 }

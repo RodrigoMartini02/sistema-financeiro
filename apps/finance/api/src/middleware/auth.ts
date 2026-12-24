@@ -11,6 +11,7 @@ import {
   isPlanAccessActive,
   type RequesterPlanStatus,
 } from '../services/plan-lifecycle';
+import { errorLogDetails } from '../utils/errorLog';
 
 /** Código da recusa de recurso do Premium: o app mostra o aviso de assinar. */
 const PLAN_UPGRADE_REQUIRED = 'PLAN_UPGRADE_REQUIRED';
@@ -91,7 +92,7 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
       res.status(401).json({ success: false, message: 'Token expired. Please log in again.' });
       return;
     }
-    console.error('Authenticate error:', error);
+    console.error('Authenticate error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Não foi possível validar a sessão agora. Tente de novo em instantes.' });
   }
 }
@@ -183,7 +184,7 @@ export async function requireActivePlan(req: Request, res: Response, next: NextF
     rememberPlanStatus(res, planStatus);
     next();
   } catch (error) {
-    console.error('Plan access verification failed:', (error as Error).message);
+    console.error('Plan access verification failed:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to verify plan access.' });
   }
 }
@@ -209,7 +210,7 @@ export async function requirePremiumPlan(req: Request, res: Response, next: Next
 
     next();
   } catch (error) {
-    console.error('Premium plan verification failed:', { userId: req.user.id, error: (error as Error).message });
+    console.error('Premium plan verification failed:', { userId: req.user.id, error: errorLogDetails(error) });
     res.status(500).json({ success: false, message: 'Failed to verify plan access.' });
   }
 }

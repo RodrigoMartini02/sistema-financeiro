@@ -7,6 +7,7 @@ import { buildContentDisposition, type PreparedAttachment } from './attachmentFi
 import { ATTACHMENT_LINK_TTL_SECONDS } from './attachmentRules';
 import { createR2Storage, type ObjectStorage } from './objectStorage';
 import { ObjectStorageConfigError, loadObjectStorageSettings } from './objectStorageSettings';
+import { errorLogDetails } from '../utils/errorLog';
 
 export const ATTACHMENT_STORAGE_UNAVAILABLE_MESSAGE = 'Não foi possível guardar ou abrir arquivos agora. Tente de novo em instantes.';
 
@@ -32,7 +33,7 @@ export function createAttachmentStorage(env: NodeJS.ProcessEnv): ObjectStorage {
     return createR2Storage(settings);
   } catch (error) {
     if (error instanceof ObjectStorageConfigError) {
-      console.error('Attachment storage configuration rejected:', error.message);
+      console.error('Attachment storage configuration rejected:', errorLogDetails(error));
       throw new RequestInputError(ATTACHMENT_STORAGE_UNAVAILABLE_MESSAGE, 503);
     }
     throw error;
@@ -78,7 +79,7 @@ export async function removeStoredObjects(storage: ObjectStorage, keys: readonly
       await storage.deleteObject(key);
     } catch (error) {
       failed += 1;
-      console.error('Remove attachment object error:', { key, error });
+      console.error('Remove attachment object error:', { key, ...errorLogDetails(error) });
     }
   }
   return failed;
@@ -99,7 +100,7 @@ export async function removeAttachmentObjects(
   try {
     storage = getStorage();
   } catch (error) {
-    console.error('Attachment files left in storage, storage unavailable:', { keys, error });
+    console.error('Attachment files left in storage, storage unavailable:', { keys, ...errorLogDetails(error) });
     return;
   }
   await removeStoredObjects(storage, keys);

@@ -2,6 +2,7 @@ import { updateRecurringAmount } from './mercadoPagoCharges';
 import type { TendersDb } from '../collector/database';
 import { centsToAmount, monthlyAmountCents } from './billing';
 import { countModuleUsers, readModuleRow, setBilledUsers } from './subscription';
+import { errorLogDetails } from '../utils/errorLog';
 
 const RECURRING_UPDATE_FAILED =
   'Não foi possível atualizar agora o valor da assinatura recorrente. Cancele e assine de novo para cobrar o valor atual.';
@@ -25,7 +26,7 @@ export async function syncRecurringAmount(db: TendersDb, accountId: number, now:
   try {
     await updateRecurringAmount(row.recurringId, centsToAmount(monthlyAmountCents(usersCount)));
   } catch (error) {
-    console.error('Tender recurring amount update failed:', { accountId, error: (error as Error).message });
+    console.error('Tender recurring amount update failed:', { accountId, ...errorLogDetails(error) });
     return RECURRING_UPDATE_FAILED;
   }
 

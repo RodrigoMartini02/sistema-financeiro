@@ -4,6 +4,7 @@ import { authenticate } from '../middleware/auth';
 import { canWriteToAccount, ACCOUNT_ACCESS_DENIED } from '../utils/accountAccess';
 import { resolveAccountOwnerId } from '../utils/familyVisibility';
 import { isClassificationAllowed, parseClassificationId } from '../services/incomeClassificationCatalog';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -69,7 +70,7 @@ router.get('/', authenticate, async (req: Request, res: Response): Promise<void>
 
     res.json({ success: true, data: result.rows });
   } catch (error) {
-    console.error('List representatives error:', error);
+    console.error('List representatives error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to list representatives' });
   }
 });
@@ -122,7 +123,7 @@ router.post('/', authenticate, async (req: Request, res: Response): Promise<void
 
     res.status(201).json({ success: true, message: 'Representative created', data: rep });
   } catch (error) {
-    console.error('Create representative error:', error);
+    console.error('Create representative error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to create representative' });
   }
 });
@@ -179,7 +180,7 @@ router.put('/:id', authenticate, async (req: Request, res: Response): Promise<vo
 
     res.json({ success: true, message: 'Representative updated', data: result.rows[0] });
   } catch (error) {
-    console.error('Update representative error:', error);
+    console.error('Update representative error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to update representative' });
   }
 });
@@ -199,7 +200,7 @@ router.delete('/:id', authenticate, async (req: Request, res: Response): Promise
     }
     res.json({ success: true, message: 'Representative archived' });
   } catch (error) {
-    console.error('Archive representative error:', error);
+    console.error('Archive representative error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to archive representative' });
   }
 });

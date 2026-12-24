@@ -10,6 +10,7 @@ import { getCardLimits, getCardUsage } from '../services/cardLimitService';
 import { moveDueDateToDay, parseEffectiveMonth } from '../services/cardDueDate';
 import { ACTIVE_STATUS } from '../services/entryQueries';
 import type { PaymentMethod } from '../services/expenseInput';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 const VALIDADE_REGEX = /^\d{2}\/\d{2}$/;
@@ -61,7 +62,7 @@ router.get('/', authenticate, async (req: Request, res: Response): Promise<void>
 
     res.json({ success: true, data: result.rows });
   } catch (error) {
-    console.error('List cards error:', error);
+    console.error('List cards error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to list cards' });
   }
 });
@@ -74,7 +75,7 @@ router.get('/limites', authenticate, async (req: Request, res: Response): Promis
     const data = await getCardLimits(req.user!.id, accountId, escopo === 'familia');
     res.json({ success: true, data });
   } catch (error) {
-    console.error('Get card limits error:', error);
+    console.error('Get card limits error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to get card limits' });
   }
 });
@@ -96,7 +97,7 @@ router.get('/:id/usado', authenticate, async (req: Request, res: Response): Prom
     }
     res.json({ success: true, data });
   } catch (error) {
-    console.error('Get card usage error:', error);
+    console.error('Get card usage error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to get card usage' });
   }
 });
@@ -120,7 +121,7 @@ router.get('/:id', authenticate, async (req: Request, res: Response): Promise<vo
 
     res.json({ success: true, data: card });
   } catch (error) {
-    console.error('Get card error:', error);
+    console.error('Get card error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to get card' });
   }
 });
@@ -200,7 +201,7 @@ router.post('/', authenticate, async (req: Request, res: Response): Promise<void
 
     res.status(201).json({ success: true, message: 'Card created', data: result.rows[0] });
   } catch (error) {
-    console.error('Create card error:', error);
+    console.error('Create card error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to create card' });
   }
 });
@@ -321,7 +322,7 @@ router.put('/:id', authenticate, async (req: Request, res: Response): Promise<vo
 
     res.json({ success: true, message: 'Card updated', data: { ...card, despesas_atualizadas: updatedExpenses } });
   } catch (error) {
-    console.error('Update card error:', error);
+    console.error('Update card error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to update card' });
   }
 });
@@ -366,7 +367,7 @@ router.delete('/:id', authenticate, async (req: Request, res: Response): Promise
     await db.delete(cards).where(and(eq(cards.id, cardId), eq(cards.userId, req.user!.id)));
     res.json({ success: true, message: `Card "${existing.name}" deleted` });
   } catch (error) {
-    console.error('Delete card error:', error);
+    console.error('Delete card error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to delete card' });
   }
 });

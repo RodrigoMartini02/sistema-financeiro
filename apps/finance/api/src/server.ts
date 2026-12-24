@@ -5,6 +5,7 @@ import { testConnection } from './db/client';
 import bankingRoutes, { pluggyWebhook } from './routes/banking';
 import { startBankSync } from './services/bankSync';
 import { createTendersProxy } from './services/tendersProxy';
+import { errorLogDetails } from './utils/errorLog';
 
 const app = express();
 const PORT = process.env.PORT ?? 3010;
@@ -190,7 +191,7 @@ app.use((req: Request, res: Response) => {
 
 // ── Error handler ──────────────────────────────────────────────────────
 app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
-  console.error('Unhandled error:', err);
+  console.error('Unhandled error:', errorLogDetails(err));
   res.status(err.status ?? 500).json({
     success: false,
     message: err.message ?? 'Internal server error',
@@ -221,10 +222,10 @@ async function bootstrap(): Promise<void> {
 process.on('SIGTERM', () => process.exit(0));
 process.on('SIGINT', () => process.exit(0));
 process.on('unhandledRejection', (reason, promise) => {
-  console.error('Unhandled rejection at:', promise, 'reason:', reason);
+  console.error('Unhandled rejection:', errorLogDetails(reason));
 });
 process.on('uncaughtException', (error) => {
-  console.error('Uncaught exception:', error);
+  console.error('Uncaught exception:', errorLogDetails(error));
   process.exit(1);
 });
 

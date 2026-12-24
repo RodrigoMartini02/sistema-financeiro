@@ -12,6 +12,7 @@ import { PAYMENT_METHODS } from '../services/expenseInput';
 import { validarPeriodo } from '../services/painelCalculos';
 import { montarPainel, type TipoConta } from '../services/painelService';
 import type { FiltrosDespesaPainel } from '../services/painelCalculos';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -112,7 +113,7 @@ router.get('/painel', authenticate, requireActivePlan, requireScreenAccess('acce
       res.status(error.status).json({ success: false, message: error.message });
       return;
     }
-    console.error('Painel error:', { userId: req.user?.id, error });
+    console.error('Painel error:', { userId: req.user?.id, ...errorLogDetails(error) });
     res.status(500).json({ success: false, message: 'Não foi possível carregar o painel' });
   }
 });

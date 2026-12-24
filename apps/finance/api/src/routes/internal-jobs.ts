@@ -4,6 +4,7 @@ import { processPlanLifecycle } from '../services/plan-lifecycle';
 import { processExpenseAlerts } from '../services/expenseAlerts';
 import { topUpOpenEndedContracts } from '../services/contractIncomes';
 import { sendFixedIncomeReminders } from '../services/fixedIncomes';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -30,7 +31,7 @@ router.post('/plan-lifecycle', async (req: Request, res: Response): Promise<void
     const result = await processPlanLifecycle();
     res.json({ success: true, data: result });
   } catch (error) {
-    console.error('[internal jobs] Plan lifecycle failed:', (error as Error).message);
+    console.error('[internal jobs] Plan lifecycle failed:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to process plan lifecycle.' });
   }
 });
@@ -50,7 +51,7 @@ router.post('/expense-alerts', async (req: Request, res: Response): Promise<void
     const contractIncomes = await topUpOpenEndedContracts({ all: true });
     res.json({ success: true, data: { ...result, fixedIncomes, contractIncomes } });
   } catch (error) {
-    console.error('[internal jobs] Expense alerts failed:', (error as Error).message);
+    console.error('[internal jobs] Expense alerts failed:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to process expense alerts.' });
   }
 });

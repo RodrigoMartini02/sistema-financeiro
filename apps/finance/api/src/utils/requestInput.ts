@@ -2,6 +2,7 @@
 // ao banco. Os erros levam a mensagem em português que o app mostra e o status
 // HTTP da resposta.
 import type { Response } from 'express';
+import { errorLogDetails } from './errorLog';
 
 /** Maior valor que cabe nas colunas decimal(10,2). */
 export const MAX_AMOUNT = 99_999_999.99;
@@ -33,7 +34,7 @@ export function sendRequestError(
     res.status(error.status).json({ success: false, message: error.message });
     return;
   }
-  console.error(context, { userId, error });
+  console.error(context, { userId, ...errorLogDetails(error) });
   res.status(500).json({ success: false, message: fallbackMessage });
 }
 

@@ -27,6 +27,7 @@ import { buildProductPricing } from './productPricing';
 import { StockError, sellProductInIncome, type StockExecutor } from './stock';
 import type { PublicStorefront } from './storefront';
 import { sendPushToUser } from './webPush';
+import { errorLogDetails } from '../utils/errorLog';
 
 /** Entre uma conferência ativa e outra da página do pedido. */
 const ACTIVE_CHECK_INTERVAL_MS = 30_000;
@@ -354,7 +355,7 @@ export async function createOrder(
       });
     }
   } catch (error) {
-    console.error('Create order payment error:', { orderId: order.id, error });
+    console.error('Create order payment error:', { orderId: order.id, ...errorLogDetails(error) });
     await db
       .update(catalogoPedidos)
       .set({ situacao: 'recusado', updatedAt: new Date() })
@@ -458,7 +459,7 @@ async function notifyOrderPaid(order: CatalogoPedido): Promise<void> {
       body: `${order.clienteNome} · ${brl.format(Number(order.total))}`,
     });
   } catch (error) {
-    console.error('Order paid push error:', { orderId: order.id, error });
+    console.error('Order paid push error:', { orderId: order.id, ...errorLogDetails(error) });
   }
 }
 
@@ -577,7 +578,7 @@ export async function getPublicOrder(
     try {
       await syncOrderPayment(orderId, null, gateway);
     } catch (error) {
-      console.error('Order active payment check error:', { orderId, error });
+      console.error('Order active payment check error:', { orderId, ...errorLogDetails(error) });
     }
   }
   return findPublicOrder(storefront, orderId);

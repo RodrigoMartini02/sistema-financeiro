@@ -1,6 +1,7 @@
 // Erros de pedido do módulo de Licitações: a mensagem em português que o app mostra e o status HTTP da resposta.
 // Cópia enxuta do `utils/requestInput.ts` de Finanças (os dois backends são independentes): só o que o módulo usa.
 import type { Response } from 'express';
+import { errorLogDetails } from './errorLog';
 
 export class RequestInputError extends Error {
   constructor(message: string, readonly status = 400) {
@@ -8,7 +9,10 @@ export class RequestInputError extends Error {
   }
 }
 
-/** Erro do pedido volta com a mensagem dele; qualquer outro é registrado e volta com a mensagem genérica. */
+/**
+ * Erro do pedido volta com a mensagem dele; qualquer outro é registrado (sem a consulta nem os valores, se veio do banco) e
+ * volta com a mensagem genérica.
+ */
 export function sendRequestError(
   res: Response,
   error: unknown,
@@ -20,7 +24,7 @@ export function sendRequestError(
     res.status(error.status).json({ success: false, message: error.message });
     return;
   }
-  console.error(context, { userId, error });
+  console.error(context, { userId, ...errorLogDetails(error) });
   res.status(500).json({ success: false, message: fallbackMessage });
 }
 

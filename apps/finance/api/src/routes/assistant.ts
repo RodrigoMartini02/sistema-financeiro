@@ -15,6 +15,7 @@ import {
 } from '../services/financialCopilot';
 import { resolveFinancialAccount } from '../services/budgetService';
 import { ultimosLancamentos } from '../services/assistantQueries';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -102,7 +103,7 @@ router.post('/financial-draft', async (req: Request, res: Response): Promise<voi
       return;
     }
 
-    console.error('Financial assistant draft failed:', (error as Error).message);
+    console.error('Financial assistant draft failed:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Não foi possível preparar o rascunho financeiro.' });
   }
 });
@@ -129,7 +130,7 @@ router.post('/chat', async (req: Request, res: Response): Promise<void> => {
       res.status(400).json({ success: false, message: error.message });
       return;
     }
-    console.error('Financial copilot chat failed:', (error as Error).message);
+    console.error('Financial copilot chat failed:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Não foi possível responder agora.' });
   }
 });
@@ -141,7 +142,7 @@ router.get('/ultimos-lancamentos', async (req: Request, res: Response): Promise<
     const resultado = await ultimosLancamentos({ userId: req.user!.id, account });
     res.json({ success: true, data: resultado });
   } catch (error) {
-    console.error('Ultimos lancamentos failed:', (error as Error).message);
+    console.error('Ultimos lancamentos failed:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Não foi possível carregar os últimos lançamentos.' });
   }
 });
@@ -159,7 +160,7 @@ router.get('/conversations', async (req: Request, res: Response): Promise<void> 
       res.status(400).json({ success: false, message: error.message });
       return;
     }
-    console.error('List copilot conversations failed:', (error as Error).message);
+    console.error('List copilot conversations failed:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Não foi possível carregar o histórico.' });
   }
 });
@@ -178,7 +179,7 @@ router.get('/conversations/:id', async (req: Request, res: Response): Promise<vo
       res.status(400).json({ success: false, message: error.message });
       return;
     }
-    console.error('Get copilot conversation failed:', (error as Error).message);
+    console.error('Get copilot conversation failed:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Não foi possível carregar a conversa.' });
   }
 });
@@ -197,7 +198,7 @@ router.delete('/conversations/:id', async (req: Request, res: Response): Promise
       res.status(400).json({ success: false, message: error.message });
       return;
     }
-    console.error('Delete copilot conversation failed:', (error as Error).message);
+    console.error('Delete copilot conversation failed:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Não foi possível remover a conversa.' });
   }
 });

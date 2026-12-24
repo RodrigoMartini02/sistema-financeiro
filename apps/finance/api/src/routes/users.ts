@@ -14,6 +14,7 @@ import { accountWhere } from '../utils/accountFilter';
 import { isActiveFamilyMember } from '../utils/familyVisibility';
 import { sendRequestError } from '../utils/requestInput';
 import { canViewAnalytics } from '../utils/analytics';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -53,7 +54,7 @@ router.get('/me', authenticate, async (req: Request, res: Response): Promise<voi
 
     res.json({ success: true, data: { ...user, canViewAnalytics: canViewAnalytics(user.tipo, user.documento) } });
   } catch (error) {
-    console.error('Get me error:', error);
+    console.error('Get me error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to get user profile' });
   }
 });
@@ -163,7 +164,7 @@ router.put('/me', authenticate, async (req: Request, res: Response): Promise<voi
 
     res.json({ success: true, message: 'Profile updated successfully', data: updated });
   } catch (error) {
-    console.error('Update me error:', error);
+    console.error('Update me error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to update profile' });
   }
 });
@@ -194,7 +195,7 @@ router.put('/me/password', authenticate, async (req: Request, res: Response): Pr
 
     res.json({ success: true, message: 'Senha alterada' });
   } catch (error) {
-    console.error('Update password error:', error);
+    console.error('Update password error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Não foi possível alterar a senha' });
   }
 });
@@ -238,7 +239,7 @@ router.delete('/me/cancel', authenticate, async (req: Request, res: Response): P
 
     res.json({ success: true, message: 'Account cancelled successfully' });
   } catch (error) {
-    console.error('Cancel account error:', error);
+    console.error('Cancel account error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to cancel account' });
   }
 });
@@ -250,7 +251,7 @@ router.put('/current/photo', authenticate, async (req: Request, res: Response): 
     await db.update(users).set({ photo: foto ?? null, updatedAt: new Date() }).where(eq(users.id, req.user!.id));
     res.json({ success: true, message: foto ? 'Photo updated' : 'Photo removed' });
   } catch (error) {
-    console.error('Update photo error:', error);
+    console.error('Update photo error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to update photo' });
   }
 });
@@ -275,7 +276,7 @@ router.get('/stats/general', authenticate, requireAdmin, async (_req: Request, r
     `);
     res.json({ success: true, data: result.rows[0] });
   } catch (error) {
-    console.error('Get stats error:', error);
+    console.error('Get stats error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to get statistics' });
   }
 });
@@ -327,7 +328,7 @@ router.get('/', authenticate, requireAdmin, async (req: Request, res: Response):
       pagination: { page: pageNum, limit: limitNum, total, pages: Math.ceil(total / limitNum) },
     });
   } catch (error) {
-    console.error('List users error:', error);
+    console.error('List users error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to list users' });
   }
 });
@@ -387,7 +388,7 @@ router.post('/', authenticate, requireAdmin, async (req: Request, res: Response)
 
     res.status(201).json({ success: true, message: 'User created successfully', data: created });
   } catch (error) {
-    console.error('Create user error:', error);
+    console.error('Create user error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to create user' });
   }
 });
@@ -413,7 +414,7 @@ router.get('/:id/categorias', authenticate, async (req: Request, res: Response):
     const categorias = (result.rows[0] as { categorias: unknown }).categorias ?? categoriasPadrao;
     res.json({ success: true, categorias });
   } catch (error) {
-    console.error('Get categorias error:', error);
+    console.error('Get categorias error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Erro ao buscar categorias' });
   }
 });
@@ -445,7 +446,7 @@ router.put('/:id/categorias', authenticate, async (req: Request, res: Response):
     }
     res.json({ success: true, message: 'Categorias salvas com sucesso' });
   } catch (error) {
-    console.error('Put categorias error:', error);
+    console.error('Put categorias error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Erro ao salvar categorias' });
   }
 });
@@ -485,7 +486,7 @@ router.get('/:id/cartoes', authenticate, async (req: Request, res: Response): Pr
     }));
     res.json({ success: true, cartoes });
   } catch (error) {
-    console.error('Get cartoes error:', error);
+    console.error('Get cartoes error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Erro ao buscar cartões' });
   }
 });
@@ -512,7 +513,7 @@ router.get('/:id', authenticate, requireAdmin, async (req: Request, res: Respons
 
     res.json({ success: true, data: user });
   } catch (error) {
-    console.error('Get user error:', error);
+    console.error('Get user error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to get user' });
   }
 });
@@ -571,7 +572,7 @@ router.put('/:id', authenticate, requireAdmin, async (req: Request, res: Respons
 
     res.json({ success: true, message: 'User updated successfully', data: updated });
   } catch (error) {
-    console.error('Update user error:', error);
+    console.error('Update user error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to update user' });
   }
 });
@@ -605,7 +606,7 @@ router.put('/:id/status', authenticate, requireAdmin, async (req: Request, res: 
 
     res.json({ success: true, message: 'Status updated successfully', data: updated });
   } catch (error) {
-    console.error('Update status error:', error);
+    console.error('Update status error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to update status' });
   }
 });
@@ -642,7 +643,7 @@ router.delete('/:id', authenticate, requireAdmin, async (req: Request, res: Resp
     await db.delete(users).where(eq(users.id, userId));
     res.json({ success: true, message: `User "${user.name}" deleted successfully` });
   } catch (error) {
-    console.error('Delete user error:', error);
+    console.error('Delete user error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to delete user' });
   }
 });

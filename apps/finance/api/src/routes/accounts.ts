@@ -12,6 +12,7 @@ import { findOwnLoginWithDocument } from '../services/documentConflicts';
 import { ensureDefaultCategories } from '../services/defaultCategories';
 import { ensureDefaultIncomeClassifications } from '../services/incomeClassificationCatalog';
 import { RequestInputError, sendRequestError } from '../utils/requestInput';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -97,7 +98,7 @@ router.get('/', authenticate, async (req: Request, res: Response): Promise<void>
     );
     res.json({ success: true, data: result.rows });
   } catch (error) {
-    console.error('List accounts error:', error);
+    console.error('List accounts error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to list accounts' });
   }
 });
@@ -276,7 +277,7 @@ router.delete('/:id', authenticate, async (req: Request, res: Response): Promise
 
     res.json({ success: true, message: 'Account archived successfully' });
   } catch (error) {
-    console.error('Delete account error:', error);
+    console.error('Delete account error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to archive account' });
   }
 });
@@ -305,7 +306,7 @@ router.put('/:id/reactivate', authenticate, requirePremiumPlan, async (req: Requ
 
     res.json({ success: true, message: 'Account reactivated successfully', data: updated });
   } catch (error) {
-    console.error('Reactivate account error:', error);
+    console.error('Reactivate account error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to reactivate account' });
   }
 });

@@ -16,6 +16,7 @@ import {
 import { MAX_PENDING_ATTACHMENTS_PER_USER, PENDING_ATTACHMENT_TTL_MS, type AttachmentOwnerType } from './attachmentRules';
 import { putAttachmentObject, removeStoredObjects } from './attachmentStorage';
 import { isUuid } from './catalogo';
+import { errorLogDetails } from '../utils/errorLog';
 
 /** O `db` ou a transação dele, para os passos que o chamador quer dentro da mesma transação. */
 export type AttachmentExecutor = Pick<typeof db, 'select' | 'insert' | 'update' | 'delete'>;
@@ -342,7 +343,7 @@ export function sweepPendingAttachmentsIfDue(storage: ObjectStorage, now = Date.
       }
     })
     .catch((error: unknown) => {
-      console.error('Pending attachments sweep error:', error);
+      console.error('Pending attachments sweep error:', errorLogDetails(error));
     });
 }
 

@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '../db/client';
 import { accountMembers, memberPermissions, type MemberPermissions } from '../db/schema';
 import { canAccessCatalog, isCatalogListRequest, type CatalogName } from '../utils/catalogAccess';
+import { errorLogDetails } from '../utils/errorLog';
 
 // Cada flag = acesso completo (ver/criar/editar/excluir) a UMA tela. Não há
 // separação de leitura/escrita, nem acesso a lançamentos de outros membros —
@@ -61,7 +62,7 @@ export function requireScreenAccess(flag: PermissionFlag) {
       }
       next();
     } catch (error) {
-      console.error('Screen access check failed:', (error as Error).message);
+      console.error('Screen access check failed:', errorLogDetails(error));
       res.status(500).json({ success: false, message: 'Failed to verify screen access.' });
     }
   };
@@ -93,7 +94,7 @@ export function requireCatalogAccess(catalog: CatalogName) {
       }
       next();
     } catch (error) {
-      console.error('Catalog access check failed:', { catalog, userId: req.user.id, error: (error as Error).message });
+      console.error('Catalog access check failed:', { catalog, userId: req.user.id, error: errorLogDetails(error) });
       res.status(500).json({ success: false, message: 'Failed to verify screen access.' });
     }
   };
@@ -116,7 +117,7 @@ export async function requireNotAccountMember(req: Request, res: Response, next:
     }
     next();
   } catch (error) {
-    console.error('Account member check failed:', { userId: req.user.id, error: (error as Error).message });
+    console.error('Account member check failed:', { userId: req.user.id, error: errorLogDetails(error) });
     res.status(500).json({ success: false, message: 'Failed to verify plan access.' });
   }
 }

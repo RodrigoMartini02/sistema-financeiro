@@ -4,6 +4,7 @@ import { db } from '../db/client';
 import { expenseAlerts, expenses } from '../db/schema';
 import { authenticate } from '../middleware/auth';
 import { resolveVisibleUserIds } from '../utils/familyVisibility';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -36,7 +37,7 @@ router.get('/', authenticate, async (req: Request, res: Response): Promise<void>
 
     res.json({ success: true, data: rows });
   } catch (error) {
-    console.error('List notifications error:', error);
+    console.error('List notifications error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to list notifications' });
   }
 });
@@ -61,7 +62,7 @@ router.put('/:id/ler', authenticate, async (req: Request, res: Response): Promis
 
     res.json({ success: true, data: updated });
   } catch (error) {
-    console.error('Mark notification as read error:', error);
+    console.error('Mark notification as read error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to update notification' });
   }
 });

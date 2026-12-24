@@ -20,6 +20,7 @@ import { releaseRecoveryAttempt, reserveRecoveryAttempt } from '../services/pass
 import { blockedAccessMessage, wrongCodeMessage } from '../utils/authMessages';
 import { resolveMemberRole } from '../utils/familyVisibility';
 import { sendRequestError } from '../utils/requestInput';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -171,7 +172,7 @@ router.post(
         },
       });
     } catch (error) {
-      console.error('Login error:', error);
+      console.error('Login error:', errorLogDetails(error));
       res.status(500).json({ success: false, message: 'Não foi possível entrar agora. Tente de novo em instantes.' });
     }
   },
@@ -350,7 +351,7 @@ router.get('/verify', authenticate, async (req: Request, res: Response): Promise
       },
     });
   } catch (error) {
-    console.error('Verify error:', error);
+    console.error('Verify error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to verify authentication' });
   }
 });
@@ -387,7 +388,7 @@ router.post(
 
       res.json({ success: true, message: 'Password verified' });
     } catch (error) {
-      console.error('Verify password error:', error);
+      console.error('Verify password error:', errorLogDetails(error));
       res.status(500).json({ success: false, message: 'Failed to verify password' });
     }
   },
@@ -431,14 +432,14 @@ router.post(
       try {
         await sendRecoveryEmail(normalizedEmail, user.name!, code);
       } catch (emailErr) {
-        console.error('[Recovery] Failed to send email:', (emailErr as Error).message);
+        console.error('[Recovery] Failed to send email:', errorLogDetails(emailErr));
         res.status(502).json({ success: false, message: 'Não foi possível enviar o código agora. Tente de novo em instantes.' });
         return;
       }
 
       res.json({ success: true, message: 'Código enviado. Se não chegar em alguns minutos, confira a caixa de spam.' });
     } catch (error) {
-      console.error('Forgot password error:', error);
+      console.error('Forgot password error:', errorLogDetails(error));
       res.status(500).json({ success: false, message: 'Não foi possível pedir o código agora. Tente de novo em instantes.' });
     }
   },
@@ -588,7 +589,7 @@ router.post('/google', async (req: Request, res: Response): Promise<void> => {
       },
     });
   } catch (error) {
-    console.error('Google login error:', error);
+    console.error('Google login error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Não foi possível entrar com o Google agora. Tente de novo em instantes.' });
   }
 });

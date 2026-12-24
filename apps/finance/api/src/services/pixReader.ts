@@ -1,5 +1,6 @@
 import jsQR from 'jsqr';
 import sharp from 'sharp';
+import { errorLogDetails } from '../utils/errorLog';
 
 export interface PixInfo {
   chave: string | null;
@@ -83,7 +84,7 @@ export async function readQRCode(imagePath: string): Promise<string | null> {
     const code = jsQR(pixels, info.width, info.height);
     return code ? code.data : null;
   } catch (err) {
-    console.error('Read QR code error:', (err as Error).message);
+    console.error('Read QR code error:', errorLogDetails(err));
     return null;
   }
 }

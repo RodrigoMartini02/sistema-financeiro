@@ -14,6 +14,7 @@ import {
 import { ensureDefaultCategories } from '../services/defaultCategories';
 import { isCategoryNameTaken, type CatalogScope } from '../services/expenseCategoryCatalog';
 import { resolveAccountOwnerId, resolveVisibleUserIds } from '../utils/familyVisibility';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -195,7 +196,7 @@ router.get('/', authenticate, async (req: Request, res: Response): Promise<void>
       data: rows.map((row) => ({ ...row, selectable: selectable.has(row.id) })),
     });
   } catch (error) {
-    console.error('List categories error:', error);
+    console.error('List categories error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to list categories' });
   }
 });
@@ -218,7 +219,7 @@ router.post('/default', authenticate, async (req: Request, res: Response): Promi
       summary: { total, new: total - totalBefore },
     });
   } catch (error) {
-    console.error('Create default categories error:', error);
+    console.error('Create default categories error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to create default categories' });
   }
 });
@@ -241,7 +242,7 @@ router.get('/:id', authenticate, async (req: Request, res: Response): Promise<vo
 
     res.json({ success: true, data: category });
   } catch (error) {
-    console.error('Get category error:', error);
+    console.error('Get category error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to get category' });
   }
 });
@@ -361,7 +362,7 @@ router.post('/', authenticate, async (req: Request, res: Response): Promise<void
     };
     res.status(201).json({ success: true, message: 'Category created', data });
   } catch (error) {
-    console.error('Create category error:', error);
+    console.error('Create category error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to create category' });
   }
 });
@@ -409,7 +410,7 @@ router.put('/:id', authenticate, async (req: Request, res: Response): Promise<vo
 
     res.json({ success: true, message: 'Category updated', data: result.rows[0] });
   } catch (error) {
-    console.error('Update category error:', error);
+    console.error('Update category error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to update category' });
   }
 });
@@ -449,7 +450,7 @@ router.patch('/:id/toggle-active', authenticate, async (req: Request, res: Respo
     const active = (result.rows[0] as { active: boolean }).active;
     res.json({ success: true, message: `Category ${active ? 'activated' : 'deactivated'}`, data: result.rows[0] });
   } catch (error) {
-    console.error('Toggle category error:', error);
+    console.error('Toggle category error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to toggle category' });
   }
 });
@@ -478,7 +479,7 @@ router.put('/:id/favorite', authenticate, async (req: Request, res: Response): P
 
     res.json({ success: true, message: 'Favorite saved', data: updated });
   } catch (error) {
-    console.error('Update category favorite error:', error);
+    console.error('Update category favorite error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to save favorite' });
   }
 });
@@ -537,7 +538,7 @@ router.delete('/:id', authenticate, async (req: Request, res: Response): Promise
     await db.delete(categories).where(and(eq(categories.id, categoryId), eq(categories.userId, existing.usuarioId)));
     res.json({ success: true, message: `Category "${existing.nome}" deleted` });
   } catch (error) {
-    console.error('Delete category error:', error);
+    console.error('Delete category error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to delete category' });
   }
 });

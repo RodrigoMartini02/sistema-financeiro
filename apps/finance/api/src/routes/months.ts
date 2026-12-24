@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { authenticate } from '../middleware/auth';
 import { calculateBalanceBreakdown } from '../services/balanceService';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -25,7 +26,7 @@ router.get('/:ano/:mes/saldo', authenticate, async (req: Request, res: Response)
       },
     });
   } catch (error) {
-    console.error('Get saldo error:', error);
+    console.error('Get saldo error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Erro ao calcular saldo' });
   }
 });

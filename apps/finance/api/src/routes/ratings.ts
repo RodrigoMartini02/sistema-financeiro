@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { pool } from '../db/client';
 import { authenticate } from '../middleware/auth';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -21,7 +22,7 @@ router.get('/', async (_req: Request, res: Response): Promise<void> => {
 
     res.json({ success: true, data: { avaliacoes: result.rows, total, media: parseFloat(media) } });
   } catch (error) {
-    console.error('List ratings error:', error);
+    console.error('List ratings error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to list ratings' });
   }
 });
@@ -47,7 +48,7 @@ router.get('/status', authenticate, async (req: Request, res: Response): Promise
       data: { jaAvaliou: alreadyRated, diasDesde: daysSince, deveExibir: !alreadyRated && daysSince >= 5 },
     });
   } catch (error) {
-    console.error('Rating status error:', error);
+    console.error('Rating status error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to get rating status' });
   }
 });
@@ -94,7 +95,7 @@ router.post('/', authenticate, async (req: Request, res: Response): Promise<void
 
     res.status(201).json({ success: true, message: 'Rating submitted', data: result.rows[0] });
   } catch (error) {
-    console.error('Create rating error:', error);
+    console.error('Create rating error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to submit rating' });
   }
 });

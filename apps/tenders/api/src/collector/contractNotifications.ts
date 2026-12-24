@@ -13,6 +13,7 @@ import type { ContractContext } from '../services/contractSearch';
 import type { TendersDb } from './database';
 import { addCalendarDays } from './dates';
 import type { CollectorLogger } from './logger';
+import { COLLECTOR_LOCK_KEYS } from './repository';
 
 // Avisos de contratos (planos .plans/licitacoes-contratos-a-vencer.md, Parte B,
 // e .plans/licitacoes-contratos-no-r2.md, Parte R2). Os destinatários saem dos
@@ -142,7 +143,7 @@ async function insertNotifications(db: TendersDb, notifications: readonly NewCon
     const result = await db.transaction(async (tx) => {
       if (batch.some(({ type }) => type === 'CONTRATO_NOVO_CONCORRENTE')) {
         // A data de publicação pode ser corrigida pela fonte. Uma correção não cria outro contrato novo.
-        await tx.execute(sql`select pg_advisory_xact_lock(7274006)`);
+        await tx.execute(sql`select pg_advisory_xact_lock(${COLLECTOR_LOCK_KEYS.competitorNotices})`);
       }
       return tx.execute(sql`
       INSERT INTO licitacoes.notificacao (conta_id, usuario_id, tipo, titulo, mensagem, link, contrato_chave, referencia, contexto)

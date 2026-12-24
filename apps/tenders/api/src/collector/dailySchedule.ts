@@ -3,9 +3,9 @@ import { tenderCollectionRuns } from '../db/schema';
 import type { TendersDb } from './database';
 import { addCalendarDays, brasiliaDate, brasiliaDateTime } from './dates';
 import { DAILY_JOB_STEPS, DAILY_ROUTINE_PARTS, dailyJobSteps, type DailyJobStep, type DailyRoutinePart } from './dailyRoutineSteps';
+import { COLLECTOR_LOCK_KEYS } from './repository';
 
 const OPERATION = 'scheduled-daily';
-const SLOT_MUTEX = 7_274_008;
 const START_GRACE_MS = 5 * 60_000;
 const ABANDONED_AFTER_MS = 12 * 60 * 60_000;
 export const SCHEDULE_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
@@ -58,7 +58,7 @@ async function latestRun(db: TendersDb) {
 export async function prepareDailySlot(db: TendersDb, now: Date, scheduleTime: string) {
   const scheduledAt = latestDailySlot(now, scheduleTime);
   return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(${SLOT_MUTEX})`);
+    await tx.execute(sql`select pg_advisory_xact_lock(${COLLECTOR_LOCK_KEYS.dailySchedule})`);
     const previous = await latestRun(tx);
     if (previous?.status === 'EXECUTANDO') return previous;
     if (previous && Date.parse(previous.scheduledAt) >= Date.parse(scheduledAt)) {

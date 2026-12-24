@@ -14,6 +14,7 @@ import { validarPeriodo } from '../services/painelCalculos';
 import { loadAccountTotals } from '../services/accountsOverview';
 import { getTodayIsoInTimezone } from '../utils/date';
 import { sendRequestError } from '../utils/requestInput';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -124,7 +125,7 @@ router.get('/', authenticate, async (req: Request, res: Response): Promise<void>
 
     res.json({ success: true, data: result.rows });
   } catch (error) {
-    console.error('List account members error:', error);
+    console.error('List account members error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to list account members' });
   }
 });
@@ -204,7 +205,7 @@ router.get('/:id/pending', authenticate, requireTitular, async (req: Request, re
 
     res.json({ success: true, data: pending });
   } catch (error) {
-    console.error('List pending expenses error:', error);
+    console.error('List pending expenses error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to list pending expenses' });
   }
 });
@@ -325,7 +326,7 @@ router.put(
 
       res.json({ success: true, message: 'Member deactivated successfully', data: { pendencias_transferidas: pending.length } });
     } catch (error) {
-      console.error('Deactivate account member error:', error);
+      console.error('Deactivate account member error:', errorLogDetails(error));
       res.status(500).json({ success: false, message: 'Failed to deactivate member' });
     }
   },
@@ -551,7 +552,7 @@ router.get('/overview', authenticate, async (req: Request, res: Response): Promi
       },
     });
   } catch (error) {
-    console.error('Accounts overview error:', error);
+    console.error('Accounts overview error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to load accounts overview' });
   }
 });
@@ -588,7 +589,7 @@ router.get('/me/permissions', authenticate, async (req: Request, res: Response):
 
     res.json({ success: true, data: permissions });
   } catch (error) {
-    console.error('Get own permissions error:', error);
+    console.error('Get own permissions error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to get permissions' });
   }
 });
@@ -623,7 +624,7 @@ router.get('/:id/permissions', authenticate, requireTitular, async (req: Request
 
     res.json({ success: true, data: permissions });
   } catch (error) {
-    console.error('Get member permissions error:', error);
+    console.error('Get member permissions error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to get member permissions' });
   }
 });
@@ -676,7 +677,7 @@ router.put('/:id/permissions', authenticate, requireTitular, async (req: Request
 
     res.json({ success: true, message: 'Permissions updated successfully', data: updated });
   } catch (error) {
-    console.error('Update member permissions error:', error);
+    console.error('Update member permissions error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to update member permissions' });
   }
 });

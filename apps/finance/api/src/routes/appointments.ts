@@ -5,6 +5,7 @@ import { authenticate } from '../middleware/auth';
 import { validate } from '../middleware/validation';
 import { accountWhere } from '../utils/accountFilter';
 import { canWriteToAccount, ACCOUNT_ACCESS_DENIED } from '../utils/accountAccess';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -34,7 +35,7 @@ router.get('/', authenticate, async (req: Request, res: Response): Promise<void>
 
     res.json({ success: true, data: result.rows });
   } catch (error) {
-    console.error('List appointments error:', error);
+    console.error('List appointments error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to list appointments' });
   }
 });
@@ -77,7 +78,7 @@ router.post(
 
       res.status(201).json({ success: true, message: 'Appointment created', data: result.rows[0] });
     } catch (error) {
-      console.error('Create appointment error:', error);
+      console.error('Create appointment error:', errorLogDetails(error));
       res.status(500).json({ success: false, message: 'Failed to create appointment' });
     }
   },
@@ -123,7 +124,7 @@ router.put(
 
       res.json({ success: true, message: 'Appointment updated', data: result.rows[0] });
     } catch (error) {
-      console.error('Update appointment error:', error);
+      console.error('Update appointment error:', errorLogDetails(error));
       res.status(500).json({ success: false, message: 'Failed to update appointment' });
     }
   },
@@ -146,7 +147,7 @@ router.delete('/:id', authenticate, async (req: Request, res: Response): Promise
 
     res.json({ success: true, message: 'Appointment deleted' });
   } catch (error) {
-    console.error('Delete appointment error:', error);
+    console.error('Delete appointment error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to delete appointment' });
   }
 });

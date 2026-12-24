@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import type { TendersDb } from '../collector/database';
 import { resolveTenderAccess, type TenderAccess } from '../services/access';
 import { listRequiredDocuments } from '../services/requiredDocuments';
+import { errorLogDetails } from '../utils/errorLog';
 import { measureTenderRequest } from '../utils/serverTiming';
 
 declare global {
@@ -89,7 +90,7 @@ export function createRequireTenderAccess(db: TendersDb) {
       req.tenderAccess = result.access;
       next();
     } catch (error) {
-      console.error('Tender access check failed:', { userId: req.tendersUser.id, error: (error as Error).message });
+      console.error('Tender access check failed:', { userId: req.tendersUser.id, ...errorLogDetails(error) });
       res.status(500).json({ success: false, message: ACCESS_CHECK_FAILED });
     }
   };
@@ -132,7 +133,7 @@ export function createRequireRequiredDocuments(db: TendersDb, now: () => Date) {
       completeUntil.set(key, instant.getTime() + COMPLETE_TTL_MS);
       next();
     } catch (error) {
-      console.error('Tender required documents check failed:', { userId: access.userId, error: (error as Error).message });
+      console.error('Tender required documents check failed:', { userId: access.userId, ...errorLogDetails(error) });
       res.status(500).json({ success: false, message: DOCUMENTS_CHECK_FAILED });
     }
   };

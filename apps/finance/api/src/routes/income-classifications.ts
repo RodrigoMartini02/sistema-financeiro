@@ -17,6 +17,7 @@ import {
   resolveIncomeClassificationCatalog,
   type IncomeClassificationCatalog,
 } from '../services/incomeClassificationCatalog';
+import { errorLogDetails } from '../utils/errorLog';
 
 // Classificações de receita: mesmo comportamento de routes/categories.ts
 // (padrão do tipo da conta + criadas na conta, um nível de subcategoria,
@@ -82,7 +83,7 @@ router.get('/', authenticate, async (req: Request, res: Response): Promise<void>
       data: rows.map((row) => toResponse(row, selectable.has(row.id))),
     });
   } catch (error) {
-    console.error('List income classifications error:', error);
+    console.error('List income classifications error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to list income classifications' });
   }
 });
@@ -171,7 +172,7 @@ router.post('/', authenticate, async (req: Request, res: Response): Promise<void
       },
     });
   } catch (error) {
-    console.error('Create income classification error:', error);
+    console.error('Create income classification error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to create income classification' });
   }
 });
@@ -207,7 +208,7 @@ router.put('/:id', authenticate, async (req: Request, res: Response): Promise<vo
 
     res.json({ success: true, message: 'Income classification updated', data: toResponse(updated!) });
   } catch (error) {
-    console.error('Update income classification error:', error);
+    console.error('Update income classification error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to update income classification' });
   }
 });
@@ -233,7 +234,7 @@ router.patch('/:id/toggle-active', authenticate, async (req: Request, res: Respo
 
     res.json({ success: true, message: `Income classification ${updated!.active ? 'activated' : 'deactivated'}`, data: toResponse(updated!) });
   } catch (error) {
-    console.error('Toggle income classification error:', error);
+    console.error('Toggle income classification error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to toggle income classification' });
   }
 });
@@ -282,7 +283,7 @@ router.delete('/:id', authenticate, async (req: Request, res: Response): Promise
     await db.delete(incomeClassifications).where(eq(incomeClassifications.id, id));
     res.json({ success: true, message: `Income classification "${existing.name}" deleted` });
   } catch (error) {
-    console.error('Delete income classification error:', error);
+    console.error('Delete income classification error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to delete income classification' });
   }
 });

@@ -29,6 +29,7 @@ import {
   receiveIncome,
   updateIncome,
 } from '../services/incomeService';
+import { errorLogDetails } from '../utils/errorLog';
 
 const router = Router();
 
@@ -77,7 +78,7 @@ router.get('/', authenticate, async (req: Request, res: Response): Promise<void>
     // Só os metadados dos anexos, numa consulta para a lista toda: o arquivo se abre pelo link de cada anexo.
     res.json({ success: true, data: await withEntryAttachments('income', result.rows) });
   } catch (error) {
-    console.error('List incomes error:', error);
+    console.error('List incomes error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to list incomes' });
   }
 });
@@ -179,7 +180,7 @@ router.post('/contract-top-up', authenticate, async (req: Request, res: Response
     const contractIncomes = await topUpOpenEndedContracts({ userId: req.user!.id });
     res.json({ success: true, data: { contractIncomes } });
   } catch (error) {
-    console.error('Top up contract incomes error:', error);
+    console.error('Top up contract incomes error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to top up contract incomes' });
   }
 });

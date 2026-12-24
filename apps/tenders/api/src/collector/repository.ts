@@ -19,6 +19,9 @@ import type { TenderNoticeRow } from './mapping';
  * editais, que só impede duas exportações juntas. Contratos e vencedores
  * dividem a trava porque publicam no mesmo manifesto do armazém e usam a mesma
  * pasta de trabalho: os dois gravadores nunca rodam juntos.
+ *
+ * Todas as travas do banco de Licitações ficam aqui, inclusive as de transação (pg_advisory_xact_lock): as duas formas
+ * dividem o mesmo espaço de chaves no Postgres, e um número repetido faz processos sem relação esperarem um pelo outro.
  */
 export const COLLECTOR_LOCK_KEYS = {
   collection: 7_274_001,
@@ -27,10 +30,16 @@ export const COLLECTOR_LOCK_KEYS = {
   noticesExport: 7_274_004,
   orchestration: 7_274_005,
   diaryArchives: 7_274_006,
+  /** Entrega das notificações por e-mail e resumo (services/notificationDelivery.ts), trava de transação. */
+  notificationDelivery: 7_274_007,
+  /** Vaga da rotina diária agendada (dailySchedule.ts), trava de transação. */
+  dailySchedule: 7_274_008,
   /**
-   * Orquestração da parte de contratos da rotina diária (PNCP_CONTRATOS), separada da de editais. Pula 7_274_007,
-   * que a entrega de notificações usa (notificationDelivery.ts).
+   * Avisos de contrato novo de concorrente (contractNotifications.ts), trava de transação: uma correção da data de
+   * publicação não cria outro aviso. Usava 7_274_006, a mesma chave do acervo de diários (auditoria /limpar, 24/12/2026).
    */
+  competitorNotices: 7_274_009,
+  /** Orquestração da parte de contratos da rotina diária (PNCP_CONTRATOS), separada da de editais. */
   contractsOrchestration: 7_274_010,
 } as const;
 

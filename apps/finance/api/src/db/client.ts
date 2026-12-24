@@ -2,6 +2,7 @@ import '../config/loadEnvironment';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool, types } from 'pg';
 import * as schema from './schema';
+import { errorLogDetails } from '../utils/errorLog';
 
 // Return dates as strings to avoid timezone issues
 types.setTypeParser(1082, (val) => val); // DATE
@@ -32,7 +33,7 @@ pool.on('connect', (client) => {
 });
 
 pool.on('error', (err) => {
-  console.error('Unexpected PostgreSQL error:', err);
+  console.error('Unexpected PostgreSQL error:', errorLogDetails(err));
 });
 
 export const db = drizzle(pool, { schema });
@@ -45,7 +46,7 @@ export async function testConnection(): Promise<boolean> {
     console.log('PostgreSQL connected:', result.rows[0]?.now);
     return true;
   } catch (error) {
-    console.error('PostgreSQL connection failed:', (error as Error).message);
+    console.error('PostgreSQL connection failed:', errorLogDetails(error));
     return false;
   }
 }

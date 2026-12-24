@@ -12,6 +12,7 @@ import {
   getPayment,
   getRecurring,
 } from '../services/mercadoPagoCharges';
+import { errorLogDetails } from '../utils/errorLog';
 import { RequestInputError } from '../utils/requestInput';
 import { readBillingUrls } from '../config/billing';
 import type { TendersDb } from '../collector/database';
@@ -228,7 +229,7 @@ export function billingRoutes(deps: TendersApiDeps): Router {
         try {
           await cancelRecurring(recurringId);
         } catch (error) {
-          console.warn('Tender previous recurring cancel failed:', { accountId: account.id, error: (error as Error).message });
+          console.warn('Tender previous recurring cancel failed:', { accountId: account.id, ...errorLogDetails(error) });
         }
       }
 
@@ -335,7 +336,7 @@ export function createBillingWebhook(deps: TendersApiDeps): RequestHandler {
         }
       }
     } catch (error) {
-      console.error('[Tenders webhook] Error processing event:', (error as Error).message);
+      console.error('[Tenders webhook] Error processing event:', errorLogDetails(error));
     }
   };
 }

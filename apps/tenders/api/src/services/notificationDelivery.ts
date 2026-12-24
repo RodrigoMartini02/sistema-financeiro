@@ -2,6 +2,7 @@ import { and, asc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
 import { addCalendarDays, brasiliaDate, brasiliaDateTime } from '../collector/dates';
 import type { CollectorLogger } from '../collector/logger';
+import { COLLECTOR_LOCK_KEYS } from '../collector/repository';
 import { users } from '../db/identity';
 import { tenderEnabledAccounts, tenderNotificationPreferences, tenderNotifications, tenderUsersWithAccess } from '../db/schema';
 import { notificationCategory, notificationTitle } from './notificationInbox';
@@ -51,7 +52,7 @@ async function claimPending(db: TendersDb, channel: Channel, now: Date) {
   const startToday = startOfBrasiliaDay(brasiliaDate(now));
   const oldest = startOfBrasiliaDay(addCalendarDays(brasiliaDate(now), -1));
   return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(7274007)`);
+    await tx.execute(sql`select pg_advisory_xact_lock(${COLLECTOR_LOCK_KEYS.notificationDelivery})`);
     const eligible = and(eq(enabled, true), isNull(claimed),
       gte(notifications.createdAt, preference.updatedAt), gte(notifications.createdAt, oldest),
       channel === 'digest' ? lt(notifications.createdAt, startToday) : undefined,

@@ -6,6 +6,7 @@ import {
 } from '../../../services/mercadoPagoAccounts';
 import { resolveCompanyAccount } from '../../../utils/accountAccess';
 import { readRequiredId, sendRequestError } from '../../../utils/requestInput';
+import { errorLogDetails } from '../../../utils/errorLog';
 
 const PERSONAL_ACCOUNT_MESSAGE = 'A vitrine só existe em conta de empresa';
 
@@ -36,7 +37,7 @@ router.get('/callback', async (req: Request, res: Response): Promise<void> => {
     await completeConnection(code, state);
     returnToApp(res, 'conectado');
   } catch (error) {
-    console.error('Mercado Pago connect callback error:', error);
+    console.error('Mercado Pago connect callback error:', errorLogDetails(error));
     returnToApp(res, 'erro');
   }
 });
