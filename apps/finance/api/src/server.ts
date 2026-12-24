@@ -78,7 +78,6 @@ import expenseRoutes from './routes/expenses';
 import cardInvoiceRoutes from './routes/cardInvoices';
 import seriesRenewalRoutes from './routes/seriesRenewals';
 import monthRoutes from './routes/months';
-import yearRoutes from './routes/years';
 import appointmentRoutes from './routes/appointments';
 import financialRoutes from './routes/financial';
 import planRoutes from './routes/plans';
@@ -123,8 +122,6 @@ app.use('/api/despesas', authenticate, requireActivePlan, requireScreenAccess('a
 app.use('/api/card-invoices', authenticate, requireActivePlan, requireScreenAccess('accessExpenses'), cardInvoiceRoutes);
 app.use('/api/meses', authenticate, requireActivePlan, monthRoutes);
 app.use('/api/reports', authenticate, requireActivePlan, requireScreenAccess('accessReports'), reportRoutes);
-app.use('/api/years', authenticate, requireActivePlan, yearRoutes);
-app.use('/api/anos', authenticate, requireActivePlan, yearRoutes);               // PT alias
 app.use('/api/appointments', authenticate, requireActivePlan, requireScreenAccess('accessCalendar'), appointmentRoutes);
 app.use('/api/compromissos', authenticate, requireActivePlan, requireScreenAccess('accessCalendar'), appointmentRoutes); // PT alias
 app.use('/api/financial', financialRoutes);
@@ -221,7 +218,7 @@ async function bootstrap(): Promise<void> {
 
 process.on('SIGTERM', () => process.exit(0));
 process.on('SIGINT', () => process.exit(0));
-process.on('unhandledRejection', (reason, promise) => {
+process.on('unhandledRejection', (reason) => {
   console.error('Unhandled rejection:', errorLogDetails(reason));
 });
 process.on('uncaughtException', (error) => {

@@ -9,11 +9,11 @@ import type { UpdateExpenseInput } from './expenseInput';
 import { assertLocalDatabase, databaseTestsSkipReason } from './financeDbTestSupport';
 
 async function loadServices() {
-  const [client, fixed, panel, limits, invoices, year, attached] = await Promise.all([
+  const [client, fixed, panel, limits, invoices, attached] = await Promise.all([
     import('../db/client.js'), import('./fixedExpenseService.js'), import('./painelService.js'),
-    import('./cardLimitService.js'), import('./cardInvoiceService.js'), import('./yearService.js'), import('./attachmentService.js'),
+    import('./cardLimitService.js'), import('./cardInvoiceService.js'), import('./attachmentService.js'),
   ]);
-  return { client, fixed, panel, limits, invoices, year, attached };
+  return { client, fixed, panel, limits, invoices, attached };
 }
 let services: Awaited<ReturnType<typeof loadServices>>;
 const TODAY = '2026-10-30';
@@ -228,24 +228,6 @@ describe('despesas fixas no lote (banco local)', { skip: databaseTestsSkipReason
         confirmation(scenario, { amount: 999, dueDate: '2026-11-10', endMonth: '2026-10' }), false, TODAY), /anterior/);
       assert.deepEqual(await rows(scenario), list);
     });
-  });
-
-  test('excluir ano conserva identidades e ampliar não ressuscita competências', async () => {
-    await withScenario(async scenario => withScenario(async other => {
-      await services.fixed.createFixedExpense(scenario.userId, sourceInput(scenario, { endMonth: '2027-01' }), TODAY);
-      await services.fixed.createFixedExpense(other.userId, sourceInput(other), TODAY);
-      const before = await rows(scenario);
-      await services.client.db.insert(years).values({ userId: scenario.userId, year: 2026 });
-      await services.year.deleteUserYear(scenario.userId, 2026);
-      const january = (await rows(scenario))[2]!;
-      await services.fixed.writeFixedOccurrence(scenario.userId, january.id,
-        confirmation(scenario, { dueDate: '2027-01-10', purchaseDate: '2026-12-30', endMonth: '2027-02' }), false, TODAY);
-      const list = await rows(scenario);
-      assert.equal(list.length, 4);
-      assert.deepEqual(list.slice(0, 2).map(row => [row.id, row.status]), before.slice(0, 2).map(row => [row.id, 'cancelada']));
-      assert.equal((await services.client.db.select().from(years).where(eq(years.userId, scenario.userId))).length, 0);
-      assert.equal((await rows(other))[0]!.status, 'ativa');
-    }));
   });
 
   test('conversão pela edição aplica campos enviados e preserva ID, pagamento e comprovantes explícitos', async () => {

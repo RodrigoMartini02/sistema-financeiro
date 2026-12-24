@@ -11,10 +11,10 @@ import { assertLocalDatabase, databaseTestsSkipReason } from './financeDbTestSup
 // categoria) aplicadas.
 
 async function loadServices() {
-  const [client, incomeService, fixed, year] = await Promise.all([
-    import('../db/client.js'), import('./incomeService.js'), import('./fixedIncomes.js'), import('./yearService.js'),
+  const [client, incomeService, fixed] = await Promise.all([
+    import('../db/client.js'), import('./incomeService.js'), import('./fixedIncomes.js'),
   ]);
-  return { client, incomeService, fixed, year };
+  return { client, incomeService, fixed };
 }
 let services: Awaited<ReturnType<typeof loadServices>>;
 const TODAY = '2026-11-01';
@@ -250,18 +250,6 @@ describe('receitas fixas no lançamento (banco local)', { skip: databaseTestsSki
       const list = await series(scenario);
       assert.equal(list.filter(row => row.fixedClassificationId === sources[0]!.id).length, 4);
       assert.equal(list.filter(row => row.fixedClassificationId === sources[1]!.id).length, 2);
-    });
-  });
-
-  test('excluir um ano cancela as fixas do ano, preserva o seguinte e apaga as comuns', async () => {
-    await withScenario(async scenario => {
-      await create(scenario);
-      await create(scenario, { billingType: 'single', endMonth: null, description: 'Avulsa', receiptDate: '2026-11-20' });
-      await services.year.deleteUserYear(scenario.userId, 2026);
-      assert.deepEqual((await series(scenario)).map(row => [row.description, row.fixedCompetence, row.status]), [
-        ['Salário', '2026-11-01', 'cancelada'], ['Salário', '2026-12-01', 'cancelada'],
-        ['Salário', '2027-01-01', 'prevista'], ['Salário', '2027-02-01', 'prevista'],
-      ]);
     });
   });
 });

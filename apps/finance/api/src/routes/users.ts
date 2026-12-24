@@ -6,13 +6,8 @@ import { users } from '../db/schema';
 import { authenticate, requireAdmin } from '../middleware/auth';
 import { resolveMemberAccountId } from '../middleware/permissions';
 import { validateDocument } from '../middleware/validation';
-import { ensureDefaultCategories } from '../services/defaultCategories';
 import { findAccountAccessWithDocument, findOwnLoginWithDocument } from '../services/documentConflicts';
-import { ensureDefaultIncomeClassifications } from '../services/incomeClassificationCatalog';
-import { clearUserFinancialData } from '../services/clearFinancialDataService';
 import { accountWhere } from '../utils/accountFilter';
-import { isActiveFamilyMember } from '../utils/familyVisibility';
-import { sendRequestError } from '../utils/requestInput';
 import { canViewAnalytics } from '../utils/analytics';
 import { errorLogDetails } from '../utils/errorLog';
 
@@ -197,50 +192,6 @@ router.put('/me/password', authenticate, async (req: Request, res: Response): Pr
   } catch (error) {
     console.error('Update password error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Não foi possível alterar a senha' });
-  }
-});
-
-// DELETE /api/users/me/cancel
-router.delete('/me/cancel', authenticate, async (req: Request, res: Response): Promise<void> => {
-  try {
-    const { senha } = req.body as { senha?: string };
-
-    if (!senha) {
-      res.status(400).json({ success: false, message: 'Provide your password to confirm cancellation' });
-      return;
-    }
-
-    const [user] = await db
-      .select({ password: users.password, type: users.type })
-      .from(users)
-      .where(eq(users.id, req.user!.id))
-      .limit(1);
-
-    if (!user) {
-      res.status(404).json({ success: false, message: 'User not found' });
-      return;
-    }
-
-    if (user.type === 'admin') {
-      res.status(403).json({ success: false, message: 'Admin account cannot be cancelled through this flow' });
-      return;
-    }
-
-    const valid = await bcrypt.compare(senha, user.password);
-    if (!valid) {
-      res.status(400).json({ success: false, message: 'Incorrect password' });
-      return;
-    }
-
-    await pool.query(
-      `UPDATE usuarios SET status = 'cancelado', plano_status = 'expirado', data_atualizacao = CURRENT_TIMESTAMP WHERE id = $1`,
-      [req.user!.id],
-    );
-
-    res.json({ success: true, message: 'Account cancelled successfully' });
-  } catch (error) {
-    console.error('Cancel account error:', errorLogDetails(error));
-    res.status(500).json({ success: false, message: 'Failed to cancel account' });
   }
 });
 
@@ -645,31 +596,6 @@ router.delete('/:id', authenticate, requireAdmin, async (req: Request, res: Resp
   } catch (error) {
     console.error('Delete user error:', errorLogDetails(error));
     res.status(500).json({ success: false, message: 'Failed to delete user' });
-  }
-});
-
-// DELETE /api/users/:id/clear-data
-router.delete('/:id/clear-data', authenticate, async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = parseInt(req.params['id']!);
-    if (req.user!.id !== userId) {
-      res.status(403).json({ success: false, message: 'Access denied' });
-      return;
-    }
-
-    await clearUserFinancialData(userId);
-
-    // Membro vinculado a conta de outra pessoa nao tem catalogo proprio —
-    // recriar categorias padrao aqui deixaria sobras soltas (conta_id nulo)
-    // duplicando visualmente o catalogo da conta do gestor.
-    if (!(await isActiveFamilyMember(userId))) {
-      await ensureDefaultCategories(userId, 'pessoal');
-      await ensureDefaultIncomeClassifications(userId, 'pessoal');
-    }
-
-    res.json({ success: true, message: 'System reset: data, categories, cards and notifications cleared.' });
-  } catch (error) {
-    sendRequestError(res, error, 'Clear data error:', req.user?.id, 'Não foi possível limpar os dados');
   }
 });
 

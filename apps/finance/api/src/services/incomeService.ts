@@ -285,27 +285,6 @@ export async function deleteIncome(ownerId: number, incomeId: number): Promise<b
   return true;
 }
 
-/**
- * Excluir o ano apaga as receitas dele: antes, devolve ao estoque o que as não
- * canceladas venderam. Operação rara, então a devolução é receita por receita,
- * com a mesma função do cancelamento. As comissões do ano vão embora com as
- * despesas dele.
- */
-export async function returnStockOfYear(executor: StockExecutor, ownerId: number, year: number): Promise<void> {
-  const yearIncomes = await executor
-    .select({ id: incomes.id })
-    .from(incomes)
-    .where(and(
-      eq(incomes.userId, ownerId),
-      eq(incomes.year, year),
-      ne(incomes.status, CANCELLED_STATUS),
-      isNotNull(incomes.productId),
-    ));
-  for (const income of yearIncomes) {
-    await returnSoldStock(executor, { incomeId: income.id, reason: STOCK_REASONS.yearDeleted });
-  }
-}
-
 export interface IncomeForUpdate {
   accountId: number | null;
   clientId: number | null;
