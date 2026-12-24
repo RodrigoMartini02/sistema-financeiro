@@ -89,7 +89,7 @@ export function parseCustomer<T extends z.ZodType>(schema: T, input: unknown): z
       ['population', 'revenueCents', 'fleetSize', 'employees'].includes(String(issue.path.at(-1))),
     )
   )
-    throw new RequestInputError('Confira população, receita anual, frota e colaboradores.');
+    throw new RequestInputError('Confira população, receita anual, frota e funcionários.');
   if (!result.success) throw new RequestInputError('Confira o município, o nome, o CNPJ e os contatos.');
   return result.data;
 }

@@ -1,6 +1,6 @@
 import { boolean, date, integer, jsonb, pgTable, serial, timestamp, uuid, varchar } from 'drizzle-orm/pg-core';
 
-// Identidade de Licitações: usuários, contas (só de empresa), vínculos de colaborador e o código de recuperação de
+// Identidade de Licitações: usuários, contas (só de empresa), vínculos de dependente e o código de recuperação de
 // senha. Mesmas tabelas e colunas do banco de Licitações (migrations/0001_baseline.sql, 0002_member_profile.sql e
 // 0003_company_profile.sql), com só as colunas que o código do módulo lê e grava; as outras têm padrão ou aceitam nulo.
 // Separado do schema de coleta para manter explícitas as tabelas de identidade.
@@ -75,7 +75,7 @@ export const accounts = pgTable('contas', {
   lookedUpAt: timestamp('consulta_cnpj_em', { withTimezone: true, mode: 'string' }),
 });
 
-// Um usuário só pode ser colaborador de uma conta por vez (usuario_id único).
+// Um usuário só pode ser dependente de uma conta por vez (usuario_id único).
 export const accountMembers = pgTable('conta_membros', {
   id: serial('id').primaryKey(),
   accountId: integer('conta_id')
@@ -89,7 +89,7 @@ export const accountMembers = pgTable('conta_membros', {
     .notNull()
     .default('ativo')
     .$type<'ativo' | 'inativo'>(),
-  // Dados de trabalho do colaborador, no vínculo com a empresa. Setor e cargo são códigos das listas padrão
+  // Dados de trabalho do dependente, no vínculo com a empresa. Setor e cargo são códigos das listas padrão
   // (domains.ts), validados no código.
   sector: varchar('setor', { length: 40 }),
   jobTitle: varchar('cargo', { length: 40 }),

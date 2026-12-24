@@ -246,7 +246,7 @@ Antes de implementar qualquer feature, verifique:
 - Essa informação pertence a uma conta específica?
 - Essa rota pode acessar dados de outra conta ou produto?
 - Existe usuário global/admin?
-- Existe diferença de permissão entre titular e colaborador?
+- Existe diferença de permissão entre titular e dependente?
 - O tenant está sendo validado no backend, não apenas no frontend?
 - Essa alteração na tabela precisa de RLS?
 

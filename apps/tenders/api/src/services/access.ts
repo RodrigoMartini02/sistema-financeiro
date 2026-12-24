@@ -8,12 +8,12 @@ import type { TenderRole } from '../domains';
 // .plans/licitacoes-produto.md):
 // 1. a conta precisa ter o módulo com acesso válido: cortesia, teste, período
 //    pago ou recorrente (licitacoes.fn_conta_com_acesso, migration 0080);
-// 2. o titular sempre entra; o colaborador precisa de linha em acesso_membro.
+// 2. o titular sempre entra; o dependente precisa de linha em acesso_membro.
 // A conta nunca vem livre do app: o `accountId` enviado é só uma escolha,
 // validada aqui contra as contas da pessoa.
 
 export function canManageCompany(role: TenderRole) {
-  return role === 'TITULAR' || role === 'COLABORADOR';
+  return role === 'TITULAR' || role === 'DEPENDENTE';
 }
 
 export interface TenderAccount {
@@ -45,7 +45,7 @@ export type TenderAccessResult =
 
 const NOT_FOUND: TenderAccessResult = { allowed: false, reason: 'notFound' };
 
-/** Colaborador ativo de alguma conta: não cuida da assinatura (o plano é do titular). */
+/** Dependente ativo de alguma conta: não cuida da assinatura (o plano é do titular). */
 export async function isAccountMember(db: TendersDb, userId: number): Promise<boolean> {
   const [membership] = await db
     .select({ accountId: accountMembers.accountId })
@@ -90,7 +90,7 @@ async function findModuleAccounts(db: TendersDb, condition: SQL | undefined): Pr
  * - Titular: a conta pedida, se for dele e tiver o módulo; sem pedido, a
  *   primeira com acesso valendo (a padrão, depois a mais antiga).
  * - Conta com o módulo, mas vencida: `subscriptionExpired` (o app mostra a
- *   assinatura ao titular e pede ao colaborador que fale com ele).
+ *   assinatura ao titular e pede ao dependente que fale com ele).
  */
 export async function resolveTenderAccess(
   db: TendersDb,
@@ -121,11 +121,11 @@ export async function resolveTenderAccess(
       return { allowed: false, reason: 'memberWithoutAccess' };
     }
     if (!account.hasAccess) {
-      return { allowed: false, reason: 'subscriptionExpired', role: 'COLABORADOR', account: toAccount(account) };
+      return { allowed: false, reason: 'subscriptionExpired', role: 'DEPENDENTE', account: toAccount(account) };
     }
     return {
       allowed: true,
-      access: { account: toAccount(account), userId: requester.id, role: 'COLABORADOR', isPlatformAdmin, availableAccounts: [toAccount(account)] },
+      access: { account: toAccount(account), userId: requester.id, role: 'DEPENDENTE', isPlatformAdmin, availableAccounts: [toAccount(account)] },
     };
   }
 

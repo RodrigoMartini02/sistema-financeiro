@@ -9,7 +9,7 @@ export interface TeamAccessVariables {
   hasAccess: boolean;
 }
 
-/** Libera ou retira o acesso de um colaborador ao módulo (só o titular); o valor da assinatura acompanha. */
+/** Libera ou retira o acesso de um dependente ao módulo (só o titular); o valor da assinatura acompanha. */
 export function useTeamAccess() {
   const queryClient = useQueryClient();
   return useMutation<TeamChange, TendersApiError, TeamAccessVariables>({

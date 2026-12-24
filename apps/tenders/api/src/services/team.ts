@@ -13,9 +13,9 @@ import { snapshotOf } from './subscription';
 import { assertLinkedPersonCpf, linkNewTeamMember, lockPeopleForAccount } from './vaultPeople';
 
 // Usuários do módulo (titular) e cortesia das contas (admin da plataforma).
-// Colaboradores são os vínculos ativos da conta em conta_membros.
+// Dependentes são os vínculos ativos da conta em conta_membros.
 
-/** O colaborador como a API devolve: sem a chave da foto, que vira o link assinado (`photoUrl`) na rota. */
+/** O dependente como a API devolve: sem a chave da foto, que vira o link assinado (`photoUrl`) na rota. */
 export interface TeamMemberView {
   userId: number;
   name: string;
@@ -35,7 +35,7 @@ export interface TeamMemberView {
   isOwner?: true;
 }
 
-/** O colaborador como o serviço lê do banco: com a chave da foto no R2, que não sai da API. */
+/** O dependente como o serviço lê do banco: com a chave da foto no R2, que não sai da API. */
 export interface TeamMemberRecord extends Omit<TeamMemberView, 'photoUrl'> {
   photoKey: string | null;
 }
@@ -44,7 +44,7 @@ export function toTeamMemberView({ photoKey: _photoKey, ...record }: TeamMemberR
   return { ...record, photoUrl };
 }
 
-const MEMBER_NOT_FOUND = 'Colaborador não encontrado nesta conta';
+const MEMBER_NOT_FOUND = 'Dependente não encontrado nesta conta';
 
 function teamQuery(db: TendersDb, accountId: number) {
   return db
@@ -104,7 +104,7 @@ export async function readTeamMember(db: TendersDb, accountId: number, memberUse
   return toMemberRecord(member);
 }
 
-/** O usuário precisa ser colaborador ativo da conta; de outra conta, inativo ou o próprio titular: 404. */
+/** O usuário precisa ser dependente ativo da conta; de outra conta, inativo ou o próprio titular: 404. */
 export async function assertTeamMember(db: TendersDb, accountId: number, memberUserId: number): Promise<void> {
   const [member] = await db
     .select({ userId: accountMembers.userId })
@@ -118,7 +118,7 @@ export async function assertTeamMember(db: TendersDb, accountId: number, memberU
   }
 }
 
-/** Concede ou retira o acesso de um colaborador ativo da conta. */
+/** Concede ou retira o acesso de um dependente ativo da conta. */
 export async function setTeamMemberAccess(
   db: TendersDb,
   accountId: number,
@@ -164,7 +164,7 @@ export async function createTeamMember(
 }
 
 /**
- * Edita o colaborador (só o titular, que a rota confere). Campo ausente mantém o valor; e-mail e CPF não podem ser
+ * Edita o dependente (só o titular, que a rota confere). Campo ausente mantém o valor; e-mail e CPF não podem ser
  * de outro acesso; senha nova só quando informada. O valor da assinatura não muda: a edição não mexe no acesso.
  */
 export async function updateTeamMember(

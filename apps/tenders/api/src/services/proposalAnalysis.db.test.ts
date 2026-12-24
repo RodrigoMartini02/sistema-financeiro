@@ -104,7 +104,7 @@ describe('integrações e análise de propostas', { skip: databaseTestsSkipReaso
     const { accountId } = await createTestAccount(db, 'representante-proposta');
     const other = await createTestAccount(db, 'representante-outra');
     const [representative] = await db.insert(tenderPeople).values({
-      accountId, name: 'Representante de teste', cpf: '12345678901', roles: ['PROCURADOR'],
+      accountId, name: 'Representante de teste', cpf: '12345678901', roles: ['REPRESENTANTE'],
     }).returning({ id: tenderPeople.id });
     const representativeId = representative!.id;
     const input = readProposalDraftInput({ title: 'Rascunho', revision: 0, representativeId, items: [] });

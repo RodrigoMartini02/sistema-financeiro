@@ -12,7 +12,7 @@ import { notifyExpiringDocuments } from './documentNotifications';
 import { runDeadlineReminders } from './runs';
 
 // Aviso de vencimento dos documentos do cofre (migration 0006; aviso único da task B): de 0 a 5 dias, uma única vez por
-// documento e vencimento, sem repetir, o vencimento novo que avisa de novo, os destinatários (titular e colaboradores com acesso
+// documento e vencimento, sem repetir, o vencimento novo que avisa de novo, os destinatários (titular e dependentes com acesso
 // para a empresa; só o titular para a pessoa), só o documento vigente, só contas com acesso valendo, o texto e o destino, a view
 // de quem pode usar o módulo e a etapa de lembretes da rotina. Banco local, cada teste numa transação desfeita. As conferências
 // olham só as contas do teste, nunca a contagem global.
@@ -136,7 +136,7 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
     });
   });
 
-  test('destinatários: documento da empresa vai ao titular e aos colaboradores com acesso; documento de pessoa, só ao titular', async () => {
+  test('destinatários: documento da empresa vai ao titular e aos dependentes com acesso; documento de pessoa, só ao titular', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'aviso-destinatarios');
       const withAccess = await addAccountMember(tx, account, 'aviso-com-acesso', { access: true });
@@ -151,7 +151,7 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
       await notifyExpiringDocuments(tx, TODAY);
       const notices = await noticesOf(tx, [account.accountId, other.accountId]);
       const recipientsOf = (documentId: number) => notices.filter((notice) => notice.documentId === documentId).map((notice) => notice.userId).sort((a, b) => a - b);
-      assert.deepEqual(recipientsOf(company), [account.ownerId, withAccess].sort((a, b) => a - b), 'titular e colaborador com acesso');
+      assert.deepEqual(recipientsOf(company), [account.ownerId, withAccess].sort((a, b) => a - b), 'titular e dependente com acesso');
       assert.deepEqual(recipientsOf(personal), [account.ownerId], 'documento de pessoa é só do titular');
       for (const excluded of [withoutAccess, inactive, other.ownerId, otherMember]) {
         assert.ok(!notices.some((notice) => notice.userId === excluded), `o usuário ${excluded} não devia ser avisado`);
@@ -227,7 +227,7 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
     });
   });
 
-  test('view usuario_com_acesso: o titular e os colaboradores ativos com acesso, e mais ninguém', async () => {
+  test('view usuario_com_acesso: o titular e os dependentes ativos com acesso, e mais ninguém', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'view-acesso');
       const withAccess = await addAccountMember(tx, account, 'view-com-acesso', { access: true });
@@ -243,7 +243,7 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
         .from(tenderUsersWithAccess)
         .where(eq(tenderUsersWithAccess.accountId, account.accountId))
         .orderBy(asc(tenderUsersWithAccess.userId));
-      assert.deepEqual(rows, [{ userId: account.ownerId, role: 'TITULAR' }, { userId: withAccess, role: 'COLABORADOR' }].sort((a, b) => a.userId - b.userId));
+      assert.deepEqual(rows, [{ userId: account.ownerId, role: 'TITULAR' }, { userId: withAccess, role: 'DEPENDENTE' }].sort((a, b) => a.userId - b.userId));
       const none = await tx.select().from(tenderUsersWithAccess).where(eq(tenderUsersWithAccess.accountId, inactiveAccount.accountId));
       assert.deepEqual(none, [], 'conta inativa não tem ninguém com acesso');
     });

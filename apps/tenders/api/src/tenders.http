@@ -5,11 +5,11 @@
 # 2. O titular ativa o módulo (15 dias grátis, "Ativação") ou o admin da plataforma
 #    dá cortesia à conta ("Admin" no fim).
 # 3. @accountId é opcional para o titular (sem ele, vale a conta com acesso padrão);
-#    o colaborador sempre usa a conta do vínculo.
+#    o dependente sempre usa a conta do vínculo.
 #
 # Respostas: { success, data }; listas paginadas em data: { items, page, perPage, total, totalPages }.
 # Erro de validação: 400 { success: false, message: 'Validation error', errors: [{ field, message }] }.
-# Conta sem o módulo: 404 igual a rota inexistente. Colaborador sem acesso: 403.
+# Conta sem o módulo: 404 igual a rota inexistente. Dependente sem acesso: 403.
 # Assinatura vencida: 402 { code: 'TENDERS_SUBSCRIPTION_EXPIRED', data: { role, account } }.
 
 @host = http://localhost:3010
@@ -296,7 +296,7 @@ Content-Type: application/json
 
 { "validUntil": "2027-01-15" }
 
-### Cofre: o link do arquivo (vale por 2 minutos; o colaborador só abre os da empresa)
+### Cofre: o link do arquivo (vale por 2 minutos; o dependente só abre os da empresa)
 GET {{baseUrl}}/vault/documents/{{createVaultDocument.response.body.data.document.id}}/link?accountId={{accountId}}
 Authorization: Bearer {{token}}
 
@@ -308,13 +308,13 @@ Authorization: Bearer {{token}}
 GET {{baseUrl}}/vault/people?accountId={{accountId}}
 Authorization: Bearer {{token}}
 
-### Cofre: cadastrar uma pessoa (CPF válido e único na conta, ao menos um papel: SOCIO, SOCIO_ADMINISTRADOR, REPRESENTANTE_LEGAL, PROCURADOR, RESPONSAVEL_TECNICO)
+### Cofre: cadastrar uma pessoa (CPF válido e único na conta, ao menos um papel: SOCIO, SOCIO_ADMINISTRADOR, REPRESENTANTE ou EQUIPE)
 # @name createVaultPerson
 POST {{baseUrl}}/vault/people?accountId={{accountId}}
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{ "name": "Ana Souza", "cpf": "529.982.247-25", "roles": ["SOCIO", "PROCURADOR"], "jobTitle": "Diretora", "email": "ana@exemplo.com" }
+{ "name": "Ana Souza", "cpf": "529.982.247-25", "roles": ["SOCIO", "REPRESENTANTE"], "jobTitle": "Diretora", "email": "ana@exemplo.com" }
 
 ### Cofre: guardar um documento da pessoa (tipo do grupo Pessoais, com "personId")
 POST {{baseUrl}}/vault/documents?accountId={{accountId}}
@@ -373,7 +373,7 @@ Authorization: Bearer {{token}}
 GET {{baseUrl}}/collection/runs?accountId={{accountId}}&page=1&perPage=20
 Authorization: Bearer {{token}}
 
-### Usuários: colaboradores da conta e acesso ao módulo (titular)
+### Usuários: dependentes da conta e acesso ao módulo (titular)
 GET {{baseUrl}}/team?accountId={{accountId}}
 Authorization: Bearer {{token}}
 
@@ -385,25 +385,25 @@ Content-Type: application/json
 
 { "name": "Ana", "lastName": "Souza", "email": "ana@exemplo.com", "password": "senha-com-8", "document": "529.982.247-25", "phone": "(11) 99999-0000", "sector": "financeiro", "jobTitle": "analista", "admissionDate": "2025-02-01" }
 
-### Editar um colaborador (titular; campo ausente mantém, vazio limpa; newPassword só se informada)
+### Editar um dependente (titular; campo ausente mantém, vazio limpa; newPassword só se informada)
 PATCH {{baseUrl}}/team/2?accountId={{accountId}}
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "name": "Ana Maria", "sector": "", "jobTitle": "gerente" }
 
-### Trocar a foto de um colaborador (titular; image é o data URL do recorte: JPEG, PNG ou WebP, até 1 MB)
+### Trocar a foto de um dependente (titular; image é o data URL do recorte: JPEG, PNG ou WebP, até 1 MB)
 PUT {{baseUrl}}/team/2/photo?accountId={{accountId}}
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "image": "data:image/jpeg;base64,/9j/4AAQ..." }
 
-### Tirar a foto de um colaborador (titular)
+### Tirar a foto de um dependente (titular)
 DELETE {{baseUrl}}/team/2/photo?accountId={{accountId}}
 Authorization: Bearer {{token}}
 
-### Conceder ou retirar o acesso de um colaborador (titular; data: { member, warning })
+### Conceder ou retirar o acesso de um dependente (titular; data: { member, warning })
 PUT {{baseUrl}}/team/2?accountId={{accountId}}
 Authorization: Bearer {{token}}
 Content-Type: application/json

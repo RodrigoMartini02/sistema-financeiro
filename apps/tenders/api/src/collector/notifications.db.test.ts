@@ -139,7 +139,7 @@ describe('notificações do coletor (banco local)', { skip: databaseTestsSkipRea
   test('EDITAL_ALTERADO: quem tem busca que bate e quem mexeu no acompanhamento; referência = data de atualização', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'alterado');
-      const member = await createTestUser(tx, 'alterado-colaborador');
+      const member = await createTestUser(tx, 'alterado-dependente');
       const otherMember = await createTestUser(tx, 'alterado-outra-busca');
       const otherAccount = await createTestAccount(tx, 'alterado-outra-conta');
 

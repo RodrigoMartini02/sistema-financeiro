@@ -69,7 +69,7 @@ describe('assinatura de Licitações (banco local)', { skip: databaseTestsSkipRe
     });
   });
 
-  test('vencida: o colaborador com acesso recebe a mesma recusa; o titular entra pela conta que vale', async () => {
+  test('vencida: o dependente com acesso recebe a mesma recusa; o titular entra pela conta que vale', async () => {
     await withRollback(async (tx) => {
       const now = new Date();
       const account = await createTestAccount(tx, 'acesso-vencida');
@@ -78,7 +78,7 @@ describe('assinatura de Licitações (banco local)', { skip: databaseTestsSkipRe
       await setModule(tx, account.accountId, { accessType: 'assinatura', trialUntil: addDays(now, -1).toISOString() });
 
       const memberResult = await resolveTenderAccess(tx, { id: member, type: 'membro' }, null);
-      assert.equal(!memberResult.allowed && memberResult.reason === 'subscriptionExpired' && memberResult.role, 'COLABORADOR');
+      assert.equal(!memberResult.allowed && memberResult.reason === 'subscriptionExpired' && memberResult.role, 'DEPENDENTE');
       assert.deepEqual(
         await resolveTenderAccess(tx, { id: memberWithoutAccess, type: 'membro' }, null),
         { allowed: false, reason: 'memberWithoutAccess' },
@@ -262,11 +262,11 @@ describe('assinatura de Licitações (banco local)', { skip: databaseTestsSkipRe
     });
   });
 
-  test('colaborador: só o vínculo ativo conta; o titular e o colaborador inativo não', async () => {
+  test('dependente: só o vínculo ativo conta; o titular e o dependente inativo não', async () => {
     await withRollback(async (tx) => {
-      const account = await createTestAccount(tx, 'colaborador-ativo');
-      const active = await addAccountMember(tx, account, 'colaborador-ativo-membro', { access: false });
-      const inactive = await addAccountMember(tx, account, 'colaborador-inativo', { access: false, status: 'inativo' });
+      const account = await createTestAccount(tx, 'dependente-ativo');
+      const active = await addAccountMember(tx, account, 'dependente-ativo-membro', { access: false });
+      const inactive = await addAccountMember(tx, account, 'dependente-inativo', { access: false, status: 'inativo' });
 
       assert.equal(await isAccountMember(tx, active), true);
       assert.equal(await isAccountMember(tx, inactive), false);

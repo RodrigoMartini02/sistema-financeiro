@@ -28,6 +28,7 @@ import {
   typesOfOwner,
   validateDocumentFile,
   validateDocumentForm,
+  withRepresentative,
   validatePersonForm,
 } from './vault';
 
@@ -140,7 +141,7 @@ const person = (overrides: Partial<VaultPerson> = {}): VaultPerson => ({
   id: 7,
   name: 'Ana Souza',
   cpf: '52998224725',
-  roles: ['SOCIO', 'PROCURADOR'],
+  roles: ['SOCIO', 'REPRESENTANTE'],
   jobTitle: 'Diretora',
   email: 'ana@exemplo.com',
   phone: '(98) 99999-0000',
@@ -292,20 +293,28 @@ test('corpo de editar: manda as datas e a descrição (vazio limpa) e o arquivo 
   );
 });
 
-test('formulário de pessoa: nome, CPF válido, ao menos um papel e e-mail válido, se houver', () => {
+test('formulário de pessoa: nome, CPF válido e e-mail válido, se houver', () => {
   const emptyForm = { ...personFormFrom(undefined, formatCpf), roles: [] };
   const form = { ...emptyForm, name: 'Ana Souza', cpf: '529.982.247-25', roles: ['SOCIO'] };
   assert.deepEqual(validatePersonForm(form), {});
-  assert.deepEqual(validatePersonForm(emptyForm), { name: 'Informe o nome da pessoa', cpf: 'Informe um CPF válido', roles: 'Escolha ao menos um papel' });
+  assert.deepEqual(validatePersonForm(emptyForm), { name: 'Informe o nome da pessoa', cpf: 'Informe um CPF válido' });
   assert.deepEqual(validatePersonForm({ ...form, cpf: '111.111.111-11' }), { cpf: 'Informe um CPF válido' });
   assert.deepEqual(validatePersonForm({ ...form, name: 'a'.repeat(121) }), { name: 'Até 120 caracteres' });
   assert.deepEqual(validatePersonForm({ ...form, email: 'sem-arroba' }), { email: 'Informe um e-mail válido' });
   assert.deepEqual(validatePersonForm({ ...form, email: ' ana@exemplo.com ' }), {});
 });
 
+test('a marcação Representante liga e desliga o papel; sem papel, a pessoa vai como Equipe', () => {
+  assert.deepEqual(withRepresentative(['EQUIPE'], true), ['REPRESENTANTE']);
+  assert.deepEqual(withRepresentative(['REPRESENTANTE'], false), ['EQUIPE']);
+  assert.deepEqual(withRepresentative(['SOCIO_ADMINISTRADOR'], true), ['SOCIO_ADMINISTRADOR', 'REPRESENTANTE']);
+  assert.deepEqual(withRepresentative(['SOCIO', 'REPRESENTANTE'], false), ['SOCIO'], 'o papel de sócio, da Receita, fica');
+  assert.deepEqual(withRepresentative(['REPRESENTANTE'], true), ['REPRESENTANTE'], 'sem repetir');
+});
+
 test('corpo da pessoa: apara os campos e omite os valores opcionais vazios', () => {
-  const form = { name: ' Ana Souza ', cpf: '529.982.247-25', roles: ['SOCIO', 'PROCURADOR'], email: ' ana@exemplo.com ', phone: '' };
-  assert.deepEqual(JSON.parse(JSON.stringify(buildNewPerson(form))), { name: 'Ana Souza', cpf: '52998224725', roles: ['SOCIO', 'PROCURADOR'], email: 'ana@exemplo.com' });
+  const form = { name: ' Ana Souza ', cpf: '529.982.247-25', roles: ['SOCIO', 'REPRESENTANTE'], email: ' ana@exemplo.com ', phone: '' };
+  assert.deepEqual(JSON.parse(JSON.stringify(buildNewPerson(form))), { name: 'Ana Souza', cpf: '52998224725', roles: ['SOCIO', 'REPRESENTANTE'], email: 'ana@exemplo.com' });
 });
 
 test('formulário usa nome e telefone da ficha e o e-mail do login', () => {
@@ -313,7 +322,7 @@ test('formulário usa nome e telefone da ficha e o e-mail do login', () => {
   assert.deepEqual(personFormFrom(person({ phone: '888888888' }), formatCpf, login), {
     name: 'Ana Souza',
     cpf: '529.982.247-25',
-    roles: ['SOCIO', 'PROCURADOR'],
+    roles: ['SOCIO', 'REPRESENTANTE'],
     email: 'login@exemplo.com',
     phone: '888888888',
   });
@@ -322,8 +331,8 @@ test('formulário usa nome e telefone da ficha e o e-mail do login', () => {
 });
 
 test('papéis por extenso: na ordem da lista padrão; código desconhecido aparece como está', () => {
-  const roles = [{ id: 'SOCIO', name: 'Sócio' }, { id: 'PROCURADOR', name: 'Procurador' }, { id: 'RESPONSAVEL_TECNICO', name: 'Responsável técnico' }];
-  assert.equal(personRolesText(['PROCURADOR', 'SOCIO'], roles), 'Sócio, Procurador');
+  const roles = [{ id: 'SOCIO', name: 'Sócio' }, { id: 'REPRESENTANTE', name: 'Representante' }, { id: 'EQUIPE', name: 'Equipe' }];
+  assert.equal(personRolesText(['REPRESENTANTE', 'SOCIO'], roles), 'Sócio, Representante');
   assert.equal(personRolesText(['SOCIO', 'ANTIGO'], roles), 'Sócio, ANTIGO');
   assert.equal(personRolesText(['SOCIO'], undefined), 'SOCIO', 'lista ainda carregando');
   assert.equal(personRolesText([], roles), '');

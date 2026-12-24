@@ -78,7 +78,7 @@ describe('acesso ao módulo (banco local)', { skip: databaseTestsSkipReason }, (
     });
   });
 
-  test('colaborador: com acesso entra na conta do vínculo; sem acesso, 403; outra conta pedida, não encontrada', async () => {
+  test('dependente: com acesso entra na conta do vínculo; sem acesso, 403; outra conta pedida, não encontrada', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'acesso-equipe');
       const other = await createTestAccount(tx, 'acesso-equipe-outra');
@@ -86,7 +86,7 @@ describe('acesso ao módulo (banco local)', { skip: databaseTestsSkipReason }, (
       const withoutAccess = await addAccountMember(tx, account, 'acesso-semlib', { access: false });
 
       const allowed = await resolveTenderAccess(tx, { id: withAccess, type: 'membro' }, null);
-      assert.equal(allowed.allowed && allowed.access.role, 'COLABORADOR');
+      assert.equal(allowed.allowed && allowed.access.role, 'DEPENDENTE');
       assert.equal(allowed.allowed && allowed.access.account.id, account.accountId);
 
       const sameAccount = await resolveTenderAccess(tx, { id: withAccess, type: 'membro' }, account.accountId);
@@ -103,7 +103,7 @@ describe('acesso ao módulo (banco local)', { skip: databaseTestsSkipReason }, (
     });
   });
 
-  test('colaborador de conta não habilitada: não encontrada, mesmo com acesso concedido', async () => {
+  test('dependente de conta não habilitada: não encontrada, mesmo com acesso concedido', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'acesso-equipe-sem', { enabled: false });
       const member = await addAccountMember(tx, account, 'acesso-equipe-sem-membro', { access: true });

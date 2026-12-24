@@ -23,7 +23,7 @@ const price = (population?: number) => suggestPrices({ productIds, measures: { p
 
 test('aplica fator por produto, com centavos e desconto somente na proposta', () => {
   assert.equal(canManageCompany('TITULAR'), true);
-  assert.equal(canManageCompany('COLABORADOR'), true);
+  assert.equal(canManageCompany('DEPENDENTE'), true);
   assert.equal(canManageCompany(undefined as never), false);
   const result = price(15000);
   assert.deepEqual(

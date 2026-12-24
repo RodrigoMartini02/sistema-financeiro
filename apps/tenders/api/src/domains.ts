@@ -98,7 +98,7 @@ export const CONTRACT_CATEGORIES = [
 export const CONTRACT_CATEGORY_IDS: readonly number[] = CONTRACT_CATEGORIES.map((category) => category.id);
 
 /**
- * Setores e cargos que o titular escolhe para o colaborador (item 1A): listas padrão do módulo, sem edição pela
+ * Setores e cargos que o titular escolhe para o dependente (item 1A): listas padrão do módulo, sem edição pela
  * conta. O `id` é o código gravado em `conta_membros` (migration 0002); o `name` é o texto da tela. Mesmos nomes
  * com que as contas de Finanças começam. Cargos são de nível, sem área no nome: junto do setor formam o cargo
  * completo ("Gerente · Financeiro").
@@ -160,8 +160,8 @@ export const LEGAL_TYPE_IDS: readonly string[] = LEGAL_TYPES.map((type) => type.
 export const REGISTRATION_STATUSES = ['ATIVA', 'SUSPENSA', 'INAPTA', 'BAIXADA', 'NULA'] as const;
 export type RegistrationStatus = (typeof REGISTRATION_STATUSES)[number];
 
-/** Papel da pessoa no módulo, dentro da conta da requisição. */
-export const TENDER_ROLES = ['TITULAR', 'COLABORADOR'] as const;
+/** Papel da pessoa no módulo, dentro da conta da requisição: o titular da conta ou um dependente dela. */
+export const TENDER_ROLES = ['TITULAR', 'DEPENDENTE'] as const;
 export type TenderRole = (typeof TENDER_ROLES)[number];
 
 /** Como a conta tem o módulo: cortesia (admin, sem cobrança) ou assinatura (migration 0080). */
@@ -296,17 +296,23 @@ export function isContractEvidenceDocument(type: DocumentTypeDefinition | undefi
 }
 
 /** Papéis da pessoa na empresa (item 5), gravados em `pessoa.papeis`: a pessoa pode ter mais de um. */
+/**
+ * Papéis da pessoa na empresa (task E): sócio e sócio-administrador vêm da Receita; Representante é a única marcação da
+ * ficha; Equipe é o valor interno de quem não tem papel (não aparece na tela).
+ */
 export const PERSON_ROLES = [
   { id: 'SOCIO', name: 'Sócio' },
   { id: 'SOCIO_ADMINISTRADOR', name: 'Sócio-administrador' },
-  { id: 'REPRESENTANTE_LEGAL', name: 'Representante legal' },
-  { id: 'PROCURADOR', name: 'Procurador' },
-  { id: 'RESPONSAVEL_TECNICO', name: 'Responsável técnico' },
-  { id: 'PREPOSTO', name: 'Preposto' },
+  { id: 'REPRESENTANTE', name: 'Representante' },
   { id: 'EQUIPE', name: 'Equipe' },
 ] as const;
 export type PersonRole = (typeof PERSON_ROLES)[number]['id'];
 export const PERSON_ROLE_IDS: readonly string[] = PERSON_ROLES.map((role) => role.id);
+/** Quem assina propostas e declarações: o sócio-administrador ou quem estiver marcado como Representante. */
+export const SIGNER_ROLES = ['SOCIO_ADMINISTRADOR', 'REPRESENTANTE'] as const satisfies readonly PersonRole[];
+export function canSignRoles(roles: readonly string[]): boolean {
+  return roles.some((role) => SIGNER_ROLES.some((signer) => signer === role));
+}
 export const COMPANY_PARTNER_ROLES = ['SOCIO', 'SOCIO_ADMINISTRADOR'] as const;
 export type CompanyPartnerRole = (typeof COMPANY_PARTNER_ROLES)[number];
 

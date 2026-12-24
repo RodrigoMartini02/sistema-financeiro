@@ -97,7 +97,7 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
   test('repetir o envio de um anexo pessoal recupera o mesmo arquivo e respeita a conta', () => withRollback(async (tx) => {
     const actor = actorOf(await createTestAccount(tx, 'anexo-reenvio'));
     const other = actorOf(await createTestAccount(tx, 'anexo-reenvio-outra'));
-    const person = await createPerson(tx, actor, readPersonInput({ name: 'Dependente', cpf: testCpf(77), roles: ['PROCURADOR'] }));
+    const person = await createPerson(tx, actor, readPersonInput({ name: 'Dependente', cpf: testCpf(77), roles: ['REPRESENTANTE'] }));
     const { storage, objects } = createMemoryStorage();
     const context = deps(tx, storage);
     const input = newDocument('PROCURACAO', { personId: person.id, issuedOn: TODAY, validUntil: inDays(60) });
@@ -108,7 +108,7 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
     assert.equal(objects.size, 1);
     assert.equal((await listDocuments(context, actor)).items.length, 1);
     await assert.rejects(createPersonDocumentOnce(context, other, input, PDF, uploadId), { status: 404 });
-    assert.equal((await createPersonDocumentOnce(context, { ...actor, role: 'COLABORADOR' }, input, PDF, uploadId)).id, first.id);
+    assert.equal((await createPersonDocumentOnce(context, { ...actor, role: 'DEPENDENTE' }, input, PDF, uploadId)).id, first.id);
     assert.equal(objects.size, 1);
     const replaced = await updateDocument(context, actor, first.id, {}, PNG);
     assert.equal(replaced.id, first.id);
@@ -124,7 +124,7 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
     const account = await db.transaction((tx) => createTestAccount(tx, 'anexo-envio-lento'));
     const actor = actorOf(account);
     try {
-      const person = await createPerson(db, actor, readPersonInput({ name: 'Dependente', cpf: testCpf(78), roles: ['PROCURADOR'] }));
+      const person = await createPerson(db, actor, readPersonInput({ name: 'Dependente', cpf: testCpf(78), roles: ['REPRESENTANTE'] }));
       const { storage, objects } = createMemoryStorage();
       let signalStarted: () => void = () => undefined;
       let releaseUpload: () => void = () => undefined;
@@ -310,11 +310,11 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
   test('identificação societária compartilhada pode ser enviada, aberta e selecionada na proposta da conta', () => withRollback(async (tx) => {
     const account = await createTestAccount(tx, 'identificacao-societaria');
     const actor = actorOf(account);
-    const collaborator = actorOf(account, 'COLABORADOR');
+    const dependent = actorOf(account, 'DEPENDENTE');
     const context = deps(tx, createMemoryStorage().storage);
-    const identity = await createDocument(context, collaborator, newDocument('CPF_SOCIO'), PDF);
-    assert.equal((await documentLink(context, collaborator, identity.id)).fileName, identity.fileName);
-    assert.deepEqual((await listDocuments(context, collaborator)).items.map(({ id }) => id), [identity.id]);
+    const identity = await createDocument(context, dependent, newDocument('CPF_SOCIO'), PDF);
+    assert.equal((await documentLink(context, dependent, identity.id)).fileName, identity.fileName);
+    assert.deepEqual((await listDocuments(context, dependent)).items.map(({ id }) => id), [identity.id]);
     const noticeId = await insertTestNotice(tx);
     await tx.insert(tenderTrackings).values({ accountId: actor.accountId, noticeId, status: 'PARTICIPAR' });
     const id = randomUUID();
@@ -406,27 +406,27 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
   test('documento de pessoa: membros autorizados podem gerenciar os arquivos da mesma conta', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'doc-pessoa');
-      const collaboratorId = await addAccountMember(tx, account, 'doc-pessoa-colab', { access: true });
+      const dependentId = await addAccountMember(tx, account, 'doc-pessoa-colab', { access: true });
       const titular = actorOf(account);
-      const collaborator = actorOf(account, 'COLABORADOR', collaboratorId);
+      const dependent = actorOf(account, 'DEPENDENTE', dependentId);
       const { storage, objects } = createMemoryStorage();
-      const person = await createPerson(tx, titular, readPersonInput({ name: 'Ana', cpf: testCpf(1100), roles: ['PROCURADOR'] }));
+      const person = await createPerson(tx, titular, readPersonInput({ name: 'Ana', cpf: testCpf(1100), roles: ['REPRESENTANTE'] }));
 
       const personal = await createDocument(deps(tx, storage), titular, newDocument('PROCURACAO', { personId: person.id, description: 'Pregão 4/2026' }), PDF);
-      const company = await createDocument(deps(tx, storage), collaborator, newDocument('CONTRATO_SOCIAL'), PDF);
+      const company = await createDocument(deps(tx, storage), dependent, newDocument('CONTRATO_SOCIAL'), PDF);
       assert.equal(personal.personId, person.id);
 
       assert.deepEqual((await listDocuments(deps(tx, storage), titular)).items.map((item) => item.id).sort(), [personal.id, company.id].sort());
-      assert.deepEqual((await listDocuments(deps(tx, storage), collaborator)).items.map(({ id }) => id).sort(), [company.id, personal.id].sort());
-      assert.equal((await documentLink(deps(tx, storage), collaborator, personal.id)).fileName, personal.fileName);
-      const edited = await updateDocument(deps(tx, storage), collaborator, personal.id, { description: 'Pregão 5/2026' }, null);
+      assert.deepEqual((await listDocuments(deps(tx, storage), dependent)).items.map(({ id }) => id).sort(), [company.id, personal.id].sort());
+      assert.equal((await documentLink(deps(tx, storage), dependent, personal.id)).fileName, personal.fileName);
+      const edited = await updateDocument(deps(tx, storage), dependent, personal.id, { description: 'Pregão 5/2026' }, null);
       assert.equal(edited.description, 'Pregão 5/2026');
-      const added = await createDocument(deps(tx, storage), collaborator, newDocument('PROCURACAO', { personId: person.id, description: 'Outra procuração' }), PDF);
+      const added = await createDocument(deps(tx, storage), dependent, newDocument('PROCURACAO', { personId: person.id, description: 'Outra procuração' }), PDF);
       assert.equal(added.personId, person.id);
       assert.equal(objects.size, 3);
-      await deleteDocument(deps(tx, storage), collaborator, personal.id);
+      await deleteDocument(deps(tx, storage), dependent, personal.id);
       assert.equal(objects.size, 2);
-      assert.equal((await documentLink(deps(tx, storage), collaborator, company.id)).fileName, 'certidao.pdf', 'o da empresa o colaborador abre');
+      assert.equal((await documentLink(deps(tx, storage), dependent, company.id)).fileName, 'certidao.pdf', 'o da empresa o dependente abre');
     });
   });
 

@@ -1,6 +1,6 @@
 import { formatIsoDate } from '../../utils/dates';
 import { newWriting, type EditorNode } from '../documents/studio';
-import { token } from '../documents/models';
+import { token } from '../documents/variables';
 import { money } from '../documents/money';
 import type { Resolved } from '../documents/variables';
 import type { QuoteDetail } from './QuoteList';

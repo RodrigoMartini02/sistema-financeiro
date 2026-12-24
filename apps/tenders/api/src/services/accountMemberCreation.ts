@@ -1,7 +1,7 @@
-// Cadastro de colaborador numa conta, usado por Licitações (POST /api/tenders/team). Cópia enxuta do
+// Cadastro de dependente numa conta, usado por Licitações (POST /api/tenders/team). Cópia enxuta do
 // `services/accountMemberCreation.ts` de Finanças (os dois backends são independentes): sem permissões de tela
 // do FINGERENCE. Em Licitações toda conta é de empresa (CNPJ), então a regra "só PJ" é imposta aqui no código, além
-// do CHECK do banco: o colaborador é pessoa (só CPF) e leva os dados de trabalho (setor, cargo e admissão). O executor
+// do CHECK do banco: o dependente é pessoa (só CPF) e leva os dados de trabalho (setor, cargo e admissão). O executor
 // é o banco do módulo ou uma transação dele, para os testes de banco desfazerem tudo no fim.
 import bcrypt from 'bcryptjs';
 import { eq } from 'drizzle-orm';
@@ -29,8 +29,8 @@ async function assertCompanyAccount(executor: QueryExecutor, accountId: number):
 }
 
 /**
- * Confere o CPF do colaborador: valido, e sem outro acesso ativo da conta com o mesmo documento. Na edição,
- * `ignoredUserId` é o próprio colaborador.
+ * Confere o CPF do dependente: valido, e sem outro acesso ativo da conta com o mesmo documento. Na edição,
+ * `ignoredUserId` é o próprio dependente.
  */
 export async function assertMemberDocument(
   executor: QueryExecutor,
@@ -58,7 +58,7 @@ export interface CreatedAccountMember {
 }
 
 /**
- * Cria o login do colaborador (sempre novo) e o vínculo ativo com a conta, já com os dados de trabalho.
+ * Cria o login do dependente (sempre novo) e o vínculo ativo com a conta, já com os dados de trabalho.
  * `withinTransaction` grava junto o que o módulo precisar (o acesso a Licitações). Cadastro inválido:
  * RequestInputError (400).
  */

@@ -71,7 +71,7 @@ async function createCompanyOwner(db: TendersDb, input: NewCompanyOwner, now: Da
   if (emailInUse) {
     throw new RequestInputError(EMAIL_IN_USE);
   }
-  // Só outro acesso próprio impede: um login de colaborador com o mesmo documento é outro login, criado por um titular.
+  // Só outro acesso próprio impede: um login de dependente com o mesmo documento é outro login, criado por um titular.
   if (await findOwnLoginWithDocument(db, input.company.document)) {
     throw new RequestInputError(DOCUMENT_IN_USE);
   }

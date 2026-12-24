@@ -5,7 +5,7 @@ import { logout } from '../services/session';
 import type { ExpiredSubscriptionInfo } from '../types';
 import { TENDERS_PUBLIC_ADDRESS } from '../utils/loginAddress';
 
-// Telas de entrada: colaborador sem acesso, assinatura vencida e falha na conferência.
+// Telas de entrada: dependente sem acesso, assinatura vencida e falha na conferência.
 
 function GateCard({ wide = false, children }: { wide?: boolean; children: React.ReactNode }) {
   return (
@@ -33,7 +33,7 @@ function GateActions() {
   );
 }
 
-/** Colaborador sem acesso liberado (403): pedir ao titular da empresa. */
+/** Dependente sem acesso liberado (403): pedir ao titular da empresa. */
 export function NoAccessScreen() {
   return (
     <GateCard>
@@ -47,7 +47,7 @@ export function NoAccessScreen() {
   );
 }
 
-/** Assinatura vencida (402): o titular assina aqui mesmo; o colaborador pede ao titular. */
+/** Assinatura vencida (402): o titular assina aqui mesmo; o dependente pede ao titular. */
 export function ExpiredScreen({ info, message }: { info: ExpiredSubscriptionInfo | null; message: string }) {
   if (info?.role === 'TITULAR') {
     return (

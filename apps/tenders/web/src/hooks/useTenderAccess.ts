@@ -14,7 +14,7 @@ export interface TenderAccount {
 /** Resposta de GET /api/tenders/access. */
 export interface TenderAccess {
   account: TenderAccount;
-  role: 'TITULAR' | 'COLABORADOR';
+  role: 'TITULAR' | 'DEPENDENTE';
   isPlatformAdmin: boolean;
   permissions: TendersPermissions;
   accounts: TenderAccount[];

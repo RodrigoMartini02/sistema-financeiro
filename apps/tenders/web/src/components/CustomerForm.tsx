@@ -330,7 +330,7 @@ export function CustomerForm({
             change={(fleetSize) => update({ fleetSize })}
           />
           <MeasureField
-            label="Número de colaboradores"
+            label="Número de funcionários"
             value={profile.employees}
             change={(employees) => update({ employees })}
           />

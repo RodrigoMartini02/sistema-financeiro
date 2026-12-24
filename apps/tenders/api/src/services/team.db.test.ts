@@ -57,7 +57,7 @@ function photoUpload(extra = 0) {
 describe('usuários e cortesia (banco local)', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
 
-  test('titular concede e retira o acesso de colaborador ativo; quem não é da conta não existe', async () => {
+  test('titular concede e retira o acesso de dependente ativo; quem não é da conta não existe', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'equipe');
       const other = await createTestAccount(tx, 'equipe-outra');
@@ -71,7 +71,7 @@ describe('usuários e cortesia (banco local)', { skip: databaseTestsSkipReason }
       const granted = await setTeamMemberAccess(tx, account.accountId, account.ownerId, member, true);
       assert.equal(granted.hasAccess, true);
       assert.ok(granted.grantedAt);
-      assert.equal(await countModuleUsers(tx, account.accountId), 2, 'o titular e o colaborador com acesso');
+      assert.equal(await countModuleUsers(tx, account.accountId), 2, 'o titular e o dependente com acesso');
       const memberAccess = await resolveTenderAccess(tx, { id: member, type: 'membro' }, null);
       assert.equal(memberAccess.allowed, true);
 
@@ -114,7 +114,7 @@ describe('usuários e cortesia (banco local)', { skip: databaseTestsSkipReason }
       const account = await createTestAccount(tx, 'equipe-ficha');
       const actor = { accountId: account.accountId, userId: account.ownerId };
       const person = await createPerson(tx, actor, {
-        name: 'Representante', cpf: CPF_ONE, roles: ['PROCURADOR'], jobTitle: null, email: null, phone: null,
+        name: 'Representante', cpf: CPF_ONE, roles: ['REPRESENTANTE'], jobTitle: null, email: null, phone: null,
       });
       const [document] = await tx.insert(tenderDocuments).values({
         accountId: account.accountId, type: 'PROCURACAO', personId: person.id, issuedOn: '2026-01-01', validUntil: '2027-01-01',
@@ -331,14 +331,14 @@ describe('usuários e cortesia (banco local)', { skip: databaseTestsSkipReason }
       await assert.rejects(updateTeamMember(tx, account.accountId, second.userId, { document: '12345678900' }), badRequest('Informe um CPF válido'));
 
       await assert.rejects(updateTeamMember(tx, account.accountId, stranger.userId, { name: 'Invasor' }), isNotFound);
-      await assert.rejects(updateTeamMember(tx, account.accountId, account.ownerId, { name: 'Titular' }), isNotFound, 'o titular não é colaborador');
+      await assert.rejects(updateTeamMember(tx, account.accountId, account.ownerId, { name: 'Titular' }), isNotFound, 'o titular não é dependente');
       await assert.rejects(updateTeamMember(tx, account.accountId, formerMember, { name: 'Ex' }), isNotFound);
       assert.equal((await readTeamMember(tx, other.accountId, stranger.userId)).name, `Usuário conflito-alheio`, 'nada mudou na outra conta');
       await assert.rejects(assertTeamMember(tx, account.accountId, stranger.userId), isNotFound);
     });
   });
 
-  test('foto do colaborador: grava no R2, aponta a coluna, troca apagando a antiga e tira', async () => {
+  test('foto do dependente: grava no R2, aponta a coluna, troca apagando a antiga e tira', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'foto');
       const member = await createTeamMember(tx, account.accountId, account.ownerId, newMemberInput('foto-membro'));

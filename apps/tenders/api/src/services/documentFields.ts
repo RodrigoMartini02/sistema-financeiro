@@ -1,6 +1,7 @@
 import type { Customer } from './customerInput';
 import type { EditorNode, StudioWriting, StudioSettings, StudioPaper } from './documentInput';
 import type { ProposalLine } from './proposalPricing';
+import { canSignRoles } from '../domains';
 
 // Resolução compartilhada entre a prévia e a emissão. As máscaras são opcionais na validação da API.
 type Address = Partial<
@@ -120,9 +121,6 @@ export const labels: Record<string, Record<string, string>> = {
     statement: 'Declaração conforme o edital',
     powers: 'Poderes concedidos',
     term: 'Vigência',
-    agent: 'Preposto',
-    attorney: 'Procurador',
-    technical: 'Responsável técnico',
     registration: 'Conselho e registro',
   },
 };
@@ -161,8 +159,7 @@ export function catalog(settings: StudioSettings) {
   ];
 }
 export const isPartner = (p: VaultPerson) => p.roles.some((r) => r.startsWith('SOCIO'));
-export const canSign = (p: VaultPerson) =>
-  p.roles.some((r) => ['REPRESENTANTE_LEGAL', 'SOCIO_ADMINISTRADOR', 'PROCURADOR'].includes(r));
+export const canSign = (p: VaultPerson) => canSignRoles(p.roles);
 function address(formatCep: Presentation['formatCep'], person: Address | undefined) {
   if (!person) return '';
   return [
@@ -182,13 +179,11 @@ function role(person?: VaultPerson) {
     person?.jobTitle ||
     (person?.roles.includes('SOCIO_ADMINISTRADOR')
       ? 'Sócio-administrador'
-      : person?.roles.includes('REPRESENTANTE_LEGAL')
-        ? 'Representante legal'
-        : person?.roles.includes('PROCURADOR')
-          ? 'Procurador'
-          : person?.roles.includes('SOCIO')
-            ? 'Sócio'
-            : '')
+      : person?.roles.includes('REPRESENTANTE')
+        ? 'Representante'
+        : person?.roles.includes('SOCIO')
+          ? 'Sócio'
+          : '')
   );
 }
 function decimal(n: string | null, minimumFractionDigits = 0) {
@@ -223,10 +218,6 @@ export function resolveDocumentFields(
     (!model?.partnerId && partners.length === 1 ? partners[0] : undefined);
   const representativeId = model?.representativeId ?? proposal?.representativeId;
   const signer = people.find((p) => p.id === representativeId && canSign(p));
-  const unique = (role: string) => {
-    const selected = people.filter((p) => p.roles.includes(role));
-    return selected.length === 1 ? selected[0]!.name : '';
-  };
   const items = proposal?.items ?? [];
   const complete =
     items.length &&
@@ -324,9 +315,6 @@ export function resolveDocumentFields(
     'date.today': formatIsoDate(today),
     'date.long': date,
     'date.place': company.city && company.city + ', ' + date,
-    'extra.agent': unique('PREPOSTO'),
-    'extra.attorney': unique('PROCURADOR'),
-    'extra.technical': unique('RESPONSAVEL_TECNICO'),
   };
   const fields = catalog(settings);
   const values = Object.fromEntries(

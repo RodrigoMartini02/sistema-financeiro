@@ -311,7 +311,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
     });
   });
 
-  test('conta sem o módulo responde como rota inexistente; colaborador sem acesso, 403', async () => {
+  test('conta sem o módulo responde como rota inexistente; dependente sem acesso, 403', async () => {
     await withRollback(async (tx) => {
       const notEnabled = await createTestAccount(tx, 'http-sem', { enabled: false });
       const enabled = await createTestAccount(tx, 'http-com');
@@ -547,14 +547,14 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
     });
   });
 
-  test('colaborador com acesso usa a busca e o cadastro da empresa, sem administrar acessos ou a coleta', async () => {
+  test('dependente com acesso usa a busca e o cadastro da empresa, sem administrar acessos ou a coleta', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'http-colab');
       const member = await addAccountMember(tx, account, 'http-colab-membro', { access: true });
       await withApi(tx, async (call) => {
         const as = { id: member, type: 'membro' as const };
         const access = await call<AccessData>('GET', '/api/tenders/access', { as });
-        assert.equal(access.body.data.role, 'COLABORADOR');
+        assert.equal(access.body.data.role, 'DEPENDENTE');
         assert.deepEqual(access.body.data.permissions, {
           manageTeam: false, viewCompany: true, manageCompany: true, manageBilling: false, manageProposalAi: false,
           manageVaultPeople: true, viewCollectionRuns: false, manageEnabledAccounts: false,
@@ -610,7 +610,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
     });
   });
 
-  test('teste e assinatura vencida: 402 para titular e colaborador; cobrança fica fora da trava', async () => {
+  test('teste e assinatura vencida: 402 para titular e dependente; cobrança fica fora da trava', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'http-teste', { enabled: false });
       const member = await addAccountMember(tx, account, 'http-teste-membro', { access: true });
@@ -635,7 +635,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         assert.equal(expiredTitular.body.data.account.id, account.accountId);
         const expiredMember = await call<{ role: string }>('GET', '/api/tenders/notices', { as: asMember });
         assert.equal(expiredMember.status, 402);
-        assert.equal(expiredMember.body.data.role, 'COLABORADOR');
+        assert.equal(expiredMember.body.data.role, 'DEPENDENTE');
 
         const billing = await call<BillingData>('GET', `/api/tenders/billing?accountId=${account.accountId}`, { as: titular });
         assert.equal(billing.status, 200);
@@ -723,7 +723,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         assert.deepEqual(ownHistory.body.data.events.map((event) => [event.method, event.amountCents]), [['CARTAO', 499]]);
         assert.equal((await call('GET', `/api/tenders/billing/history?accountId=${account.accountId}`, { as: otherTitular })).status, 404);
 
-        // Colaborador, mesmo com acesso ao módulo, não vê a cobrança; sem a conta ou com a conta inválida, 400.
+        // Dependente, mesmo com acesso ao módulo, não vê a cobrança; sem a conta ou com a conta inválida, 400.
         assert.equal((await call('GET', `/api/tenders/billing/history?accountId=${account.accountId}`, { as: { id: member, type: 'membro' as const } })).status, 403);
         assert.equal((await call('GET', '/api/tenders/billing/history', { as: titular })).status, 400);
         assert.equal((await call('GET', '/api/tenders/billing/history?accountId=abc', { as: titular })).status, 400);
@@ -736,7 +736,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
     });
   });
 
-  test('equipe por HTTP: o titular cadastra com dados de trabalho, edita e troca a foto; colaborador e outra conta não', async () => {
+  test('equipe por HTTP: o titular cadastra com dados de trabalho, edita e troca a foto; dependente e outra conta não', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'http-edicao');
       const other = await createTestAccount(tx, 'http-edicao-outra');
@@ -799,7 +799,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         assert.equal(removed.body.data.member.photoUrl, null);
         assert.equal(objects.size, 0);
 
-        // O colaborador edita apenas o perfil próprio. A equipe continua restrita ao titular.
+        // O dependente edita apenas o perfil próprio. A equipe continua restrita ao titular.
         const asMember = { id: member.userId, type: 'membro' as const };
         for (const [method, requestPath, body] of [
           ['GET', '/api/tenders/team', undefined],
@@ -958,7 +958,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
     });
   });
 
-  test('empresa por HTTP: colaborador gerencia a própria conta; consulta sem CNPJ, não achada ou fora do ar não grava; limite, 429', async () => {
+  test('empresa por HTTP: dependente gerencia a própria conta; consulta sem CNPJ, não achada ou fora do ar não grava; limite, 429', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'http-empresa-erros');
       const other = await createTestAccount(tx, 'http-empresa-outra');
@@ -969,7 +969,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         const titular = { id: account.ownerId, type: 'titular' as const };
         const otherTitular = { id: other.ownerId, type: 'titular' as const };
 
-        // O titular e o colaborador consultam o mesmo cadastro.
+        // O titular e o dependente consultam o mesmo cadastro.
         const asMember = { id: member, type: 'membro' as const };
         const memberRead = await call<CompanyData>('GET', '/api/tenders/company', { as: asMember });
         assert.equal(memberRead.status, 200);
@@ -1103,7 +1103,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
     });
   });
 
-  test('contratos e página do CNPJ: conta sem o módulo, 404; colaborador sem acesso, 403; assinatura vencida, 402', async () => {
+  test('contratos e página do CNPJ: conta sem o módulo, 404; dependente sem acesso, 403; assinatura vencida, 402', async () => {
     await withRollback(async (tx) => {
       const notEnabled = await createTestAccount(tx, 'http-contrato-sem', { enabled: false });
       const enabled = await createTestAccount(tx, 'http-contrato-com');
@@ -1354,7 +1354,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
       const { storage } = createMemoryStorage();
       await withApi(tx, async (call) => {
         const path = '/api/tenders/vault/people/dependent';
-        const person = { name: 'Dependente Anexo', cpf: testCpf(5211), roles: ['PROCURADOR'], rg: '12345', street: 'Rua A' };
+        const person = { name: 'Dependente Anexo', cpf: testCpf(5211), roles: ['REPRESENTANTE'], rg: '12345', street: 'Rua A' };
         const created = await call<{ person: PersonView }>('POST', path, { as, body: { userId: memberId, person } });
         assert.equal(created.status, 200);
         assert.equal(created.body.data.person.userId, memberId);
@@ -1420,7 +1420,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           assert.ok(catalog.every(({ id }) => id.length <= 30));
           assert.equal(catalog.find(({ id }) => id === 'PROCURACAO')?.group, 'PESSOAIS');
           assert.equal(catalog.find(({ id }) => id === 'DECLARACAO_ME_EPP')?.page, 'declaracoes');
-          assert.ok(domains.body.data.personRoles.some(({ id }) => id === 'PROCURADOR'));
+          assert.ok(domains.body.data.personRoles.some(({ id }) => id === 'REPRESENTANTE'));
           assert.equal(catalog.find((type) => type.id === 'CERTIDAO_FGTS')?.group, 'CERTIDOES');
           assert.deepEqual(domains.body.data.personRoles[0], { id: 'SOCIO', name: 'Sócio' });
 
@@ -1435,11 +1435,11 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
 
           const createdPerson = await call<{ person: PersonView }>('POST', '/api/tenders/vault/people', {
             as: colleague,
-            body: { name: ' Ana  Souza ', cpf: maskCpf(testCpf(5001)), roles: ['SOCIO', 'PROCURADOR'], email: 'ANA@exemplo.com' },
+            body: { name: ' Ana  Souza ', cpf: maskCpf(testCpf(5001)), roles: ['SOCIO', 'REPRESENTANTE'], email: 'ANA@exemplo.com' },
           });
           assert.equal(createdPerson.status, 201);
           const person = createdPerson.body.data.person;
-          assert.deepEqual({ name: person.name, cpf: person.cpf, roles: person.roles, email: person.email, documentCount: person.documentCount }, { name: 'Ana Souza', cpf: testCpf(5001), roles: ['SOCIO', 'PROCURADOR'], email: 'ana@exemplo.com', documentCount: 0 });
+          assert.deepEqual({ name: person.name, cpf: person.cpf, roles: person.roles, email: person.email, documentCount: person.documentCount }, { name: 'Ana Souza', cpf: testCpf(5001), roles: ['SOCIO', 'REPRESENTANTE'], email: 'ana@exemplo.com', documentCount: 0 });
           const duplicate = await call('POST', '/api/tenders/vault/people', { as: owner, body: { name: 'Outra', cpf: testCpf(5001), roles: ['SOCIO'] } });
           assert.deepEqual([duplicate.status, duplicate.body.message], [400, 'Já existe uma pessoa com este CPF nesta conta']);
           const renamed = await call<{ person: PersonView }>('PATCH', `/api/tenders/vault/people/${person.id}`, { as: colleague, body: { jobTitle: 'Diretora' } });
@@ -1462,7 +1462,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           assert.equal((await documents(owner)).items.length, 0);
           assert.equal(objects.size, 0, 'nenhum pedido inválido chegou ao R2');
 
-          // Titular e colaborador guardam documentos da empresa e das pessoas da conta.
+          // Titular e dependente guardam documentos da empresa e das pessoas da conta.
           const company = await post(owner, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-20), validUntil: inDays(3), file: pdfFile('Certidão FGTS.pdf') });
           assert.equal(company.status, 201);
           assert.deepEqual(
@@ -1470,7 +1470,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
             { type: 'CERTIDAO_FGTS', status: 'EXPIRING', daysToExpire: 3, fileName: 'Certidão FGTS.pdf', current: true },
           );
           const byColleague = await post(colleague, { type: 'CONTRATO_SOCIAL', ...dates, file: pdfFile('contrato.pdf') });
-          assert.equal(byColleague.status, 201, 'o colaborador com acesso guarda documento da empresa');
+          assert.equal(byColleague.status, 201, 'o dependente com acesso guarda documento da empresa');
           const personal = await post(colleague, { type: 'PROCURACAO', personId: person.id, description: 'Pregão 4/2026', issuedOn: inDays(-20), validUntil: inDays(400), file: pdfFile('procuração.pdf') });
           assert.equal(personal.status, 201);
           assert.equal(personal.body.data.document.personId, person.id);

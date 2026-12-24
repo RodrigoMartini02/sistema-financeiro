@@ -357,16 +357,25 @@ export function personFormFrom(
 export type PersonFormField = keyof PersonFormValues;
 export type PersonFormErrors = Partial<Record<PersonFormField, string>>;
 
-/** Confere o formulário antes de enviar (a API confere de novo): nome, CPF válido, ao menos um papel e o e-mail, se houver. */
+/** Confere o formulário antes de enviar (a API confere de novo): nome, CPF válido e o e-mail, se houver. */
 export function validatePersonForm(values: PersonFormValues): PersonFormErrors {
   const errors: PersonFormErrors = {};
   const name = values.name.trim();
   if (name === '') errors.name = 'Informe o nome da pessoa';
   else if (name.length > MAX_PERSON_NAME_LENGTH) errors.name = `Até ${MAX_PERSON_NAME_LENGTH} caracteres`;
   if (!isValidCpf(values.cpf)) errors.cpf = 'Informe um CPF válido';
-  if (values.roles.length === 0) errors.roles = 'Escolha ao menos um papel';
   if (values.email.trim() !== '' && !EMAIL_PATTERN.test(values.email.trim())) errors.email = 'Informe um e-mail válido';
   return errors;
+}
+
+/**
+ * Os papéis com a marcação Representante ligada ou desligada (task E). Os papéis de sócio (da Receita) ficam; sem nenhum
+ * papel, a pessoa vai como Equipe, o valor interno que não aparece na ficha.
+ */
+export function withRepresentative(roles: readonly string[], representative: boolean): string[] {
+  const kept = roles.filter((role) => role !== 'REPRESENTANTE' && role !== 'EQUIPE');
+  const next = representative ? [...kept, 'REPRESENTANTE'] : kept;
+  return next.length > 0 ? next : ['EQUIPE'];
 }
 
 /** Corpo do cadastro: o que ficou em branco não vai. */

@@ -107,7 +107,7 @@ test('leitura do arquivo verifica conta e ID antes de consultar o armazenamento'
     }),
   } as unknown as TendersDb;
   const deps = { db, storage, now: () => new Date() };
-  const actor: VaultActor = { accountId: 15, userId: 5, role: 'COLABORADOR' };
+  const actor: VaultActor = { accountId: 15, userId: 5, role: 'DEPENDENTE' };
   const signal = new AbortController().signal;
   await assert.rejects(readVaultDocumentFile(deps, { ...actor, accountId: 16 }, 294, signal),
     (error: unknown) => error instanceof RequestInputError && error.status === 404);

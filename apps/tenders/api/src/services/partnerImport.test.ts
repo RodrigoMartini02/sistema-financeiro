@@ -6,7 +6,7 @@ import { planPartnerImport, readPartnerBatch } from './partnerImport';
 
 const cnpj = '11222333000181';
 const member = { name: 'João Silva', role: 'SOCIO_ADMINISTRADOR' as const, cpf: testCpf(2001) };
-const existing = { id: 5, name: 'JOAO SILVA', cpf: member.cpf, roles: ['PROCURADOR' as const] };
+const existing = { id: 5, name: 'JOAO SILVA', cpf: member.cpf, roles: ['REPRESENTANTE' as const] };
 
 test('QSA da própria empresa aceita só pessoas físicas com qualificação suportada e nunca devolve CPF completo', () => {
   const entry = { nome_socio: ' João  Silva ', identificador_de_socio: 2, cnpj_cpf_do_socio: member.cpf, codigo_qualificacao_socio: 49 };
@@ -25,7 +25,7 @@ test('QSA da própria empresa aceita só pessoas físicas com qualificação sup
 });
 
 test('lote fechado para outros papéis, vínculos, CPFs incompletos, inválidos ou repetidos', () => {
-  for (const partners of [[], [member, member], [{ ...member, role: 'PROCURADOR' }],
+  for (const partners of [[], [member, member], [{ ...member, role: 'REPRESENTANTE' }],
     [{ ...member, cpf: '***123456**' }], [{ ...member, cpf: '11111111111' }], [{ ...member, name: '' }]]) {
     assert.throws(() => readPartnerBatch({ cnpj, partners }, 50));
   }

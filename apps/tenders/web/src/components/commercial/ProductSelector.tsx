@@ -9,7 +9,7 @@ export const measureLabels: Record<Criterion, string> = {
   population: 'População',
   revenueCents: 'Receita anual (R$)',
   fleetSize: 'Frota de veículos',
-  employees: 'Número de colaboradores',
+  employees: 'Número de funcionários',
 };
 
 type Props = {

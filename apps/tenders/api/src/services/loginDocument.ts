@@ -1,5 +1,5 @@
 // Login pelo CPF/CNPJ quando o mesmo documento tem mais de um acesso: o acesso próprio (titular ou admin) e
-// acessos de colaborador, que são logins separados criados pelo titular. Sem acesso ao banco. Cópia do
+// acessos de dependente, que são logins separados criados pelo titular. Sem acesso ao banco. Cópia do
 // `services/loginDocument.ts` de Finanças (os dois backends são independentes).
 
 export interface LoginCandidate {
@@ -22,7 +22,7 @@ function isOwnLogin(candidate: Pick<LoginCandidate, 'type'>): boolean {
  * Qual acesso o documento abre, sem sorteio:
  * 1. o acesso próprio, se houver (o índice do banco garante no máximo um) —
  *    mesmo bloqueado, para a pessoa ver o aviso do bloqueio depois da senha;
- * 2. sem ele, o único acesso de colaborador;
+ * 2. sem ele, o único acesso de dependente;
  * 3. com vários, o único ativo;
  * 4. senão é ambíguo: a pessoa entra pelo e-mail.
  */

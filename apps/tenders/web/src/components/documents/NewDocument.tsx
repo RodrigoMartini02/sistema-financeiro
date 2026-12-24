@@ -7,7 +7,6 @@ import { downloadPreparationFile } from '../PreparationFiles';
 import { Link } from 'react-router-dom';
 import { DOCUMENT_PAGE_NAMES, documentGroup, findDocumentType, isPersonalDocument, type DocumentGroup } from '../../../../api/src/domains';
 import { useDocumentTypes } from '../../hooks/useDocumentTypes';
-import { modelPages, models, modelBody } from './models';
 import { fresh, newWriting, openItem, type Item, type Summary } from './studio';
 import { canSign } from './variables';
 import type { DocumentPage, DocumentTypeInfo, VaultPerson } from '../../types';
@@ -18,11 +17,6 @@ export function typesForPage(types: readonly DocumentTypeInfo[] | undefined, pag
   return (types ?? []).filter((type) => !type.archived && (page ? type.page === page : type.page !== 'orcamento'));
 }
 
-/** O tipo que um modelo inicial recebe sozinho: só quando a página tem um único tipo ativo. */
-export function baseModelType(types: readonly DocumentTypeInfo[] | undefined, index: number) {
-  const options = typesForPage(types, modelPages[index]);
-  return options.length === 1 ? options[0]!.id : undefined;
-}
 export function DocumentOwner({
   people,
   value,
@@ -101,7 +95,6 @@ export function NewDocument({
       ? []
       : [
           ...modelsList.map((t) => ({ id: t.id, name: t.title, type: t.documentType, page: pageOf(t.documentType) })),
-          ...models.map(([name], i) => ({ id: 'base-' + i, name, type: baseModelType(catalog, i), page: modelPages[i] })),
         ].filter((o) => o.page !== 'orcamento' && (!expected || !o.type || expected === o.type) &&
           (!page || !o.page || o.page === page));
   const typeOptions = typesForPage(catalog).filter((t) => t.id === type || !page || documentGroup(t) === page);
@@ -114,16 +107,12 @@ export function NewDocument({
   async function submit() {
     setBusy(true);
     try {
-      const custom = source && !source.startsWith('base-') ? await openItem(source) : undefined;
+      const custom = source ? await openItem(source) : undefined;
       if (custom && custom.payload.kind !== 'template') throw Error('Modelo indisponível.');
       const content =
         custom?.payload.kind === 'template'
           ? custom.payload
-          : newWriting(
-              'document',
-              defaultId,
-              source.startsWith('base-') ? modelBody(Number(source.slice(5))) : undefined,
-            );
+          : newWriting('document', defaultId);
       const customer = notice ? (await getAssociation(Number(notice))).customer : customerId ? await getCustomer(customerId) : null;
       if (customer?.archived || (customerId && customerId !== customer?.id))
         throw Error('O cliente não corresponde ao edital. Confira o vínculo em Clientes.');
@@ -210,7 +199,6 @@ export function NewDocument({
                 .map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.name}
-                    {o.id.startsWith('base-') ? ' · inicial' : ''}
                   </option>
                 ))}
             </select>

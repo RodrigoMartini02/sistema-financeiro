@@ -4,9 +4,8 @@ import { amountWords, money } from './money';
 import { signature } from './format';
 import { paginate, pageSizes } from './pagination';
 import { definition, proposalPreviewDefinition } from './pdfDefinition';
-import { modelBody, modelPages, models, token } from './models';
-import { companyPaper, emptySettings, newWriting, noPaper } from './studio';
-import { fill, inspect, previewContext, resolveFields } from './variables';
+import { companyPaper, emptySettings, newWriting, noPaper, type EditorNode } from './studio';
+import { fill, inspect, previewContext, resolveFields, token } from './variables';
 import type { CompanyProfile, VaultPerson } from '../../types';
 import type { ProposalDraft } from '../../services/proposalDraftService';
 
@@ -16,16 +15,35 @@ const people = [
   { id: 2, name: 'Pessoa 2', roles: ['SOCIO'] },
 ] as VaultPerson[];
 
-test('todos os marcadores dos sete modelos têm uma variável cadastrada e uma página', () => {
+/** Um documento de exemplo (o sistema não traz modelos prontos): título, órgão, empresa, itens, local e data, assinatura. */
+function paragraph(parts: Array<string | EditorNode>, styleName?: 'date' | 'recipient'): EditorNode {
+  return {
+    type: 'paragraph',
+    ...(styleName ? { attrs: { styleName } } : {}),
+    content: parts.map((part) => (typeof part === 'string' ? { type: 'text', text: part } : part)),
+  };
+}
+const sampleBody: EditorNode = {
+  type: 'doc',
+  content: [
+    { type: 'heading', attrs: { level: 1, styleName: 'title' }, content: [{ type: 'text', text: 'PROPOSTA COMERCIAL' }] },
+    paragraph(['Ao órgão ', token('notice.agency')], 'recipient'),
+    paragraph([token('company.name'), '  ·  CNPJ ', token('company.cnpj')]),
+    paragraph(['Apresentamos nossa proposta para ', token('notice.object'), '.']),
+    paragraph([token('proposal.items')]),
+    paragraph([token('date.place')], 'date'),
+    { type: 'signatureBlock' },
+  ],
+};
+
+test('os marcadores do documento têm variável cadastrada; sem representante, falta o assinante', () => {
   const ctx = resolveFields(emptySettings, company, people);
-  assert.equal(models.length, 7);
-  assert.equal(modelPages.length, models.length);
-  assert.equal(modelPages[0], 'proposta');
-  for (const index of models.keys()) {
-    const result = inspect(modelBody(index), companyPaper(false), ctx);
-    assert.deepEqual(result.invalid, []);
-    assert.ok(result.used.every((k) => ctx.fields.some((f) => f.key === k)));
-    assert.ok(result.missing.includes('signer.name'));
+  const result = inspect(sampleBody, companyPaper(false), ctx);
+  assert.deepEqual(result.invalid, []);
+  assert.ok(result.used.every((k) => ctx.fields.some((f) => f.key === k)));
+  assert.ok(result.missing.includes('signer.name'));
+  for (const removed of ['extra.agent', 'extra.attorney', 'extra.technical']) {
+    assert.equal(ctx.fields.some((f) => f.key === removed), false, removed + ' saiu do catálogo');
   }
 });
 test('sócio, representante e CPF não são adivinhados, mesmo com nome preenchido', () => {
@@ -83,7 +101,7 @@ test('valores da proposta respeitam os centavos do servidor, descontos e preços
   draft.items[0].total = null;
   const pending = resolveFields(emptySettings, company, people, undefined, undefined, draft);
   assert.equal(pending.values['proposal.total'], '');
-  assert.ok(inspect(modelBody(0), noPaper, pending).missing.includes('proposal.items'));
+  assert.ok(inspect(sampleBody, noPaper, pending).missing.includes('proposal.items'));
 });
 test('prévia da proposta usa os preços salvos e não inclui dados de identificação da empresa', () => {
   const proposal = { items: [{ number: '7', description: 'Licença', quantity: '12', unit: 'mês',
@@ -120,7 +138,7 @@ test('bloqueia campos desconhecidos e marcadores crus, permite variáveis opcion
 });
 
 test('a data e o bloco de assinatura ficam juntos no PDF', () => {
-  const writing = newWriting('document', 'company', modelBody(0));
+  const writing = newWriting('document', 'company', sampleBody);
   writing.representativeId = 1;
   const context = resolveFields(emptySettings, company, people, writing);
   const paper = companyPaper(false);

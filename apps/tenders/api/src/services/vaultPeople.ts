@@ -135,7 +135,7 @@ async function assertUserLink(db: TendersDb, accountId: number, userId: number, 
   }
 }
 
-/** Chamado na transação que cria o login e o vínculo de colaborador. */
+/** Chamado na transação que cria o login e o vínculo de dependente. */
 export function linkNewTeamMember(
   db: TendersDb, accountId: number, userId: number, cpf: string | null, personId?: number,
 ): Promise<void> {
@@ -162,7 +162,7 @@ export function linkNewTeamMember(
   });
 }
 
-/** CPF informado pelo colaborador vinculado continua apontando para a ficha que já tem os documentos. */
+/** CPF informado pelo dependente vinculado continua apontando para a ficha que já tem os documentos. */
 export async function assertLinkedPersonCpf(db: TendersDb, accountId: number, userId: number, cpf: string): Promise<void> {
   const [person] = await db.select({ cpf: tenderPeople.cpf }).from(tenderPeople)
     .where(and(eq(tenderPeople.accountId, accountId), eq(tenderPeople.userId, userId))).limit(1);

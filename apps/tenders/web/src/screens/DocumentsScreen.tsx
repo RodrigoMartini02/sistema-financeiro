@@ -12,8 +12,7 @@ import { History, Copy, Plus, Star, X, FilePenLine, Eye, FileCheck } from 'lucid
 import { DocumentIconButton } from '../components/DocumentIconButton';
 import { Button } from '@ui/components/button';
 import { focusRow, rowActionProps } from '../components/listActions';
-import { Dialog } from '@ui/components/dialog';
-import { baseModelType, NewDocument } from '../components/documents/NewDocument';
+import { NewDocument } from '../components/documents/NewDocument';
 import { fetchProposalNotices } from '../services/proposalDraftService';
 import { tendersSummaryRequest } from '../services/tendersApi';
 import { tendersQueryKeys } from '../services/queryKeys';
@@ -38,7 +37,6 @@ import {
   type StudioSettings,
   type Summary,
 } from '../components/documents/studio';
-import { modelBody, models } from '../components/documents/models';
 
 import Session, { Overlay, type Resources } from '../components/documents/Session';
 import { Preview } from '../components/documents/Preview';
@@ -87,7 +85,6 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
   const [preview, view] = useState<{ blob: Blob; row: Summary }>();
   const [error, report] = useState('');
   const [busy, loading] = useState(false);
-  const [initial, showInitial] = useState(false);
   const [creating, setCreating] = useState(params.has('novo') || (params.has('variaveis') && !params.has('editar')));
   const location = useLocation();
   const files = useRef<DocumentFilesActions>(null);
@@ -263,8 +260,7 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
     else delete next[field];
     remember(0, next);
   }
-  function start(index?: number) {
-    showInitial(false);
+  function start() {
     if (!templatesPage) {
       edit(
         fresh('Timbrado de ' + (company.tradeName || company.legalName || 'Empresa'), {
@@ -275,10 +271,7 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
       return;
     }
     edit(
-      fresh(index === undefined ? 'Novo modelo' : models[index][0], {
-        ...newWriting('template', settings.defaultId, index === undefined ? undefined : modelBody(index)),
-        documentType: index === undefined ? undefined : baseModelType(catalog, index),
-      }),
+      fresh('Novo modelo', newWriting('template', settings.defaultId)),
     );
   }
   const attachment = group === 'habilitacao' && params.get('anexar') === '1';
@@ -302,7 +295,6 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
           {documents ? 'Documentos' : templatesPage ? 'Modelos de documentos' : 'Timbrados'}
         </h1>
         <div className="flex flex-wrap gap-2">
-          {templatesPage && <Button variant="secondary" onClick={() => showInitial(true)}>Modelos iniciais</Button>}
           <Button icon={<Plus size={16} aria-hidden="true" />} onClick={() => start()}>
             Novo {label}
           </Button>
@@ -495,17 +487,6 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
         </div>
       </>}
       <div className="ds contents">
-      {initial && (
-        <Dialog open portal title="Modelos iniciais" onClose={() => showInitial(false)}>
-          <div className="ds grid">
-            {models.map(([name], i) => (
-              <button key={name} onClick={() => start(i)}>
-                {name}
-              </button>
-            ))}
-          </div>
-        </Dialog>
-      )}
       {creating && templates.data && (
         <NewDocument
           account={account}

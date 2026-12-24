@@ -30,7 +30,7 @@ export interface DomainLists {
   trackingStatuses: typeof TRACKING_STATUSES;
   contractCategories: typeof CONTRACT_CATEGORIES;
   contractTypes: typeof CONTRACT_TYPES;
-  /** Setores e cargos padrão do colaborador (formulário de usuários). */
+  /** Setores e cargos padrão do dependente (formulário de usuários). */
   memberSectors: typeof MEMBER_SECTORS;
   memberJobTitles: typeof MEMBER_JOB_TITLES;
   /** Porte e tipo jurídico da empresa (perfil da empresa). */

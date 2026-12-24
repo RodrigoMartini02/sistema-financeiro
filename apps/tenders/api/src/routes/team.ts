@@ -21,8 +21,8 @@ import type { TendersApiDeps } from './deps';
 import { tenderRoute } from './handler';
 import { idParam } from './validators';
 
-// Usuários do módulo (só o titular): lista, cadastro, edição, acesso e foto dos colaboradores. O `accountId` é
-// sempre o da conta resolvida pela trava do módulo, nunca o que o cliente mandar; o alvo precisa ser colaborador
+// Usuários do módulo (só o titular): lista, cadastro, edição, acesso e foto dos dependentes. O `accountId` é
+// sempre o da conta resolvida pela trava do módulo, nunca o que o cliente mandar; o alvo precisa ser dependente
 // ativo dessa conta (404 para qualquer outro, inclusive de outra conta).
 
 export function teamRoutes(deps: TendersApiDeps): Router {
@@ -75,7 +75,7 @@ export function teamRoutes(deps: TendersApiDeps): Router {
     }),
   );
 
-  // PATCH /api/tenders/team/:userId: edita os dados do colaborador; não mexe no acesso nem no valor da assinatura.
+  // PATCH /api/tenders/team/:userId: edita os dados do dependente; não mexe no acesso nem no valor da assinatura.
   router.patch(
     '/:userId',
     [idParam('userId'), validate],

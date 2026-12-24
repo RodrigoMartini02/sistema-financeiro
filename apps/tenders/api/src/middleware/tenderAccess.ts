@@ -18,7 +18,7 @@ const ACCESS_CHECK_FAILED = 'Não foi possível conferir o acesso ao módulo ago
 const SUBSCRIPTION_EXPIRED_TITULAR = 'A assinatura de Licitações desta conta venceu. Assine para continuar.';
 const SUBSCRIPTION_EXPIRED_MEMBER = 'A assinatura de Licitações da conta venceu. Peça ao titular para renovar.';
 
-/** Código do 402: o app mostra a assinatura ao titular e o aviso ao colaborador. */
+/** Código do 402: o app mostra a assinatura ao titular e o aviso ao dependente. */
 export const TENDERS_SUBSCRIPTION_EXPIRED = 'TENDERS_SUBSCRIPTION_EXPIRED';
 const HTTP_PAYMENT_REQUIRED = 402;
 
@@ -41,7 +41,7 @@ export function respondRouteNotFound(req: Request, res: Response): void {
   res.status(404).json({ success: false, message: 'Route not found', path: req.originalUrl.split('?')[0] });
 }
 
-/** Conta sem o módulo, inativa ou alheia: 404. Colaborador sem acesso: 403. Assinatura vencida: 402. */
+/** Conta sem o módulo, inativa ou alheia: 404. Dependente sem acesso: 403. Assinatura vencida: 402. */
 export function createRequireTenderAccess(db: TendersDb) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (!req.tendersUser) {

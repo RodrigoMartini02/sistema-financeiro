@@ -395,7 +395,7 @@ describe('Orçamentos por conta e revisão', { skip: databaseTestsSkipReason }, 
       assert.deepEqual(standalone.snapshot.materials, []);
       await issueQuote(db, storage, a, user, simple.id, input.date, { ...request, change: simple.change });
       const rule = {
-        name: 'Colaboradores atendidos',
+        name: 'Funcionários atendidos',
         criterion: 'employees' as const,
         active: true,
         version: 0,

@@ -5,7 +5,7 @@ import { formatIsoDate, getBrasiliaTodayIso } from '../../utils/dates';
 import type { ProposalDraft } from '../../services/proposalDraftService';
 import { amountWords, money } from './money';
 import type { StudioWriting, StudioSettings } from './studio';
-import { resolveDocumentFields, type Resolved } from '../../../../api/src/services/documentFields';
+import { fieldName, resolveDocumentFields, type Resolved } from '../../../../api/src/services/documentFields';
 export {
   labels,
   groups,
@@ -20,6 +20,9 @@ export {
   fill,
   type Resolved,
 } from '../../../../api/src/services/documentFields';
+
+/** Marcador de variável do editor (`{chave}`), com o nome da variável. */
+export const token = (key: string, label = fieldName(key)) => ({ type: 'documentToken', attrs: { token: key, label } });
 
 export function resolveFields(
   settings: StudioSettings,

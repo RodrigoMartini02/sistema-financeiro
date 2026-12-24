@@ -63,7 +63,7 @@ describe('pessoas do cofre (banco local)', { skip: databaseTestsSkipReason }, ()
       const cnpj = '11222333000181';
       await tx.update(accounts).set({ document: cnpj }).where(eq(accounts.id, mine.accountId));
       const actor = { accountId: mine.accountId, userId: mine.ownerId };
-      const input = readPersonInput(personBody(3201, { roles: ['PROCURADOR'] }));
+      const input = readPersonInput(personBody(3201, { roles: ['REPRESENTANTE'] }));
       const current = await createPerson(tx, actor, input);
       await createPerson(tx, { accountId: other.accountId, userId: other.ownerId }, input);
       await insertDocument(tx, mine.accountId, current.id, 'partner-test.pdf');
@@ -73,11 +73,11 @@ describe('pessoas do cofre (banco local)', { skip: databaseTestsSkipReason }, ()
       assert.deepEqual(await run(), { created: 1, linked: 1, skipped: 0 });
       assert.deepEqual(await run(), { created: 0, linked: 0, skipped: 2 });
       const linked = (await listPeople(tx, mine.accountId)).items.find(person => person.id === current.id);
-      assert.deepEqual(linked?.roles, ['PROCURADOR', 'SOCIO_ADMINISTRADOR']);
+      assert.deepEqual(linked?.roles, ['REPRESENTANTE', 'SOCIO_ADMINISTRADOR']);
       assert.equal(linked?.documentCount, 1);
       const untouched = await listPeople(tx, other.accountId);
       assert.equal(untouched.items.length, 1);
-      assert.deepEqual(untouched.items[0]?.roles, ['PROCURADOR']);
+      assert.deepEqual(untouched.items[0]?.roles, ['REPRESENTANTE']);
     });
   });
 
@@ -85,7 +85,7 @@ describe('pessoas do cofre (banco local)', { skip: databaseTestsSkipReason }, ()
     await withRollback(async (tx) => {
       const { accountId, ownerId } = await createTestAccount(tx, 'dependente-cadastro');
       const session = { id: ownerId, type: 'titular' as const, document: '', passwordVersion: 0, authenticatedAt: 0 };
-      const person = personBody(18, { roles: ['REPRESENTANTE_LEGAL'], email: 'dependente@example.test', rg: '123-X',
+      const person = personBody(18, { roles: ['REPRESENTANTE'], email: 'dependente@example.test', rg: '123-X',
         rgIssuer: 'SSP', rgState: 'sc', nationality: 'Brasileira', maritalStatus: 'Solteira', occupation: 'Analista',
         street: 'Rua das Flores', number: '12', city: 'Içara', state: 'SC', zipCode: '88820-000' });
       const created = await saveDependent(tx, accountId, session, false, { person, password: 'senha inicial de teste' });
@@ -157,7 +157,7 @@ describe('pessoas do cofre (banco local)', { skip: databaseTestsSkipReason }, ()
       });
       const { person } = await saveDependent(tx, accountId, session, false, {
         userId: member.userId,
-        person: personBody(31, { name: member.name, email: member.email, roles: ['PROCURADOR'] }),
+        person: personBody(31, { name: member.name, email: member.email, roles: ['REPRESENTANTE'] }),
       });
       assert.equal(person.userId, member.userId);
       const record = { accountId, personId: person.id, type: 'PROCURACAO' as const,
@@ -189,10 +189,10 @@ describe('pessoas do cofre (banco local)', { skip: databaseTestsSkipReason }, ()
   test('cadastrar: campos normalizados, sem documentos; a lista vem em ordem alfabética', async () => {
     await withRollback(async (tx) => {
       const requester = requesterOf(await createTestAccount(tx, 'pessoa-cadastrar'));
-      const zeca = await createPerson(tx, requester, readPersonInput({ ...personBody(100), name: ' Zeca  Silva ', roles: ['PROCURADOR', 'SOCIO'], email: 'ZECA@exemplo.com', jobTitle: 'Gerente', phone: '(98) 99999-0000' }));
+      const zeca = await createPerson(tx, requester, readPersonInput({ ...personBody(100), name: ' Zeca  Silva ', roles: ['REPRESENTANTE', 'SOCIO'], email: 'ZECA@exemplo.com', jobTitle: 'Gerente', phone: '(98) 99999-0000' }));
       assert.deepEqual(
         { name: zeca.name, cpf: zeca.cpf, roles: zeca.roles, jobTitle: zeca.jobTitle, email: zeca.email, phone: zeca.phone, documentCount: zeca.documentCount },
-        { name: 'Zeca Silva', cpf: testCpf(100), roles: ['PROCURADOR', 'SOCIO'], jobTitle: 'Gerente', email: 'zeca@exemplo.com', phone: '(98) 99999-0000', documentCount: 0 },
+        { name: 'Zeca Silva', cpf: testCpf(100), roles: ['REPRESENTANTE', 'SOCIO'], jobTitle: 'Gerente', email: 'zeca@exemplo.com', phone: '(98) 99999-0000', documentCount: 0 },
       );
       assert.match(zeca.createdAt ?? '', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}-03:00$/);
       await createPerson(tx, requester, readPersonInput({ ...personBody(101), name: 'Ana' }));
@@ -245,9 +245,9 @@ describe('pessoas do cofre (banco local)', { skip: databaseTestsSkipReason }, ()
       const ana = await createPerson(tx, requester, readPersonInput({ ...personBody(400), jobTitle: 'Diretora', phone: '98' }));
       const bia = await createPerson(tx, requester, readPersonInput(personBody(401)));
 
-      const renamed = await updatePerson(tx, requester.accountId, ana.id, { name: 'Ana Maria', roles: ['REPRESENTANTE_LEGAL', 'SOCIO'] });
+      const renamed = await updatePerson(tx, requester.accountId, ana.id, { name: 'Ana Maria', roles: ['REPRESENTANTE', 'SOCIO'] });
       assert.equal(renamed.name, 'Ana Maria');
-      assert.deepEqual(renamed.roles, ['REPRESENTANTE_LEGAL', 'SOCIO']);
+      assert.deepEqual(renamed.roles, ['REPRESENTANTE', 'SOCIO']);
       assert.equal(renamed.jobTitle, 'Diretora', 'campo ausente mantém');
       assert.equal(renamed.cpf, testCpf(400));
 

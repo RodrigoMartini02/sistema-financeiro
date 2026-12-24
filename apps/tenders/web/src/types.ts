@@ -529,7 +529,7 @@ export interface DomainLists {
   contractCategories: Array<{ id: number; name: string }>;
   /** Tipos de contrato do PNCP, com nomes curtos (contrato, empenho, carta contrato...). */
   contractTypes: Array<{ id: number; name: string }>;
-  /** Setores e cargos padrão do colaborador; o `id` é o código gravado e o `name`, o texto da tela. */
+  /** Setores e cargos padrão do dependente; o `id` é o código gravado e o `name`, o texto da tela. */
   memberSectors: Array<{ id: string; name: string }>;
   memberJobTitles: Array<{ id: string; name: string }>;
   /** Porte (MEI, ME, EPP, Demais) e tipo jurídico (Ltda., SLU, EIRELI, S.A., Outros) da empresa; o `id` é o código gravado. */
@@ -626,7 +626,7 @@ export interface BillingHistory {
 
 /** `data` do 402 (assinatura vencida). */
 export interface ExpiredSubscriptionInfo {
-  role: 'TITULAR' | 'COLABORADOR';
+  role: 'TITULAR' | 'DEPENDENTE';
   account: { id: number; name: string; type: 'empresa' };
 }
 

@@ -20,7 +20,7 @@ test('entrada no módulo: cada situação de sessão e de /access', () => {
 test('assinatura vencida (402): papel e conta vêm em data; resposta incompleta vira null', () => {
   const account = { id: 7, name: 'Empresa', type: 'empresa' };
   assert.deepEqual(expiredInfoFrom({ role: 'TITULAR', account }), { role: 'TITULAR', account });
-  assert.deepEqual(expiredInfoFrom({ role: 'COLABORADOR', account, extra: 1 }), { role: 'COLABORADOR', account });
+  assert.deepEqual(expiredInfoFrom({ role: 'DEPENDENTE', account, extra: 1 }), { role: 'DEPENDENTE', account });
   assert.equal(expiredInfoFrom(undefined), null);
   assert.equal(expiredInfoFrom({ role: 'ADMIN', account }), null);
   assert.equal(expiredInfoFrom({ role: 'TITULAR', account: { id: '7', name: 'Pessoal', type: 'pessoal' } }), null);
@@ -31,18 +31,18 @@ test('assinatura vencida (402): papel e conta vêm em data; resposta incompleta 
 
 test('menu do módulo e retorno da cobrança pelas rotas de Configurações', () => {
   const titular = { manageTeam: true, manageCompany: true, manageBilling: true, manageVaultPeople: true, viewCollectionRuns: true, manageEnabledAccounts: false };
-  const colaborador = { manageTeam: false, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: false, manageEnabledAccounts: false };
+  const dependente = { manageTeam: false, manageCompany: false, manageBilling: false, manageVaultPeople: false, viewCollectionRuns: false, manageEnabledAccounts: false };
   const pages = ['dashboard', 'buscar', 'contratos', 'concorrentes', 'acompanhamento', 'documentos', 'clientes', 'produtos', 'orcamentos'];
   assert.equal(routeForPath('/produtos')?.title, 'Produtos');
   assert.equal(routeForPath('/clientes')?.title, 'Clientes');
   assert.equal(routeForPath('/documentos')?.title, 'Documentos');
   assert.deepEqual(menuRoutes(titular).map((route) => route.key), pages);
-  assert.deepEqual(menuRoutes(colaborador).map((route) => route.key), pages);
+  assert.deepEqual(menuRoutes(dependente).map((route) => route.key), pages);
   assert.equal(routeForPath('/acompanhamento')?.title, 'Meus editais');
   assert.equal(menuRoutes(titular).some((route) => route.key === 'configuracoes'), false);
   assert.equal(routeForPath('/configuracoes')?.title, 'Configurações', 'a rota fica para o retorno da cobrança do Mercado Pago');
-  assert.equal(menuRoutes(colaborador).some((route) => route.key === 'edital'), false, 'o edital abre pela lista');
-  assert.equal(menuRoutes(colaborador).some((route) => route.key === 'contrato'), false, 'o contrato abre pela lista');
+  assert.equal(menuRoutes(dependente).some((route) => route.key === 'edital'), false, 'o edital abre pela lista');
+  assert.equal(menuRoutes(dependente).some((route) => route.key === 'contrato'), false, 'o contrato abre pela lista');
 });
 
 test('menu: Contas habilitadas abre em Configurações e não ocupa um item', () => {

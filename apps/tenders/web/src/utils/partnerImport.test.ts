@@ -50,7 +50,7 @@ test('sobrenomes em comum e homônimos não geram associação indevida', () => 
 });
 
 test('não duplica sócia, preserva digitação, reconhece pessoa já cadastrada sem vínculo societário', () => {
-  const people = [existing, { name: 'João Garcia', cpf: joaoCpf, roles: ['PROCURADOR'] }];
+  const people = [existing, { name: 'João Garcia', cpf: joaoCpf, roles: ['REPRESENTANTE'] }];
   const rows = preparePartners([alice, joao], people);
   assert.equal(rows[0].selected, false);
   assert.equal(partnerReview(rows[0], rows, people).existing, true);

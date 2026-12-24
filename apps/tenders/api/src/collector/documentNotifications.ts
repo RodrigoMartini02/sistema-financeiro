@@ -10,7 +10,7 @@ import { addCalendarDays } from './dates';
 // vencimento: um novo vencimento avisa de novo. Vias antigas (substituídas) e documentos vencidos ficam de fora.
 //
 // Os destinatários saem da view licitacoes.usuario_com_acesso (o coletor roda com um usuário restrito, que não lê a identidade
-// em `public`): o titular e os colaboradores ativos com acesso, para documento da empresa; só o titular, para documento de
+// em `public`): o titular e os dependentes ativos com acesso, para documento da empresa; só o titular, para documento de
 // pessoa (dado pessoal de terceiros). Só contas com acesso valendo recebem (licitacoes.fn_conta_com_acesso).
 
 const INSERT_BATCH_SIZE = 500;
@@ -89,7 +89,7 @@ async function readExpiringDocuments(db: TendersDb, today: string): Promise<Expi
     ));
 }
 
-/** Quem pode usar o módulo em cada uma das contas (o titular e os colaboradores com acesso). */
+/** Quem pode usar o módulo em cada uma das contas (o titular e os dependentes com acesso). */
 async function readAccountUsers(db: TendersDb, accountIds: number[]): Promise<Map<number, Array<{ userId: number; role: TenderRole }>>> {
   const rows = await db
     .select({ accountId: tenderUsersWithAccess.accountId, userId: tenderUsersWithAccess.userId, role: tenderUsersWithAccess.role })
@@ -121,7 +121,7 @@ export async function notifyExpiringDocuments(db: TendersDb, today: string): Pro
       return [];
     }
     const content = documentNoticeContent(document);
-    // Documento de pessoa: só o titular. Documento da empresa: o titular e os colaboradores com acesso.
+    // Documento de pessoa: só o titular. Documento da empresa: o titular e os dependentes com acesso.
     const recipients = (usersByAccount.get(document.accountId) ?? [])
       .filter((user) => user.role === 'TITULAR' || (document.personId === null && document.group !== 'PESSOAIS'));
     return recipients.map((user) => ({

@@ -26,7 +26,7 @@ function assertRejects(read: () => unknown, message: string | RegExp): void {
 }
 
 const VALID_CPF = '529.982.247-25';
-const PERSON = { name: '  Ana   Souza ', cpf: VALID_CPF, roles: ['SOCIO', 'PROCURADOR'] };
+const PERSON = { name: '  Ana   Souza ', cpf: VALID_CPF, roles: ['SOCIO', 'REPRESENTANTE'] };
 
 test('emissão e vencimento são obrigatórios em todo documento, de qualquer grupo ou página', () => {
   const documents = [{ type: 'CARTAO_CNPJ' }, { type: 'PROCURACAO', personId: 1 }, { type: 'DECLARACAO', description: 'Declaração' },
@@ -48,7 +48,7 @@ test('pessoa: nome sem espaços sobrando, CPF só com os dígitos, papéis e cam
   assert.deepEqual(readPersonInput({ ...PERSON, jobTitle: ' Diretora ', email: ' ANA@Exemplo.com ', phone: '(98) 99999-0000' }), {
     name: 'Ana Souza',
     cpf: '52998224725',
-    roles: ['SOCIO', 'PROCURADOR'],
+    roles: ['SOCIO', 'REPRESENTANTE'],
     jobTitle: 'Diretora',
     email: 'ana@exemplo.com',
     phone: '(98) 99999-0000',
@@ -56,7 +56,7 @@ test('pessoa: nome sem espaços sobrando, CPF só com os dígitos, papéis e cam
   assert.deepEqual(readPersonInput({ ...PERSON, jobTitle: '', email: '  ' }), {
     name: 'Ana Souza',
     cpf: '52998224725',
-    roles: ['SOCIO', 'PROCURADOR'],
+    roles: ['SOCIO', 'REPRESENTANTE'],
     jobTitle: null,
     email: null,
     phone: null,
@@ -87,7 +87,7 @@ test('pessoa: recusa nome vazio ou longo, CPF inválido, papel fora da lista ou 
 
 test('pessoa, edição: só o que veio; vazio limpa o que pode ficar vazio; sem nada, erro', () => {
   assert.deepEqual(readPersonChanges({ name: ' Ana Maria ' }), { name: 'Ana Maria' });
-  assert.deepEqual(readPersonChanges({ cpf: VALID_CPF, roles: ['REPRESENTANTE_LEGAL'] }), { cpf: '52998224725', roles: ['REPRESENTANTE_LEGAL'] });
+  assert.deepEqual(readPersonChanges({ cpf: VALID_CPF, roles: ['REPRESENTANTE'] }), { cpf: '52998224725', roles: ['REPRESENTANTE'] });
   assert.deepEqual(readPersonChanges({ jobTitle: '', email: null, phone: '' }), { jobTitle: null, email: null, phone: null });
   assertRejects(() => readPersonChanges({}), 'Informe o que alterar');
   assertRejects(() => readPersonChanges({ roles: [] }), 'Escolha ao menos um papel para a pessoa');

@@ -5,8 +5,8 @@ import { RequestInputError } from '../utils/requestInput';
 import { changePartnerRole, createPerson, updatePerson } from './vaultPeople';
 
 test('alterar a qualificação preserva os papéis de dependente e a ficha do sócio', () => {
-  assert.deepEqual(changePartnerRole(['PROCURADOR', 'SOCIO'], 'SOCIO_ADMINISTRADOR'), ['PROCURADOR', 'SOCIO_ADMINISTRADOR']);
-  assert.deepEqual(changePartnerRole(['PREPOSTO', 'SOCIO_ADMINISTRADOR'], null), ['PREPOSTO']);
+  assert.deepEqual(changePartnerRole(['REPRESENTANTE', 'SOCIO'], 'SOCIO_ADMINISTRADOR'), ['REPRESENTANTE', 'SOCIO_ADMINISTRADOR']);
+  assert.deepEqual(changePartnerRole(['REPRESENTANTE', 'SOCIO_ADMINISTRADOR'], null), ['REPRESENTANTE']);
   assert.deepEqual(changePartnerRole(['SOCIO'], null), ['EQUIPE']);
 });
 

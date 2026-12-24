@@ -144,7 +144,6 @@ export function DependentsSection({ accountId, canManageTeam }: { accountId: num
       {rows.length ? 'Nenhuma pessoa encontrada com esses filtros.' : 'Nenhum dependente cadastrado.'}
     </p>}
     {target && <PersonFormDialog target={target} accountId={accountId} canManageTeam={canManageTeam}
-      roles={lists.data.personRoles}
       onSaved={id => { setSavedPersonId(id); setTarget(null); }}
       onClose={() => setTarget(null)} onWarning={(message) => { if (message) setWarning(message); }} />}
   </section>;

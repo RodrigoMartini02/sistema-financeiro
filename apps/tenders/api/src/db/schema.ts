@@ -229,7 +229,7 @@ export const tenderBillingHistory = tendersSchema.table(
   }),
 );
 
-/** Colaboradores com acesso ao módulo: trava da conta, gerida pelo titular (que tem acesso sem linha aqui). */
+/** Dependentes com acesso ao módulo: trava da conta, gerida pelo titular (que tem acesso sem linha aqui). */
 export const tenderMemberAccess = tendersSchema.table(
   'acesso_membro',
   {
@@ -244,7 +244,7 @@ export const tenderMemberAccess = tendersSchema.table(
 );
 
 /**
- * Quem pode usar o módulo em cada conta agora (view da migration 0006): o titular e os colaboradores ativos com acesso. É
+ * Quem pode usar o módulo em cada conta agora (view da migration 0006): o titular e os dependentes ativos com acesso. É
  * por ela que a rotina diária sabe a quem avisar sem ler a identidade em `public`; só leitura.
  */
 export const tenderUsersWithAccess = tendersSchema

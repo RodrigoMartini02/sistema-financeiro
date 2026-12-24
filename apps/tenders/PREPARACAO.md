@@ -12,7 +12,7 @@ Rotas relativas a `/licitacoes/app`. O menu expandido, o menu recolhido e o menu
 | Rastreador | Editais → Sugestões para sua empresa | `/buscar` | Gerir empresa |
 | Licitação | Meus editais | `/acompanhamento` | Módulo ativo |
 | Licitação | Documentos | `/documentos` | Módulo ativo |
-| Edital | Preparar licitação | `/editais/:id/preparacao` | Titular ou colaborador habilitado. Início em Vou participar |
+| Edital | Preparar licitação | `/editais/:id/preparacao` | Titular ou dependente habilitado. Início em Vou participar |
 | Configurações | Empresa | `/configuracoes/empresa` | Ver empresa. Edição conforme permissão |
 | Configurações | Dependentes | `/configuracoes/dependentes` | Pessoas da conta. Acessos geridos pelo titular |
 | Configurações | Documentos da empresa | `/configuracoes/documentos-empresa` | Ver empresa |
@@ -43,7 +43,7 @@ O avatar mantém **Meus dados** e **Sair**. A edição de senha depende da sess�
 | Documentação, declarações | Acervo, vias e confirmação de assinatura em **Documentos da empresa**. Criação, vínculo e conferência por exigência na preparação. |
 | Contabilidade, atestados e contratos, ficha do fornecedor | Acervo da empresa, incluindo exercícios, documentos relacionados e ficha cadastral. |
 | Pessoas, representantes e quadro societário | **Dependentes** e **Empresa**. O preenchimento de dados ausentes e a concessão de login continuam explícitos. |
-| Modelos, timbrados e variáveis | Grades em Configurações e painel de variáveis dentro do editor. Oito modelos iniciais e criação em branco. |
+| Modelos, timbrados e variáveis | Grades em Configurações e painel de variáveis dentro do editor. Sem modelos prontos do sistema: cada conta cria os seus a partir do documento em branco. |
 
 `legacyTarget` trata `/documentacao`, `/pessoas`, `/sancoes` (abre Documentos → Habilitação), `/admin/contas`, `/configuracoes` e consultas antigas `config` e `aba`. Preserva o contexto do edital quando presente e os parâmetros de retorno da cobrança. A página `DocumentationScreen`, o modal `SettingsModal`, o hook `useSettingsModal` e `NotificationPreferences` foram removidos.
 

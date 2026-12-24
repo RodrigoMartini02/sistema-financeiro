@@ -8,6 +8,7 @@ import { Button } from '@ui/components/button';
 import { Field, Input, Select } from '@ui/components/form';
 import { useConfirm } from '@ui/context/ConfirmContext';
 import { MAX_PROPOSAL_ITEMS } from '../../../api/src/services/proposalPricing';
+import { canSignRoles } from '../../../api/src/domains';
 import { createProposalAdaptation, fetchProposalDraft, fetchProposalDrafts, saveProposalDraft, type ProposalDraft,
   type ProposalDocument, type ProposalRequirement } from '../services/proposalDraftService';
 import { fetchNotice, fetchProposalNoticeItems } from '../services/noticesService';
@@ -81,7 +82,7 @@ export function ProposalDraftsTab({
   const adapt = useMutation({ mutationFn: createProposalAdaptation });
   const people = useVaultPeople(true);
   const company = useCompanyProfile();
-  const representatives = people.data?.items.filter(({ roles }) => roles.includes('REPRESENTANTE_LEGAL') || roles.includes('PROCURADOR')) ?? [];
+  const representatives = people.data?.items.filter(({ roles }) => canSignRoles(roles)) ?? [];
   const effectiveRepresentativeId = representativeId === undefined
     ? (representatives.length === 1 ? representatives[0]?.id ?? null : null) : representativeId;
   const representative = representatives.find(({ id }) => id === effectiveRepresentativeId);

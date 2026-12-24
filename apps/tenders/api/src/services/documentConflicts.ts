@@ -10,7 +10,7 @@ export type QueryExecutor = Pick<PgDatabase<NodePgQueryResultHKT, Record<string,
 
 /**
  * Algum acesso próprio (titular ou admin) já usa o documento. O documento é único entre os acessos próprios
- * (índice usuarios_documento_acesso_proprio_unique) e pode repetir em acesso de colaborador, que é um login
+ * (índice usuarios_documento_acesso_proprio_unique) e pode repetir em acesso de dependente, que é um login
  * separado criado pelo titular.
  */
 export async function findOwnLoginWithDocument(executor: QueryExecutor, document: string): Promise<boolean> {

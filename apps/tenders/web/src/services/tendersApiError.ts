@@ -1,5 +1,5 @@
 // Erro da API do módulo com o status HTTP, para a entrada no módulo
-// diferenciar conta sem o módulo (404), colaborador sem acesso (403),
+// diferenciar conta sem o módulo (404), dependente sem acesso (403),
 // assinatura vencida (402), sessão vencida (401) e falha de rede (0). Na
 // validação de formato (400), guarda também os erros por campo.
 

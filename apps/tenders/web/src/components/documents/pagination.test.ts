@@ -4,8 +4,7 @@ import { defaultLayout, newPiece, newWriting, noPaper, type StudioPaper } from '
 import { pageArea, paragraphFormat, indent, numbering, px, stride } from './format';
 import { pageSizes, paginate, type Unit } from './pagination';
 import { definition, type PrintedPage } from './pdfDefinition';
-import { inspect, previewContext, resolveFields } from './variables';
-import { token } from './models';
+import { inspect, previewContext, resolveFields, token } from './variables';
 import { emptySettings } from './studio';
 import type { CompanyProfile } from '../../types';
 

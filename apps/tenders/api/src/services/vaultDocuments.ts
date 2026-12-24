@@ -150,7 +150,7 @@ export async function listDocuments(
   return { items, limit: MAX_DOCUMENTS_PER_ACCOUNT, storageAvailable: deps.storage !== null };
 }
 
-/** O documento da conta que a pessoa pode ver, com a chave do arquivo; outro caso (outra conta, de pessoa para colaborador): 404. */
+/** O documento da conta que a pessoa pode ver, com a chave do arquivo; outro caso (outra conta, de pessoa para dependente): 404. */
 async function findVisibleDocument(db: TendersDb, actor: VaultActor, documentId: number) {
   const [row] = await db
     .select({ ...viewColumns, fileKey: tenderDocuments.fileKey })

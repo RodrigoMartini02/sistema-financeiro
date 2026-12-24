@@ -1,8 +1,8 @@
-// Leitura do cadastro e da edição de colaborador (POST e PATCH /api/tenders/team) e do perfil do titular
+// Leitura do cadastro e da edição de dependente (POST e PATCH /api/tenders/team) e do perfil do titular
 // (PATCH /api/tenders/profile), com as mensagens em português. Sem acesso ao banco: a validade do CPF, a unicidade do
-// e-mail e do documento e o vínculo do colaborador com a conta são conferidos em accountMemberCreation e team.
+// e-mail e do documento e o vínculo do dependente com a conta são conferidos em accountMemberCreation e team.
 // Cópia enxuta do `services/memberInput.ts` de Finanças (os dois backends são independentes), com os campos em
-// inglês. Em Licitações toda conta é de empresa: o colaborador é pessoa (CPF) e tem dados de trabalho (setor,
+// inglês. Em Licitações toda conta é de empresa: o dependente é pessoa (CPF) e tem dados de trabalho (setor,
 // cargo e admissão), sem data de nascimento.
 import { MEMBER_JOB_TITLE_IDS, MEMBER_SECTOR_IDS } from '../domains';
 import { RequestInputError, readOptionalIsoDate, readOptionalPositiveId, readOptionalText, readRecord } from '../utils/requestInput';
@@ -38,7 +38,7 @@ export interface MemberUpdateInput {
   lastName?: string | null;
   /** Em minúsculas. */
   email?: string;
-  /** Só os dígitos; null limpa o CPF (o colaborador passa a entrar só pelo e-mail). */
+  /** Só os dígitos; null limpa o CPF (o dependente passa a entrar só pelo e-mail). */
   document?: string | null;
   phone?: string | null;
   sector?: string | null;
@@ -142,7 +142,7 @@ export function readNewMemberInput(body: unknown): NewMemberInput {
   };
 }
 
-/** Nome, sobrenome e telefone: os campos da pessoa, comuns à edição do colaborador e do titular. */
+/** Nome, sobrenome e telefone: os campos da pessoa, comuns à edição do dependente e do titular. */
 function readPersonFields(record: Record<string, unknown>, input: ProfileUpdateInput): void {
   if (record['name'] !== undefined) {
     input.name = readName(record['name']);

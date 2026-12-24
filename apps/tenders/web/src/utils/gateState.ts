@@ -18,8 +18,8 @@ const HTTP_FORBIDDEN = 403;
 
 /**
  * - sem token ou sessão vencida (401): login embutido;
- * - assinatura vencida (402): a assinatura para o titular, o aviso para o colaborador;
- * - colaborador sem acesso liberado (403): "sem acesso", pedindo ao titular;
+ * - assinatura vencida (402): a assinatura para o titular, o aviso para o dependente;
+ * - dependente sem acesso liberado (403): "sem acesso", pedindo ao titular;
  * - qualquer outro erro: mensagem e "tentar de novo".
  */
 export function resolveGateState({ hasToken, accessStatus, errorStatus }: TendersGateInput): TendersGateState {
@@ -50,7 +50,7 @@ export function expiredInfoFrom(data: unknown): ExpiredSubscriptionInfo | null {
     return null;
   }
   const { role, account } = data as Record<string, unknown>;
-  if ((role !== 'TITULAR' && role !== 'COLABORADOR') || typeof account !== 'object' || account === null) {
+  if ((role !== 'TITULAR' && role !== 'DEPENDENTE') || typeof account !== 'object' || account === null) {
     return null;
   }
   const { id, name, type } = account as Record<string, unknown>;

@@ -10,6 +10,7 @@ import {
 } from '../../../../api/src/domains';
 import { useCreateVaultPerson, useUpdateVaultPerson, useVaultPeople } from '../../hooks/useVault';
 import type { VaultPerson, VaultPersonDetails } from '../../types';
+import { withRepresentative } from '../../utils/vault';
 import { DocumentationFilesTab } from '../DocumentationFilesTab';
 import { CompactTable } from '../ListView';
 import { LoadError, LoadingBlock } from '../LoadStates';
@@ -101,6 +102,7 @@ function CompanyPartnerEditor({ person, candidates, canCreate, onClose }: {
   const update = useUpdateVaultPerson();
   const [selected, setSelected] = useState('');
   const [role, setRole] = useState<CompanyPartnerRole>(() => person ? qualification(person) : 'SOCIO');
+  const [representative, setRepresentative] = useState(() => person?.roles.includes('REPRESENTANTE') ?? false);
   const [name, setName] = useState(person?.name ?? '');
   const [cpf, setCpf] = useState(formatCpf(person?.cpf ?? ''));
   const [changes, setChanges] = useState<VaultPersonDetails>({});
@@ -109,12 +111,16 @@ function CompanyPartnerEditor({ person, candidates, canCreate, onClose }: {
   const pending = create.isPending || update.isPending;
   const closeAfterSave = { onSuccess: onClose };
 
+  /** A qualificação de sócio escolhida, os outros papéis da ficha e a marcação Representante. */
+  const rolesFor = (current: readonly string[]) =>
+    withRepresentative([...current.filter((id) => !isCompanyPartnerRole(id)), role], representative);
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
     setError('');
     if (linked) {
-      update.mutate({ id: linked.id, changes: { partnerRole: role } }, closeAfterSave);
+      update.mutate({ id: linked.id, changes: { roles: rolesFor(linked.roles) } }, closeAfterSave);
       return;
     }
     const cleanedName = name.trim();
@@ -124,10 +130,10 @@ function CompanyPartnerEditor({ person, candidates, canCreate, onClose }: {
     }
     if (person) {
       update.mutate({ id: person.id, changes: {
-        ...changes, name: cleanedName, cpf: onlyDigits(cpf), partnerRole: role,
+        ...changes, name: cleanedName, cpf: onlyDigits(cpf), roles: rolesFor(person.roles),
       } }, closeAfterSave);
     } else if (canCreate) {
-      create.mutate({ ...changes, name: cleanedName, cpf: onlyDigits(cpf), roles: [role] }, closeAfterSave);
+      create.mutate({ ...changes, name: cleanedName, cpf: onlyDigits(cpf), roles: rolesFor([]) }, closeAfterSave);
     }
   }
 
@@ -156,6 +162,14 @@ function CompanyPartnerEditor({ person, candidates, canCreate, onClose }: {
           {COMPANY_PARTNER_ROLES.map((id) => <option key={id} value={id}>{qualifications[id]}</option>)}
         </Select>
       </Field>
+      <div className="grid gap-1">
+        <label className="flex w-fit cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 text-sm dark:border-slate-600">
+          <input type="checkbox" className="size-4 shrink-0 accent-brand-600" checked={representative} disabled={pending}
+            onChange={(event) => setRepresentative(event.target.checked)} />
+          Representante
+        </label>
+        <p className="text-xs text-slate-500 dark:text-slate-400">O sócio-administrador já assina; marque para um sócio assinar propostas e declarações.</p>
+      </div>
       {(person || canCreate) && !linked && <details className="text-xs">
         <summary className="tenders-disclosure font-medium">Dados pessoais e endereço</summary>
         <PartnerFields value={{ ...person, ...changes }} disabled={pending} onChange={patch => setChanges(current => ({ ...current, ...patch }))} />

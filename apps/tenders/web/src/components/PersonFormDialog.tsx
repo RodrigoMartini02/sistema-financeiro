@@ -5,7 +5,6 @@ import { Dialog } from '@ui/components/dialog';
 import { Field, Input, PasswordInput, Select } from '@ui/components/form';
 import { useConfirm } from '@ui/context/ConfirmContext';
 import { BRAZIL_STATES, formatCep, formatCpf, formatPhone } from '@ui/utils/brazilDocuments';
-import { isCompanyPartnerRole } from '../../../api/src/domains';
 import { useTeamMemberPhoto } from '../hooks/useTeam';
 import { useTeamAccess } from '../hooks/useTeamAccess';
 import { useDeleteVaultPerson } from '../hooks/useVault';
@@ -20,7 +19,7 @@ import { rememberLoggedUserName } from '../utils/loggedUser';
 import { MIN_PASSWORD_LENGTH } from '../utils/teamMembers';
 import {
   MAX_PERSON_EMAIL_LENGTH, MAX_PERSON_NAME_LENGTH, MAX_PERSON_PHONE_LENGTH,
-  buildNewPerson, personFormFrom, validatePersonForm,
+  buildNewPerson, personFormFrom, validatePersonForm, withRepresentative,
   type PersonFormErrors, type PersonFormValues,
 } from '../utils/vault';
 import { PhotoControl } from './settings/PhotoControl';
@@ -37,7 +36,6 @@ interface PersonFormDialogProps {
   target: PersonFormTarget;
   accountId: number;
   canManageTeam: boolean;
-  roles: ReadonlyArray<{ id: string; name: string }>;
   onClose: () => void;
   onSaved: (personId: number) => void;
   onWarning: (warning: string | null) => void;
@@ -57,7 +55,7 @@ type DetailField = typeof civilFields[number] | typeof addressFields[number];
 const sectionClass = 'grid min-w-0 gap-3 border-t border-slate-200 pt-3 dark:border-slate-700';
 const legendClass = 'pr-2 text-sm font-medium text-slate-800 dark:text-slate-100';
 
-export function PersonFormDialog({ target, accountId, canManageTeam, roles, onClose, onSaved, onWarning }: PersonFormDialogProps) {
+export function PersonFormDialog({ target, accountId, canManageTeam, onClose, onSaved, onWarning }: PersonFormDialogProps) {
   const client = useQueryClient();
   const confirm = useConfirm();
   const removePerson = useDeleteVaultPerson();
@@ -204,18 +202,13 @@ export function PersonFormDialog({ target, accountId, canManageTeam, roles, onCl
         </fieldset>
 
         <fieldset className={sectionClass} disabled={saving}>
-          <legend className={legendClass}>Papéis na empresa</legend>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {roles.filter(({ id }) => !isCompanyPartnerRole(id)).map((role) => (
-              <label key={role.id} className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 text-sm dark:border-slate-600">
-                <input type="checkbox" className="size-4 shrink-0 accent-brand-600" checked={values.roles.includes(role.id)}
-                  onChange={(event) => setField('roles', event.target.checked
-                    ? [...values.roles, role.id] : values.roles.filter((value) => value !== role.id))} />
-                {role.name}
-              </label>
-            ))}
-          </div>
-          {errors.roles && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{errors.roles}</p>}
+          <legend className={legendClass}>Representação</legend>
+          <label className="flex w-fit cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 text-sm dark:border-slate-600">
+            <input type="checkbox" className="size-4 shrink-0 accent-brand-600" checked={values.roles.includes('REPRESENTANTE')}
+              onChange={(event) => setField('roles', withRepresentative(values.roles, event.target.checked))} />
+            Representante
+          </label>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Assina propostas e declarações pela empresa, como o sócio-administrador.</p>
         </fieldset>
 
         <fieldset className={sectionClass} disabled={saving}>

@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import {
-  DEFAULT_DOCUMENT_VALIDITY_DAYS, DOCUMENT_PAGES, documentGroups, findDocumentType, isPersonalDocument, type DocumentGroup,
+  canSignRoles, DEFAULT_DOCUMENT_VALIDITY_DAYS, DOCUMENT_PAGES, documentGroups, findDocumentType, isPersonalDocument, type DocumentGroup,
   type DocumentTypeDefinition,
 } from '../domains';
 import { listDocumentTypes } from './documentTypes';
@@ -216,7 +216,7 @@ async function checkLinks(db: TendersDb, accountId: number, payload: StudioPaylo
         (person) =>
           (person.id === payload.partnerId && !person.roles.some((role) => role.startsWith('SOCIO'))) ||
           (person.id === payload.representativeId &&
-            !person.roles.some((role) => ['REPRESENTANTE_LEGAL', 'SOCIO_ADMINISTRADOR', 'PROCURADOR'].includes(role))),
+            !canSignRoles(person.roles)),
       )
     )
       throw new RequestInputError('Confira as pessoas selecionadas.');

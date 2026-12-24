@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { TendersDb } from '../collector/database';
 import { tenderDocuments as documents, tenderNotices as notices, tenderProposalDocuments as selections,
   tenderPeople as people, tenderProposalDrafts as drafts, tenderProposalItems as items, tenderTrackings as trackings } from '../db/schema';
-import { findDocumentType, type DocumentTypeDefinition } from '../domains';
+import { findDocumentType, SIGNER_ROLES, type DocumentTypeDefinition } from '../domains';
 import { RequestInputError } from '../utils/requestInput';
 import { toBrasiliaIso } from './dates';
 import { priceProposalLine, type ProposalLine } from './proposalPricing';
@@ -199,7 +199,7 @@ export async function saveProposalDraft(
     if (input.representativeId) {
       const [representative] = await tx.select({ id: people.id }).from(people).where(and(
         eq(people.accountId, accountId), eq(people.id, input.representativeId),
-        arrayOverlaps(people.roles, ['REPRESENTANTE_LEGAL', 'PROCURADOR']),
+        arrayOverlaps(people.roles, [...SIGNER_ROLES]),
       )).for('share');
       if (!representative) throw new RequestInputError('Escolha um representante da empresa.', 422);
     }

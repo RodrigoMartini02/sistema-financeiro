@@ -51,7 +51,7 @@ export function requesterOf(account: TestAccount): { accountId: number; userId: 
   return { accountId: account.accountId, userId: account.ownerId };
 }
 
-/** Colaborador ativo da conta; `access` concede o acesso ao módulo (acesso_membro). */
+/** Dependente ativo da conta; `access` concede o acesso ao módulo (acesso_membro). */
 export async function addAccountMember(
   tx: TendersDb,
   account: TestAccount,

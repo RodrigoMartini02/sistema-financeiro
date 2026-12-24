@@ -93,7 +93,7 @@ describe('acesso de Licitações (banco local)', { skip: databaseTestsSkipReason
     });
   });
 
-  test('cadastro: e-mail e CNPJ repetidos são recusados; CNPJ só de colaborador não impede', async () => {
+  test('cadastro: e-mail e CNPJ repetidos são recusados; CNPJ só de dependente não impede', async () => {
     await withRollback(async (tx) => {
       const first = await registerTestCompany(tx, 102, uniqueEmail('Repetido'));
 
@@ -106,8 +106,8 @@ describe('acesso de Licitações (banco local)', { skip: databaseTestsSkipReason
         isInputError(400, /CNPJ já está cadastrado/),
       );
 
-      // O documento de um colaborador é de outro login, criado por um titular: não ocupa o CNPJ.
-      await tx.insert(users).values({ name: 'Colaborador', email: uniqueEmail('colab'), password: 'x', type: 'membro', document: testCnpj(104) });
+      // O documento de um dependente é de outro login, criado por um titular: não ocupa o CNPJ.
+      await tx.insert(users).values({ name: 'Dependente', email: uniqueEmail('colab'), password: 'x', type: 'membro', document: testCnpj(104) });
       const created = await registerCompany(tx, { email: uniqueEmail('livre'), password: PASSWORD, company: company(104) }, NOW);
       assert.equal(created.user.document, testCnpj(104));
     });
@@ -157,7 +157,7 @@ describe('acesso de Licitações (banco local)', { skip: databaseTestsSkipReason
     });
   });
 
-  test('login por documento: o acesso próprio vence o de colaborador; só colaboradores ativos em dobro pedem o e-mail', async () => {
+  test('login por documento: o acesso próprio vence o de dependente; só dependentes ativos em dobro pedem o e-mail', async () => {
     await withRollback(async (tx) => {
       const { user, accountId } = await registerTestCompany(tx, 112);
       const cnpj = testCnpj(112);
@@ -171,11 +171,11 @@ describe('acesso de Licitações (banco local)', { skip: databaseTestsSkipReason
       };
 
       await addMember('colab-mesmo-cnpj', cnpj);
-      assert.equal((await signInWithPassword(tx, cnpj, PASSWORD)).id, user.id, 'o titular, não o colaborador');
+      assert.equal((await signInWithPassword(tx, cnpj, PASSWORD)).id, user.id, 'o titular, não o dependente');
 
       const cpf = '52998224725';
       const first = await addMember('colab-a', cpf);
-      assert.equal((await signInWithPassword(tx, cpf, PASSWORD)).id, first, 'único colaborador com o CPF');
+      assert.equal((await signInWithPassword(tx, cpf, PASSWORD)).id, first, 'único dependente com o CPF');
       await addMember('colab-b', cpf);
       await assert.rejects(signInWithPassword(tx, cpf, PASSWORD), isInputError(400, /Este CPF tem mais de um acesso\. Entre com o e-mail\./));
     });

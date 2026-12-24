@@ -11,7 +11,7 @@ import type { GoogleProfile } from './googleAuth';
 import { pickLoginByDocument } from './loginDocument';
 
 const CNPJ_LENGTH = 14;
-/** Acessos com o mesmo documento lidos no login: o próprio e os de colaborador. */
+/** Acessos com o mesmo documento lidos no login: o próprio e os de dependente. */
 const LOGIN_CANDIDATES_LIMIT = 10;
 
 type UserRow = typeof users.$inferSelect;
@@ -31,14 +31,14 @@ function signedInUser(user: UserRow): SignedInUser {
 }
 
 async function findByLogin(db: TendersDb, identifier: string): Promise<UserRow | undefined> {
-  // O campo do login também aceita e-mail: é como entra o colaborador cujo CPF repete o de outro acesso.
+  // O campo do login também aceita e-mail: é como entra o dependente cujo CPF repete o de outro acesso.
   if (identifier.includes('@')) {
     const [user] = await db.select().from(users).where(eq(users.email, identifier.trim().toLowerCase())).limit(1);
     return user;
   }
 
   const document = identifier.replace(/\D/g, '');
-  // O mesmo documento pode abrir mais de um acesso (o próprio e logins de colaborador): pickLoginByDocument
+  // O mesmo documento pode abrir mais de um acesso (o próprio e logins de dependente): pickLoginByDocument
   // escolhe sem sorteio, ou pede o e-mail.
   const candidates = await db
     .select()
