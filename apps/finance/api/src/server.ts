@@ -81,7 +81,6 @@ import monthRoutes from './routes/months';
 import appointmentRoutes from './routes/appointments';
 import financialRoutes from './routes/financial';
 import planRoutes from './routes/plans';
-import paypalRoutes from './routes/paypal';
 import ratingRoutes from './routes/ratings';
 import representativeRoutes from './routes/representatives';
 import partnerRoutes from './routes/partners';
@@ -129,7 +128,6 @@ app.use('/api/banking', authenticate, requireActivePlan, requireTitular, banking
 app.use('/api/financeiro', financialRoutes);    // PT alias
 app.use('/api/plans', planRoutes);
 app.use('/api/planos', planRoutes);             // PT alias
-app.use('/api/paypal', paypalRoutes);
 app.use('/api/ratings', ratingRoutes);
 app.use('/api/avaliacoes', ratingRoutes);       // PT alias
 app.use('/api/representatives', authenticate, requireActivePlan, requireCatalogAccess('representatives'), representativeRoutes);

@@ -9,7 +9,7 @@ import { readNewMemberInput, readProfileUpdateInput } from './memberInput';
 import { readProfile, updateProfile, updateProfileWithPassword } from './profile';
 import { createTeamMember, readTeamMember, updateTeamMember } from './team';
 import { readPersonInput } from './vaultInput';
-import { createPerson, findPersonForDependent, lockPeopleForAccount, updatePerson } from './vaultPeople';
+import { createPerson, DEPENDENT_PEOPLE_DENIED, findPersonForDependent, lockPeopleForAccount, updatePerson } from './vaultPeople';
 
 export class DependentPasswordReauthenticationRequired extends RequestInputError {
   constructor() {
@@ -54,6 +54,8 @@ export async function saveDependent(
       const canManageTeam = account.ownerId === session.id;
       const isSelf = userId === session.id;
       const isOwner = userId === account.ownerId;
+      // O dependente só cria e altera a própria ficha (ligada ao login dele); as dos outros, só o titular.
+      if (!canManageTeam && !isSelf) throw new RequestInputError(DEPENDENT_PEOPLE_DENIED, 403);
       if (newPassword && !canManageTeam && !isSelf) {
         throw new RequestInputError('Só o titular pode definir a senha de outro usuário.', 403);
       }

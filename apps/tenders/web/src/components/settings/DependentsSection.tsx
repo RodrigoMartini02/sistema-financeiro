@@ -90,9 +90,10 @@ export function DependentsSection({ accountId, canManageTeam }: { accountId: num
         to={'/documentos?aba=habilitacao&pessoa=' + savedPerson.id + '&anexar=1'}>
         Anexar documento · {savedPerson.name}
       </Link>}
-      <Button type="button" className="max-sm:w-full" icon={<Plus size={16} aria-hidden="true" />} disabled={atLimit} onClick={() => setTarget({})}>
+      {/* Ficha de outra pessoa: só o titular cadastra; o dependente altera a própria. */}
+      {canManageTeam && <Button type="button" className="max-sm:w-full" icon={<Plus size={16} aria-hidden="true" />} disabled={atLimit} onClick={() => setTarget({})}>
         Adicionar dependente
-      </Button>
+      </Button>}
     </div>
     <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
       <label className="relative min-w-0">

@@ -1,44 +1,22 @@
 import { Router, Request, Response } from 'express';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from '../db/client';
-import { expenseAlerts, expenses } from '../db/schema';
+import { expenseAlerts } from '../db/schema';
 import { authenticate } from '../middleware/auth';
-import { resolveVisibleUserIds } from '../utils/familyVisibility';
+import { listExpenseNotifications } from '../services/expenseAlerts';
 import { errorLogDetails } from '../utils/errorLog';
+import { readQueryId, sendRequestError } from '../utils/requestInput';
 
 const router = Router();
 
-// GET /api/notificacoes — alertas de vencimento do usuario logado. Cada
-// notificacao e pessoal (nao ha "ver da familia" aqui, diferente de
-// lancamentos): expandir=false sempre, so o proprio solicitante.
+// GET /api/notificacoes?conta_id= — alertas de vencimento do usuario logado,
+// so da conta ativa (listExpenseNotifications valida a conta).
 router.get('/', authenticate, async (req: Request, res: Response): Promise<void> => {
   try {
-    const { conta_id } = req.query as Record<string, string | undefined>;
-    const visiveis = await resolveVisibleUserIds(req.user!.id, conta_id ? parseInt(conta_id) : null, false);
-
-    const rows = await db
-      .select({
-        id: expenseAlerts.id,
-        alertType: expenseAlerts.alertType,
-        status: expenseAlerts.status,
-        dueDate: expenseAlerts.dueDate,
-        readAt: expenseAlerts.readAt,
-        createdAt: expenseAlerts.createdAt,
-        description: expenses.description,
-        amount: expenses.originalAmount,
-      })
-      .from(expenseAlerts)
-      .innerJoin(expenses, eq(expenseAlerts.expenseId, expenses.id))
-      .where(and(
-        inArray(expenseAlerts.userId, visiveis),
-        inArray(expenseAlerts.status, ['pending', 'sent']),
-      ))
-      .orderBy(desc(expenseAlerts.dueDate));
-
-    res.json({ success: true, data: rows });
+    const accountId = readQueryId((req.query as Record<string, unknown>)['conta_id'], 'Conta inválida');
+    res.json({ success: true, data: await listExpenseNotifications(req.user!.id, accountId) });
   } catch (error) {
-    console.error('List notifications error:', errorLogDetails(error));
-    res.status(500).json({ success: false, message: 'Failed to list notifications' });
+    sendRequestError(res, error, 'List notifications error:', req.user?.id, 'Failed to list notifications');
   }
 });
 

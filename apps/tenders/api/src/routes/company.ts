@@ -7,7 +7,7 @@ import {
   applyCompanyLookup, applyCompanyLookupPreview, previewCompanyLookup, readCompanyLookupSelection, readCompanyProfile, updateCompanyProfile,
 } from '../services/companyProfile';
 import type { TendersApiDeps } from './deps';
-import { importPartners } from '../services/vaultPeople';
+import { DEPENDENT_PEOPLE_DENIED, importPartners } from '../services/vaultPeople';
 import { RequestInputError } from '../utils/requestInput';
 import { tenderRoute } from './handler';
 
@@ -55,7 +55,9 @@ export function companyRoutes(deps: TendersApiDeps, previewSecret: string): Rout
 
   router.post('/partners/import',
     tenderRoute('Partner import failed:', 'Não foi possível importar os sócios.', async (req, res) => {
-      const { account, userId } = tenderAccessOf(req);
+      const { account, userId, role } = tenderAccessOf(req);
+      // Importar sócios cria fichas de outras pessoas: só o titular.
+      if (role !== 'TITULAR') throw new RequestInputError(DEPENDENT_PEOPLE_DENIED, 403);
       const data = await importPartners(deps.db, { accountId: account.id, userId }, req.body);
       res.set('Cache-Control', 'private, no-store').json({ success: true, data });
     }),

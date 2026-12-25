@@ -1,6 +1,8 @@
-import { and, eq, lt, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, or } from 'drizzle-orm';
 import { db } from '../db/client';
 import { expenseAlerts, expenses } from '../db/schema';
+import { RequestInputError } from '../utils/requestInput';
+import { BudgetInputError, resolveFinancialAccount } from './budgetService';
 import { sendPushToUser } from './webPush';
 
 export interface ExpenseAlertsResult {
@@ -82,4 +84,41 @@ export async function processExpenseAlerts(): Promise<ExpenseAlertsResult> {
   }
 
   return { createdDueToday, createdOverdue, pushSent };
+}
+
+/**
+ * Alertas de vencimento não lidos do sininho: só os da própria pessoa (não há
+ * "ver da família" aqui) e só da conta ativa. A conta passa por
+ * resolveFinancialAccount, que exige dono ou membro ativo e, sem conta
+ * informada, usa a conta padrão. O filtro usa a conta atual da despesa, não a
+ * gravada no alerta, para acompanhar uma despesa que mudou de conta.
+ */
+export async function listExpenseNotifications(userId: number, requestedAccountId: number | null) {
+  let accountId: number;
+  try {
+    accountId = (await resolveFinancialAccount(userId, requestedAccountId)).id;
+  } catch (error) {
+    if (error instanceof BudgetInputError) throw new RequestInputError('Conta não encontrada', 404);
+    throw error;
+  }
+
+  return db
+    .select({
+      id: expenseAlerts.id,
+      alertType: expenseAlerts.alertType,
+      status: expenseAlerts.status,
+      dueDate: expenseAlerts.dueDate,
+      readAt: expenseAlerts.readAt,
+      createdAt: expenseAlerts.createdAt,
+      description: expenses.description,
+      amount: expenses.originalAmount,
+    })
+    .from(expenseAlerts)
+    .innerJoin(expenses, eq(expenseAlerts.expenseId, expenses.id))
+    .where(and(
+      eq(expenseAlerts.userId, userId),
+      eq(expenses.accountId, accountId),
+      inArray(expenseAlerts.status, ['pending', 'sent']),
+    ))
+    .orderBy(desc(expenseAlerts.dueDate));
 }

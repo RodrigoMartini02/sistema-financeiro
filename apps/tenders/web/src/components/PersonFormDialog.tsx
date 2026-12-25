@@ -75,6 +75,8 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
   const hasAccess = access.data?.member.hasAccess ?? target.user?.hasAccess;
   const isSelf = userId !== undefined && userId === getUser()?.id;
   const canSetPassword = canManageTeam || isSelf;
+  // A ficha de outra pessoa o dependente só consulta; altera a própria (a API confere de novo).
+  const readOnly = !canManageTeam && !isSelf;
   const loginEmailReadOnly = userId !== undefined && (!canManageTeam || isSelf || target.user?.owner === true);
   const billing = useQuery({ queryKey: tendersQueryKeys.billing(accountId), queryFn: () => fetchBilling(accountId),
     enabled: canManageTeam && (userId === undefined || hasAccess === false) });
@@ -102,7 +104,7 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (running.current || busy) return;
+    if (running.current || busy || readOnly) return;
     const form = event.currentTarget;
     const password = String(new FormData(form).get('password') ?? '');
     const found: typeof errors = validatePersonForm(values);
@@ -189,11 +191,11 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
     </Field>;
   }
 
-  return <Dialog portal open title={isSelf ? 'Sua ficha' : target.person || target.user ? 'Editar dependente' : 'Adicionar dependente'}
+  return <Dialog portal open title={isSelf ? 'Sua ficha' : readOnly ? 'Ficha da pessoa' : target.person || target.user ? 'Editar dependente' : 'Adicionar dependente'}
     onClose={() => { if (!running.current && !busy) onClose(); }} size="xl" scrollBody={false}>
     <form className="flex min-h-0 flex-col" onSubmit={(event) => void handleSubmit(event)} noValidate>
       <div className="scrollbar-thin min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-[var(--dialog-px)] py-4">
-        <fieldset className="grid min-w-0 gap-3" disabled={saving}>
+        <fieldset className="grid min-w-0 gap-3" disabled={saving || readOnly}>
           <legend className={legendClass}>Dados pessoais</legend>
           {canManageTeam && userId !== undefined && target.user?.hasAccess !== undefined && <PhotoControl name={values.name}
             photoUrl={photo.data ? photo.data.member.photoUrl : target.user.photoUrl ?? null}
@@ -218,7 +220,7 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
           </div>
         </fieldset>
 
-        <fieldset className={sectionClass} disabled={saving}>
+        <fieldset className={sectionClass} disabled={saving || readOnly}>
           <legend className={legendClass}>{!canManageTeam && userId === undefined ? 'Contato' : 'Dados de login'}</legend>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label={!canManageTeam && userId === undefined ? 'E-mail' : 'E-mail de login'}
@@ -239,7 +241,7 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
             </p>}
         </fieldset>
 
-        <fieldset className={sectionClass} disabled={saving}>
+        <fieldset className={sectionClass} disabled={saving || readOnly}>
           <legend className={legendClass}>Representação</legend>
           <label className="flex w-fit cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 text-sm dark:border-slate-600">
             <input type="checkbox" className="size-4 shrink-0 accent-brand-600" checked={values.roles.includes('REPRESENTANTE')}
@@ -249,7 +251,7 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
           <p className="text-xs text-slate-500 dark:text-slate-400">Assina propostas e declarações pela empresa, como o sócio-administrador.</p>
         </fieldset>
 
-        <fieldset className={sectionClass} disabled={saving}>
+        <fieldset className={sectionClass} disabled={saving || readOnly}>
           <legend className={legendClass}>Endereço residencial</legend>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">{addressFields.map(detailInput)}</div>
         </fieldset>
@@ -281,8 +283,8 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
           </Button>}
           {saveError instanceof TendersApiError && saveError.code === 'PASSWORD_REAUTH_REQUIRED' &&
             <Button type="button" variant="secondary" onClick={() => logout()}>Entrar novamente</Button>}
-          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancelar</Button>
-          <Button type="submit" disabled={busy}>{saving ? 'Salvando…' : 'Salvar'}</Button>
+          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>{readOnly ? 'Fechar' : 'Cancelar'}</Button>
+          {!readOnly && <Button type="submit" disabled={busy}>{saving ? 'Salvando…' : 'Salvar'}</Button>}
         </div>
       </div>
     </form>

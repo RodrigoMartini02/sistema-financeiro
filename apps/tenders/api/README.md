@@ -114,7 +114,7 @@ A API de Licitações usa `BACKEND_URL` com sua própria origem HTTP(S), sem `/a
 
 A publicação de 06/11/2026 limitou a ponte em Finanças ao `POST /api/tenders/billing/webhook`, sem barra final ou sufixos. As demais rotas legadas de Licitações retornam 404. Site e app usam a API própria de Licitações, inclusive no fallback sem `VITE_TENDERS_API_URL`; as abas conhecidas foram recarregadas antes dessa restrição. Um GET 404 no webhook não verifica a entrega do POST.
 
-O webhook legado e `TENDERS_API_URL` permanecem até concluir a auditoria dos objetos e das notificações do Mercado Pago. Preferências retornaram `PA_UNAUTHORIZED_RESULT_FROM_POLICIES` (HTTP 403), inclusive pelo SDK; pagamentos tiveram totais e paginação inconsistentes. A cobertura incompleta não comprova ausência de objetos antigos. Os webhooks próprios de Finanças (`/api/plans`, `/api/planos` e `/api/paypal`) foram preservados.
+O webhook legado e `TENDERS_API_URL` permanecem até concluir a auditoria dos objetos e das notificações do Mercado Pago. Preferências retornaram `PA_UNAUTHORIZED_RESULT_FROM_POLICIES` (HTTP 403), inclusive pelo SDK; pagamentos tiveram totais e paginação inconsistentes. A cobertura incompleta não comprova ausência de objetos antigos. Os webhooks próprios de Finanças (`/api/plans` e `/api/planos`) foram preservados; o do PayPal saiu em 24/12/2026 (sem clientes).
 
 ## Publicação registrada na Render
 

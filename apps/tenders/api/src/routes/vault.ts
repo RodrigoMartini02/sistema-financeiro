@@ -13,7 +13,7 @@ import { readAccountingYear, readDocumentChanges, readNewDocumentInput, readPers
 import { addAccountingYear, assertDocumentWriteAllowed, createDocument, createPersonDocumentOnce, deleteDocument, documentLink, isProposalDocumentReferenceError,
   listAccountingYears, listDocuments, readVaultDocumentFile, recordDeclarationSignature,
   updateDocument, type VaultActor, type VaultDeps } from '../services/vaultDocuments';
-import { createPerson, deletePerson, listPeople, updatePerson } from '../services/vaultPeople';
+import { assertOwnSheetOrTitular, createPerson, DEPENDENT_PEOPLE_DENIED, deletePerson, listPeople, updatePerson } from '../services/vaultPeople';
 import { listRequiredDocuments } from '../services/requiredDocuments';
 import { listDocumentTypes } from '../services/documentTypes';
 import { RequestInputError, readRecord } from '../utils/requestInput';
@@ -244,6 +244,8 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
   people.post(
     '/',
     tenderRoute('Tender vault person create failed:', 'Não foi possível cadastrar a pessoa agora.', async (req, res) => {
+      // Ficha nova de outra pessoa: só o titular (o dependente cadastra a própria por /people/dependent).
+      await assertOwnSheetOrTitular(deps.db, actorOf(req), null, DEPENDENT_PEOPLE_DENIED);
       const person = await createPerson(deps.db, actorOf(req), readPersonInput(req.body));
       res.status(201).json({ success: true, data: { person } });
     }),
@@ -254,6 +256,7 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
     '/:id',
     [idParam('id'), validate],
     tenderRoute('Tender vault person update failed:', 'Não foi possível salvar a pessoa agora.', async (req, res) => {
+      await assertOwnSheetOrTitular(deps.db, actorOf(req), Number(req.params['id']), DEPENDENT_PEOPLE_DENIED);
       const person = await updatePerson(deps.db, actorOf(req).accountId, Number(req.params['id']), readPersonChanges(req.body));
       res.json({ success: true, data: { person } });
     }),
@@ -266,7 +269,7 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
     tenderRoute('Tender vault person delete failed:', 'Não foi possível apagar a pessoa agora.', async (req, res) => {
       const personId = Number(req.params['id']);
       // Apagar a pessoa apaga os documentos dela: o dependente só faz isso na própria ficha (task F).
-      await assertDocumentWriteAllowed(deps.db, actorOf(req), personId);
+      await assertOwnSheetOrTitular(deps.db, actorOf(req), personId, DEPENDENT_PEOPLE_DENIED);
       const { removedDocuments } = await deletePerson({ db: deps.db, storage: deps.userFiles }, actorOf(req).accountId, personId).catch((error: unknown) => {
         if (isProposalDocumentReferenceError(error)) {
           throw new RequestInputError('Um arquivo desta pessoa está vinculado a uma proposta, preparação ou documento finalizado. O histórico precisa ser preservado.', 409);

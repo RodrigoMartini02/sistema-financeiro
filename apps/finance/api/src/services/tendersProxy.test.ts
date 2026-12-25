@@ -205,7 +205,7 @@ test('Finance server only forwards the exact legacy webhook POST before parsing 
     assert.equal(rejected.status, 404, `${method} ${route}`);
     await rejected.text();
   }
-  for (const route of ['/api/plans/webhook', '/api/planos/webhook', '/api/paypal/webhook']) {
+  for (const route of ['/api/plans/webhook', '/api/planos/webhook']) {
     const ownWebhook = await fetch(`${base}${route}`, {
       method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(3_000),

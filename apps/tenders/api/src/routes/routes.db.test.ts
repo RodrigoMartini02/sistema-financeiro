@@ -45,6 +45,7 @@ import type { BillingEventView } from '../services/billingHistory';
 import { applyOneTimePayment, clearRecurring, setRecurring, startTenderTrial, type SubscriptionView } from '../services/subscription';
 import type { CourtesyChangeView, TeamMemberView, TenderAccountAdminView } from '../services/team';
 import { DEPENDENT_WRITE_DENIED, type DocumentList, type DocumentView } from '../services/vaultDocuments';
+import { DEPENDENT_PEOPLE_DENIED } from '../services/vaultPeople';
 import type { PersonList, PersonView } from '../services/vaultPeople';
 import { CNPJ_RATE_LIMIT } from './cnpj';
 import { COMPANY_LOOKUP_RATE_LIMIT } from './company';
@@ -1372,10 +1373,8 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           userId: account.ownerId, person: { ...person, cpf: testCpf(5212) }, password: 'senha nova do titular',
         } })).status, 403);
         const peerPerson = { ...person, name: 'Colega', cpf: testCpf(5213), email: 'outro@example.test' };
-        const peerSheet = await call<{ person: PersonView }>('POST', path, { as, body: { userId: peerId, person: peerPerson } });
-        assert.equal(peerSheet.status, 200);
-        assert.equal(peerSheet.body.data.person.name, 'Colega');
-        assert.notEqual(peerSheet.body.data.person.email, peerPerson.email);
+        const peerSheet = await call('POST', path, { as, body: { userId: peerId, person: peerPerson } });
+        assert.deepEqual([peerSheet.status, peerSheet.body.message], [403, DEPENDENT_PEOPLE_DENIED], 'a ficha de outro dependente é do titular');
         assert.equal((await call('POST', path, { as, body: { userId: peerId, person: peerPerson, password: 'outra senha de teste' } })).status, 403);
 
         const uploaded = await call<{ document: DocumentView }>('POST', '/api/tenders/vault/documents', { as, body: {
@@ -1438,16 +1437,18 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           assert.deepEqual([noRole.status, noRole.body.message], [400, 'Escolha ao menos um papel para a pessoa']);
           assert.deepEqual((await people(owner)).items, [], 'nada foi gravado pelos pedidos inválidos');
 
-          const createdPerson = await call<{ person: PersonView }>('POST', '/api/tenders/vault/people', {
-            as: colleague,
-            body: { name: ' Ana  Souza ', cpf: maskCpf(testCpf(5001)), roles: ['SOCIO', 'REPRESENTANTE'], email: 'ANA@exemplo.com' },
-          });
+          // Ficha de outra pessoa: só o titular cadastra e altera; o dependente, só a própria (mais abaixo).
+          const newPerson = { name: ' Ana  Souza ', cpf: maskCpf(testCpf(5001)), roles: ['SOCIO', 'REPRESENTANTE'], email: 'ANA@exemplo.com' };
+          const deniedPerson = await call('POST', '/api/tenders/vault/people', { as: colleague, body: newPerson });
+          assert.deepEqual([deniedPerson.status, deniedPerson.body.message], [403, DEPENDENT_PEOPLE_DENIED]);
+          const createdPerson = await call<{ person: PersonView }>('POST', '/api/tenders/vault/people', { as: owner, body: newPerson });
           assert.equal(createdPerson.status, 201);
           const person = createdPerson.body.data.person;
           assert.deepEqual({ name: person.name, cpf: person.cpf, roles: person.roles, email: person.email, documentCount: person.documentCount }, { name: 'Ana Souza', cpf: testCpf(5001), roles: ['SOCIO', 'REPRESENTANTE'], email: 'ana@exemplo.com', documentCount: 0 });
           const duplicate = await call('POST', '/api/tenders/vault/people', { as: owner, body: { name: 'Outra', cpf: testCpf(5001), roles: ['SOCIO'] } });
           assert.deepEqual([duplicate.status, duplicate.body.message], [400, 'Já existe uma pessoa com este CPF nesta conta']);
-          const renamed = await call<{ person: PersonView }>('PATCH', `/api/tenders/vault/people/${person.id}`, { as: colleague, body: { jobTitle: 'Diretora' } });
+          assert.equal((await call('PATCH', `/api/tenders/vault/people/${person.id}`, { as: colleague, body: { roles: ['SOCIO'] } })).status, 403);
+          const renamed = await call<{ person: PersonView }>('PATCH', `/api/tenders/vault/people/${person.id}`, { as: owner, body: { jobTitle: 'Diretora' } });
           assert.deepEqual([renamed.status, renamed.body.data.person.jobTitle, renamed.body.data.person.name], [200, 'Diretora', 'Ana Souza']);
           assert.equal((await call('PATCH', `/api/tenders/vault/people/${person.id}`, { as: outsider, body: { jobTitle: 'Outra' } })).status, 404);
           assert.equal((await call('PATCH', `/api/tenders/vault/people/${person.id}`, { as: owner, body: {} })).status, 400);
@@ -1550,6 +1551,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           // Na própria ficha (pessoa ligada ao usuário dele), o dependente guarda, troca e apaga.
           const ownPerson = (await call<{ person: PersonView }>('POST', '/api/tenders/vault/people', { as: owner, body: { name: 'Colega', cpf: testCpf(5002), roles: ['REPRESENTANTE'] } })).body.data.person;
           await tx.update(tenderPeople).set({ userId: colleagueId }).where(eq(tenderPeople.id, ownPerson.id));
+          assert.equal((await call('PATCH', `/api/tenders/vault/people/${ownPerson.id}`, { as: colleague, body: { jobTitle: 'Analista' } })).status, 200, 'a própria ficha o dependente altera');
           const ownDocument = await post(colleague, { ...procuracao, personId: ownPerson.id });
           assert.equal(ownDocument.status, 201);
           const ownId = ownDocument.body.data.document.id;

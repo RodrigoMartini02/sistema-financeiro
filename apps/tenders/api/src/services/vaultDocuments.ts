@@ -16,7 +16,7 @@ import { MAX_DOCUMENT_BYTES, type DocumentUpload } from './documentUpload';
 import { documentStatusOn } from './documentStatus';
 import { assertDocumentFields, type DocumentChanges, type DocumentFields, type NewDocumentInput } from './vaultInput';
 import { documentFileKey, removeDocumentFiles, requireDocumentStorage, signDocumentFileLink, storeDocumentFile } from './vaultFiles';
-import { lockPeopleForAccount } from './vaultPeople';
+import { assertOwnSheetOrTitular, lockPeopleForAccount } from './vaultPeople';
 
 // Documentos do cofre (item 5, migration 0006): da empresa ou de uma pessoa, com emissão, vencimento e o arquivo no R2.
 // Toda leitura e escrita filtra a conta da sessão. A situação (válido, vencendo, vencido) sai do vencimento e do dia de hoje.
@@ -43,14 +43,7 @@ export const DEPENDENT_WRITE_DENIED = 'Só o titular altera os documentos da emp
 export async function assertDocumentWriteAllowed(
   db: TendersDb, actor: Pick<VaultActor, 'accountId' | 'userId' | 'role'>, personId: number | null,
 ): Promise<void> {
-  if (actor.role === 'TITULAR') return;
-  if (personId !== null) {
-    const [own] = await db.select({ id: tenderPeople.id }).from(tenderPeople)
-      .where(and(eq(tenderPeople.accountId, actor.accountId), eq(tenderPeople.id, personId), eq(tenderPeople.userId, actor.userId)))
-      .limit(1);
-    if (own) return;
-  }
-  throw new RequestInputError(DEPENDENT_WRITE_DENIED, 403);
+  await assertOwnSheetOrTitular(db, actor, personId, DEPENDENT_WRITE_DENIED);
 }
 
 /** O que o cofre usa: o Postgres, o R2 dos arquivos (nulo sem as variáveis `R2_*`) e o relógio. */

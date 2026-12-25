@@ -2,7 +2,7 @@ import { and, asc, count, eq, exists, inArray, isNotNull, isNull, or, sql } from
 import type { TendersDb } from '../collector/database';
 import { accountMembers, accounts, users } from '../db/identity';
 import { tenderDocuments, tenderPeople } from '../db/schema';
-import { COMPANY_PARTNER_ROLES, isCompanyPartnerRole, type CompanyPartnerRole, type PersonRole } from '../domains';
+import { COMPANY_PARTNER_ROLES, isCompanyPartnerRole, type CompanyPartnerRole, type PersonRole, type TenderRole } from '../domains';
 import type { ObjectStorage } from '../objectStorage';
 import { isValidCpf } from '../middleware/validation';
 import { isUniqueViolation } from '../utils/dbErrors';
@@ -78,6 +78,25 @@ function toView(row: PersonRow, documentCount: number): PersonView {
 
 function ownPerson(accountId: number, personId: number) {
   return and(eq(tenderPeople.accountId, accountId), eq(tenderPeople.id, personId));
+}
+
+export const DEPENDENT_PEOPLE_DENIED = 'Só o titular cadastra e altera as fichas de outras pessoas. Você altera a sua ficha.';
+
+/**
+ * O titular altera qualquer ficha da conta; o dependente, só a própria (a pessoa ligada ao usuário dele). Ficha nova
+ * (`personId` nulo) ou de outra pessoa: 403 com a mensagem. Vale para as fichas e para os documentos delas (task F).
+ */
+export async function assertOwnSheetOrTitular(
+  db: TendersDb, actor: { accountId: number; userId: number; role: TenderRole }, personId: number | null, message: string,
+): Promise<void> {
+  if (actor.role === 'TITULAR') return;
+  if (personId !== null) {
+    const [own] = await db.select({ id: tenderPeople.id }).from(tenderPeople)
+      .where(and(eq(tenderPeople.accountId, actor.accountId), eq(tenderPeople.id, personId), eq(tenderPeople.userId, actor.userId)))
+      .limit(1);
+    if (own) return;
+  }
+  throw new RequestInputError(message, 403);
 }
 
 async function findOwnPerson(db: TendersDb, accountId: number, personId: number): Promise<PersonRow> {

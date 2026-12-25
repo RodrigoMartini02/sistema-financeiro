@@ -8,6 +8,8 @@ import { formatCpf, isValidCpf, onlyDigits } from '@ui/utils/brazilDocuments';
 import {
   COMPANY_PARTNER_ROLES, isCompanyPartnerRole, type CompanyPartnerRole,
 } from '../../../../api/src/domains';
+import { useDocumentWriteAccess } from '../../hooks/useDocumentWriteAccess';
+import { useTenderAccess } from '../../hooks/useTenderAccess';
 import { useCreateVaultPerson, useUpdateVaultPerson, useVaultPeople } from '../../hooks/useVault';
 import type { VaultPerson, VaultPersonDetails } from '../../types';
 import { withRepresentative } from '../../utils/vault';
@@ -34,6 +36,8 @@ function maskedCpf(cpf: string): string {
 
 export function CompanyPartners({ cnpj }: { cnpj: string | null }) {
   const [notice, setNotice] = useState('');
+  // O quadro societário (fichas de outras pessoas) só o titular altera; o dependente consulta (task F).
+  const titular = useTenderAccess(true).data?.role !== 'DEPENDENTE';
   const people = useVaultPeople(true);
   const update = useUpdateVaultPerson();
   const confirm = useConfirm();
@@ -58,12 +62,12 @@ export function CompanyPartners({ cnpj }: { cnpj: string | null }) {
         <Users size={17} className="text-brand-700 dark:text-brand-300" aria-hidden="true" /> Quadro societário
       </h2>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" size="sm" variant="secondary" disabled={!canCreate && candidates.length === 0}
-          icon={<Plus size={15} aria-hidden="true" />} onClick={() => setEditor('new')}>Adicionar sócio</Button>
+        {titular && <Button type="button" size="sm" variant="secondary" disabled={!canCreate && candidates.length === 0}
+          icon={<Plus size={15} aria-hidden="true" />} onClick={() => setEditor('new')}>Adicionar sócio</Button>}
       </div>
     </div>
     {notice && <p role="status" className="text-sm">{notice}</p>}
-    {cnpj && people.data && <PartnerSuggestions cnpj={cnpj} people={people.data} onSaved={setNotice} />}
+    {titular && cnpj && people.data && <PartnerSuggestions cnpj={cnpj} people={people.data} onSaved={setNotice} />}
     {people.isPending && <LoadingBlock label="Carregando o quadro societário…" />}
     {people.isError && <LoadError message={people.error.message} retrying={people.isFetching} onRetry={() => void people.refetch()} />}
     {update.error && <p role="alert" className={profileError}>{update.error.message}</p>}
@@ -81,10 +85,10 @@ export function CompanyPartners({ cnpj }: { cnpj: string | null }) {
           </div> },
           { key: 'cpf', label: 'CPF', render: (person) => maskedCpf(person.cpf) },
           { key: 'role', label: 'Qualificação', render: (person) => qualifications[qualification(person)] },
-          { key: 'actions', label: 'Ações', render: (person) => (
+          ...(titular ? [{ key: 'actions', label: 'Ações', render: (person: VaultPerson) => (
             <Button type="button" size="sm" variant="ghost" aria-label={'Retirar ' + person.name + ' do quadro'}
               disabled={update.isPending} icon={<Trash2 size={15} aria-hidden="true" />} onClick={() => void remove(person)} />
-          ) },
+          ) }] : []),
         ]} />
     </div>}
     {editor && <CompanyPartnerEditor person={editor === 'new' ? undefined : editor} candidates={candidates}
@@ -100,6 +104,9 @@ function CompanyPartnerEditor({ person, candidates, canCreate, onClose }: {
 }) {
   const create = useCreateVaultPerson();
   const update = useUpdateVaultPerson();
+  // Titular altera qualquer sócio; o dependente, só a própria ficha (a API confere de novo).
+  const { canWrite } = useDocumentWriteAccess();
+  const readOnly = !canWrite(person?.id ?? null);
   const [selected, setSelected] = useState('');
   const [role, setRole] = useState<CompanyPartnerRole>(() => person ? qualification(person) : 'SOCIO');
   const [representative, setRepresentative] = useState(() => person?.roles.includes('REPRESENTANTE') ?? false);
@@ -117,7 +124,7 @@ function CompanyPartnerEditor({ person, candidates, canCreate, onClose }: {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || readOnly) return;
     setError('');
     if (linked) {
       update.mutate({ id: linked.id, changes: { roles: rolesFor(linked.roles) } }, closeAfterSave);
@@ -137,8 +144,9 @@ function CompanyPartnerEditor({ person, candidates, canCreate, onClose }: {
     }
   }
 
-  return <Dialog portal open title={person ? 'Editar sócio' : 'Adicionar sócio'} onClose={onClose} size="lg">
+  return <Dialog portal open title={readOnly ? 'Sócio' : person ? 'Editar sócio' : 'Adicionar sócio'} onClose={onClose} size="lg">
     <form onSubmit={submit} className="grid gap-3">
+      <fieldset disabled={readOnly} className="contents">
       {!person && candidates.length > 0 && <Field label="Cadastro">
         <Select aria-label="Cadastro" data-dialog-autofocus value={selected} onChange={(event) => setSelected(event.target.value)}>
           <option value="" disabled={!canCreate}>{canCreate ? 'Novo cadastro' : 'Selecione uma ficha existente'}</option>
@@ -174,6 +182,7 @@ function CompanyPartnerEditor({ person, candidates, canCreate, onClose }: {
         <summary className="tenders-disclosure font-medium">Dados pessoais e endereço</summary>
         <PartnerFields value={{ ...person, ...changes }} disabled={pending} onChange={patch => setChanges(current => ({ ...current, ...patch }))} />
       </details>}
+      </fieldset>
       {person && <fieldset className="grid min-w-0 gap-2 border-t border-slate-200 pt-3 dark:border-slate-700">
         <legend className="pr-2 text-sm">Documentos pessoais</legend>
         <DocumentationFilesTab section="personal" person={{ id: person.id, disabled: pending }} />
@@ -182,8 +191,8 @@ function CompanyPartnerEditor({ person, candidates, canCreate, onClose }: {
         {error || create.error?.message || update.error?.message}
       </p>}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
-        <Button type="submit" disabled={pending || (!person && !linked && !canCreate)}>{pending ? 'Salvando…' : 'Salvar'}</Button>
+        <Button type="button" variant="secondary" onClick={onClose}>{readOnly ? 'Fechar' : 'Cancelar'}</Button>
+        {!readOnly && <Button type="submit" disabled={pending || (!person && !linked && !canCreate)}>{pending ? 'Salvando…' : 'Salvar'}</Button>}
       </div>
     </form>
   </Dialog>;
