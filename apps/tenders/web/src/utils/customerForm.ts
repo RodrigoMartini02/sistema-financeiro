@@ -157,22 +157,3 @@ export function changeCnpj(
   }
   return { ...current, cnpj: number || null, legalName, profile };
 }
-
-export async function findPostalAddress(digits: string) {
-  if (!/^\d{8}$/.test(digits)) throw Error('Informe um CEP com oito dígitos.');
-  const response = await fetch('https://viacep.com.br/ws/' + digits + '/json/', {
-    credentials: 'omit',
-    referrerPolicy: 'no-referrer',
-    signal: AbortSignal.timeout(7000),
-  });
-  if (!response.ok) throw Error('Consulta indisponível.');
-  const data = await response.json();
-  if (data.erro || typeof data.localidade !== 'string' || typeof data.uf !== 'string')
-    throw Error('CEP não encontrado.');
-  return {
-    city: data.localidade,
-    state: data.uf,
-    street: String(data.logradouro || ''),
-    district: String(data.bairro || ''),
-  };
-}

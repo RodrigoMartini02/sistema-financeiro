@@ -10,6 +10,7 @@ import { useDomainLists } from '../hooks/useDomainLists';
 import { useTeamMemberPhoto } from '../hooks/useTeam';
 import { useTeamAccess } from '../hooks/useTeamAccess';
 import { useDocumentWriteAccess } from '../hooks/useDocumentWriteAccess';
+import { usePostalAutofill } from '../hooks/usePostalAutofill';
 import { useDeleteVaultPerson, useVaultPeople } from '../hooks/useVault';
 import { fetchBilling } from '../services/billingService';
 import { tendersQueryKeys } from '../services/queryKeys';
@@ -19,6 +20,7 @@ import { createVaultDocument, saveDependent } from '../services/vaultService';
 import type { VaultPerson, VaultPersonDetails } from '../types';
 import { formatCents, priceNote, usersLabel } from '../utils/billing';
 import { rememberLoggedUserName } from '../utils/loggedUser';
+import { fillEmptyAddress } from '../utils/postalAddress';
 import { MIN_PASSWORD_LENGTH } from '../utils/teamMembers';
 import {
   MAX_PERSON_EMAIL_LENGTH, MAX_PERSON_NAME_LENGTH, MAX_PERSON_PHONE_LENGTH,
@@ -85,6 +87,8 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
   const [details, setDetails] = useState<VaultPersonDetails>(() => Object.fromEntries(
     [...civilFields, ...addressFields].map(([field]) => [field, target.person?.[field] ?? '']),
   ));
+  // CEP com 8 dígitos preenche logradouro, bairro, município e UF que estiverem vazios.
+  const postal = usePostalAutofill((found) => setDetails((current) => ({ ...current, ...fillEmptyAddress(current, found) })));
   const [errors, setErrors] = useState<PersonFormErrors & { password?: string }>({});
   const [saveError, setSaveError] = useState<Error | null>(null);
   const [saving, setSaving] = useState(false);
@@ -187,7 +191,15 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
           </Select>
         : <Input aria-label={label} maxLength={limit} value={field === 'zipCode' ? formatCep(value) : value}
             inputMode={field === 'zipCode' ? 'numeric' : undefined}
-            onChange={(event) => setDetail(field === 'zipCode' ? formatCep(event.target.value) : event.target.value)} />}
+            onChange={(event) => {
+              if (field !== 'zipCode') {
+                setDetail(event.target.value);
+                return;
+              }
+              const cep = formatCep(event.target.value);
+              setDetail(cep);
+              if (!readOnly) postal.lookup(cep);
+            }} />}
     </Field>;
   }
 
@@ -254,6 +266,7 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
         <fieldset className={sectionClass} disabled={saving || readOnly}>
           <legend className={legendClass}>Endereço residencial</legend>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">{addressFields.map(detailInput)}</div>
+          {postal.message && <p role="status" className="text-xs text-slate-500 dark:text-slate-400">{postal.message}</p>}
         </fieldset>
 
         {(personId !== undefined || draftsHere) && <fieldset className={sectionClass} disabled={saving}>

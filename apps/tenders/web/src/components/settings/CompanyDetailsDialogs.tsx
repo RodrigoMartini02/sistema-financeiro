@@ -6,11 +6,13 @@ import { Field, Input, Select, inputBase } from '@ui/components/form';
 import { IsoDateField } from '@ui/components/DateField';
 import { BRAZIL_STATES, formatCep, formatPhone } from '@ui/utils/brazilDocuments';
 import { useCompanyLogo, useCompanyLogoMutation, useCompanyMutations } from '../../hooks/useCompanyProfile';
+import { usePostalAutofill } from '../../hooks/usePostalAutofill';
 import type { CompanyLookupGroup } from '../../services/settingsService';
 import type { CompanyProfile, DomainLists } from '../../types';
 import { formatIsoDate } from '../../utils/dates';
 import { formatCnpj } from '../../utils/labels';
 import { optionsWithCurrent } from '../../utils/listOptions';
+import { fillEmptyAddress } from '../../utils/postalAddress';
 import { readFileAsDataUrl } from '../../utils/vault';
 import {
   buildCompanyUpdate, cnaeLabel, companyFormValuesFrom, hasCompanyChanges, legalNatureLabel,
@@ -124,6 +126,8 @@ export function CompanyDetailsEditor({ company, lists, onClose, onSaved }: {
   const [errors, setErrors] = useState<CompanyFormErrors>({});
   const setField = <K extends keyof CompanyFormValues>(field: K, value: CompanyFormValues[K]) =>
     setValues((current) => ({ ...current, [field]: value }));
+  // CEP com 8 dígitos preenche logradouro, bairro, cidade e UF que estiverem vazios.
+  const postal = usePostalAutofill((found) => setValues((current) => ({ ...current, ...fillEmptyAddress(current, found) })));
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -178,7 +182,11 @@ export function CompanyDetailsEditor({ company, lists, onClose, onSaved }: {
         <legend className="mb-2 text-sm font-medium">Endereço da sede</legend>
         <Field label="CEP" error={errors.zipCode}>
           <Input aria-label="CEP" inputMode="numeric" maxLength={9} value={values.zipCode}
-            onChange={(event) => setField('zipCode', formatCep(event.target.value))} />
+            onChange={(event) => {
+              const cep = formatCep(event.target.value);
+              setField('zipCode', cep);
+              postal.lookup(cep);
+            }} />
         </Field>
         {([
           ['street', 'Logradouro', 200], ['number', 'Número', 20], ['complement', 'Complemento', 200],
@@ -194,6 +202,7 @@ export function CompanyDetailsEditor({ company, lists, onClose, onSaved }: {
             {BRAZIL_STATES.map((state) => <option key={state} value={state}>{state}</option>)}
           </Select>
         </Field>
+        {postal.message && <p role="status" className="text-xs text-slate-500 dark:text-slate-400 sm:col-span-2">{postal.message}</p>}
       </fieldset>
       {save.error && <p role="alert" className={profileError}>{save.error.message}</p>}
       <div className="flex flex-wrap justify-end gap-2">

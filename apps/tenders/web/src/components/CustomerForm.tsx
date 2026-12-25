@@ -17,13 +17,13 @@ import {
 import {
   addressOf,
   applyContractor,
-  findPostalAddress,
   initialCustomer,
   sameCity,
   cloneCustomer,
   changeCnpj,
   type Address,
 } from '../utils/customerForm';
+import { findPostalAddress } from '../utils/postalAddress';
 import { MeasureField } from './commercial/MeasureField';
 import { MunicipalityPicker } from './MunicipalityPicker';
 import { card, control, Feedback, Field, muted, row } from './commercial/Kit';
