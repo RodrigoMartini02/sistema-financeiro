@@ -20,7 +20,7 @@ import { TEST_DOCUMENT_TYPES } from './services/documentTypesTestSupport';
 // Os tipos são da conta (migrations 0031 e 0035). Aqui ficam os tipos padrão, os exemplos e as regras de entrada do cadastro.
 
 test('tipos padrão do sistema: todos de habilitação, códigos válidos, nomes únicos e marcados como padrão', () => {
-  assert.equal(SYSTEM_DOCUMENT_TYPES.length, 9);
+  assert.equal(SYSTEM_DOCUMENT_TYPES.length, 7);
   for (const type of SYSTEM_DOCUMENT_TYPES) {
     assert.match(type.id, DOCUMENT_TYPE_CODE);
     assert.equal(type.page, 'habilitacao');
@@ -31,7 +31,7 @@ test('tipos padrão do sistema: todos de habilitação, códigos válidos, nomes
   const names = [...SYSTEM_DOCUMENT_TYPES, ...DEFAULT_DOCUMENT_TYPES].map((type) => type.name.toLowerCase());
   assert.equal(new Set(names).size, names.length);
   assert.deepEqual(SYSTEM_DOCUMENT_TYPES.filter(isPersonalDocument).map((type) => type.id),
-    ['DOCUMENTO_PESSOAL', 'VINCULO_EMPRESA', 'CERTIFICACAO', 'PROCURACAO']);
+    ['DOCUMENTO_PESSOAL', 'PROCURACAO']);
   assert.deepEqual(SYSTEM_DOCUMENT_TYPES.filter(isAccountingDocument).map((type) => type.id), ['BALANCO']);
 });
 

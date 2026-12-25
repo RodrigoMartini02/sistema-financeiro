@@ -227,7 +227,10 @@ export interface DocumentTypeDefinition {
 /** Código de tipo aceito em `documento.tipo` e nos modelos. */
 export const DOCUMENT_TYPE_CODE = /^[A-Z0-9_]{1,30}$/;
 
-/** Tipos padrão do sistema, todos de habilitação (a migration 0035 grava a mesma lista em cada conta). */
+/**
+ * Tipos padrão do sistema, todos de habilitação (a migration 0035 grava a lista em cada conta). Vínculo com a empresa e
+ * Certificação saíram da lista: a 0039 os deixou como tipos comuns arquivados, e os arquivos antigos seguem abrindo.
+ */
 export const SYSTEM_DOCUMENT_TYPES: readonly DocumentTypeDefinition[] = ([
   ['CARTAO_CNPJ', 'Cartão CNPJ', 'EMPRESA'],
   ['CONTRATO_SOCIAL', 'Contrato Social', 'EMPRESA'],
@@ -235,8 +238,6 @@ export const SYSTEM_DOCUMENT_TYPES: readonly DocumentTypeDefinition[] = ([
   ['BALANCO', 'Balanço patrimonial', 'CONTABEIS'],
   ['ATESTADO_CAPACIDADE', 'Atestado de capacidade técnica', 'EMPRESA'],
   ['DOCUMENTO_PESSOAL', 'Documento pessoal', 'PESSOAIS'],
-  ['VINCULO_EMPRESA', 'Vínculo com a empresa', 'PESSOAIS'],
-  ['CERTIFICACAO', 'Certificação', 'PESSOAIS'],
   ['PROCURACAO', 'Procuração', 'PESSOAIS'],
 ] as const).map(([id, name, group]): DocumentTypeDefinition => ({ id, name, page: 'habilitacao', group, system: true, archived: false }));
 

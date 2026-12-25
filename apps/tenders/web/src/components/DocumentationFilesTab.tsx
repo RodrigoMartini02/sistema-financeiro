@@ -6,7 +6,7 @@ import { InfoBanner } from '@ui/components/InfoBanner';
 import { useConfirm } from '@ui/context/ConfirmContext';
 import { normalizeSearchText } from '@ui/utils/text';
 import {
-  DOCUMENT_GROUP_NAMES, isPersonalDocument,
+  DOCUMENT_GROUP_NAMES, isPersonalDocument, personRequiredDocumentTypes,
 } from '../../../api/src/domains';
 import { useDocumentWriteAccess } from '../hooks/useDocumentWriteAccess';
 import { useDomainLists } from '../hooks/useDomainLists';
@@ -90,6 +90,8 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   section?: DocumentSection;
   person?: {
     id?: number;
+    /** Os papéis atuais da pessoa no formulário: decidem quais obrigatórios ganham linha vazia na ficha. */
+    roles?: readonly string[];
     disabled?: boolean;
     drafts?: readonly DocumentDraft[];
     onSaveDraft?: (draft: DocumentDraft) => void;
@@ -161,19 +163,13 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
     const type = typeOf(draft.values.type);
     if (type) rows.push({ type: type.id, title: type.name, category: typeCategory(type), draft });
   }
-  // Uma linha vazia por tipo ativo sem arquivo. Tipos de pessoa só têm linha vazia na ficha da pessoa.
+  // Uma linha vazia por tipo ativo sem arquivo. Tipos de pessoa só têm linha vazia na ficha da pessoa, e lá só os
+  // obrigatórios dela: Documento pessoal sempre e Procuração para o Representante que não é sócio-administrador.
+  const requiredHere = inProfile ? new Set(personRequiredDocumentTypes(person?.roles ?? [])) : null;
   for (const type of types ?? []) {
     if (type.archived || withAttachment.has(type.id) || proposalsOnly
-      || (qualification && isPersonalDocument(type))) continue;
+      || (qualification && isPersonalDocument(type)) || (requiredHere && !requiredHere.has(type.id))) continue;
     rows.push({ type: type.id, title: type.name, category: typeCategory(type) });
-  }
-  // Os arquivos do mesmo tipo convivem: na ficha, cada tipo com arquivo ganha uma linha vazia para o próximo da mesma pessoa.
-  if (section === 'personal') {
-    for (const type of types ?? []) {
-      if (!type.archived && withAttachment.has(type.id)) {
-        rows.push({ type: type.id, title: 'Outro arquivo · ' + type.name, category: typeCategory(type) });
-      }
-    }
   }
   rows.sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
   const categories = [...new Set(rows.map((row) => row.category))].sort((a, b) => a.localeCompare(b, 'pt-BR'));

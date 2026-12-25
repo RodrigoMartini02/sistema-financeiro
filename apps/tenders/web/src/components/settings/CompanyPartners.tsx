@@ -185,7 +185,7 @@ function CompanyPartnerEditor({ person, candidates, canCreate, onClose }: {
       </fieldset>
       {person && <fieldset className="grid min-w-0 gap-2 border-t border-slate-200 pt-3 dark:border-slate-700">
         <legend className="pr-2 text-sm">Documentos pessoais</legend>
-        <DocumentationFilesTab section="personal" person={{ id: person.id, disabled: pending }} />
+        <DocumentationFilesTab section="personal" person={{ id: person.id, roles: rolesFor(person.roles), disabled: pending }} />
       </fieldset>}
       {(error || create.error || update.error) && <p role="alert" className={profileError}>
         {error || create.error?.message || update.error?.message}

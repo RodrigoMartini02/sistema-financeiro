@@ -262,8 +262,8 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
             Obrigatórios: Documento pessoal{personRequiredDocumentTypes(values.roles).length > 1 ? ' e Procuração (Representante)' : ''}.
             Os arquivos são enviados ao salvar.
           </p>}
-          <DocumentationFilesTab section="personal" person={personId !== undefined ? { id: personId, disabled: saving } : {
-            drafts, disabled: saving,
+          <DocumentationFilesTab section="personal" person={personId !== undefined ? { id: personId, roles: values.roles, disabled: saving } : {
+            drafts, roles: values.roles, disabled: saving,
             onSaveDraft: (draft) => { setDocumentsError(''); setDrafts((current) => [...current.filter(({ id }) => id !== draft.id), draft]); },
             onDiscardDraft: (id) => setDrafts((current) => current.filter((draft) => draft.id !== id)),
           }} />

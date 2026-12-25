@@ -33,6 +33,7 @@ const TYPES: DocumentTypeInfo[] = [
   documentType('PROPOSTA_COMERCIAL', 'Proposta comercial', 'proposta'),
   documentType('ORCAMENTO', 'Orçamento', 'orcamento'),
   documentType('CERTIDAO_ANTIGA', 'Certidão antiga', 'habilitacao', { archived: true }),
+  documentType('CERTIFICACAO', 'Certificação', 'habilitacao', { group: 'PESSOAIS', archived: true }),
 ];
 
 const atestado: VaultDocument = {
@@ -164,9 +165,28 @@ test('perfil usa a mesma grade de documentos e exibe somente anexos da pessoa', 
   assert.match(html, /<table aria-label="Documentos pessoais"/);
   assert.match(html, /Pré-visualizar procuracao.pdf/);
   assert.match(html, /aria-label="Anexar Documento Pessoal"/);
-  // Procurações convivem: a ficha oferece o próximo arquivo do mesmo tipo.
-  assert.match(html, /aria-label="Anexar Outro arquivo · Procuração"/);
+  // Um arquivo por tipo na ficha: sem a linha para o próximo do mesmo tipo.
+  assert.doesNotMatch(html, /Outro arquivo/);
   assert.doesNotMatch(html, /Pré-visualizar outra-pessoa.pdf|Atestado de Capacidade Técnica|Cartão CNPJ|Todos os grupos|Adicionar documento/);
+});
+
+test('ficha: linha vazia só dos obrigatórios da pessoa, e a Procuração só para o Representante que não é sócio-administrador', () => {
+  const emptyRows = (roles: string[]) => {
+    const html = render(false, [], 'personal', { person: { id: 7, roles } });
+    return ['Documento Pessoal', 'Procuração', 'Certificação'].filter((name) => html.includes('aria-label="Anexar ' + name + '"'));
+  };
+  assert.deepEqual(emptyRows(['SOCIO']), ['Documento Pessoal']);
+  assert.deepEqual(emptyRows(['REPRESENTANTE']), ['Documento Pessoal', 'Procuração']);
+  assert.deepEqual(emptyRows(['SOCIO_ADMINISTRADOR', 'REPRESENTANTE']), ['Documento Pessoal']);
+});
+
+test('ficha: arquivo de tipo arquivado e Procuração de quem deixou de ser Representante continuam listados', () => {
+  const certificacao = { ...atestado, id: 21, type: 'CERTIFICACAO', fileName: 'certificado.pdf', personId: 7 };
+  const procuracao = { ...atestado, id: 22, type: 'PROCURACAO', fileName: 'procuracao-antiga.pdf', personId: 7 };
+  const html = render(false, [certificacao, procuracao], 'personal', { person: { id: 7, roles: ['SOCIO'] } });
+  assert.match(html, /Pré-visualizar certificado.pdf/);
+  assert.match(html, /Pré-visualizar procuracao-antiga.pdf/);
+  assert.doesNotMatch(html, /aria-label="Anexar Certificação"|Outro arquivo/);
 });
 
 const workspace = { actions: { current: null }, onClose: () => {}, noticeId: 44 };
