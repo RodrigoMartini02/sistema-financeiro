@@ -939,10 +939,11 @@ Coleção completa em `tenders.http`. Montagem no `server.ts`:
 - `/api/tenders`, com `authenticate` próprio. A cobrança (`/billing`) vem antes da trava do módulo, porque a assinatura pode estar vencida; o resto passa pela trava (`middleware/tenderAccess.ts`). A antiga rota `/activation` foi removida.
 - Nenhuma das montagens usa `requireActivePlan`: o módulo não depende do plano do app de finanças.
 
-**Conta da requisição:**
-- `accountId` na query string, opcional.
-- **Dependente** (membro ativo de uma conta): sempre a conta do vínculo; outro `accountId` dá 404.
-- **Titular:** a conta pedida, se for dele. Sem `accountId`, vale a conta com acesso marcada como padrão (`eh_padrao`); se nenhuma for padrão, a de menor id. A conta vencida só entra na escolha se nenhuma outra tiver acesso.
+**Conta da requisição** (sem troca de conta desde 26/12, plano `.plans/entrada-em-licitacoes.md`, entrega B):
+- A conta é sempre a da pessoa, resolvida no servidor; `GET /access` não devolve mais a lista `accounts`.
+- **Dependente** (membro ativo de uma conta): a conta do vínculo.
+- **Titular:** a conta dele. Cada cadastro cria um login por CNPJ; se um dado antigo tiver mais de uma, vale a com acesso marcada como padrão (`eh_padrao`), senão a de menor id, e a vencida só se nenhuma outra tiver acesso.
+- `accountId` na query string, opcional, só pode repetir essa conta: outro valor dá 404 e um valor fora de inteiro positivo, 400. A cobrança (`/billing`) continua recebendo o `accountId`, conferido contra o dono.
 - **Recusas:**
   - conta sem o módulo, desligada, inativa ou de outra pessoa: 404, igual à rota inexistente;
   - dependente sem linha em `acesso_membro`: 403;

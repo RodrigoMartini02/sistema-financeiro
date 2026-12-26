@@ -33,7 +33,7 @@ const HTTP_PAYMENT_REQUIRED = 402;
 
 const MAX_INTEGER_ID = 2_147_483_647;
 
-/** `accountId` da query: ausente vira null; fora de inteiro positivo, inválido. */
+/** `accountId` da query: ausente vira null; fora de inteiro positivo, inválido. Só pode repetir a conta da pessoa. */
 export function readAccountIdParam(value: unknown): number | null | 'invalid' {
   if (value === undefined || value === '') {
     return null;
@@ -50,7 +50,10 @@ export function respondRouteNotFound(req: Request, res: Response): void {
   res.status(404).json({ success: false, message: 'Route not found', path: req.originalUrl.split('?')[0] });
 }
 
-/** Conta sem o módulo, inativa ou alheia: 404. Dependente sem acesso: 403. Assinatura vencida: 402. */
+/**
+ * Conta sem o módulo, inativa ou alheia: 404. Dependente sem acesso: 403. Assinatura vencida: 402. A conta é sempre a da
+ * pessoa: um `accountId` diferente dela dá 404, como uma conta que não existe.
+ */
 export function createRequireTenderAccess(db: TendersDb) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (!req.tendersUser) {
@@ -69,7 +72,13 @@ export function createRequireTenderAccess(db: TendersDb) {
 
     try {
       const requester = req.tendersUser;
-      const result = await measureTenderRequest(req)('authorization', () => resolveTenderAccess(db, requester, requestedAccountId));
+      const result = await measureTenderRequest(req)('authorization', () => resolveTenderAccess(db, requester));
+      const resolvedAccountId = result.allowed ? result.access.account.id
+        : result.reason === 'subscriptionExpired' ? result.account.id : null;
+      if (requestedAccountId !== null && requestedAccountId !== resolvedAccountId) {
+        respondRouteNotFound(req, res);
+        return;
+      }
       if (!result.allowed) {
         if (result.reason === 'memberWithoutAccess') {
           res.status(403).json({ success: false, message: MEMBER_WITHOUT_ACCESS });

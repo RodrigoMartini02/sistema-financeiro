@@ -9,8 +9,8 @@ import type { TenderRole } from '../domains';
 // 1. a conta precisa ter o módulo com acesso válido: cortesia, teste, período
 //    pago ou recorrente (licitacoes.fn_conta_com_acesso, migration 0080);
 // 2. o titular sempre entra; o dependente precisa de linha em acesso_membro.
-// A conta nunca vem livre do app: o `accountId` enviado é só uma escolha,
-// validada aqui contra as contas da pessoa.
+// A conta nunca vem do app: é sempre a da pessoa (cada login tem uma empresa;
+// o dependente, a do vínculo). Não há troca de conta (plano entrada-em-licitacoes, B).
 
 export function canManageCompany(role: TenderRole) {
   return role === 'TITULAR' || role === 'DEPENDENTE';
@@ -28,8 +28,6 @@ export interface TenderAccess {
   userId: number;
   role: TenderRole;
   isPlatformAdmin: boolean;
-  /** Contas com o módulo valendo em que a pessoa pode usá-lo (o titular troca entre elas). */
-  availableAccounts: TenderAccount[];
 }
 
 export interface TenderRequester {
@@ -84,19 +82,14 @@ async function findModuleAccounts(db: TendersDb, condition: SQL | undefined): Pr
 }
 
 /**
- * Resolve a conta da requisição e confere as travas.
- * - Membro ativo de uma conta: usa sempre a conta do vínculo (mesma precedência
- *   do app de finanças); outro `accountId` dá "não encontrada".
- * - Titular: a conta pedida, se for dele e tiver o módulo; sem pedido, a
+ * Resolve a conta da pessoa e confere as travas.
+ * - Membro ativo de uma conta: a conta do vínculo.
+ * - Titular: a conta dele com o módulo; se houver mais de uma (dado antigo), a
  *   primeira com acesso valendo (a padrão, depois a mais antiga).
  * - Conta com o módulo, mas vencida: `subscriptionExpired` (o app mostra a
  *   assinatura ao titular e pede ao dependente que fale com ele).
  */
-export async function resolveTenderAccess(
-  db: TendersDb,
-  requester: TenderRequester,
-  requestedAccountId: number | null,
-): Promise<TenderAccessResult> {
+export async function resolveTenderAccess(db: TendersDb, requester: TenderRequester): Promise<TenderAccessResult> {
   const isPlatformAdmin = requester.type === 'admin';
   const [membership] = await db
     .select({ accountId: accountMembers.accountId })
@@ -105,9 +98,6 @@ export async function resolveTenderAccess(
     .limit(1);
 
   if (membership) {
-    if (requestedAccountId !== null && requestedAccountId !== membership.accountId) {
-      return NOT_FOUND;
-    }
     const [account] = await findModuleAccounts(db, eq(accounts.id, membership.accountId));
     if (!account) {
       return NOT_FOUND;
@@ -125,15 +115,12 @@ export async function resolveTenderAccess(
     }
     return {
       allowed: true,
-      access: { account: toAccount(account), userId: requester.id, role: 'DEPENDENTE', isPlatformAdmin, availableAccounts: [toAccount(account)] },
+      access: { account: toAccount(account), userId: requester.id, role: 'DEPENDENTE', isPlatformAdmin },
     };
   }
 
   const ownedAccounts = await findModuleAccounts(db, eq(accounts.userId, requester.id));
-  const usableAccounts = ownedAccounts.filter((owned) => owned.hasAccess);
-  const account = requestedAccountId === null
-    ? (usableAccounts[0] ?? ownedAccounts[0])
-    : ownedAccounts.find((owned) => owned.id === requestedAccountId);
+  const account = ownedAccounts.find((owned) => owned.hasAccess) ?? ownedAccounts[0];
   if (!account) {
     return NOT_FOUND;
   }
@@ -142,12 +129,6 @@ export async function resolveTenderAccess(
   }
   return {
     allowed: true,
-    access: {
-      account: toAccount(account),
-      userId: requester.id,
-      role: 'TITULAR',
-      isPlatformAdmin,
-      availableAccounts: usableAccounts.map(toAccount),
-    },
+    access: { account: toAccount(account), userId: requester.id, role: 'TITULAR', isPlatformAdmin },
   };
 }

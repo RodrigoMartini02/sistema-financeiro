@@ -72,14 +72,14 @@ describe('usuários e cortesia (banco local)', { skip: databaseTestsSkipReason }
       assert.equal(granted.hasAccess, true);
       assert.ok(granted.grantedAt);
       assert.equal(await countModuleUsers(tx, account.accountId), 2, 'o titular e o dependente com acesso');
-      const memberAccess = await resolveTenderAccess(tx, { id: member, type: 'membro' }, null);
+      const memberAccess = await resolveTenderAccess(tx, { id: member, type: 'membro' });
       assert.equal(memberAccess.allowed, true);
 
       await setTeamMemberAccess(tx, account.accountId, account.ownerId, member, true);
       const revoked = await setTeamMemberAccess(tx, account.accountId, account.ownerId, member, false);
       assert.equal(revoked.hasAccess, false);
       assert.equal(await countModuleUsers(tx, account.accountId), 1);
-      assert.deepEqual(await resolveTenderAccess(tx, { id: member, type: 'membro' }, null), {
+      assert.deepEqual(await resolveTenderAccess(tx, { id: member, type: 'membro' }), {
         allowed: false,
         reason: 'memberWithoutAccess',
       });
@@ -99,7 +99,7 @@ describe('usuários e cortesia (banco local)', { skip: databaseTestsSkipReason }
       assert.equal(created.hasAccess, true);
       assert.equal(created.email, input.email);
       assert.equal(await countModuleUsers(tx, account.accountId), 2);
-      assert.equal((await resolveTenderAccess(tx, { id: created.userId, type: 'membro' }, null)).allowed, true);
+      assert.equal((await resolveTenderAccess(tx, { id: created.userId, type: 'membro' })).allowed, true);
 
       const [member] = await tx.select({ status: accountMembers.status, type: users.type }).from(accountMembers)
         .innerJoin(users, eq(users.id, accountMembers.userId)).where(eq(accountMembers.userId, created.userId));
@@ -160,16 +160,16 @@ describe('usuários e cortesia (banco local)', { skip: databaseTestsSkipReason }
       const admin = await createTestAccount(tx, 'admin');
       const client = await createTestAccount(tx, 'admin-cliente', { enabled: false });
       const requester = { id: client.ownerId, type: 'titular' as const };
-      assert.deepEqual(await resolveTenderAccess(tx, requester, null), { allowed: false, reason: 'notFound' });
+      assert.deepEqual(await resolveTenderAccess(tx, requester), { allowed: false, reason: 'notFound' });
 
       const courtesy = await setAccountCourtesy(tx, admin.ownerId, client.accountId, true, now());
       assert.equal(courtesy.courtesy, true);
       assert.equal(courtesy.accountId, client.accountId);
-      assert.equal((await resolveTenderAccess(tx, requester, null)).allowed, true);
+      assert.equal((await resolveTenderAccess(tx, requester)).allowed, true);
 
       const paying = await setAccountCourtesy(tx, admin.ownerId, client.accountId, false, now());
       assert.equal(paying.courtesy, false);
-      const expired = await resolveTenderAccess(tx, requester, null);
+      const expired = await resolveTenderAccess(tx, requester);
       assert.equal(expired.allowed, false);
       assert.equal(!expired.allowed && expired.reason, 'subscriptionExpired', 'sem teste nem período pago, vencida');
 

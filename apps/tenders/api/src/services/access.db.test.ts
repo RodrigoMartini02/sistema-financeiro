@@ -15,32 +15,23 @@ describe('acesso ao módulo (banco local)', { skip: databaseTestsSkipReason }, (
   test('titular com conta habilitada entra como TITULAR', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'acesso-titular');
-      const result = await resolveTenderAccess(tx, { id: account.ownerId, type: 'titular' }, null);
+      const result = await resolveTenderAccess(tx, { id: account.ownerId, type: 'titular' });
       assert.equal(result.allowed, true);
       if (result.allowed) {
         assert.equal(result.access.account.id, account.accountId);
         assert.equal(result.access.role, 'TITULAR');
         assert.equal(result.access.isPlatformAdmin, false);
-        assert.deepEqual(result.access.availableAccounts.map((item) => item.id), [account.accountId]);
+        assert.equal('availableAccounts' in result.access, false, 'não há troca de conta');
       }
     });
   });
 
-  test('titular com duas contas habilitadas: sem accountId vale a padrão; com accountId, a escolhida; conta alheia não existe', async () => {
+  test('titular com duas contas habilitadas (dado antigo): vale sempre a padrão, sem troca', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'acesso-duas');
       const defaultAccountId = await addOwnedAccount(tx, account.ownerId, { enabled: true, isDefault: true, name: 'Padrão' });
-      const other = await createTestAccount(tx, 'acesso-alheia');
-      const requester = { id: account.ownerId, type: 'titular' as const };
-
-      const withoutChoice = await resolveTenderAccess(tx, requester, null);
-      assert.equal(withoutChoice.allowed && withoutChoice.access.account.id, defaultAccountId);
-      assert.equal(withoutChoice.allowed && withoutChoice.access.availableAccounts.length, 2);
-
-      const chosen = await resolveTenderAccess(tx, requester, account.accountId);
-      assert.equal(chosen.allowed && chosen.access.account.id, account.accountId);
-
-      assert.deepEqual(await resolveTenderAccess(tx, requester, other.accountId), { allowed: false, reason: 'notFound' });
+      const result = await resolveTenderAccess(tx, { id: account.ownerId, type: 'titular' });
+      assert.equal(result.allowed && result.access.account.id, defaultAccountId);
     });
   });
 
@@ -49,7 +40,7 @@ describe('acesso ao módulo (banco local)', { skip: databaseTestsSkipReason }, (
       const account = await createTestAccount(tx, 'acesso-antiga');
       await addOwnedAccount(tx, account.ownerId, { enabled: false, isDefault: true });
       await addOwnedAccount(tx, account.ownerId, { enabled: true });
-      const result = await resolveTenderAccess(tx, { id: account.ownerId, type: 'titular' }, null);
+      const result = await resolveTenderAccess(tx, { id: account.ownerId, type: 'titular' });
       assert.equal(result.allowed && result.access.account.id, account.accountId);
     });
   });
@@ -57,46 +48,38 @@ describe('acesso ao módulo (banco local)', { skip: databaseTestsSkipReason }, (
   test('conta não habilitada, desabilitada ou inativa: não encontrada', async () => {
     await withRollback(async (tx) => {
       const notEnabled = await createTestAccount(tx, 'acesso-sem', { enabled: false });
-      assert.deepEqual(await resolveTenderAccess(tx, { id: notEnabled.ownerId, type: 'titular' }, null), {
+      assert.deepEqual(await resolveTenderAccess(tx, { id: notEnabled.ownerId, type: 'titular' }), {
         allowed: false,
         reason: 'notFound',
       });
 
       const disabled = await createTestAccount(tx, 'acesso-desabilitada');
       await tx.update(tenderEnabledAccounts).set({ active: false }).where(eq(tenderEnabledAccounts.accountId, disabled.accountId));
-      assert.deepEqual(await resolveTenderAccess(tx, { id: disabled.ownerId, type: 'titular' }, null), {
+      assert.deepEqual(await resolveTenderAccess(tx, { id: disabled.ownerId, type: 'titular' }), {
         allowed: false,
         reason: 'notFound',
       });
 
       const inactive = await createTestAccount(tx, 'acesso-inativa');
       await tx.update(accounts).set({ active: false }).where(eq(accounts.id, inactive.accountId));
-      assert.deepEqual(await resolveTenderAccess(tx, { id: inactive.ownerId, type: 'titular' }, null), {
+      assert.deepEqual(await resolveTenderAccess(tx, { id: inactive.ownerId, type: 'titular' }), {
         allowed: false,
         reason: 'notFound',
       });
     });
   });
 
-  test('dependente: com acesso entra na conta do vínculo; sem acesso, 403; outra conta pedida, não encontrada', async () => {
+  test('dependente: com acesso entra na conta do vínculo; sem acesso, 403', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'acesso-equipe');
-      const other = await createTestAccount(tx, 'acesso-equipe-outra');
       const withAccess = await addAccountMember(tx, account, 'acesso-com', { access: true });
       const withoutAccess = await addAccountMember(tx, account, 'acesso-semlib', { access: false });
 
-      const allowed = await resolveTenderAccess(tx, { id: withAccess, type: 'membro' }, null);
+      const allowed = await resolveTenderAccess(tx, { id: withAccess, type: 'membro' });
       assert.equal(allowed.allowed && allowed.access.role, 'DEPENDENTE');
       assert.equal(allowed.allowed && allowed.access.account.id, account.accountId);
 
-      const sameAccount = await resolveTenderAccess(tx, { id: withAccess, type: 'membro' }, account.accountId);
-      assert.equal(sameAccount.allowed, true);
-
-      assert.deepEqual(await resolveTenderAccess(tx, { id: withAccess, type: 'membro' }, other.accountId), {
-        allowed: false,
-        reason: 'notFound',
-      });
-      assert.deepEqual(await resolveTenderAccess(tx, { id: withoutAccess, type: 'membro' }, null), {
+      assert.deepEqual(await resolveTenderAccess(tx, { id: withoutAccess, type: 'membro' }), {
         allowed: false,
         reason: 'memberWithoutAccess',
       });
@@ -107,7 +90,7 @@ describe('acesso ao módulo (banco local)', { skip: databaseTestsSkipReason }, (
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'acesso-equipe-sem', { enabled: false });
       const member = await addAccountMember(tx, account, 'acesso-equipe-sem-membro', { access: true });
-      assert.deepEqual(await resolveTenderAccess(tx, { id: member, type: 'membro' }, null), { allowed: false, reason: 'notFound' });
+      assert.deepEqual(await resolveTenderAccess(tx, { id: member, type: 'membro' }), { allowed: false, reason: 'notFound' });
     });
   });
 
@@ -115,7 +98,7 @@ describe('acesso ao módulo (banco local)', { skip: databaseTestsSkipReason }, (
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'acesso-ex');
       const formerMember = await addAccountMember(tx, account, 'acesso-ex-membro', { access: true, status: 'inativo' });
-      assert.deepEqual(await resolveTenderAccess(tx, { id: formerMember, type: 'membro' }, account.accountId), {
+      assert.deepEqual(await resolveTenderAccess(tx, { id: formerMember, type: 'membro' }), {
         allowed: false,
         reason: 'notFound',
       });
@@ -125,7 +108,7 @@ describe('acesso ao módulo (banco local)', { skip: databaseTestsSkipReason }, (
   test('admin da plataforma usa as próprias contas, com a marca de admin', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'acesso-admin');
-      const result = await resolveTenderAccess(tx, { id: account.ownerId, type: 'admin' }, null);
+      const result = await resolveTenderAccess(tx, { id: account.ownerId, type: 'admin' });
       assert.equal(result.allowed && result.access.isPlatformAdmin, true);
       assert.equal(result.allowed && result.access.role, 'TITULAR');
     });

@@ -345,6 +345,8 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
       await withApi(tx, async (call) => {
         const titular = { id: account.ownerId, type: 'titular' as const };
         assert.equal((await call('GET', `/api/tenders/access?accountId=${account.accountId}`, { as: titular })).status, 200);
+        const own = await call<Record<string, unknown>>('GET', '/api/tenders/access', { as: titular });
+        assert.equal('accounts' in own.body.data, false, 'não há troca de conta');
         assert.equal((await call('GET', `/api/tenders/access?accountId=${other.accountId}`, { as: titular })).status, 404);
         const invalid = await call('GET', '/api/tenders/access?accountId=abc', { as: titular });
         assert.equal(invalid.status, 400);

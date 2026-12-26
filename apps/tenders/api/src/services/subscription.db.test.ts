@@ -47,9 +47,9 @@ describe('assinatura de Licitações (banco local)', { skip: databaseTestsSkipRe
       const now = new Date();
       const account = await createTestAccount(tx, 'acesso-regra');
       const titular = { id: account.ownerId, type: 'titular' as const };
-      const expectAllowed = async (message: string) => assert.equal((await resolveTenderAccess(tx, titular, null)).allowed, true, message);
+      const expectAllowed = async (message: string) => assert.equal((await resolveTenderAccess(tx, titular)).allowed, true, message);
       const expectExpired = async (message: string) => {
-        const result = await resolveTenderAccess(tx, titular, null);
+        const result = await resolveTenderAccess(tx, titular);
         assert.equal(!result.allowed && result.reason, 'subscriptionExpired', message);
       };
 
@@ -65,7 +65,7 @@ describe('assinatura de Licitações (banco local)', { skip: databaseTestsSkipRe
       await setModule(tx, account.accountId, { recurringId: 'pre-teste' });
       await expectAllowed('recorrente ativo');
       await setModule(tx, account.accountId, { active: false, accessType: 'cortesia' });
-      assert.deepEqual(await resolveTenderAccess(tx, titular, null), { allowed: false, reason: 'notFound' }, 'desligada');
+      assert.deepEqual(await resolveTenderAccess(tx, titular), { allowed: false, reason: 'notFound' }, 'desligada');
     });
   });
 
@@ -77,20 +77,17 @@ describe('assinatura de Licitações (banco local)', { skip: databaseTestsSkipRe
       const memberWithoutAccess = await addAccountMember(tx, account, 'acesso-vencida-sem', { access: false });
       await setModule(tx, account.accountId, { accessType: 'assinatura', trialUntil: addDays(now, -1).toISOString() });
 
-      const memberResult = await resolveTenderAccess(tx, { id: member, type: 'membro' }, null);
+      const memberResult = await resolveTenderAccess(tx, { id: member, type: 'membro' });
       assert.equal(!memberResult.allowed && memberResult.reason === 'subscriptionExpired' && memberResult.role, 'DEPENDENTE');
       assert.deepEqual(
-        await resolveTenderAccess(tx, { id: memberWithoutAccess, type: 'membro' }, null),
+        await resolveTenderAccess(tx, { id: memberWithoutAccess, type: 'membro' }),
         { allowed: false, reason: 'memberWithoutAccess' },
       );
 
       const valid = await addOwnedAccount(tx, account.ownerId, { enabled: true, name: 'Conta que vale' });
-      const titular = await resolveTenderAccess(tx, { id: account.ownerId, type: 'titular' }, null);
+      const titular = await resolveTenderAccess(tx, { id: account.ownerId, type: 'titular' });
       assert.ok(titular.allowed);
-      assert.equal(titular.access.account.id, valid);
-      assert.deepEqual(titular.access.availableAccounts.map((owned) => owned.id), [valid]);
-      const chosenExpired = await resolveTenderAccess(tx, { id: account.ownerId, type: 'titular' }, account.accountId);
-      assert.equal(!chosenExpired.allowed && chosenExpired.reason, 'subscriptionExpired');
+      assert.equal(titular.access.account.id, valid, 'vale a conta com acesso; não há troca para a vencida');
     });
   });
 

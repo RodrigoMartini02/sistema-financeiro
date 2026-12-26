@@ -87,7 +87,7 @@ describe('acesso de Licitações (banco local)', { skip: databaseTestsSkipReason
       assert.equal(module?.enabledBy, created.user.id);
       assert.ok(module?.trialUntil, 'teste com data de fim');
 
-      const access = await resolveTenderAccess(tx, { id: created.user.id, type: 'titular' }, null);
+      const access = await resolveTenderAccess(tx, { id: created.user.id, type: 'titular' });
       assert.ok(access.allowed, 'entra no módulo logo depois do cadastro');
       assert.equal(access.access.role, 'TITULAR');
     });
@@ -336,7 +336,7 @@ describe('acesso de Licitações (banco local)', { skip: databaseTestsSkipReason
       assert.equal(module?.accessType, 'cortesia');
       assert.equal(module?.trialUntil, null, 'cortesia não tem prazo');
 
-      const access = await resolveTenderAccess(tx, { id: created.user.id, type: 'admin' }, null);
+      const access = await resolveTenderAccess(tx, { id: created.user.id, type: 'admin' });
       assert.ok(access.allowed);
       assert.equal(access.access.isPlatformAdmin, true);
 

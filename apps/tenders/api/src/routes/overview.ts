@@ -149,7 +149,6 @@ export function overviewRoutes(deps: TendersApiDeps): Router {
             // Tela "Contas habilitadas": só o admin da plataforma (as rotas de admin conferem de novo).
             manageEnabledAccounts: access.isPlatformAdmin,
           },
-          accounts: access.availableAccounts,
           documentsPending: required.pending,
           ...billing,
         },
