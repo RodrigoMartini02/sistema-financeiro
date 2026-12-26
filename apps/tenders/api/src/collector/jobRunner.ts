@@ -114,11 +114,14 @@ export interface RunnerLimits {
 
 const MB = 1024 ** 2;
 
-/** Limites padrão: um por núcleo, um por vez no SIGPub e no PNCP (bloqueiam rajadas), dois nos demais portais. */
+/**
+ * Limites padrão: um por núcleo, um por vez no SIGPub e no PNCP (bloqueiam rajadas) e no arquivador do R2 (trava de
+ * processo; a tarefa de ontem e a de hoje podem estar vencidas juntas), dois nos demais portais.
+ */
 export function defaultRunnerLimits(cpus: number = availableParallelism()): RunnerLimits {
   return {
     maxParallel: Math.max(1, cpus),
-    perSource: { pncp: 1, 'diario-sigpub': 1 },
+    perSource: { pncp: 1, 'diario-sigpub': 1, 'diario-arquivo-r2': 1 },
     defaultPerSource: 2,
     // Editais do PNCP e histórico dos TCEs disputam a trava de editais; contratos do PNCP e publicação de diários, a de
     // contratos (e a do acervo). Os TCEs também gravam contratos sob a trava de contratos: não rodam junto dos contratos
@@ -171,6 +174,24 @@ export function idleDecision(input: {
   return { action: 'exit' };
 }
 
+/** Disco livre abaixo do qual os downloads de diários não começam: folga acima dos 6,7 GB da publicação dos diários. */
+export const DIARY_DOWNLOAD_MIN_FREE_DISK_BYTES = 10 * 1024 ** 3;
+
+/**
+ * Freio de disco (plano .plans/envio-ao-r2-no-ritmo-dos-downloads.md): abaixo do mínimo, as fontes listadas (os
+ * downloads de diários) não começam; o arquivador, que libera o disco, e as demais fontes seguem.
+ */
+export interface DiskGuard {
+  freeBytes: () => Promise<number>;
+  minFreeBytes: number;
+  sources: readonly string[];
+}
+
+/** Fontes seguradas pelo disco; sem medição (falhou), nenhuma. */
+export function diskBlockedSources(freeBytes: number | null, guard: Pick<DiskGuard, 'minFreeBytes' | 'sources'>): readonly string[] {
+  return freeBytes !== null && freeBytes < guard.minFreeBytes ? guard.sources : [];
+}
+
 /** Fontes que já estão no limite de execuções simultâneas. */
 export function saturatedSources(running: readonly RunningJobs[], limits: RunnerLimits): string[] {
   const bySource = new Map<string, number>();
@@ -204,7 +225,11 @@ export type RunnerEvent =
   /** A data de Brasília mudou durante a rodada: o plano do novo dia foi feito (ou falhou e será tentado de novo). */
   | { type: 'replanned'; day: string }
   | { type: 'replan-failed'; day: string; error: string }
-  | { type: 'waiting'; running: number; reason: 'memory' | 'parallel' | 'idle' };
+  | { type: 'waiting'; running: number; reason: 'memory' | 'parallel' | 'idle' }
+  /** O disco passou do mínimo dos downloads de diários (low) ou voltou a ficar acima dele. */
+  | { type: 'disk-low'; low: boolean; freeBytes: number; minFreeBytes: number }
+  /** A medição do disco falhou: a fila segue sem o freio (uma vez por sequência de falhas). */
+  | { type: 'disk-check-failed'; error: string };
 
 export interface RunnerOptions {
   db: TendersDb;
@@ -216,6 +241,8 @@ export interface RunnerOptions {
   signal: AbortSignal;
   now?: () => Date;
   freeMemory?: () => number;
+  /** Freio de disco dos downloads de diários; sem ele, nenhuma fonte é segurada pelo disco. */
+  diskGuard?: DiskGuard;
   heartbeatMs?: number;
   pollMs?: number;
   /** Termina quando não houver tarefa pronta nem em execução (rodadas agendadas). */
@@ -257,6 +284,28 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
   const running = new Map<number, Promise<void>>();
   const summary: RunnerSummary = { completed: 0, failed: 0, deferred: 0, lost: 0 };
   const cooldowns = new SourceCooldowns();
+  let diskLow = false;
+  let diskCheckFailed = false;
+  // Mede o disco uma vez por volta do laço e avisa só quando a situação muda.
+  const diskBlocked = async (): Promise<readonly string[]> => {
+    const guard = options.diskGuard;
+    if (!guard) return [];
+    let free: number;
+    try {
+      free = await guard.freeBytes();
+      diskCheckFailed = false;
+    } catch (error) {
+      if (!diskCheckFailed) emit({ type: 'disk-check-failed', error: message(error) });
+      diskCheckFailed = true;
+      return [];
+    }
+    const blocked = diskBlockedSources(free, guard);
+    if ((blocked.length > 0) !== diskLow) {
+      diskLow = blocked.length > 0;
+      emit({ type: 'disk-low', low: diskLow, freeBytes: free, minFreeBytes: guard.minFreeBytes });
+    }
+    return blocked;
+  };
   const emit = (event: RunnerEvent) => options.onEvent?.(event);
 
   // Gravações do resultado: numa queda curta de conexão, tenta de novo em vez de perder o resultado.
@@ -422,6 +471,7 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
       }
     }
     const slots = admissionSlots(running.size, freeMemory(), options.limits);
+    const heldByDisk = slots > 0 ? await diskBlocked() : [];
     let reserved = 0;
     let exitNow = false;
     try {
@@ -430,7 +480,7 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
         lastRunning = current;
         const allowed = availableKinds(kinds, current, options.limits);
         if (allowed.length === 0) break;
-        const busySources = saturatedSources(current, options.limits);
+        const busySources = [...saturatedSources(current, options.limits), ...heldByDisk];
         const job = await withDbRetry(
           () => reserveCollectionJob(options.db, { worker: options.worker, now: now(), busySources, kinds: allowed }),
           loopRetry,

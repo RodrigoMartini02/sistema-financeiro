@@ -2,20 +2,21 @@
 //   npm --prefix apps/tenders/api run queue -- <comando>
 // Só lê arquivo de ambiente quando DOTENV_CONFIG_PATH está definido, como o
 // coletor. Precisa da migration 0032 aplicada no banco.
-import { hostname } from 'node:os';
+import { statfs } from 'node:fs/promises';
+import { hostname, tmpdir } from 'node:os';
 import { parseArgs } from 'node:util';
 import { loadEnvironment } from '../config/environment';
 import { loadCollectorConfig } from './config';
 import { coverageGapsByState, coverageSummary, plannedCoverageRows, seedCoverage } from './coverageMap';
 import { createCollectorDatabase } from './database';
 import { withDbRetry } from './dbRetry';
-import { childBatchHandlers, childCommandHandlers } from './jobCommands';
+import { childBatchHandlers, childCommandHandlers, diaryDownloadSources } from './jobCommands';
 import { JOB_LOG_DIR_ENV, pruneJobLogs } from './jobLogs';
 import { historyYears, plannedCollectionJobs } from './jobPlanner';
 import { readTceRnUnits, tceRnWindows } from './tceRnSource';
 import { IBGE_MUNICIPALITIES } from '../services/domainLists';
 import { collectionQueueSummary, enqueueCollectionJobs, retryFailedCollectionJob, setCollectionSourcePaused } from './jobQueue';
-import { defaultRunnerLimits, runCollectionQueue, type RunnerEvent } from './jobRunner';
+import { DIARY_DOWNLOAD_MIN_FREE_DISK_BYTES, defaultRunnerLimits, runCollectionQueue, type RunnerEvent } from './jobRunner';
 import { describeQueueProblem, QUEUE_NO_DEMAND_EXIT_CODE, queueHasDemand, readQueueDemand, superviseCollectionQueue } from './queueSupervisor';
 import { errorMessage } from './logger';
 
@@ -90,6 +91,20 @@ function logEvent(event: RunnerEvent) {
       id: event.job.id, key: event.job.key, nextAttemptAt: event.nextAttemptAt, streak: event.streak, deferredJobs: event.deferredJobs,
       reason: event.reason.slice(-300),
     }));
+    return;
+  }
+  if (event.type === 'disk-low') {
+    const freeGb = Math.round((event.freeBytes / 1024 ** 3) * 100) / 100;
+    const minGb = Math.round((event.minFreeBytes / 1024 ** 3) * 100) / 100;
+    (event.low ? console.error : console.log)(JSON.stringify({
+      level: event.low ? 'warn' : 'info', time: new Date().toISOString(),
+      msg: event.low ? 'disco abaixo do mínimo: downloads de diários pausados até o arquivador liberar espaço' : 'disco acima do mínimo: downloads de diários liberados',
+      freeGb, minGb,
+    }));
+    return;
+  }
+  if (event.type === 'disk-check-failed') {
+    console.error(JSON.stringify({ level: 'warn', time: new Date().toISOString(), msg: 'não foi possível medir o disco; downloads de diários seguem sem o freio', error: event.error }));
     return;
   }
   if (event.type === 'replanned') {
@@ -177,6 +192,15 @@ async function main() {
           signal: controller.signal,
           exitWhenIdle: options.exitWhenIdle,
           onNewDay: () => planQueue(db, new Date(), false),
+          diskGuard: {
+            // A pasta dos diários é onde os downloads se acumulam; sem ela, o disco do temporário.
+            freeBytes: async () => {
+              const disk = await statfs(process.env['DIARY_WORK_DIR']?.trim() || tmpdir());
+              return disk.bavail * disk.bsize;
+            },
+            minFreeBytes: DIARY_DOWNLOAD_MIN_FREE_DISK_BYTES,
+            sources: diaryDownloadSources(),
+          },
           onEvent: logEvent,
         });
         log('executor encerrado', { ...summary });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { diaryExitCode } from './diaryArchiveCli';
-import { childCommandHandler, childCommandHandlers, childExitError, jobCommands, jobCoverage } from './jobCommands';
+import { childCommandHandler, childCommandHandlers, childExitError, DIARY_COLLECTION_SOURCES, diaryDownloadSources, jobCommands, jobCoverage } from './jobCommands';
 import type { CollectionJob } from './jobQueue';
 import { DIARY_PUBLICATION_SOURCE, DIARY_STATES, plannedCollectionJobs, weekStart } from './jobPlanner';
 import {
@@ -10,6 +10,8 @@ import {
   defaultRunnerLimits,
   DEFERRED_EXIT_CODE,
   DeferredJobError,
+  DIARY_DOWNLOAD_MIN_FREE_DISK_BYTES,
+  diskBlockedSources,
   idleDecision,
   PermanentJobError,
   saturatedSources,
@@ -47,6 +49,18 @@ test('o adiamento volta em 15 minutos e devolve a tentativa somada na reserva', 
   assert.deepEqual(deferralOutcome({ attempts: 3 }, now), { state: 'AGUARDANDO', nextAttemptAt: new Date('2026-12-20T12:15:00Z'), attempts: 2 });
   assert.equal(deferralOutcome({ attempts: 0 }, now).attempts, 0);
   assert.deepEqual(deferralOutcome({ attempts: 1 }, now, 60 * 60_000).nextAttemptAt, new Date('2026-12-20T13:00:00Z'));
+});
+
+test('abaixo de 10 GB livres, só os downloads de diários ficam segurados; o arquivador segue', () => {
+  const sources = diaryDownloadSources();
+  assert.ok(sources.includes(DIARY_COLLECTION_SOURCES.sigpub) && sources.includes(DIARY_COLLECTION_SOURCES.domSc) && sources.includes('diario-famem'));
+  assert.ok(!sources.includes(DIARY_COLLECTION_SOURCES.archive), 'o arquivador libera o disco');
+  assert.equal(new Set(sources).size, sources.length);
+  const guard = { minFreeBytes: DIARY_DOWNLOAD_MIN_FREE_DISK_BYTES, sources };
+  assert.equal(DIARY_DOWNLOAD_MIN_FREE_DISK_BYTES, 10 * 1024 ** 3);
+  assert.deepEqual(diskBlockedSources(7 * 1024 ** 3, guard), sources);
+  assert.deepEqual(diskBlockedSources(10 * 1024 ** 3, guard), []);
+  assert.deepEqual(diskBlockedSources(null, guard), [], 'sem medição, sem freio');
 });
 
 test('o código 69 do filho é fonte fora do ar: adiamento que põe a fonte em espera', () => {
@@ -217,7 +231,7 @@ test('a coleta de diários vira o coletor certo para a UF e o ano, e o arquivame
     [{ program: 'diary-powershell', script: 'coletar-dom-sc.ps1', args: ['-Year', '2023'] }]);
   assert.deepEqual(jobCommands(job({ kind: 'DIARIO_COLETA', source: 'diario-arquivo-r2', slice: { day: '2026-12-20' } })),
     [{ program: 'diary-node', script: 'arquivar-diarios-r2.cjs',
-      args: ['--apply', '--delete-local', '--smallest', '--workers', '3', '--max-files', '500'] }]);
+      args: ['--apply', '--delete-local', '--smallest', '--workers', '3', '--max-minutes', '50'] }]);
   assert.throws(() => jobCommands(job({ kind: 'DIARIO_COLETA', source: 'diario-sigpub', slice: { state: 'SP', year: 2024 } })), PermanentJobError);
   assert.throws(() => jobCommands(job({ kind: 'DIARIO_COLETA', source: 'diario-famem', slice: { state: 'MS', year: 2024 } })), PermanentJobError);
 });

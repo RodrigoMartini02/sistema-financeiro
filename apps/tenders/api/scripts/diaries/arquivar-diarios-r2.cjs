@@ -13,6 +13,8 @@ const prefix = 'producao/diarios-oficiais/originais/v1';
 const MULTIPART_THRESHOLD = 32 * 1024 * 1024;
 const PART_SIZE = 16 * 1024 * 1024;
 const MAX_ATTEMPTS = 3;
+// Igual a DEFERRED_EXIT_CODE em src/collector/jobRunner.ts: a fila chama de novo em 15 min sem gastar tentativa.
+const DEFERRED_EXIT_CODE = 75;
 // Falha de um arquivo: espera de 30 min, dobrando até 24 h, registrada ao lado do arquivo.
 const FAILURE_BASE_MS = 30 * 60_000;
 const FAILURE_MAX_MS = 24 * 60 * 60_000;
@@ -171,9 +173,14 @@ function failureBackoffMs(attempts) {
   return Math.min(FAILURE_MAX_MS, FAILURE_BASE_MS * 2 ** Math.min(count - 1, 30));
 }
 
-/** Código de saída da rodada: falha só quando nada foi confirmado e houve 3 falhas seguidas. */
-function archiverExitCode({ confirmed, consecutiveFailures }) {
-  return confirmed === 0 && consecutiveFailures >= MAX_ATTEMPTS ? 1 : 0;
+/**
+ * Código de saída da rodada: falha só quando nada foi confirmado e houve 3 falhas seguidas. Parada pelo prazo ou por
+ * falhas seguidas com arquivos prontos sobrando, 75 (a fila volta em 15 min); arquivos em espera depois de falha não
+ * contam como sobrando.
+ */
+function archiverExitCode({ confirmed, consecutiveFailures, timedOut = false, readyLeft = 0 }) {
+  if (confirmed === 0 && consecutiveFailures >= MAX_ATTEMPTS) return 1;
+  return readyLeft > 0 && (timedOut || consecutiveFailures >= MAX_ATTEMPTS) ? DEFERRED_EXIT_CODE : 0;
 }
 
 const statusOf = (error) => error?.$metadata?.httpStatusCode;
@@ -266,9 +273,9 @@ function failureRetryAt(record) {
   return Number.isFinite(time) ? time : 0;
 }
 
-function options() {
-  const args = process.argv.slice(2);
-  const result = { apply: false, release: false, smallest: false, follow: false, maxFiles: Infinity, workers: 2, api: defaultApi };
+function options(argv = process.argv.slice(2)) {
+  const args = [...argv];
+  const result = { apply: false, release: false, smallest: false, follow: false, maxFiles: Infinity, maxMinutes: Infinity, workers: 2, api: defaultApi };
   while (args.length) {
     const option = args.shift();
     if (option === '--apply') result.apply = true;
@@ -276,12 +283,18 @@ function options() {
     else if (option === '--smallest') result.smallest = true;
     else if (option === '--follow') result.follow = true;
     else if (option === '--max-files') result.maxFiles = Number(args.shift());
+    else if (option === '--max-minutes') result.maxMinutes = Number(args.shift());
     else if (option === '--workers') result.workers = Number(args.shift());
     else if (option === '--kind') result.kind = args.shift() ?? '';
     else if (option === '--api-dir') result.api = args.shift() ?? '';
     else throw Error('Opção desconhecida: ' + option);
   }
-  if ((result.release || result.follow) && !result.apply) throw Error('Use --apply para enviar arquivos e habilitar a operação pedida.');
+  if ((result.release || result.follow || result.maxMinutes !== Infinity) && !result.apply) {
+    throw Error('Use --apply para enviar arquivos e habilitar a operação pedida.');
+  }
+  if (result.maxMinutes !== Infinity && !(Number.isInteger(result.maxMinutes) && result.maxMinutes > 0)) {
+    throw Error('Parâmetros inválidos. Use --max-minutes com um número inteiro de minutos.');
+  }
   if (!(result.maxFiles > 0) || (result.maxFiles !== Infinity && !Number.isInteger(result.maxFiles)) ||
       !Number.isInteger(result.workers) || result.workers < 1 || result.workers > 3 ||
       (result.kind !== undefined && !['pdf', 'zip'].includes(result.kind)) || !result.api) {
@@ -413,6 +426,11 @@ async function available(candidates) {
 
 async function main() {
   const opt = options();
+  // Prazo da rodada, contado do início (o inventário entra): nenhum envio novo começa depois dele.
+  const deadline = opt.maxMinutes === Infinity ? Infinity : Date.now() + opt.maxMinutes * 60_000;
+  let timedOut = false;
+  let readyLeft = 0;
+  let bytesLeft = 0;
   const workDir = process.env.DIARY_WORK_DIR?.trim();
   if (!workDir) throw Error('Defina DIARY_WORK_DIR com a pasta de trabalho dos diários.');
   const root = await fsp.realpath(workDir);
@@ -448,10 +466,18 @@ async function main() {
       if (!opt.apply) return;
 
       const queue = batch.values();
+      const pending = new Set(batch);
       consecutiveFailures = 0;
       const work = async () => {
-        for (const { candidate } of queue) {
-          if (stopping || consecutiveFailures >= MAX_ATTEMPTS) break;
+        while (!stopping && consecutiveFailures < MAX_ATTEMPTS) {
+          if (Date.now() >= deadline) {
+            timedOut = true;
+            break;
+          }
+          const next = queue.next();
+          if (next.done) break;
+          pending.delete(next.value);
+          const { candidate } = next.value;
           attempted++;
           const relative = path.relative(root, candidate.file);
           try {
@@ -472,12 +498,20 @@ async function main() {
         }
       };
       await Promise.all(Array.from({ length: opt.workers }, work));
-      if (!opt.follow || stopping || attempted >= opt.maxFiles) break;
+      const untouched = [...pending, ...ready.slice(batch.length)];
+      readyLeft = untouched.length;
+      bytesLeft = untouched.reduce((sum, item) => sum + item.bytes, 0);
+      if (!opt.follow || stopping || timedOut || attempted >= opt.maxFiles) break;
       if (batch.length > 0 && consecutiveFailures === 0) continue;
       for (let seconds = 0; seconds < (consecutiveFailures >= MAX_ATTEMPTS ? 180 : 60) && !stopping; seconds++) await wait(1000);
     } while (!stopping);
-    if (opt.apply && (!opt.follow || Number.isFinite(opt.maxFiles))) {
-      process.exitCode = archiverExitCode({ confirmed, consecutiveFailures });
+    if (opt.apply && (!opt.follow || Number.isFinite(opt.maxFiles) || Number.isFinite(opt.maxMinutes))) {
+      process.exitCode = archiverExitCode({ confirmed, consecutiveFailures, timedOut, readyLeft });
+      console.log(JSON.stringify({
+        timestamp: new Date().toISOString(), event: 'fim', confirmed, readyLeft, bytesLeft,
+        reason: consecutiveFailures >= MAX_ATTEMPTS ? 'falhas' : timedOut && readyLeft > 0 ? 'prazo' : readyLeft > 0 ? 'limite-de-arquivos' : 'vazio',
+        exitCode: process.exitCode,
+      }));
     }
   } finally {
     storage?.close();
@@ -491,7 +525,7 @@ if (require.main === module) {
   main().catch((error) => { console.error(error.code ?? error.name, error.message); process.exitCode = 1; });
 }
 module.exports = {
-  inventory, inspectFile, archiveFile, partRanges, failureBackoffMs, archiverExitCode, withAttempts,
+  inventory, inspectFile, archiveFile, partRanges, failureBackoffMs, archiverExitCode, withAttempts, options, DEFERRED_EXIT_CODE,
   uploadMultipart, readFailure, recordFailure, clearFailure, failureRetryAt, transferTimeoutMs,
   MULTIPART_THRESHOLD, PART_SIZE,
 };

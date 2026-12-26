@@ -223,6 +223,45 @@ describe('executor da fila', { skip: databaseTestsSkipReason }, () => {
   });
 });
 
+describe('freio de disco', { skip: databaseTestsSkipReason }, () => {
+  after(closeLocalTestDatabase);
+
+  test('com o disco abaixo do mínimo, o download de diário espera e o arquivador roda', async () => {
+    await withRollback(async (tx) => {
+      await enqueueCollectionJobs(tx, [
+        { kind: 'DIARIO_COLETA', source: 'download-teste', slice: { year: 2030 }, priority: 1 },
+        { kind: 'DIARIO_COLETA', source: 'arquivo-teste', slice: { day: '2030-06-01' }, priority: 2 },
+      ]);
+      const ran: string[] = [];
+      const events: string[] = [];
+      const stop = new AbortController();
+      await runCollectionQueue({
+        db: tx,
+        worker: 'teste',
+        limits: { ...defaultRunnerLimits(2), minFreeMemoryBytes: 0 },
+        signal: stop.signal,
+        now: () => now,
+        freeMemory: () => 8 * 1024 ** 3,
+        pollMs: 5,
+        exitWhenIdle: true,
+        diskGuard: { freeBytes: async () => 1024 ** 3, minFreeBytes: 10 * 1024 ** 3, sources: ['download-teste'] },
+        onEvent: (event) => { if (event.type === 'disk-low') events.push(`low=${event.low}`); },
+        handlers: {
+          DIARIO_COLETA: async (job) => {
+            ran.push(job.source);
+            setImmediate(() => stop.abort());
+            return {};
+          },
+        },
+      });
+      assert.deepEqual(ran, ['arquivo-teste']);
+      assert.deepEqual(events, ['low=true']);
+      const waiting = await reserveCollectionJob(tx, { worker: 'w1', now });
+      assert.equal(waiting?.source, 'download-teste', 'o download continua na fila');
+    });
+  });
+});
+
 describe('lote de tarefas', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
 

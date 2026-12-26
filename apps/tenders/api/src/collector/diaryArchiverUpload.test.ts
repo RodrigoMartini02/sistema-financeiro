@@ -16,7 +16,9 @@ interface FakeCommand { name: string; input: Record<string, unknown> }
 interface ArchiverModule {
   partRanges(bytes: number, partSize?: number): PartRange[];
   failureBackoffMs(attempts: number): number;
-  archiverExitCode(summary: { confirmed: number; consecutiveFailures: number }): number;
+  archiverExitCode(summary: { confirmed: number; consecutiveFailures: number; timedOut?: boolean; readyLeft?: number }): number;
+  options(argv: string[]): { apply: boolean; maxFiles: number; maxMinutes: number };
+  DEFERRED_EXIT_CODE: number;
   uploadMultipart(client: { send(command: FakeCommand): Promise<unknown> }, commands: Record<string, unknown>, params: UploadParams): Promise<boolean>;
   readFailure(file: string): Promise<FailureRecord | null>;
   recordFailure(file: string, error: unknown, now?: number): Promise<FailureRecord>;
@@ -55,6 +57,24 @@ test('a rodada só falha quando nada foi confirmado e houve 3 falhas seguidas', 
   assert.equal(archiver.archiverExitCode({ confirmed: 1, consecutiveFailures: 3 }), 0);
   assert.equal(archiver.archiverExitCode({ confirmed: 0, consecutiveFailures: 2 }), 0);
   assert.equal(archiver.archiverExitCode({ confirmed: 0, consecutiveFailures: 0 }), 0);
+});
+
+test('com o prazo esgotado e arquivos prontos sobrando, a rodada sai com 75 para a fila chamar de novo', () => {
+  assert.equal(archiver.DEFERRED_EXIT_CODE, 75);
+  assert.equal(archiver.archiverExitCode({ confirmed: 400, consecutiveFailures: 0, timedOut: true, readyLeft: 900 }), 75);
+  assert.equal(archiver.archiverExitCode({ confirmed: 400, consecutiveFailures: 0, timedOut: true, readyLeft: 0 }), 0, 'pilha vazia');
+  assert.equal(archiver.archiverExitCode({ confirmed: 400, consecutiveFailures: 0, timedOut: false, readyLeft: 900 }), 0, 'limite de arquivos');
+  assert.equal(archiver.archiverExitCode({ confirmed: 0, consecutiveFailures: 3, timedOut: true, readyLeft: 900 }), 1, 'três falhas sem confirmar');
+  assert.equal(archiver.archiverExitCode({ confirmed: 5, consecutiveFailures: 3, readyLeft: 900 }), 75, 'R2 instável depois de confirmar: tenta em 15 min');
+});
+
+test('--max-minutes aceita minutos inteiros positivos, só com --apply', () => {
+  assert.equal(archiver.options(['--apply', '--max-minutes', '50']).maxMinutes, 50);
+  assert.equal(archiver.options(['--apply']).maxMinutes, Infinity);
+  assert.equal(archiver.options(['--apply', '--max-minutes', '50', '--max-files', '10']).maxFiles, 10);
+  assert.throws(() => archiver.options(['--max-minutes', '50']), /--apply/);
+  assert.throws(() => archiver.options(['--apply', '--max-minutes', '0']), /--max-minutes/);
+  assert.throws(() => archiver.options(['--apply', '--max-minutes', '2.5']), /--max-minutes/);
 });
 
 test('o registro de falha acumula tentativas, define a próxima e some com o sucesso', async () => {

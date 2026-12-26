@@ -26,7 +26,11 @@ const COLLECTOR_DIRECTORY = __dirname;
 /** Coletores de diários (node e PowerShell); gravam na pasta DIARY_WORK_DIR. */
 export const DIARY_SCRIPTS_DIRECTORY = resolve(__dirname, '..', '..', 'scripts', 'diaries');
 const POWERSHELL = join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-const DIARY_ARCHIVE_FILES_PER_JOB = 500;
+/**
+ * Prazo de cada rodada do arquivador. Com arquivos prontos sobrando, ele sai com 75 e a fila o chama de novo em 15 min,
+ * até a pilha local zerar (plano .plans/envio-ao-r2-no-ritmo-dos-downloads.md). Antes, eram 500 arquivos por dia.
+ */
+const DIARY_ARCHIVE_MINUTES_PER_JOB = 50;
 
 /** Fontes de diário por motor de coleta. */
 export const DIARY_COLLECTION_SOURCES = {
@@ -34,6 +38,11 @@ export const DIARY_COLLECTION_SOURCES = {
   domSc: 'diario-dom-sc',
   archive: 'diario-arquivo-r2',
 } as const;
+
+/** Fontes que baixam diários para o disco local (todas as coletas de diário, menos o arquivador, que libera o disco). */
+export function diaryDownloadSources(): string[] {
+  return [DIARY_COLLECTION_SOURCES.sigpub, DIARY_COLLECTION_SOURCES.domSc, ...new Set(Object.values(REGIONAL_DIARY_SOURCES))];
+}
 
 /** Diários regionais (coletar-diarios-regionais.cjs): UF → fonte. */
 export const REGIONAL_DIARY_SOURCES: Readonly<Record<string, string>> = {
@@ -101,7 +110,7 @@ function diaryCollectionCommand(source: string, state: string | undefined, year:
       program: 'diary-node',
       script: 'arquivar-diarios-r2.cjs',
       // Os menores primeiro: um arquivo grande lento não impede os pequenos de subirem na mesma rodada.
-      args: ['--apply', '--delete-local', '--smallest', '--workers', '3', '--max-files', String(DIARY_ARCHIVE_FILES_PER_JOB)],
+      args: ['--apply', '--delete-local', '--smallest', '--workers', '3', '--max-minutes', String(DIARY_ARCHIVE_MINUTES_PER_JOB)],
     };
   }
   if (year === undefined) throw new PermanentJobError(`Coleta de diário sem ano: ${source}`);
