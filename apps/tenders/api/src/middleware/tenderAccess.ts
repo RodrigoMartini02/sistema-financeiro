@@ -97,21 +97,21 @@ export function createRequireTenderAccess(db: TendersDb) {
 }
 
 /**
- * O que continua liberado com documento obrigatório pendente: o acesso, as listas (domínios e tipos), o cofre inteiro
- * (documentos, fichas, exercícios e formulário), a leitura da empresa e o próprio perfil. O login e a cobrança ficam antes
- * da trava.
+ * Áreas que exigem os documentos obrigatórios em dia: preparar a licitação (preparação, rascunhos de proposta, estúdio de
+ * documentos e a análise por IA) e o Comercial (clientes, produtos, preços e orçamentos). A consulta (editais, contratos,
+ * concorrentes, buscas, avisos e painel), o cofre, o perfil, a empresa e a equipe ficam livres com pendência.
  */
-export function isAllowedWithPendingDocuments(method: string, path: string): boolean {
-  const under = (prefix: string) => path === prefix || path.startsWith(prefix + '/');
-  if (path === '/access' || path === '/domains' || under('/vault') || under('/profile')) return true;
-  return method === 'GET' && (under('/document-types') || under('/company'));
+const DOCUMENT_GATED_PREFIXES = ['/preparations', '/proposal-drafts', '/document-studio', '/proposal-ai', '/customers', '/commercial'];
+
+export function requiresCompleteDocuments(path: string): boolean {
+  return DOCUMENT_GATED_PREFIXES.some((prefix) => path === prefix || path.startsWith(prefix + '/'));
 }
 
-/** Bloqueio por documento obrigatório (task F): com pendência, só passa o necessário para resolvê-la. */
+/** Bloqueio por documento obrigatório (task F, revisto em 26/12): com pendência, só as áreas de preparação e o Comercial esperam. */
 export function createRequireRequiredDocuments(db: TendersDb, now: () => Date) {
   const completeUntil = new Map<string, number>();
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    if (isAllowedWithPendingDocuments(req.method, req.path)) {
+    if (!requiresCompleteDocuments(req.path)) {
       next();
       return;
     }

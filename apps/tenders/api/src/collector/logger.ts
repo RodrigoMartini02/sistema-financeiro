@@ -68,7 +68,8 @@ export function errorMessage(error: unknown): string {
     return String(error);
   }
   const own = error.message || unnamedError(error);
-  const cause: unknown = error.cause;
+  // `in` em vez de `error.cause`: o app importa este arquivo, e a configuração TypeScript do front não conhece `cause`.
+  const cause: unknown = 'cause' in error ? error.cause : undefined;
   if (!(cause instanceof Error)) {
     return own;
   }

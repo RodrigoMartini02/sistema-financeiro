@@ -1,12 +1,12 @@
-import { Clock, FileWarning, Lock } from 'lucide-react';
+import { Clock, Lock } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { BillingPanel } from '../components/BillingPanel';
-import { RequiredDocumentsList } from '../components/RequiredDocumentsList';
 import { logout } from '../services/session';
 import type { ExpiredSubscriptionInfo } from '../types';
 import { TENDERS_PUBLIC_ADDRESS } from '../utils/loginAddress';
 
-// Telas de entrada: dependente sem acesso, assinatura vencida, documentos obrigatórios pendentes e falha na conferência.
+// Telas de entrada: dependente sem acesso e assinatura vencida. "Conferir de novo" relê o acesso sem sair: o titular pode
+// liberar o acesso ou renovar enquanto a tela está aberta (o app também confere ao voltar para a aba).
 
 function GateCard({ wide = false, children }: { wide?: boolean; children: React.ReactNode }) {
   return (
@@ -24,9 +24,20 @@ function signOut() {
   window.location.replace(TENDERS_PUBLIC_ADDRESS);
 }
 
-function GateActions() {
+/** Conferir o acesso de novo, sem sair. */
+export interface GateRetry {
+  onRetry: () => void;
+  retrying: boolean;
+}
+
+function GateActions({ retry }: { retry?: GateRetry }) {
   return (
-    <div className="mt-5 flex justify-center">
+    <div className="mt-5 flex justify-center gap-2">
+      {retry && (
+        <Button type="button" onClick={retry.onRetry} disabled={retry.retrying}>
+          {retry.retrying ? 'Conferindo…' : 'Conferir de novo'}
+        </Button>
+      )}
       <Button type="button" variant="secondary" onClick={signOut}>
         Sair
       </Button>
@@ -35,7 +46,7 @@ function GateActions() {
 }
 
 /** Dependente sem acesso liberado (403): pedir ao titular da empresa. */
-export function NoAccessScreen() {
+export function NoAccessScreen({ retry }: { retry?: GateRetry }) {
   return (
     <GateCard>
       <Lock size={28} className="mx-auto text-slate-400" aria-hidden="true" />
@@ -43,37 +54,13 @@ export function NoAccessScreen() {
       <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
         O titular da conta ainda não liberou o seu acesso ao módulo. Peça a ele em Configurações → Dependentes.
       </p>
-      <GateActions />
-    </GateCard>
-  );
-}
-
-/** Documento obrigatório faltando ou vencido (task F): anexar aqui mesmo libera o app. */
-export function PendingDocumentsScreen({ accountId, accountName, titular, onComplete }: {
-  accountId: number;
-  accountName: string;
-  titular: boolean;
-  onComplete: () => void;
-}) {
-  return (
-    <GateCard wide>
-      <FileWarning size={28} className="mx-auto text-amber-500" aria-hidden="true" />
-      <h1 className="mt-3 text-lg font-bold text-slate-900 dark:text-slate-100">Documentos obrigatórios</h1>
-      <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-        {titular
-          ? <>Para usar Licitações na conta <strong>{accountName}</strong>, anexe os documentos da empresa e das pessoas sem login. Os vencidos precisam de um arquivo novo.</>
-          : <>Para usar Licitações na conta <strong>{accountName}</strong>, anexe os seus documentos. Os vencidos precisam de um arquivo novo.</>}
-      </p>
-      <div className="mt-5 text-left">
-        <RequiredDocumentsList accountId={accountId} canManageTeam={titular} onComplete={onComplete} />
-      </div>
-      <GateActions />
+      <GateActions retry={retry} />
     </GateCard>
   );
 }
 
 /** Assinatura vencida (402): o titular assina aqui mesmo; o dependente pede ao titular. */
-export function ExpiredScreen({ info, message }: { info: ExpiredSubscriptionInfo | null; message: string }) {
+export function ExpiredScreen({ info, message, retry }: { info: ExpiredSubscriptionInfo | null; message: string; retry?: GateRetry }) {
   if (info?.role === 'TITULAR') {
     return (
       <GateCard wide>
@@ -95,7 +82,7 @@ export function ExpiredScreen({ info, message }: { info: ExpiredSubscriptionInfo
       <Clock size={28} className="mx-auto text-amber-500" aria-hidden="true" />
       <h1 className="mt-3 text-lg font-bold text-slate-900 dark:text-slate-100">A assinatura de Licitações venceu</h1>
       <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{message}</p>
-      <GateActions />
+      <GateActions retry={retry} />
     </GateCard>
   );
 }

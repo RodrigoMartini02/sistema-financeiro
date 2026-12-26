@@ -3,6 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useSyncExternalStore } 
 import { useQueryClient } from '@tanstack/react-query';
 import { Navigate, Route, Routes, useParams, useSearchParams } from 'react-router-dom';
 import { LoadError, LoadingBlock } from './components/LoadStates';
+import { PendingDocumentsPanel } from './components/PendingDocuments';
 import { ScreenBoundary } from './components/ScreenBoundary';
 import { useTenderAccess } from './hooks/useTenderAccess';
 import { TendersShell } from './layout/TendersShell';
@@ -37,9 +38,6 @@ const ExpiredScreen = lazy(() =>
 );
 const NoAccessScreen = lazy(() =>
   import('./screens/GateScreens').then(({ NoAccessScreen }) => ({ default: NoAccessScreen })),
-);
-const PendingDocumentsScreen = lazy(() =>
-  import('./screens/GateScreens').then(({ PendingDocumentsScreen }) => ({ default: PendingDocumentsScreen })),
 );
 const NoticeScreen = lazy(() =>
   import('./screens/NoticeScreen').then(({ NoticeScreen }) => ({ default: NoticeScreen })),
@@ -82,10 +80,9 @@ export function TendersApp() {
     hasToken,
     accessStatus: access.status,
     errorStatus: access.error?.status ?? null,
-    documentsPending: access.data?.documentsPending,
   });
-  // Documento obrigatório pendente (task F): a API recusa com um código próprio; o acesso é conferido de novo e,
-  // se ainda faltar, o app volta à tela de pendências.
+  // Documento obrigatório pendente (task F): a API recusa a preparação e o Comercial com um código próprio; o acesso é
+  // conferido de novo e o app mostra a faixa e a lista no lugar da tela presa (TendersShell).
   const recheckAccess = useCallback(() => void queryClient.invalidateQueries({ queryKey: tendersQueryKeys.access }), [queryClient]);
   useEffect(() => subscribeToDocumentsPending(recheckAccess), [recheckAccess]);
 
@@ -104,26 +101,18 @@ export function TendersApp() {
     window.location.replace(TENDERS_LOGIN_ADDRESS);
   }, [state, queryClient]);
 
-  if (state === 'documentsPending' && access.data) {
-    return (
-      <ScreenBoundary>
-        <Suspense fallback={<LoadingBlock label="Conferindo acesso…" />}>
-          <PendingDocumentsScreen accountId={access.data.account.id} accountName={access.data.account.name}
-            titular={access.data.role === 'TITULAR'} onComplete={recheckAccess} />
-        </Suspense>
-      </ScreenBoundary>
-    );
-  }
   if (state === 'memberWithoutAccess' || state === 'expired') {
+    const retry = { onRetry: () => void access.refetch(), retrying: access.isFetching };
     return (
       <ScreenBoundary>
         <Suspense fallback={<LoadingBlock label="Conferindo acesso…" />}>
           {state === 'memberWithoutAccess' ? (
-            <NoAccessScreen />
+            <NoAccessScreen retry={retry} />
           ) : (
             <ExpiredScreen
               info={expiredInfoFrom(access.error?.data)}
               message={access.error?.message ?? NETWORK_ERROR_MESSAGE}
+              retry={retry}
             />
           )}
         </Suspense>
@@ -133,7 +122,7 @@ export function TendersApp() {
   const activeAccess = state === 'ready' ? access.data : undefined;
   return (
     <Routes>
-      <Route element={<TendersShell access={activeAccess} />}>
+      <Route element={<TendersShell access={activeAccess} onDocumentsComplete={recheckAccess} />}>
         {activeAccess ? (
           <>
             <Route index element={<DashboardScreen />} />
@@ -155,6 +144,7 @@ export function TendersApp() {
             } />
             <Route path="orcamentos" element={<QuotesScreen />} />
             <Route path="documentos" element={<DocumentsScreen />} />
+            <Route path="documentos-pendentes" element={<PendingDocumentsPanel access={activeAccess} onComplete={recheckAccess} />} />
             <Route path="editais/:id/preparacao" element={<LegacyPreparation />} />
             {visibleSettingsItems(activeAccess.permissions).map((item) => (
               <Route

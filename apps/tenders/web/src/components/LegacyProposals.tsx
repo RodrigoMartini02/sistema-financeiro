@@ -12,13 +12,15 @@ export function LegacyProposals() {
   const location = useLocation();
   const access = useTenderAccess(true);
   const account = access.data?.account.id;
+  // Rascunho de proposta é preparação: com documento obrigatório pendente, a API recusa e o atalho não aparece.
+  const documentsComplete = (access.data?.documentsPending ?? 0) === 0;
   const client = useQueryClient(),
     navigate = useNavigate();
   const [open, setOpen] = useState(new URLSearchParams(window.location.search).has('propostas'));
   const [id, select] = useState('');
   const [noticeId, choose] = useState(0);
   const key = ['tenders', 'proposal-drafts', account];
-  const drafts = useQuery({ queryKey: key, queryFn: ({ signal }) => fetchProposalDrafts(signal), enabled: !!account });
+  const drafts = useQuery({ queryKey: key, queryFn: ({ signal }) => fetchProposalDrafts(signal), enabled: !!account && documentsComplete });
   const legacy = drafts.data?.filter((d) => !d.noticeId);
   const notices = useQuery({
     queryKey: ['tenders', 'proposal-notices', account],
@@ -43,7 +45,7 @@ export function LegacyProposals() {
       } else navigate('/documentos?' + new URLSearchParams({ aba: 'proposta', edital: String(noticeId), proposta: id }));
     },
   });
-  if (!legacy?.length) return null;
+  if (!documentsComplete || !legacy?.length) return null;
   return (
     <>
       <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>

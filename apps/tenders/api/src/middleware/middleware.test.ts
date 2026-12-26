@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { NextFunction, Request, Response } from 'express';
-import { isAllowedWithPendingDocuments, readAccountIdParam } from './tenderAccess';
+import { readAccountIdParam, requiresCompleteDocuments } from './tenderAccess';
 import { userRateLimiter } from './userRateLimiter';
 
 test('accountId: ausente é null; inteiro positivo vale; o resto é inválido', () => {
@@ -51,18 +51,18 @@ test('limite por usuário: passa até o máximo, depois 429; cada usuário tem a
   assert.equal(run(2).passed, true, 'outro usuário não é afetado');
 });
 
-test('documento obrigatório pendente: passam só o acesso, as listas, o cofre, o perfil e a leitura da empresa (task F)', () => {
-  for (const [method, path] of [
-    ['GET', '/access'], ['GET', '/domains'], ['GET', '/vault/documents'], ['POST', '/vault/documents'], ['DELETE', '/vault/documents/7'],
-    ['POST', '/vault/people/dependent'], ['POST', '/vault/accounting-years'], ['GET', '/vault/required-documents'],
-    ['GET', '/profile'], ['PATCH', '/profile'], ['GET', '/company'], ['GET', '/company/logo'], ['GET', '/document-types'],
-  ] as const) {
-    assert.equal(isAllowedWithPendingDocuments(method, path), true, `${method} ${path}`);
+test('documento obrigatório pendente: só a preparação e o Comercial esperam; a consulta fica livre', () => {
+  for (const path of [
+    '/preparations', '/preparations/3/items', '/proposal-drafts', '/proposal-drafts/1', '/document-studio/templates',
+    '/proposal-ai/settings', '/customers', '/customers/9', '/commercial/products', '/commercial/quotes/2',
+  ]) {
+    assert.equal(requiresCompleteDocuments(path), true, path);
   }
-  for (const [method, path] of [
-    ['GET', '/notices'], ['GET', '/dashboard'], ['PATCH', '/company'], ['POST', '/document-types'], ['GET', '/team'],
-    ['GET', '/vaulty'], ['GET', '/accessories'], ['PUT', '/proposal-drafts/1'],
-  ] as const) {
-    assert.equal(isAllowedWithPendingDocuments(method, path), false, `${method} ${path}`);
+  for (const path of [
+    '/access', '/domains', '/notices', '/notices/5', '/contracts', '/competitors', '/cnpj/123', '/saved-searches', '/notifications',
+    '/dashboard', '/vault/documents', '/vault/people/dependent', '/profile', '/company', '/team', '/document-types',
+    '/customersx', '/commercially', '/preparationsx',
+  ]) {
+    assert.equal(requiresCompleteDocuments(path), false, path);
   }
 });

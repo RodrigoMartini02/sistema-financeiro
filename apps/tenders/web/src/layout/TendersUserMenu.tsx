@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ChevronDown, LogOut, UserRound } from 'lucide-react';
+import { ChevronDown, FileCheck2, LogOut, UserRound } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { Z_DROPDOWN } from '@ui/components/zIndex';
 import { Dialog } from '@ui/components/dialog';
 import { UserAvatar } from '../components/settings/UserAvatar';
@@ -8,6 +9,7 @@ import { useCompanyLogo } from '../hooks/useCompanyProfile';
 import { useOwnerProfile } from '../hooks/useOwnerProfile';
 import type { TenderAccess } from '../hooks/useTenderAccess';
 import { getUser, logout } from '../services/session';
+import { PENDING_DOCUMENTS_PATH } from '../utils/documentGate';
 import { TENDERS_PUBLIC_ADDRESS } from '../utils/loginAddress';
 
 const OwnerProfileDialog = lazy(() => import('../components/settings/OwnerProfileDialog').then(({ OwnerProfileDialog }) => ({ default: OwnerProfileDialog })));
@@ -29,6 +31,8 @@ export function TendersUserMenu({ userName, access }: TendersUserMenuProps) {
   const logo = useCompanyLogo(access.account.id);
   const email = getUser()?.email;
   const companyName = access.account.legalName?.trim() || 'Empresa';
+  const navigate = useNavigate();
+  const documentsPending = access.documentsPending ?? 0;
 
   useEffect(() => {
     if (!open) return;
@@ -97,6 +101,19 @@ export function TendersUserMenu({ userName, access }: TendersUserMenuProps) {
             setProfileOpen(true);
           }} className={itemClass}>
             <UserRound size={16} aria-hidden="true" /> Meus dados
+          </button>
+          {/* Os obrigatórios de quem entrou: o titular, os da empresa, os dele e os das fichas sem login; o dependente, os dele. */}
+          <button role="menuitem" type="button" onClick={() => {
+            setOpen(false);
+            navigate(PENDING_DOCUMENTS_PATH);
+          }} className={itemClass}>
+            <FileCheck2 size={16} aria-hidden="true" />
+            <span className="flex-1">Documentos obrigatórios</span>
+            {documentsPending > 0 && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">
+                {documentsPending} {documentsPending === 1 ? 'pendente' : 'pendentes'}
+              </span>
+            )}
           </button>
           <button role="menuitem" type="button" onClick={signOut} className={itemClass}>
             <LogOut size={16} aria-hidden="true" />

@@ -1595,7 +1595,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
     });
   });
 
-  test('documentos obrigatórios: com pendência, só passa o que resolve; ao anexar, o módulo abre (task F)', () => withRollback(async (tx) => {
+  test('documentos obrigatórios: com pendência, a consulta passa e a preparação e o Comercial esperam (task F)', () => withRollback(async (tx) => {
     const account = await createTestAccount(tx, 'http-obrigatorios');
     const memberId = await addAccountMember(tx, account, 'http-obrigatorios-dep', { access: true });
     const owner = { id: account.ownerId, type: 'titular' as const };
@@ -1604,13 +1604,15 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
     const today = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
     const dates = { issuedOn: today, validUntil: '2099-12-31' };
     await withApi(tx, async (call) => {
-      const blocked = await call<{ pending: number }>('GET', '/api/tenders/saved-searches', { as: owner });
+      const blocked = await call<{ pending: number }>('GET', '/api/tenders/customers', { as: owner });
       assert.deepEqual([blocked.status, blocked.body.code], [403, 'TENDERS_DOCUMENTS_PENDING']);
+      assert.equal((await call('GET', '/api/tenders/proposal-drafts', { as: owner })).body.code, 'TENDERS_DOCUMENTS_PENDING');
+      assert.equal((await call('GET', '/api/tenders/saved-searches', { as: owner })).status, 200, 'a consulta não espera os documentos');
       assert.equal((await call<{ documentsPending: number }>('GET', '/api/tenders/access?compact=1', { as: owner })).body.data.documentsPending, 4);
-      for (const path of ['/api/tenders/domains', '/api/tenders/vault/documents', '/api/tenders/vault/people', '/api/tenders/company', '/api/tenders/document-types']) {
+      for (const path of ['/api/tenders/domains', '/api/tenders/vault/documents', '/api/tenders/vault/people', '/api/tenders/company', '/api/tenders/document-types', '/api/tenders/team']) {
         assert.equal((await call('GET', path, { as: owner })).status, 200, path + ' fica liberada');
       }
-      assert.equal((await call('PATCH', '/api/tenders/company', { as: owner, body: {} })).body.code, 'TENDERS_DOCUMENTS_PENDING', 'editar a empresa espera');
+      assert.notEqual((await call('PATCH', '/api/tenders/company', { as: owner, body: {} })).body.code, 'TENDERS_DOCUMENTS_PENDING', 'editar a empresa não espera');
       type Required = { items: Array<{ type: string; status: string; needsPerson?: true }>; pending: number };
       const required = (await call<Required>('GET', '/api/tenders/vault/required-documents', { as: owner })).body.data;
       assert.deepEqual(required.items.map(({ type, status }) => type + ':' + status),
@@ -1625,15 +1627,16 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
       assert.equal((await call('POST', '/api/tenders/vault/documents', { as: owner, body: {
         type: 'DOCUMENTO_PESSOAL', personId: sheet.body.data.person.id, ...dates, file: pdfFile() } })).status, 201);
       assert.equal((await call<{ documentsPending: number }>('GET', '/api/tenders/access?compact=1', { as: owner })).body.data.documentsPending, 0);
-      assert.equal((await call('GET', '/api/tenders/saved-searches', { as: owner })).status, 200, 'com os obrigatórios, o titular entra');
+      assert.equal((await call('GET', '/api/tenders/customers', { as: owner })).status, 200, 'com os obrigatórios, o titular prepara');
 
-      // O dependente sem ficha segue bloqueado; o titular não.
-      assert.equal((await call('GET', '/api/tenders/saved-searches', { as: member })).body.code, 'TENDERS_DOCUMENTS_PENDING');
+      // O dependente sem ficha segue com a preparação presa; o titular não.
+      assert.equal((await call('GET', '/api/tenders/saved-searches', { as: member })).status, 200);
+      assert.equal((await call('GET', '/api/tenders/customers', { as: member })).body.code, 'TENDERS_DOCUMENTS_PENDING');
       const own = await call<{ person: PersonView }>('POST', '/api/tenders/vault/people/dependent', {
         as: member, body: { userId: memberId, person: { name: 'Dependente Teste', cpf: testCpf(5302), roles: ['EQUIPE'] } } });
       assert.equal((await call('POST', '/api/tenders/vault/documents', { as: member, body: {
         type: 'DOCUMENTO_PESSOAL', personId: own.body.data.person.id, ...dates, file: pdfFile() } })).status, 201);
-      assert.equal((await call('GET', '/api/tenders/saved-searches', { as: member })).status, 200);
+      assert.equal((await call('GET', '/api/tenders/customers', { as: member })).status, 200);
     }, UPDATING_STORE, storage, UNAVAILABLE_COMPANY_LOOKUP, { requiredDocumentsGate: true });
   }));
 

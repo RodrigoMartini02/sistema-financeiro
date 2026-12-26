@@ -40,7 +40,7 @@ export { tendersApiDepsFromPool, tendersAuthDepsFromEnv, type TendersApiDeps, ty
  * - `routes` em /api/tenders, com authenticate. A cobrança vem antes da trava do
  *   módulo (a conta pode estar vencida); o resto passa pela trava (acesso
  *   valendo + acesso por pessoa) e pelo bloqueio de documentos obrigatórios
- *   pendentes (task F), que deixa passar só o necessário para resolvê-los.
+ *   pendentes (task F), que só prende a preparação e o Comercial.
  * O login, o cadastro e a recuperação de senha são do `createTendersAuth`
  * (./auth.ts), montado em /api/tenders/auth antes de tudo isso.
  * Nenhuma usa requireActivePlan: o módulo tem assinatura própria.

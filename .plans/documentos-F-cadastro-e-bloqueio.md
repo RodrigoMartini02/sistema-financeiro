@@ -4,6 +4,7 @@
 
 - Task/arquivo de origem: `.plans/tasks/documentos-F-cadastro-e-bloqueio.md` (índice em `.plans/tasks/documentos-00-indice.md`)
 - Classificação: `fullstack` + `database` (migration destrutiva) + `documentação`
+- **Revisto em 26/12/2026** (`.plans/entrada-em-licitacoes.md`, entrega A): com documento pendente, a consulta fica livre; o bloqueio, na API e no app, vale só para a preparação (preparação, rascunhos, estúdio de documentos e IA de proposta) e o Comercial (clientes, produtos, preços e orçamentos). A ficha nova do dependente continua exigindo os obrigatórios.
 - Aprovado em 24/12/2026 com as decisões: bloqueio também na API; pelo menos um balanço não vencido (qualquer exercício); pendências das fichas sem login contam para o titular; dependente vê os documentos da empresa e altera só os próprios; **entrega em duas partes (F1 e F2)**, cada uma com `/implementar` → `/finalizar` → produção.
 
 ## Resumo

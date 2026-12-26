@@ -1,4 +1,5 @@
 import {
+  FileCheck2,
   Bookmark,
   Building2,
   FileSpreadsheet,
@@ -33,6 +34,7 @@ const ICONS: Record<TendersRouteKey, LucideIcon> = {
   produtos: Boxes,
   orcamentos: FileSpreadsheet,
   documentos: FilePenLine,
+  pendencias: FileCheck2,
   configuracoes: Settings,
   contas: Building2,
 };
