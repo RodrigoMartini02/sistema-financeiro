@@ -61,6 +61,7 @@ function OwnerProfileForm({ profile, onClose, focusPassword }: {
   const emailChanged = newEmail !== profile.email.toLowerCase();
   const confirmation = emailChanged && pendingEmail?.email === newEmail ? pendingEmail : null;
 
+  const withoutPassword = profile.hasPassword === false;
   const photoBusy = uploadPhoto.isPending || removePhoto.isPending;
   const photoError = (uploadPhoto.error ?? removePhoto.error)?.message ?? null;
 
@@ -160,7 +161,8 @@ function OwnerProfileForm({ profile, onClose, focusPassword }: {
               value={email} onChange={(event) => { setEmailDraft(event.target.value); setSaveError(null); setEmailSaved(false); }} />
           </Field>
           {profile.inlinePasswordChangeAvailable && (
-            <Field label="Nova senha" htmlFor={passwordId}>
+            <Field label={withoutPassword ? 'Criar senha' : 'Nova senha'} htmlFor={passwordId}
+              hint={withoutPassword ? 'Sua conta entra pelo Google. Com uma senha, você também entra com o e-mail.' : undefined}>
               <PasswordInput id={passwordId} name="newPassword" autoComplete="new-password"
                 data-dialog-autofocus={focusPassword ? true : undefined}
                 toggleClassName="absolute right-1 top-1/2 grid h-6 w-7 -translate-y-1/2 place-items-center rounded-md text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-600" />
@@ -170,6 +172,8 @@ function OwnerProfileForm({ profile, onClose, focusPassword }: {
             <Field label="Código de confirmação" htmlFor={confirmationId} hint={'Código enviado para ' + confirmation.email + '.'}>
               <Input id={confirmationId} name="emailCode" inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
             </Field>
+          ) : emailChanged && withoutPassword ? (
+            <p className="text-xs text-slate-600 dark:text-slate-300">Crie uma senha antes de trocar o e-mail: a troca desliga a entrada pelo Google.</p>
           ) : emailChanged && (
             <Field label="Senha atual" htmlFor={confirmationId} hint="Para confirmar a troca de e-mail.">
               <PasswordInput id={confirmationId} name="currentPassword" autoComplete="current-password"

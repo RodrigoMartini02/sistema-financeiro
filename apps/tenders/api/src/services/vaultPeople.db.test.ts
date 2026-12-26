@@ -117,7 +117,7 @@ describe('pessoas do cofre (banco local)', { skip: databaseTestsSkipReason }, ()
       const [user] = await tx.select({ password: users.password, version: users.passwordVersion })
         .from(users).where(eq(users.id, member.userId));
       assert.equal(user?.version, 0);
-      assert.ok(user && await bcrypt.compare('senha inicial de teste', user.password));
+      assert.ok(user && await bcrypt.compare('senha inicial de teste', user.password ?? ''));
 
       const stranger = await createTestAccount(tx, 'dependente-outra-conta');
       const forbidden = await rejectedWith(saveDependent(tx, stranger.accountId, { ...session, id: stranger.ownerId }, false, {

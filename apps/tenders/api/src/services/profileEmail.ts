@@ -49,6 +49,8 @@ export async function startProfileEmailChange(
   const [user] = await db.select({ email: users.email, name: users.name, password: users.password })
     .from(users).where(activeUser(scope)).limit(1);
   if (!user) throw new RequestInputError('Sessão inválida. Entre novamente.', 401);
+  // A troca tira o vínculo com o Google: sem senha, a pessoa ficaria sem como entrar.
+  if (user.password === null) throw new RequestInputError('Crie uma senha em Meus dados antes de trocar o e-mail.');
   if (!await bcrypt.compare(input.currentPassword, user.password)) throw new RequestInputError('Senha atual incorreta.');
   if (input.email === user.email.toLowerCase()) throw new RequestInputError('Informe um e-mail diferente do atual.');
 

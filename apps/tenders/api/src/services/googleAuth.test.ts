@@ -26,10 +26,10 @@ function assertRejectsWith(promise: Promise<unknown>, message: RegExp): Promise<
 }
 
 test('Google: troca o código pelo perfil, com o e-mail em minúsculas', async () => {
-  const { fetchImpl, calls } = fakeFetch({ access_token: 'token-google' }, { email: 'Maria@Empresa.com', id: 'g-1', verified_email: true });
+  const { fetchImpl, calls } = fakeFetch({ access_token: 'token-google' }, { email: 'Maria@Empresa.com', id: 'g-1', name: ' Maria Souza ', verified_email: true });
   const profile = await createGoogleProfileReader(ENV, fetchImpl)('codigo-1', 'https://site/login');
 
-  assert.deepEqual(profile, { email: 'maria@empresa.com', googleId: 'g-1' });
+  assert.deepEqual(profile, { email: 'maria@empresa.com', googleId: 'g-1', name: 'Maria Souza' });
   assert.equal(calls[0]?.url, 'https://oauth2.googleapis.com/token');
   const sent = new URLSearchParams(String(calls[0]?.init?.body));
   assert.equal(sent.get('code'), 'codigo-1');
@@ -76,5 +76,5 @@ test('Google: sem e-mail no perfil, ou com e-mail que o Google não confirmou, n
 
 test('Google: perfil sem a confirmação informada vale (o campo só recusa quando vem falso)', async () => {
   const { fetchImpl } = fakeFetch({ access_token: 't' }, { email: 'a@b.com' });
-  assert.deepEqual(await createGoogleProfileReader(ENV, fetchImpl)('c', 'https://site/login'), { email: 'a@b.com', googleId: null });
+  assert.deepEqual(await createGoogleProfileReader(ENV, fetchImpl)('c', 'https://site/login'), { email: 'a@b.com', googleId: null, name: null });
 });

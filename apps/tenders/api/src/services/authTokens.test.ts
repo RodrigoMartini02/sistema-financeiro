@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import jwt from 'jsonwebtoken';
-import { TENDERS_TOKEN_AUDIENCE, readTendersAuthConfig, signTendersToken, verifyTendersToken, type TendersAuthConfig } from './authTokens';
+import {
+  GOOGLE_SIGNUP_TOKEN_AUDIENCE, TENDERS_TOKEN_AUDIENCE, readTendersAuthConfig, signGoogleSignupToken, signTendersToken,
+  verifyGoogleSignupToken, verifyTendersToken, type TendersAuthConfig,
+} from './authTokens';
 
 const SECRET = 'segredo-de-licitacoes-com-mais-de-32-caracteres';
 const CONFIG: TendersAuthConfig = { jwtSecret: SECRET, jwtExpiresIn: '7d' };
@@ -50,4 +53,33 @@ test('token vencido e identidade ausente ou inválida são recusados', () => {
     assert.throws(() => verifyTendersToken(invalidId, CONFIG), /invalid token payload/);
   }
   assert.throws(() => verifyTendersToken('isto-nao-e-um-token', CONFIG), jwt.JsonWebTokenError);
+});
+
+const GOOGLE = { email: 'maria@empresa.com', googleId: 'g-1', name: 'Maria' };
+
+test('passe de cadastro pelo Google: leva o e-mail, o id e o nome, e vale 15 minutos', () => {
+  const token = signGoogleSignupToken(GOOGLE, CONFIG);
+  assert.deepEqual(verifyGoogleSignupToken(token, CONFIG), GOOGLE);
+  const decoded = jwt.decode(token) as { iat: number; exp: number };
+  assert.equal(decoded.exp - decoded.iat, 15 * 60);
+  assert.deepEqual(verifyGoogleSignupToken(signGoogleSignupToken({ email: 'a@b.com', googleId: null, name: null }, CONFIG), CONFIG),
+    { email: 'a@b.com', googleId: null, name: null });
+});
+
+test('passe de cadastro pelo Google: vencido, adulterado, de outro segredo ou com dados inválidos é recusado', () => {
+  const expired = jwt.sign(GOOGLE, SECRET, { audience: GOOGLE_SIGNUP_TOKEN_AUDIENCE, expiresIn: -10 });
+  assert.throws(() => verifyGoogleSignupToken(expired, CONFIG), jwt.TokenExpiredError);
+  assert.throws(() => verifyGoogleSignupToken(`${signGoogleSignupToken(GOOGLE, CONFIG)}x`, CONFIG), jwt.JsonWebTokenError);
+  const foreign = signGoogleSignupToken(GOOGLE, { jwtSecret: 'outro-segredo-qualquer-com-mais-de-32-caracteres' });
+  assert.throws(() => verifyGoogleSignupToken(foreign, CONFIG), jwt.JsonWebTokenError);
+  for (const payload of [{ ...GOOGLE, email: 'sem-arroba' }, { ...GOOGLE, email: 1 }, { ...GOOGLE, name: 2 }, { googleId: 'g-1' }]) {
+    const invalid = jwt.sign(payload, SECRET, { audience: GOOGLE_SIGNUP_TOKEN_AUDIENCE });
+    assert.throws(() => verifyGoogleSignupToken(invalid, CONFIG), /invalid signup token payload/);
+  }
+});
+
+test('passe de cadastro e sessão não se trocam: cada um tem o seu público', () => {
+  assert.throws(() => verifyGoogleSignupToken(signTendersToken(USER, CONFIG), CONFIG), /audience invalid/);
+  assert.throws(() => verifyTendersToken(signGoogleSignupToken(GOOGLE, CONFIG), CONFIG), /audience invalid/);
+  assert.notEqual(GOOGLE_SIGNUP_TOKEN_AUDIENCE, TENDERS_TOKEN_AUDIENCE);
 });

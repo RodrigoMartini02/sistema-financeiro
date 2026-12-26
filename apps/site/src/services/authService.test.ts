@@ -72,6 +72,41 @@ test('Google: limpa a URL antes da troca e só usa o código uma vez', async (co
   assert.equal(fetchMock.mock.callCount(), 1);
 });
 
+test('Google: e-mail sem conta volta com o passe de cadastro, sem abrir sessão', async (context) => {
+  const location = browserForTest(context);
+  const redirectUri = location.origin + '/index.html';
+  const request = new URL(googleOAuthUrl('tenders', redirectUri, 'test-client'));
+  const callback = new URL(redirectUri);
+  callback.searchParams.set('code', 'test-code');
+  callback.searchParams.set('state', request.searchParams.get('state')!);
+  location.href = callback.href;
+  context.mock.method(globalThis, 'fetch', async () => Response.json({
+    success: true, data: { signupRequired: true, signupToken: 'signup-token', email: 'nova@empresa.test', name: 'Nova Pessoa' },
+  }));
+
+  const result = await startGoogleLoginReturn()?.completion;
+  assert.deepEqual(result, { signup: { signupToken: 'signup-token', email: 'nova@empresa.test', name: 'Nova Pessoa' } });
+  assert.equal(sessionForSolution('tenders').getToken(), null);
+});
+
+test('cadastro pelo Google: envia o passe e os dados da empresa, nunca e-mail nem senha', async (context) => {
+  browserForTest(context);
+  const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
+  context.mock.method(globalThis, 'fetch', async (url: string, options?: RequestInit) => {
+    requests.push({ url, body: JSON.parse(String(options?.body)) as Record<string, unknown> });
+    return Response.json({ success: true, data: { token: 'new-token', usuario: { id: 3 } } });
+  });
+  await createAuthAdapter('tenders').registerCompanyWithGoogle('signup-token', {
+    documento: '11.222.333/0001-81', razaoSocial: 'Empresa Ltda', ownerName: ' Dona ', dataAbertura: '2020-01-01',
+  });
+  assert.deepEqual(requests, [{
+    url: '/api/tenders/auth/google/register',
+    body: { signupToken: 'signup-token', documento: '11.222.333/0001-81', razao_social: 'Empresa Ltda', nome_responsavel: 'Dona', data_abertura: '2020-01-01' },
+  }]);
+  await assert.rejects(createAuthAdapter('finance').registerCompanyWithGoogle('t', { documento: '1', razaoSocial: 'X' }), /só de Licitações/);
+  assert.equal(requests.length, 1);
+});
+
 test('pré-preenchimento do cadastro envia somente o CNPJ e permite cancelar a consulta', async (context) => {
   browserForTest(context);
   sessionForSolution('tenders').setSession('existing-token', { id: 2 });
@@ -106,6 +141,8 @@ test('login público: cada solução usa sua API sem enviar o token da outra', a
   await createAuthAdapter('tenders').login('tenders@example.test', 'password');
 
   assert.deepEqual(requests.map((request) => request.url), ['/api/auth/login', '/api/tenders/auth/login']);
+  assert.deepEqual(JSON.parse(String(requests[0]?.options?.body)), { documento: 'finance@example.test', senha: 'password' });
+  assert.deepEqual(JSON.parse(String(requests[1]?.options?.body)), { email: 'tenders@example.test', senha: 'password' }, 'Licitações entra só pelo e-mail');
   for (const request of requests) {
     assert.equal(new Headers(request.options?.headers).has('Authorization'), false);
   }

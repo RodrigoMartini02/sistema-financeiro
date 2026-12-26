@@ -18,6 +18,8 @@ export interface ProfileView {
   phone: string | null;
   photoUrl: string | null;
   inlinePasswordChangeAvailable: true;
+  /** false para quem entrou só pelo Google: Meus dados oferece "Criar senha". */
+  hasPassword: boolean;
 }
 
 export interface ProfileRecord extends Omit<ProfileView, 'photoUrl' | 'inlinePasswordChangeAvailable'> {
@@ -37,6 +39,7 @@ export async function readProfile(db: TendersDb, userId: number): Promise<Profil
       email: users.email,
       phone: users.phone,
       photoKey: users.photoKey,
+      hasPassword: sql<boolean>`${users.password} is not null`,
     })
     .from(users)
     .where(eq(users.id, userId))
@@ -77,7 +80,7 @@ export async function updateProfileWithPassword(
   );
   const [current] = await db.select({ password: users.password }).from(users).where(activeCredential).limit(1);
   if (!current) throw new RequestInputError('Sessão inválida. Entre novamente.', 401);
-  if (await bcrypt.compare(newPassword, current.password)) {
+  if (current.password !== null && await bcrypt.compare(newPassword, current.password)) {
     throw new RequestInputError('A nova senha deve ser diferente da senha atual.');
   }
 

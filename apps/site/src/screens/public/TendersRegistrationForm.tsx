@@ -16,8 +16,10 @@ const MAX_OWNER_NAME_LENGTH = 255;
 interface Props {
   submitClassName: string;
   onRegister: (input: CompanyRegistrationInput) => Promise<void>;
-  onLogin: (documento?: string) => void;
+  onLogin: () => void;
   onTerms: (type: 'termos' | 'privacidade') => void;
+  /** Cadastro que veio do Google: o e-mail de login é o da conta Google e a senha fica para depois. */
+  google?: { email: string; name: string | null };
 }
 
 function fieldErrorProps(id: string, error: string) {
@@ -27,7 +29,7 @@ function fieldErrorProps(id: string, error: string) {
   } as const;
 }
 
-export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, onTerms }: Props) {
+export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, onTerms, google }: Props) {
   const id = useId();
   const cnpjId = `${id}-cnpj`;
   const companyId = `${id}-company`;
@@ -41,7 +43,7 @@ export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, 
 
   const [documento, setDocumento] = useState('');
   const [companyDraft, setCompanyDraft] = useState<CompanyDraft>({});
-  const [ownerName, setOwnerName] = useState('');
+  const [ownerName, setOwnerName] = useState(google?.name?.slice(0, MAX_OWNER_NAME_LENGTH) ?? '');
   const [{ value: email, valid: validEmail }, setEmail] = useState({ value: '', valid: false });
   const [password, setPassword] = useState('');
   const [accepted, setAccepted] = useState(false);
@@ -82,9 +84,11 @@ export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, 
   const dateError = touched[dateId] && openingDate && !openingDateIso ? 'Informe uma data válida no formato dd/mm/aaaa.' : '';
   const emailError = emailTaken ? submissionError.message : touched[emailId] && email && !validEmail ? 'Informe um e-mail válido.' : '';
   const passwordError = touched[passwordId] && password && !longEnough ? 'A senha precisa de pelo menos 8 caracteres.' : '';
-  const globalError = submissionError && !duplicateCnpj && !duplicateEmail ? submissionError.message : '';
+  // No cadastro pelo Google o campo de e-mail não aparece: o e-mail repetido vira o aviso geral.
+  const globalError = submissionError && !duplicateCnpj && (google || !duplicateEmail) ? submissionError.message : '';
+  const loginReady = google ? true : validEmail && !emailTaken && longEnough;
   const canSubmit = validCnpj && !cnpjTaken && Boolean(legalName.trim()) && (!openingDate || Boolean(openingDateIso))
-    && Boolean(ownerName.trim()) && validEmail && !emailTaken && longEnough && accepted;
+    && Boolean(ownerName.trim()) && loginReady && accepted;
 
   const markTouched = (field: string) => setTouched((current) => current[field] ? current : { ...current, [field]: true });
 
@@ -106,8 +110,8 @@ export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, 
         nomeFantasia: tradeName.trim() || undefined,
         ownerName: ownerName.trim(),
         dataAbertura: openingDateIso || undefined,
-        email,
-        senha: password,
+        email: google?.email ?? email,
+        senha: google ? '' : password,
       });
     } catch (error) {
       setSubmissionError({
@@ -142,7 +146,7 @@ export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, 
         </p>
       )}
       {cnpjTaken && (
-        <button type="button" onClick={() => onLogin(documento)} className="tenders-auth-link justify-self-start">
+        <button type="button" onClick={() => onLogin()} className="tenders-auth-link justify-self-start">
           Entrar?
         </button>
       )}
@@ -174,6 +178,11 @@ export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, 
         <Input id={ownerId} name="nome_responsavel" autoComplete="name" required maxLength={MAX_OWNER_NAME_LENGTH}
           className="tenders-auth-input" value={ownerName} onChange={(event) => setOwnerName(event.target.value)} />
       </Field>
+      {google ? (
+        <p role="status" className="tenders-auth-feedback">
+          Você vai entrar com a conta Google <strong>{google.email}</strong>. A senha é opcional: crie uma depois em Meus dados, se quiser.
+        </p>
+      ) : (<>
       <Field label="E-mail de login" htmlFor={emailId} error={emailError} required>
         <Input id={emailId} name="email" type="email" autoComplete="email" required className="tenders-auth-input"
           value={email} onChange={(event) => {
@@ -207,6 +216,7 @@ export function TendersRegistrationForm({ submitClassName, onRegister, onLogin, 
           </div>
         </div>
       </Field>
+      </>)}
       <label htmlFor={termsId} className="tenders-auth-terms"
         onMouseDown={(event) => { if (event.target !== event.currentTarget.control) event.preventDefault(); }}>
         <input id={termsId} type="checkbox" required checked={accepted}

@@ -12,7 +12,7 @@ import { testCnpj, uniqueEmail } from './apiTestSupport';
 import { readCompanyAccountInput, type CompanyAccountInput } from './companyAccountInput';
 import { signInWithGoogle, signInWithPassword } from './login';
 import { issueRecoveryCode, resetPasswordWithCode, verifyRecoveryCode } from './passwordRecovery';
-import { createAdminAccount, registerCompany } from './registration';
+import { createAdminAccount, registerCompany, registerCompanyWithGoogle } from './registration';
 import { parseDbTimestamp } from './subscription';
 
 // Acesso a Licitações no banco local (identidade própria): cadastro da empresa, login, Google, recuperação de
@@ -66,7 +66,7 @@ describe('acesso de Licitações (banco local)', { skip: databaseTestsSkipReason
 
       const stored = await storedUser(tx, created.user.id);
       assert.notEqual(stored.password, PASSWORD);
-      assert.equal(await bcrypt.compare(PASSWORD, stored.password), true);
+      assert.equal(await bcrypt.compare(PASSWORD, stored.password ?? ''), true);
 
       const [account] = await tx.select().from(accounts).where(eq(accounts.userId, created.user.id));
       assert.equal(account?.id, created.accountId);
@@ -125,7 +125,7 @@ describe('acesso de Licitações (banco local)', { skip: databaseTestsSkipReason
     });
   });
 
-  test('login: por e-mail (em qualquer grafia) ou CNPJ com ou sem pontuação; sem expor a senha', async () => {
+  test('login: só por e-mail (em qualquer grafia); CPF e CNPJ não abrem mais acesso; sem expor a senha', async () => {
     await withRollback(async (tx) => {
       const { user, email } = await registerTestCompany(tx, 110);
 
@@ -135,8 +135,8 @@ describe('acesso de Licitações (banco local)', { skip: databaseTestsSkipReason
 
       const cnpj = testCnpj(110);
       const masked = `${cnpj.slice(0, 2)}.${cnpj.slice(2, 5)}.${cnpj.slice(5, 8)}/${cnpj.slice(8, 12)}-${cnpj.slice(12)}`;
-      assert.equal((await signInWithPassword(tx, cnpj, PASSWORD)).id, user.id);
-      assert.equal((await signInWithPassword(tx, masked, PASSWORD)).id, user.id);
+      await assert.rejects(signInWithPassword(tx, cnpj, PASSWORD), isInputError(400, /Entre com o e-mail cadastrado/));
+      await assert.rejects(signInWithPassword(tx, masked, PASSWORD), isInputError(400, /Entre com o e-mail cadastrado/));
     });
   });
 
@@ -145,8 +145,7 @@ describe('acesso de Licitações (banco local)', { skip: databaseTestsSkipReason
       const { user, email } = await registerTestCompany(tx, 111);
 
       await assert.rejects(signInWithPassword(tx, email, 'senha-errada'), isInputError(401, /Senha incorreta/));
-      await assert.rejects(signInWithPassword(tx, uniqueEmail('naoexiste'), PASSWORD), isInputError(401, /não cadastrado/));
-      await assert.rejects(signInWithPassword(tx, testCnpj(999), PASSWORD), isInputError(401, /não cadastrado/));
+      await assert.rejects(signInWithPassword(tx, uniqueEmail('naoexiste'), PASSWORD), isInputError(401, /E-mail não cadastrado/));
 
       await tx.update(users).set({ status: 'bloqueado' }).where(eq(users.id, user.id));
       await assert.rejects(signInWithPassword(tx, email, PASSWORD), isInputError(403, /Conta bloqueada/));
@@ -157,43 +156,47 @@ describe('acesso de Licitações (banco local)', { skip: databaseTestsSkipReason
     });
   });
 
-  test('login por documento: o acesso próprio vence o de dependente; só dependentes ativos em dobro pedem o e-mail', async () => {
-    await withRollback(async (tx) => {
-      const { user, accountId } = await registerTestCompany(tx, 112);
-      const cnpj = testCnpj(112);
-      const addMember = async (label: string, document: string, status: 'ativo' | 'inativo' = 'ativo') => {
-        const [member] = await tx
-          .insert(users)
-          .values({ name: label, email: uniqueEmail(label), password: await bcrypt.hash(PASSWORD, 4), type: 'membro', document, status })
-          .returning({ id: users.id });
-        await tx.insert(accountMembers).values({ accountId, userId: member!.id });
-        return member!.id;
-      };
-
-      await addMember('colab-mesmo-cnpj', cnpj);
-      assert.equal((await signInWithPassword(tx, cnpj, PASSWORD)).id, user.id, 'o titular, não o dependente');
-
-      const cpf = '52998224725';
-      const first = await addMember('colab-a', cpf);
-      assert.equal((await signInWithPassword(tx, cpf, PASSWORD)).id, first, 'único dependente com o CPF');
-      await addMember('colab-b', cpf);
-      await assert.rejects(signInWithPassword(tx, cpf, PASSWORD), isInputError(400, /Este CPF tem mais de um acesso\. Entre com o e-mail\./));
-    });
-  });
-
-  test('Google: só entra quem já tem acesso; guarda o id do Google uma vez e respeita o bloqueio', async () => {
+  test('Google: quem tem conta entra e o id fica guardado uma vez; e-mail novo segue para o cadastro; respeita o bloqueio', async () => {
     await withRollback(async (tx) => {
       const { user, email } = await registerTestCompany(tx, 120);
 
-      await assert.rejects(signInWithGoogle(tx, { email: uniqueEmail('desconhecido'), googleId: 'g-0' }), isInputError(403, /não tem acesso a Licitações/));
+      const unknown = { email: uniqueEmail('desconhecido'), googleId: 'g-0', name: 'Pessoa Nova' };
+      assert.deepEqual(await signInWithGoogle(tx, unknown), { kind: 'signupRequired', profile: unknown });
 
-      assert.equal((await signInWithGoogle(tx, { email: email.toLowerCase(), googleId: 'g-1' })).id, user.id);
+      const first = await signInWithGoogle(tx, { email: email.toLowerCase(), googleId: 'g-1', name: null });
+      assert.equal(first.kind === 'signedIn' && first.user.id, user.id);
       assert.equal((await storedUser(tx, user.id)).googleId, 'g-1');
-      await signInWithGoogle(tx, { email: email.toLowerCase(), googleId: 'g-2' });
+      await signInWithGoogle(tx, { email: email.toLowerCase(), googleId: 'g-2', name: null });
       assert.equal((await storedUser(tx, user.id)).googleId, 'g-1', 'não troca o id já guardado');
 
       await tx.update(users).set({ status: 'bloqueado' }).where(eq(users.id, user.id));
-      await assert.rejects(signInWithGoogle(tx, { email: email.toLowerCase(), googleId: 'g-1' }), isInputError(403, /Conta bloqueada/));
+      await assert.rejects(signInWithGoogle(tx, { email: email.toLowerCase(), googleId: 'g-1', name: null }), isInputError(403, /Conta bloqueada/));
+    });
+  });
+
+  test('cadastro pelo Google: titular sem senha, ligado ao Google, com o teste de 15 dias; a senha não abre a conta', async () => {
+    await withRollback(async (tx) => {
+      const email = uniqueEmail('google-cadastro');
+      const created = await registerCompanyWithGoogle(tx, {
+        google: { email, googleId: 'g-novo', name: 'Maria Google' }, company: company(121),
+      }, NOW);
+
+      const stored = await storedUser(tx, created.user.id);
+      assert.equal(stored.password, null);
+      assert.equal(stored.googleId, 'g-novo');
+      assert.equal(stored.type, 'titular');
+      assert.equal(stored.name, 'Maria Google', 'o nome do Google vale quando o formulário não traz o responsável');
+      const [account] = await tx.select().from(accounts).where(eq(accounts.userId, created.user.id));
+      assert.equal(account?.id, created.accountId);
+
+      await assert.rejects(signInWithPassword(tx, email, PASSWORD), isInputError(401, /entra pelo Google/));
+      const viaGoogle = await signInWithGoogle(tx, { email, googleId: 'g-novo', name: null });
+      assert.equal(viaGoogle.kind === 'signedIn' && viaGoogle.user.id, created.user.id);
+
+      await assert.rejects(
+        registerCompanyWithGoogle(tx, { google: { email, googleId: 'g-outro', name: null }, company: company(122) }, NOW),
+        isInputError(400, /e-mail já está cadastrado/),
+      );
     });
   });
 
@@ -265,11 +268,11 @@ describe('acesso de Licitações (banco local)', { skip: databaseTestsSkipReason
       const wrong = code === '000000' ? '111111' : '000000';
 
       await assert.rejects(resetPasswordWithCode(tx, { email, code: wrong, newPassword: 'nova-senha-1' }), isInputError(400, /Código incorreto/));
-      assert.equal(await bcrypt.compare(PASSWORD, (await storedUser(tx, user.id)).password), true, 'senha intacta com o código errado');
+      assert.equal(await bcrypt.compare(PASSWORD, (await storedUser(tx, user.id)).password ?? ''), true, 'senha intacta com o código errado');
 
       await verifyRecoveryCode(tx, email, code);
       await resetPasswordWithCode(tx, { email: email.toUpperCase(), code, newPassword: 'nova-senha-1' });
-      assert.equal(await bcrypt.compare('nova-senha-1', (await storedUser(tx, user.id)).password), true);
+      assert.equal(await bcrypt.compare('nova-senha-1', (await storedUser(tx, user.id)).password ?? ''), true);
       assert.deepEqual(await tx.select().from(passwordRecoveryCodes).where(eq(passwordRecoveryCodes.userId, user.id)), [], 'o código some com a troca');
 
       await assert.rejects(resetPasswordWithCode(tx, { email, code, newPassword: 'outra-senha-2' }), isInputError(400, /Nenhum código foi pedido/));
@@ -317,7 +320,7 @@ describe('acesso de Licitações (banco local)', { skip: databaseTestsSkipReason
       assert.ok(rejected.reason instanceof RequestInputError);
       assert.match(rejected.reason.message, /já utilizado/);
       const winner = results[0]?.status === 'fulfilled' ? 'concurrent-password-a' : 'concurrent-password-b';
-      assert.equal(await bcrypt.compare(winner, (await storedUser(tx, user.id)).password), true);
+      assert.equal(await bcrypt.compare(winner, (await storedUser(tx, user.id)).password ?? ''), true);
       assert.deepEqual(await tx.select().from(passwordRecoveryCodes).where(eq(passwordRecoveryCodes.userId, user.id)), []);
     });
   });

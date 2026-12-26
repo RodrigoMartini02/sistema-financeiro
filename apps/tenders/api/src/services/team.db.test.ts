@@ -306,8 +306,8 @@ describe('usuários e cortesia (banco local)', { skip: databaseTestsSkipReason }
       assert.equal(changedLogin.email, `novo-${created.email}`);
       assert.equal(changedLogin.document, CPF_TWO);
       const [stored] = await tx.select({ password: users.password }).from(users).where(eq(users.id, created.userId));
-      assert.ok(stored && (await bcrypt.compare('outra-senha-1', stored.password)), 'a senha nova vale');
-      assert.ok(!(await bcrypt.compare('senha-forte-1', stored.password)), 'a antiga não vale mais');
+      assert.ok(stored && (await bcrypt.compare('outra-senha-1', stored.password ?? '')), 'a senha nova vale');
+      assert.ok(!(await bcrypt.compare('senha-forte-1', stored.password ?? '')), 'a antiga não vale mais');
 
       assert.equal(changedLogin.hasAccess, true, 'editar não mexe no acesso');
       assert.equal(await countModuleUsers(tx, account.accountId), before, 'nem no valor da assinatura');

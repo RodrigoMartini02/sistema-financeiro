@@ -1,6 +1,6 @@
 import { Fragment, useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import { AlertCircle, ArrowLeft, Loader2, RefreshCw } from 'lucide-react';
-import { createAuthAdapter, type GoogleLoginReturn } from '../../services/authService';
+import { createAuthAdapter, type GoogleLoginReturn, type GoogleSignup } from '../../services/authService';
 import { openProductSession } from '../../services/session';
 import { GOOGLE_RETURN_PATH, googleOAuthUrl } from '../../utils/authNavigation';
 import { COMPANY_CLASSIFICATION_OPTIONS, formatRegistrationDocument } from '../../utils/companyRegistration';
@@ -68,7 +68,7 @@ export function LoginPage({ initialMode = 'login', initialError = '', googleComp
   const [googleLoading, setGoogleLoading] = useState(Boolean(googleCompletion));
   const [error, setError] = useState(initialError);
   const [loginFieldErrors, setLoginFieldErrors] = useState({ document: '', password: '' });
-  const [loginDocument, setLoginDocument] = useState('');
+  const [googleSignup, setGoogleSignup] = useState<GoogleSignup | null>(null);
   const [success, setSuccess] = useState('');
   const [recoveryEmail, setRecoveryEmail] = useState('');
   const [resendingCode, setResendingCode] = useState(false);
@@ -118,7 +118,14 @@ export function LoginPage({ initialMode = 'login', initialError = '', googleComp
     void googleCompletion.then((result) => {
       if (!active) return;
       if ('error' in result) showError(result.error);
-      else saveSession(result.session.token, result.session.usuario);
+      else if ('signup' in result) {
+        // E-mail do Google sem conta: segue para o cadastro da empresa (CNPJ, Receita e teste de 15 dias).
+        signInInProgress.current = false;
+        setGoogleLoading(false);
+        setError('');
+        setGoogleSignup(result.signup);
+        setMode('register');
+      } else saveSession(result.session.token, result.session.usuario);
     }).catch(() => showError('Não foi possível abrir sua sessão. Tente entrar novamente.'));
     return () => { active = false; };
   }, [googleCompletion, saveSession]);
@@ -148,7 +155,7 @@ export function LoginPage({ initialMode = 'login', initialError = '', googleComp
     setLoginFieldErrors({ document: '', password: '' });
     const fd = new FormData(e.currentTarget);
     try {
-      const { token, usuario } = await auth.login(fd.get('documento') as string, fd.get('senha') as string);
+      const { token, usuario } = await auth.login(fd.get(isTendersLogin ? 'email' : 'documento') as string, fd.get('senha') as string);
       saveSession(token, usuario);
     } catch (err) {
       signInInProgress.current = false;
@@ -156,7 +163,7 @@ export function LoginPage({ initialMode = 'login', initialError = '', googleComp
       const message = err instanceof Error ? err.message : 'Erro ao entrar';
       if (isTendersLogin && message === 'Senha incorreta') {
         setLoginFieldErrors({ document: '', password: message });
-      } else if (isTendersLogin && (message === 'CPF, CNPJ ou e-mail não cadastrado' || message.endsWith('tem mais de um acesso. Entre com o e-mail.'))) {
+      } else if (isTendersLogin && (message === 'E-mail não cadastrado' || message === 'Entre com o e-mail cadastrado.')) {
         setLoginFieldErrors({ document: message, password: '' });
       } else {
         setError(message);
@@ -261,6 +268,7 @@ export function LoginPage({ initialMode = 'login', initialError = '', googleComp
     setError('');
     setSuccess('');
     setLoginFieldErrors({ document: '', password: '' });
+    setGoogleSignup(null);
   };
 
   const documentoField = (
@@ -310,13 +318,13 @@ export function LoginPage({ initialMode = 'login', initialError = '', googleComp
       {mode === 'login' && (
         <div className="mt-4 grid gap-3">
           <form className={isTendersLogin ? 'grid gap-4' : 'grid gap-3'} onSubmit={handleLogin}>
-            <Field label="CPF, CNPJ ou e-mail" htmlFor={isTendersLogin ? documentId : undefined} error={loginFieldErrors.document}>
-              <Input id={isTendersLogin ? documentId : undefined} name="documento" autoComplete="username" required
-                defaultValue={loginDocument}
+            <Field label={isTendersLogin ? 'E-mail' : 'CPF, CNPJ ou e-mail'} htmlFor={isTendersLogin ? documentId : undefined} error={loginFieldErrors.document}>
+              <Input id={isTendersLogin ? documentId : undefined} name={isTendersLogin ? 'email' : 'documento'}
+                type={isTendersLogin ? 'email' : undefined} autoComplete="username" required
                 className={isTendersLogin ? 'tenders-auth-input' : undefined}
                 aria-invalid={loginFieldErrors.document ? true : undefined}
                 aria-describedby={loginFieldErrors.document ? `${documentId}-error` : undefined}
-                onInvalid={isTendersLogin ? () => setLoginFieldErrors((fields) => ({ ...fields, document: 'Informe o CPF, o CNPJ ou o e-mail.' })) : undefined}
+                onInvalid={isTendersLogin ? () => setLoginFieldErrors((fields) => ({ ...fields, document: 'Informe um e-mail válido.' })) : undefined}
                 onChange={isTendersLogin ? () => setLoginFieldErrors((fields) => fields.document ? { ...fields, document: '' } : fields) : undefined} />
             </Field>
             <Field label="Senha" htmlFor={isTendersLogin ? passwordId : undefined} error={loginFieldErrors.password}>
@@ -349,19 +357,22 @@ export function LoginPage({ initialMode = 'login', initialError = '', googleComp
       {mode === 'register' && isTendersLogin && (
         <div className="mt-4 grid gap-4">
           <TendersRegistrationForm
+            key={googleSignup ? 'google' : 'email'}
             submitClassName={submitButtonClass}
+            google={googleSignup ?? undefined}
             onRegister={async (input) => {
-              const { token, usuario } = await auth.registerCompany(input);
+              const { token, usuario } = googleSignup
+                ? await auth.registerCompanyWithGoogle(googleSignup.signupToken, input)
+                : await auth.registerCompany(input);
               if (isMounted.current) openProductSession('tenders', token, usuario, false, true);
             }}
-            onLogin={(documento) => {
-              setLoginDocument(documento ?? '');
-              backToLogin();
-            }}
+            onLogin={backToLogin}
             onTerms={setModalTermos}
           />
-          <Divider />
-          <GoogleButton loading={googleLoading} disabled={loading} onClick={handleGoogleClick} tenders />
+          {!googleSignup && (<>
+            <Divider />
+            <GoogleButton loading={googleLoading} disabled={loading} onClick={handleGoogleClick} tenders />
+          </>)}
         </div>
       )}
 

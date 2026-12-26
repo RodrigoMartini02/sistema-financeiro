@@ -13,6 +13,7 @@ export type AuthOperation =
   | 'profile-email-notification'
   | 'update-dependent'
   | 'google'
+  | 'google-registration'
   | 'recovery-email'
   | 'authenticate'
   | 'create-admin';

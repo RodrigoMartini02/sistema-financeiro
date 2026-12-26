@@ -4,6 +4,9 @@ import jwt from 'jsonwebtoken';
 // Finanças não vale aqui, e o de Licitações não vale em Finanças, mesmo que alguém repita o segredo por engano.
 
 export const TENDERS_TOKEN_AUDIENCE = 'licitacoes';
+/** Passe do cadastro pelo Google: público próprio, para nunca valer como sessão (e a sessão nunca valer como passe). */
+export const GOOGLE_SIGNUP_TOKEN_AUDIENCE = 'licitacoes-cadastro-google';
+const GOOGLE_SIGNUP_TOKEN_VALIDITY = '15m';
 const MIN_SECRET_LENGTH = 32;
 const DEFAULT_EXPIRES_IN = '7d';
 
@@ -65,4 +68,28 @@ export function verifyTendersToken(token: string, config: Pick<TendersAuthConfig
   const authenticatedAt = typeof decoded.iat === 'number' && Number.isSafeInteger(decoded.iat) && decoded.iat > 0
     ? decoded.iat : null;
   return { ...decoded, passwordVersion, authenticatedAt } as unknown as TendersTokenPayload;
+}
+
+/** Quem voltou do Google sem conta: o e-mail confirmado pelo Google, o id e o nome, assinados por 15 minutos. */
+export interface GoogleSignupClaims {
+  email: string;
+  googleId: string | null;
+  name: string | null;
+}
+
+export function signGoogleSignupToken(claims: GoogleSignupClaims, config: Pick<TendersAuthConfig, 'jwtSecret'>): string {
+  const payload = { email: claims.email, googleId: claims.googleId, name: claims.name };
+  return jwt.sign(payload, config.jwtSecret, { expiresIn: GOOGLE_SIGNUP_TOKEN_VALIDITY, audience: GOOGLE_SIGNUP_TOKEN_AUDIENCE });
+}
+
+const optionalText = (value: unknown): value is string | null => value === null || typeof value === 'string';
+
+/** Confere assinatura, validade e público do passe; lança o erro do jsonwebtoken quando não vale. */
+export function verifyGoogleSignupToken(token: string, config: Pick<TendersAuthConfig, 'jwtSecret'>): GoogleSignupClaims {
+  const decoded = jwt.verify(token, config.jwtSecret, { audience: GOOGLE_SIGNUP_TOKEN_AUDIENCE, algorithms: ['HS256'] });
+  if (typeof decoded === 'string' || typeof decoded['email'] !== 'string' || !decoded['email'].includes('@')
+    || !optionalText(decoded['googleId']) || !optionalText(decoded['name'])) {
+    throw new jwt.JsonWebTokenError('invalid signup token payload');
+  }
+  return { email: decoded['email'], googleId: decoded['googleId'], name: decoded['name'] };
 }

@@ -822,6 +822,8 @@ export interface OwnerProfile {
   phone: string | null;
   photoUrl: string | null;
   inlinePasswordChangeAvailable?: boolean;
+  /** false para quem criou a conta pelo Google e ainda não tem senha. */
+  hasPassword?: boolean;
 }
 
 /** Resposta das rotas do perfil. */

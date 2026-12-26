@@ -1,5 +1,5 @@
-// Entrar com o Google em Licitações: troca o código de autorização pelo perfil (e-mail) da conta Google. Só entra
-// quem já tem acesso: o cadastro é sempre pelo formulário da empresa (CNPJ), que o Google não conhece.
+// Entrar com o Google em Licitações: troca o código de autorização pelo perfil (e-mail e nome) da conta Google. Quem
+// ainda não tem conta segue para o formulário da empresa (CNPJ), que o Google não conhece.
 import { RequestInputError } from '../utils/requestInput';
 
 const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
@@ -9,6 +9,8 @@ export interface GoogleProfile {
   /** Em minúsculas, como o e-mail é guardado no cadastro. */
   email: string;
   googleId: string | null;
+  /** Nome da conta Google, para o responsável da empresa no cadastro. */
+  name: string | null;
 }
 
 export type GoogleProfileReader = (code: string, redirectUri: string) => Promise<GoogleProfile>;
@@ -21,6 +23,7 @@ interface GoogleTokenResponse {
 interface GoogleUserInfo {
   email?: string;
   id?: string;
+  name?: string;
   verified_email?: boolean;
 }
 
@@ -60,7 +63,7 @@ export function createGoogleProfileReader(env: NodeJS.ProcessEnv, fetchImpl: typ
         throw new RequestInputError('O Google ainda não confirmou o e-mail desta conta. Confirme-o e tente de novo.');
       }
 
-      return { email: googleUser.email.toLowerCase(), googleId: googleUser.id ?? null };
+      return { email: googleUser.email.toLowerCase(), googleId: googleUser.id ?? null, name: googleUser.name?.trim() || null };
     } catch (error) {
       if (signal.aborted) {
         throw new RequestInputError('O Google demorou para responder. Tente entrar com Google novamente.', 504);

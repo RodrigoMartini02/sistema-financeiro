@@ -45,7 +45,7 @@ interface AttemptData {
 /** Campo do pedido que, junto com o IP, identifica quem está tentando. */
 type RateLimitField = 'documento' | 'email';
 
-/** O login aceita CNPJ, CPF ou e-mail no mesmo campo: e-mail conta por e-mail, não num balde só por IP. */
+/** E-mail conta em minúsculas; documento, só pelos dígitos (a pontuação não escapa do limite). */
 function rateLimitIdentity(req: Request, field: RateLimitField): string {
   const value = String(req.body?.[field] ?? '').trim();
   return field === 'email' || value.includes('@') ? value.toLowerCase() : value.replace(/[^\d]+/g, '');

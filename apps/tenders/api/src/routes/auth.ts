@@ -4,12 +4,13 @@ import { eq } from 'drizzle-orm';
 import { users } from '../db/identity';
 import { createTendersAuthenticate, requireTendersAdmin } from '../middleware/authenticate';
 import { authRateLimiter, isValidCnpj, validate } from '../middleware/validation';
-import { signTendersToken } from '../services/authTokens';
+import jwt from 'jsonwebtoken';
+import { signGoogleSignupToken, signTendersToken, verifyGoogleSignupToken } from '../services/authTokens';
 import { readCompanyAccountInput } from '../services/companyAccountInput';
 import { CompanyLookupUnavailableError, CompanyNotFoundError, type CompanyLookupSource } from '../services/companyLookup';
 import { signInWithGoogle, signInWithPassword, type SignedInUser } from '../services/login';
 import { issueRecoveryCode, resetPasswordWithCode, verifyRecoveryCode } from '../services/passwordRecovery';
-import { registerCompany } from '../services/registration';
+import { registerCompany, registerCompanyWithGoogle } from '../services/registration';
 import { RequestInputError, readRecord } from '../utils/requestInput';
 import { logAuthFailure } from '../utils/authLogging';
 import { authRoute } from './authHandler';
@@ -17,6 +18,7 @@ import { tenderTiming } from '../utils/serverTiming';
 import type { TendersAuthDeps } from './deps';
 
 const MIN_PASSWORD_LENGTH = 8;
+const GOOGLE_SIGNUP_EXPIRED = 'O cadastro pelo Google expirou. Clique em "Continuar com Google" de novo.';
 
 /** Corpo da resposta de quem entrou: o token e os dados que o app guarda na sessão. */
 function sessionBody(user: SignedInUser, token: string) {
@@ -69,18 +71,18 @@ export function createTendersAuth(deps: TendersAuthDeps, companyLookup: CompanyL
     }),
   );
 
-  // POST /api/tenders/auth/login { documento (CNPJ, CPF ou e-mail), senha }
+  // POST /api/tenders/auth/login { email, senha }: só o e-mail abre o acesso (o CPF e o CNPJ, não).
   authRoutes.post(
     '/login',
     [
-      authRateLimiter('documento'),
-      body('documento').isString().notEmpty().withMessage('Informe o CNPJ, o CPF ou o e-mail'),
+      authRateLimiter('email'),
+      body('email').isString().notEmpty().withMessage('Informe o e-mail'),
       body('senha').isString().notEmpty().withMessage('Informe a senha'),
       validate,
     ],
     authRoute('login', 'Não foi possível entrar agora. Tente de novo em instantes.', async (req, res) => {
       const timing = tenderTiming(req);
-      const user = await signInWithPassword(deps.db, req.body.documento, req.body.senha, timing.measure);
+      const user = await signInWithPassword(deps.db, req.body.email, req.body.senha, timing.measure);
       const token = signTendersToken(user, deps.config);
       res.set('Server-Timing', timing.header('login')).json({ success: true, message: 'Login successful', data: sessionBody(user, token) });
     }),
@@ -155,7 +157,8 @@ export function createTendersAuth(deps: TendersAuthDeps, companyLookup: CompanyL
     }),
   );
 
-  // POST /api/tenders/auth/google { code, redirect_uri }: só entra quem já tem acesso.
+  // POST /api/tenders/auth/google { code, redirect_uri }: entra quem tem conta; e-mail sem conta recebe o passe de
+  // cadastro (15 min) e segue para o formulário da empresa.
   authRoutes.post(
     '/google',
     authRoute('google', 'Não foi possível entrar com o Google agora. Tente de novo em instantes.', async (req, res) => {
@@ -168,8 +171,41 @@ export function createTendersAuth(deps: TendersAuthDeps, companyLookup: CompanyL
         throw new RequestInputError('Endereço de retorno do Google ausente. Tente entrar de novo.');
       }
       const profile = await timing.measure('provider', () => deps.readGoogleProfile(code, redirectUri));
-      const user = await timing.measure('identity', () => signInWithGoogle(deps.db, profile));
-      res.set('Server-Timing', timing.header('login')).json({ success: true, data: sessionBody(user, signTendersToken(user, deps.config)) });
+      const result = await timing.measure('identity', () => signInWithGoogle(deps.db, profile));
+      res.set('Server-Timing', timing.header('login'));
+      if (result.kind === 'signupRequired') {
+        res.set('Cache-Control', 'no-store').json({
+          success: true,
+          data: { signupRequired: true, signupToken: signGoogleSignupToken(profile, deps.config), email: profile.email, name: profile.name },
+        });
+        return;
+      }
+      res.json({ success: true, data: sessionBody(result.user, signTendersToken(result.user, deps.config)) });
+    }),
+  );
+
+  // POST /api/tenders/auth/google/register { signupToken, razao_social, nome_fantasia?, documento, data_abertura?, nome_responsavel? }
+  authRoutes.post(
+    '/google/register',
+    [
+      authRateLimiter(null, { windowMs: 15 * 60_000, maxAttempts: 10, blockMs: 15 * 60_000 }),
+      body('signupToken').isString().notEmpty().withMessage(GOOGLE_SIGNUP_EXPIRED),
+      body('nome_responsavel').optional().isString().withMessage('Informe o nome completo do responsável pela conta')
+        .bail().trim().isLength({ min: 1, max: 255 })
+        .withMessage('Informe o nome completo do responsável pela conta'),
+      validate,
+    ],
+    authRoute('google-registration', 'Não foi possível concluir o cadastro agora.', async (req, res) => {
+      let google;
+      try {
+        google = verifyGoogleSignupToken(req.body.signupToken, deps.config);
+      } catch (error) {
+        if (error instanceof jwt.JsonWebTokenError) throw new RequestInputError(GOOGLE_SIGNUP_EXPIRED, 401);
+        throw error;
+      }
+      const company = readCompanyAccountInput(req.body);
+      const { user } = await registerCompanyWithGoogle(deps.db, { google, company, ownerName: req.body.nome_responsavel }, deps.now(), companyLookup);
+      res.status(201).json({ success: true, message: 'User registered successfully', data: sessionBody(user, signTendersToken(user, deps.config)) });
     }),
   );
 

@@ -113,10 +113,11 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
         assert.equal((await call('POST', '/auth/register', { ...registration(202), email: input.email })).status, 400);
         assert.equal((await call('POST', '/auth/register', { ...registration(201), email: uniqueEmail('duplicate-cnpj') })).status, 400);
 
-        assert.equal((await call('POST', '/auth/login', { documento: input.email, senha: PASSWORD })).status, 200);
-        assert.equal((await call('POST', '/auth/login', { documento: input.documento, senha: PASSWORD })).status, 200);
-        assert.equal((await call('POST', '/auth/login', { documento: input.email, senha: 'wrong-password' })).status, 401);
-        assert.equal((await call('POST', '/auth/login', { documento: uniqueEmail('missing'), senha: PASSWORD })).status, 401);
+        assert.equal((await call('POST', '/auth/login', { email: input.email, senha: PASSWORD })).status, 200);
+        assert.equal((await call('POST', '/auth/login', { email: input.documento, senha: PASSWORD })).status, 400, 'o CNPJ não abre mais o acesso');
+        assert.equal((await call('POST', '/auth/login', { documento: input.email, senha: PASSWORD })).status, 400, 'o campo agora é email');
+        assert.equal((await call('POST', '/auth/login', { email: input.email, senha: 'wrong-password' })).status, 401);
+        assert.equal((await call('POST', '/auth/login', { email: uniqueEmail('missing'), senha: PASSWORD })).status, 401);
         assert.equal((await call('POST', '/auth/login', {})).status, 400);
         const named = await call('POST', '/auth/register', { ...registration(202), nome_responsavel: '  Nome da Pessoa Responsável  ' });
         assert.equal(named.status, 201);
@@ -140,7 +141,7 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
         const email = uniqueEmail('new-login');
         const path = '/profile/email';
         const googleRequest = { code: 'simulated-code', redirect_uri: 'http://localhost:5173/index.html' };
-        google = { email: previousEmail, googleId: 'previous-google' };
+        google = { email: previousEmail, googleId: 'previous-google', name: null };
         assert.equal((await call('POST', '/auth/google', googleRequest)).status, 200);
         assert.equal((await call('POST', '/auth/forgot-password', { email: previousEmail })).status, 200);
 
@@ -158,8 +159,8 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
         assert.equal((await call<Pending>('GET', path, undefined, owner.token)).body.data?.pending?.email, email);
         assert.equal((await call<Pending>('GET', path, undefined, other.token)).body.data?.pending, null);
         assert.equal((await call('POST', `${path}/confirm`, { requestId, code }, other.token)).status, 410);
-        assert.equal((await call('POST', '/auth/login', { documento: previousEmail, senha: PASSWORD })).status, 200);
-        assert.equal((await call('POST', '/auth/login', { documento: email, senha: PASSWORD })).status, 401);
+        assert.equal((await call('POST', '/auth/login', { email: previousEmail, senha: PASSWORD })).status, 200);
+        assert.equal((await call('POST', '/auth/login', { email: email, senha: PASSWORD })).status, 401);
 
         const confirmed = await call<{ profile: { email: string }; token: string }>('POST', `${path}/confirm`, { requestId, code }, owner.token);
         assert.equal(confirmed.status, 200);
@@ -170,11 +171,11 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
         assert.equal((await call('GET', '/profile', undefined, owner.token)).status, 401);
         assert.equal((await call('GET', '/profile', undefined, token)).status, 200);
         assert.equal((await call('POST', `${path}/confirm`, { requestId, code }, token)).status, 410);
-        assert.equal((await call('POST', '/auth/login', { documento: previousEmail, senha: PASSWORD })).status, 401);
-        assert.equal((await call('POST', '/auth/login', { documento: email, senha: PASSWORD })).body.data?.usuario.id, owner.usuario.id);
+        assert.equal((await call('POST', '/auth/login', { email: previousEmail, senha: PASSWORD })).status, 401);
+        assert.equal((await call('POST', '/auth/login', { email: email, senha: PASSWORD })).body.data?.usuario.id, owner.usuario.id);
         assert.equal((await call('POST', '/auth/verify-recovery-code', { email, codigo: recoveryCode })).status, 400);
         assert.equal((await call('POST', '/auth/google', googleRequest)).status, 403);
-        google = { email, googleId: 'new-google' };
+        google = { email, googleId: 'new-google', name: null };
         assert.equal((await call('POST', '/auth/google', googleRequest)).body.data?.usuario.id, owner.usuario.id);
       }, {
         sendProfileEmailChange: async (notice) => { notices.push(notice); },
@@ -200,7 +201,7 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
         assert.equal((await call('POST', path, { ...input, email: other.usuario.email }, token)).status, 409);
         assert.equal((await call('POST', path, input, token)).status, 502);
         assert.equal((await call<Pending>('GET', path, undefined, token)).body.data?.pending, null);
-        assert.equal((await call('POST', '/auth/login', { documento: owner.usuario.email, senha: PASSWORD })).status, 200);
+        assert.equal((await call('POST', '/auth/login', { email: owner.usuario.email, senha: PASSWORD })).status, 200);
 
         deliveryFails = false;
         const previous = await call<Pending>('POST', path, input, token);
@@ -221,7 +222,7 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
         await tx.update(profileEmailChanges).set({ expiresAt: '2000-01-01T00:00:00Z' }).where(eq(profileEmailChanges.userId, owner.usuario.id));
         assert.equal((await call('POST', `${path}/confirm`, { requestId, code: sentCode }, token)).status, 410);
         assert.equal((await call('POST', path, input, token)).status, 429);
-        assert.equal((await call('POST', '/auth/login', { documento: owner.usuario.email, senha: PASSWORD })).status, 200);
+        assert.equal((await call('POST', '/auth/login', { email: owner.usuario.email, senha: PASSWORD })).status, 200);
       }, { sendProfileEmailChange: async (notice) => {
         if (deliveryFails) throw new Error('Simulated email delivery failure');
         sentCode = notice.text.match(/\b\d{6}\b/)?.[0] ?? '';
@@ -265,7 +266,7 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
         for (const status of ['bloqueado', 'inativo'] as const) {
           await tx.update(users).set({ status }).where(eq(users.id, session.usuario.id));
           assert.equal((await call('GET', '/probe', undefined, session.token)).status, 401);
-          assert.equal((await call('POST', '/auth/login', { documento: session.usuario.email, senha: PASSWORD })).status, 403);
+          assert.equal((await call('POST', '/auth/login', { email: session.usuario.email, senha: PASSWORD })).status, 403);
         }
       });
     });
@@ -323,9 +324,9 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
         assert.equal((await call('GET', '/probe', undefined, owner.token)).status, 401);
         assert.equal((await call('GET', '/probe', undefined, other.token)).status, 200);
         assert.equal((await call('PATCH', path, input, renewedToken)).status, 429);
-        assert.equal((await call('POST', '/auth/login', { documento: email, senha: PASSWORD })).status, 401);
-        assert.equal((await call('POST', '/auth/login', { documento: email, senha: newPassword })).status, 200);
-        assert.equal((await call('POST', '/auth/login', { documento: other.usuario.email, senha: PASSWORD })).status, 200);
+        assert.equal((await call('POST', '/auth/login', { email: email, senha: PASSWORD })).status, 401);
+        assert.equal((await call('POST', '/auth/login', { email: email, senha: newPassword })).status, 200);
+        assert.equal((await call('POST', '/auth/login', { email: other.usuario.email, senha: PASSWORD })).status, 200);
         assert.equal((await call('POST', '/auth/verify-recovery-code', { email, codigo: recoveryCode })).status, 400);
       }, { sendRecoveryEmail: async ({ code }) => { recoveryCode = code; } });
     });
@@ -344,7 +345,7 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
         assert.ok(member);
         await tx.insert(accountMembers).values({ accountId: account.id, userId: member.id });
         await tx.insert(tenderTables.tenderMemberAccess).values({ accountId: account.id, userId: member.id });
-        const entered = await call('POST', '/auth/login', { documento: email, senha: PASSWORD });
+        const entered = await call('POST', '/auth/login', { email: email, senha: PASSWORD });
         assert.equal(entered.status, 200);
         const token = entered.body.data!.token;
         const newPassword = 'member-new-credential';
@@ -355,8 +356,8 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
         assert.equal(saved.body.data?.profile.userId, member.id);
         assert.equal((await call('GET', '/profile', undefined, token)).status, 401);
         assert.equal((await call('GET', '/profile', undefined, saved.body.data?.token)).status, 200);
-        assert.equal((await call('POST', '/auth/login', { documento: email, senha: newPassword })).status, 200);
-        assert.equal((await call('POST', '/auth/login', { documento: owner.usuario.email, senha: PASSWORD })).status, 200);
+        assert.equal((await call('POST', '/auth/login', { email: email, senha: newPassword })).status, 200);
+        assert.equal((await call('POST', '/auth/login', { email: owner.usuario.email, senha: PASSWORD })).status, 200);
       });
     });
   });
@@ -405,20 +406,25 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
         assert.equal((await call('POST', '/auth/reset-password', reset)).status, 200);
         assert.equal((await call('GET', '/probe', undefined, session.token)).status, 401);
         assert.equal((await call('POST', '/auth/reset-password', reset)).status, 400);
-        assert.equal((await call('POST', '/auth/login', { documento: email, senha: PASSWORD })).status, 401);
-        assert.equal((await call('POST', '/auth/login', { documento: email, senha: reset.nova_senha })).status, 200);
+        assert.equal((await call('POST', '/auth/login', { email: email, senha: PASSWORD })).status, 401);
+        assert.equal((await call('POST', '/auth/login', { email: email, senha: reset.nova_senha })).status, 200);
       }, { sendRecoveryEmail: async (input) => { sent = input; } });
     });
   });
 
-  test('Google por HTTP só entra em conta existente e respeita bloqueio', async () => {
+  test('Google por HTTP: e-mail novo recebe o passe de cadastro; conta existente entra; respeita bloqueio', async () => {
     await withRollback(async (tx) => {
-      let profile: GoogleProfile = { email: uniqueEmail('missing-google'), googleId: 'google-test-id' };
+      let profile: GoogleProfile = { email: uniqueEmail('missing-google'), googleId: 'google-test-id', name: 'Pessoa Google' };
       await withAuthApi(tx, async (call) => {
         const session = await register(call, 206);
         const request = { code: 'simulated-code', redirect_uri: 'http://localhost:5173/index.html' };
         assert.equal((await call('POST', '/auth/google', {})).status, 400);
-        assert.equal((await call('POST', '/auth/google', request)).status, 403);
+        const signup = await call<{ signupRequired: boolean; signupToken: string; email: string; name: string | null }>('POST', '/auth/google', request);
+        assert.equal(signup.status, 200);
+        assert.equal(signup.body.data?.signupRequired, true);
+        assert.equal(signup.body.data?.email, profile.email);
+        assert.equal(signup.body.data?.name, 'Pessoa Google');
+        assert.equal(Object.hasOwn(signup.body.data ?? {}, 'token'), false, 'sem sessão antes do cadastro da empresa');
         profile = { ...profile, email: session.usuario.email };
         const entered = await call('POST', '/auth/google', request);
         assert.equal(entered.status, 200);
@@ -429,15 +435,49 @@ describe('rotas públicas e autenticação de Licitações (banco local)', { ski
     });
   });
 
+  test('cadastro pelo Google por HTTP: o passe cria a empresa sem senha e não serve duas vezes', async () => {
+    await withRollback(async (tx) => {
+      const profile: GoogleProfile = { email: uniqueEmail('google-signup'), googleId: 'google-signup-id', name: 'Dona Google' };
+      await withAuthApi(tx, async (call) => {
+        const request = { code: 'simulated-code', redirect_uri: 'http://localhost:5173/index.html' };
+        const signup = await call<{ signupToken: string }>('POST', '/auth/google', request);
+        const signupToken = signup.body.data?.signupToken ?? '';
+        const company = { documento: testCnpj(207), razao_social: 'HTTP Google 207 Ltda' };
+
+        assert.equal((await call('POST', '/auth/google/register', company)).status, 400, 'sem o passe');
+        const forged = await call('POST', '/auth/google/register', { ...company, signupToken: `${signupToken}x` });
+        assert.equal(forged.status, 401);
+        assert.match(forged.body.message ?? '', /cadastro pelo Google expirou/);
+        const sessionToken = (await register(call, 208)).token;
+        assert.equal((await call('POST', '/auth/google/register', { ...company, signupToken: sessionToken })).status, 401, 'a sessão não vale como passe');
+
+        const created = await call('POST', '/auth/google/register', { ...company, signupToken });
+        assert.equal(created.status, 201);
+        assert.equal(created.body.data?.usuario.email, profile.email);
+        assert.equal(created.body.data?.usuario.nome, 'Dona Google');
+        assert.equal(created.body.data?.usuario.tipo, 'titular');
+        const [stored] = await tx.select({ password: users.password, googleId: users.googleId }).from(users).where(eq(users.id, created.body.data!.usuario.id));
+        assert.deepEqual(stored, { password: null, googleId: 'google-signup-id' });
+
+        const again = await call('POST', '/auth/google/register', { documento: testCnpj(209), razao_social: 'Outra Ltda', signupToken });
+        assert.equal(again.status, 400);
+        assert.match(again.body.message ?? '', /e-mail já está cadastrado/);
+        assert.equal((await call('POST', '/auth/login', { email: profile.email, senha: PASSWORD })).status, 401, 'sem senha, só o Google');
+        const entered = await call('POST', '/auth/google', request);
+        assert.equal(entered.body.data?.usuario.id, created.body.data?.usuario.id);
+      }, { readGoogleProfile: async () => profile });
+    });
+  });
+
   test('login bloqueia a sexta tentativa e não mistura a identidade de outro e-mail', async () => {
     await withRollback(async (tx) => {
       await withAuthApi(tx, async (call) => {
         const email = uniqueEmail('rate-limit');
         for (let attempt = 0; attempt < 5; attempt++) {
-          assert.equal((await call('POST', '/auth/login', { documento: email, senha: PASSWORD })).status, 401);
+          assert.equal((await call('POST', '/auth/login', { email: email, senha: PASSWORD })).status, 401);
         }
-        assert.equal((await call('POST', '/auth/login', { documento: email.toUpperCase(), senha: PASSWORD })).status, 429);
-        assert.equal((await call('POST', '/auth/login', { documento: uniqueEmail('other-rate-limit'), senha: PASSWORD })).status, 401);
+        assert.equal((await call('POST', '/auth/login', { email: email.toUpperCase(), senha: PASSWORD })).status, 429);
+        assert.equal((await call('POST', '/auth/login', { email: uniqueEmail('other-rate-limit'), senha: PASSWORD })).status, 401);
       });
     });
   });

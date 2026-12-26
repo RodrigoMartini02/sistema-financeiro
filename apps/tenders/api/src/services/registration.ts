@@ -11,6 +11,7 @@ import { companyAccountColumns, type CompanyAccountInput } from './companyAccoun
 import type { CompanyLookupSource } from './companyLookup';
 import { lookupColumns } from './companyProfile';
 import { findOwnLoginWithDocument } from './documentConflicts';
+import type { GoogleSignupClaims } from './authTokens';
 import type { SignedInUser } from './login';
 import { startTenderTrial } from './subscription';
 import { setAccountCourtesy } from './team';
@@ -27,12 +28,22 @@ export interface CompanyOwnerInput {
   ownerName?: string;
 }
 
+/** Cadastro pelo Google: o e-mail e o id vêm do passe assinado; a senha fica vazia até a pessoa criar uma. */
+export interface GoogleCompanyOwnerInput {
+  google: GoogleSignupClaims;
+  company: CompanyAccountInput;
+  ownerName?: string;
+}
+
 export interface CreatedCompanyOwner {
   user: SignedInUser;
   accountId: number;
 }
 
-interface NewCompanyOwner extends CompanyOwnerInput {
+interface NewCompanyOwner extends Omit<CompanyOwnerInput, 'password'> {
+  /** null: conta criada pelo Google, sem senha (migration 0040). */
+  password: string | null;
+  googleId?: string | null;
   type: 'titular' | 'admin';
   lookupSource?: CompanyLookupSource;
   /** Como o módulo começa na conta: teste de 15 dias ou cortesia. */
@@ -77,7 +88,7 @@ async function createCompanyOwner(db: TendersDb, input: NewCompanyOwner, now: Da
   }
 
   const [passwordHash, columns] = await Promise.all([
-    bcrypt.hash(input.password, PASSWORD_HASH_ROUNDS),
+    input.password === null ? null : bcrypt.hash(input.password, PASSWORD_HASH_ROUNDS),
     registrationColumns(input.company, now, input.lookupSource),
   ]);
 
@@ -91,6 +102,7 @@ async function createCompanyOwner(db: TendersDb, input: NewCompanyOwner, now: Da
           email,
           document: input.company.document,
           password: passwordHash,
+          googleId: input.googleId ?? null,
           type: input.type,
           status: 'ativo',
         })
@@ -136,6 +148,22 @@ async function createCompanyOwner(db: TendersDb, input: NewCompanyOwner, now: Da
 /** Cadastro pelo site: titular da empresa, com o teste de 15 dias do módulo. O tipo nunca vem do pedido. */
 export function registerCompany(db: TendersDb, input: CompanyOwnerInput, now: Date, lookupSource?: CompanyLookupSource): Promise<CreatedCompanyOwner> {
   return createCompanyOwner(db, { ...input, lookupSource, type: 'titular', moduleAccess: 'trial' }, now);
+}
+
+/** Cadastro pelo Google: titular sem senha, já ligado à conta Google, com o mesmo teste de 15 dias. */
+export function registerCompanyWithGoogle(
+  db: TendersDb, input: GoogleCompanyOwnerInput, now: Date, lookupSource?: CompanyLookupSource,
+): Promise<CreatedCompanyOwner> {
+  return createCompanyOwner(db, {
+    email: input.google.email,
+    password: null,
+    googleId: input.google.googleId,
+    company: input.company,
+    ownerName: input.ownerName ?? input.google.name?.slice(0, 255) ?? undefined,
+    lookupSource,
+    type: 'titular',
+    moduleAccess: 'trial',
+  }, now);
 }
 
 /** Admin da plataforma (primeiro acesso, pelo terminal): a empresa dele entra com cortesia, sem prazo. */

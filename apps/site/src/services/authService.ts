@@ -7,7 +7,26 @@ interface SessionPayload {
   usuario: StoredSessionUser;
 }
 
-type GoogleLoginResult = { session: SessionPayload } | { error: string };
+/** E-mail do Google sem conta em Licitações: o passe assinado (15 min) leva ao cadastro da empresa, sem senha. */
+export interface GoogleSignup {
+  signupToken: string;
+  email: string;
+  name: string | null;
+}
+
+interface GoogleSignupPayload extends GoogleSignup {
+  signupRequired: true;
+}
+
+type GoogleLoginPayload = SessionPayload | GoogleSignupPayload;
+
+type GoogleLoginResult = { session: SessionPayload } | { signup: GoogleSignup } | { error: string };
+
+export type GoogleCompanyRegistrationInput = Omit<CompanyRegistrationInput, 'email' | 'senha'>;
+
+function isGoogleSignup(payload: GoogleLoginPayload): payload is GoogleSignupPayload {
+  return 'signupRequired' in payload && payload.signupRequired === true;
+}
 
 export interface GoogleLoginReturn {
   solution: SiteSolution;
@@ -134,8 +153,11 @@ async function finishGoogleLogin(
       return { error: 'Não foi possível concluir a entrada com Google. Tente novamente.' };
     }
     performance.mark('site-google-return');
-    const session = await createAuthAdapter(solution).googleLogin(code, redirectUri);
-    return { session };
+    const payload = await createAuthAdapter(solution).googleLogin(code, redirectUri);
+    if (isGoogleSignup(payload)) {
+      return { signup: { signupToken: payload.signupToken, email: payload.email, name: payload.name } };
+    }
+    return { session: payload };
   } catch (error) {
     return { error: error instanceof Error && !(error instanceof DOMException)
       ? error.message
@@ -151,7 +173,10 @@ export function lookupRegistrationCompany(documento: string, signal: AbortSignal
 export function createAuthAdapter(solution: SiteSolution, configuredBase?: string) {
   const post = <T>(action: string, body: object) => postAuth<T>(solution, action, body, configuredBase);
   return {
-    login: (document: string, password: string) => post<SessionPayload>('login', { documento: document, senha: password }),
+    // Licitações entra só pelo e-mail; Finanças ainda aceita CPF, CNPJ ou e-mail no mesmo campo.
+    login: (identifier: string, password: string) => post<SessionPayload>('login', solution === 'tenders'
+      ? { email: identifier, senha: password }
+      : { documento: identifier, senha: password }),
     registerPersonal: (input: PersonalRegistrationInput) => {
       if (solution === 'tenders') {
         return Promise.reject<SessionPayload>(new Error('O cadastro de Licitações é feito com CNPJ.'));
@@ -177,7 +202,20 @@ export function createAuthAdapter(solution: SiteSolution, configuredBase?: strin
       email: input.email,
       senha: input.senha,
     }),
-    googleLogin: (code: string, redirectUri: string) => post<SessionPayload>('google', { code, redirect_uri: redirectUri }),
+    googleLogin: (code: string, redirectUri: string) => post<GoogleLoginPayload>('google', { code, redirect_uri: redirectUri }),
+    registerCompanyWithGoogle: (signupToken: string, input: GoogleCompanyRegistrationInput) => {
+      if (solution !== 'tenders') {
+        return Promise.reject<SessionPayload>(new Error('O cadastro pelo Google é só de Licitações.'));
+      }
+      return post<SessionPayload>('google/register', {
+        signupToken,
+        documento: input.documento,
+        razao_social: input.razaoSocial,
+        nome_responsavel: input.ownerName?.trim() || undefined,
+        nome_fantasia: input.nomeFantasia || undefined,
+        data_abertura: input.dataAbertura || undefined,
+      });
+    },
     forgotPassword: (email: string) => post<{ success: boolean; message: string }>('forgot-password', { email }),
     verifyRecoveryCode: (email: string, code: string) => post<{ success: boolean }>('verify-recovery-code', { email, codigo: code }),
     resetPassword: (email: string, code: string, password: string) => post<{ success: boolean }>('reset-password', {
