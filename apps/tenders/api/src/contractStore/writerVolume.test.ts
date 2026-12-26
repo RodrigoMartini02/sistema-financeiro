@@ -203,3 +203,68 @@ test('ensaio de volume: aproximadamente 2 milhoes de contratos, publicacoes incr
     }
   });
 });
+
+// Um lote de municípios muda contratos com vencimentos espalhados: muitas faixas semanais e mensais de vigentes são
+// atingidas. Antes de .plans/publicacao-de-contratos-sem-revarrer.md, cada faixa relia o armazém inteiro duas vezes.
+test('ensaio de volume: alteracoes espalhadas por muitas semanas de vencimento leem o armazem uma vez nos vigentes', {
+  skip: process.env['TENDERS_VOLUME_TESTS'] !== '1', timeout: 900_000,
+}, async (context) => {
+  await withTempDirectory(async (directory) => {
+    const bucket = join(directory, 'bucket');
+    const fixture = await seedVolume(bucket, directory);
+    const storage = diskStorage(bucket, []);
+    const work = join(directory, 'work');
+    const resourceBudget = new CollectorResourceBudget({ directory: work, logger: quietLogger, sampleIntervalMs: 100 });
+    const writer = await ContractStoreWriter.open({
+      storage, directory: work, version: 2, searchFields: simpleSearchFields,
+      today: '2026-10-30', now: () => new Date('2026-10-30T12:00:00Z'), logger: quietLogger, resourceBudget,
+    });
+    try {
+      await writer.publish();
+      // 62 vencimentos: 52 semanas do primeiro ano e 10 meses do segundo, 40 contratos em cada.
+      const expiries = [
+        ...Array.from({ length: 52 }, (_, week) => new Date(Date.UTC(2026, 10, 2 + week * 7)).toISOString().slice(0, 10)),
+        ...Array.from({ length: 10 }, (_, month) => new Date(Date.UTC(2027, 10 + month, 15)).toISOString().slice(0, 10)),
+      ];
+      const changed = expiries.flatMap((expiresOn, band) => Array.from({ length: 40 }, (_, index) => {
+        const sequence = 2 + band * 10_000 + index;
+        return { sequence, expiresOn };
+      }));
+      await writer.upsert(changed.map(({ sequence, expiresOn }) => sampleContract(sequence, {
+        pncpControlNumber: controlNumber(sequence), payloadHash: `espalhado-${sequence}`, expiresOn,
+      })));
+      const startedAt = performance.now();
+      const summary = await writer.publish();
+      const durationMs = Math.round(performance.now() - startedAt);
+      assert.ok(summary);
+      assert.equal(summary.changedContracts, changed.length);
+      assert.deepEqual(summary.totals, fixture.totals);
+
+      const files = writer.currentManifest?.datasets.vigentes ?? [];
+      const { instance, connection } = await openDuckDb({ path: ':memory:', memoryLimitMb: 512, threads: 2, tempDirectory: join(directory, 'conferencia') });
+      try {
+        const sources = files.map((file) => sqlLiteral(toDuckDbPath(join(bucket, ...file.path.split('/'))))).join(', ');
+        const counted = await connection.runAndReadAll(
+          `SELECT count(*)::INTEGER, count(DISTINCT numero_controle_pncp)::INTEGER FROM read_parquet([${sources}])`);
+        assert.deepEqual(counted.getRows()[0], [ACTIVE, ACTIVE], 'cada vigente aparece uma vez');
+        const placed = await connection.runAndReadAll(`
+          SELECT numero_controle_pncp, strftime(vencimento, '%Y-%m-%d') FROM read_parquet([${sources}])
+           WHERE numero_controle_pncp IN (${changed.map(({ sequence }) => sqlLiteral(controlNumber(sequence))).join(', ')})`);
+        const expected = new Map(changed.map(({ sequence, expiresOn }) => [controlNumber(sequence), expiresOn]));
+        assert.equal(placed.getRows().length, changed.length);
+        for (const [number, expiresOn] of placed.getRows()) assert.equal(expiresOn, expected.get(String(number)));
+      } finally {
+        connection.closeSync();
+        instance.closeSync();
+      }
+      const partitions = new Set(files.map((file) => file.partition));
+      assert.ok(partitions.size >= expiries.length, 'as faixas novas foram criadas');
+      context.diagnostic(JSON.stringify({
+        scenario: 'spread-expiries', changedContracts: changed.length, activePartitions: partitions.size, durationMs,
+        phases: summary.phases, filesWritten: summary.filesWritten, resources: resourceBudget.summary(),
+      }));
+    } finally {
+      await writer.close();
+    }
+  });
+});

@@ -48,6 +48,8 @@ import type { ContractSearchFieldsProvider } from './textSearch';
 // não muda, e os arquivos que sobraram são apagados na publicação seguinte.
 
 const WORK_DATABASE = 'trabalho.duckdb';
+/** Vigentes das faixas atingidas, lidos uma vez na publicação (apagado ao fim dela). */
+const ACTIVE_ROWS_FILE = 'vigentes-atingidos.parquet';
 // Na importação dos 351 mil contratos locais (19/10/2026), com partes de até 30 mil linhas, a gravação cabia em 160 MB,
 // com o Cron Job ainda de 512 MB. Com ~2,2 milhões de contratos, a primeira publicação da carga estourou esse teto no
 // Render (31/10 e 02/11/2026, "Out of Memory Error ... 152.5 MiB"), e o padrão passou a 1 GB, para a máquina de 2 GB do
@@ -111,6 +113,13 @@ export interface PublishSummary {
   bytesWritten: number;
   filesDeleted: number;
   totals: StoreManifest['totals'];
+  /** Tempo (ms) e arquivos gravados por etapa da publicação: mostra onde o tempo vai. */
+  phases?: Record<string, PublishPhase>;
+}
+
+export interface PublishPhase {
+  ms: number;
+  files: number;
 }
 
 /** O que a reconsulta dos termos precisa de um contrato com termos pendentes. */
@@ -243,6 +252,7 @@ export class ContractStoreWriter {
     const databasePath = join(root, WORK_DATABASE);
     await rm(databasePath, { force: true });
     await rm(`${databasePath}.wal`, { force: true });
+    await rm(join(root, ACTIVE_ROWS_FILE), { force: true });
     await rm(temporary, { recursive: true, force: true });
   }
 
@@ -684,19 +694,32 @@ export class ContractStoreWriter {
     this.sequence = 0;
     const revision = this.nextRevision();
     const written: WrittenFile[] = [];
+    const phases: Record<string, PublishPhase> = {};
+    const timed = async <T>(phase: string, run: () => Promise<T>): Promise<T> => {
+      const startedAt = performance.now();
+      const before = written.length;
+      try {
+        return await run();
+      } finally {
+        phases[phase] = { ms: Math.round(performance.now() - startedAt), files: written.length - before };
+      }
+    };
 
     // Onde os contratos mudados estavam antes: a parte antiga também é regravada sem eles.
-    await this.prepareWork('contract-old-keys');
-    await this.connection.run(`
-      CREATE OR REPLACE TEMP TABLE antigos AS
-      SELECT ${SLICE_PARTITION} AS particao, ${PART_KEY.contratos} AS chave_contratos, ${PART_KEY.fornecedor} AS chave_fornecedor
-        FROM atual_contratos
-       WHERE numero_controle_pncp IN (SELECT numero_controle_pncp FROM mudancas)`);
+    await timed('chaves-antigas', async () => {
+      await this.prepareWork('contract-old-keys');
+      await this.connection.run(`
+        CREATE OR REPLACE TEMP TABLE antigos AS
+        SELECT ${SLICE_PARTITION} AS particao, ${PART_KEY.contratos} AS chave_contratos, ${PART_KEY.fornecedor} AS chave_fornecedor
+          FROM atual_contratos
+         WHERE numero_controle_pncp IN (SELECT numero_controle_pncp FROM mudancas)`);
+    });
 
-    const contratos = await this.rewriteSlicedDataset('contratos', revision, written);
-    const fornecedor = await this.rewriteSlicedDataset('fornecedor', revision, written);
-    const { vigentes, totals } = await this.rewriteActiveDataset(revision, written, day);
-    const initialPage = await this.prepareInitialPage(contratos);
+    const contratos = await timed('contratos', () => this.rewriteSlicedDataset('contratos', revision, written));
+    const fornecedor = await timed('fornecedor', () => this.rewriteSlicedDataset('fornecedor', revision, written));
+    const { vigentes, totals } = await timed('vigentes', () => this.rewriteActiveDataset(revision, written, day));
+    const initialPage = await timed('primeira-pagina', () => this.prepareInitialPage(contratos));
+    const finishing = performance.now();
 
     const next: StoreManifest = {
       format: 1,
@@ -748,6 +771,7 @@ export class ContractStoreWriter {
       bytesWritten: written.reduce((total, file) => total + file.bytes, 0),
       filesDeleted,
       totals,
+      phases: { ...phases, 'manifesto-e-copia': { ms: Math.round(performance.now() - finishing), files: 0 } },
     };
     this.options.logger.info('Armazém de contratos publicado', { ...summary, initialPageRows: initialPageRowCounts(next.initialPage) });
     return summary;
@@ -1082,14 +1106,39 @@ export class ContractStoreWriter {
 
     const columns = columnList('vigentes');
     const rewritten: ManifestFile[] = [];
-    for (const range of affected) {
-      const bounds = [`${key} >= ${sqlLiteral(range.from)}`, ...(range.to === null ? [] : [`${key} < ${sqlLiteral(range.to)}`])].join(' AND ');
-      await this.connection.run(`CREATE OR REPLACE TEMP VIEW active_part AS
-        SELECT ${columns} FROM ${this.currentRows(columns)}
-         WHERE vencimento >= ${today} AND ${newBand} = ${sqlLiteral(range.partition)} AND ${bounds}`);
-      rewritten.push(...(await this.writeParts('vigentes', range.partition, revision, 'active_part', range.from, written)));
+    const affectedRanges = [...affected];
+    if (affectedRanges.length > 0) {
+      // Uma leitura só do armazém: os vigentes de todas as faixas atingidas vão para um Parquet local, em ordem de
+      // faixa, e cada faixa é gravada dele (as estatísticas dos grupos de linhas pulam as outras faixas). Antes, cada
+      // faixa relia o armazém inteiro duas vezes (contagem e gravação), e um lote de municípios atingia dezenas delas.
+      const path = join(this.options.directory, ACTIVE_ROWS_FILE);
+      const values = affectedRanges
+        .map((range, index) => `(${index}, ${sqlLiteral(range.partition)}, ${sqlLiteral(range.from)}, ${range.to === null ? 'NULL' : sqlLiteral(range.to)})`)
+        .join(', ');
+      const affectedBytes = affectedRanges.reduce((total, range) => total + (range.file?.bytes ?? 0), 0);
+      try {
+        await this.prepareWork('contract-active-rows', Math.max(8_000_000, affectedBytes * 3));
+        await this.connection.run(`
+          COPY (
+            WITH ranges(part_index, partition_key, first_key, last_key) AS (VALUES ${values})
+            SELECT r.part_index AS faixa_vigente, c.*
+              FROM (SELECT ${columns}, ${newBand} AS faixa_particao, ${key} AS faixa_chave
+                      FROM ${this.currentRows(columns)} WHERE vencimento >= ${today}) c
+              JOIN ranges r
+                ON c.faixa_particao = r.partition_key AND c.faixa_chave >= r.first_key
+               AND (r.last_key IS NULL OR c.faixa_chave < r.last_key)
+             ORDER BY r.part_index
+          ) TO ${sqlLiteral(toDuckDbPath(path))} (${parquetOptions})`);
+        for (const [index, range] of affectedRanges.entries()) {
+          await this.connection.run(`CREATE OR REPLACE TEMP VIEW active_part AS
+            SELECT ${columns} FROM read_parquet(${sqlLiteral(toDuckDbPath(path))}) WHERE faixa_vigente = ${index}`);
+          rewritten.push(...(await this.writeParts('vigentes', range.partition, revision, 'active_part', range.from, written)));
+        }
+      } finally {
+        await this.connection.run('DROP VIEW IF EXISTS active_part');
+        await rm(path, { force: true });
+      }
     }
-    await this.connection.run('DROP VIEW IF EXISTS active_part');
     await this.connection.run('DROP TABLE active_change_keys');
     const kept = rangeRows.filter((range) => !affected.has(range)).map((range) => range.file).filter((file): file is ManifestFile => file !== null);
     const counts = await this.connection.runAndReadAll(`

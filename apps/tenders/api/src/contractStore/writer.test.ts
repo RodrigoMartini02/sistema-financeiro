@@ -567,6 +567,63 @@ test('vigentes incrementais: alteração pequena reutiliza as partes não afetad
   });
 });
 
+test('vigentes espalhados por muitas semanas: cada parte regravada tem só os seus contratos, e o resto é reaproveitado', async () => {
+  await withTempDirectory(async (directory) => {
+    const { storage, objects } = createMemoryStorage();
+    const limits = { maxRowsPerFile: { vigentes: 2 } };
+    // Hoje é 19/10/2026: semanas no primeiro ano, meses no segundo.
+    const week = (index: number) => new Date(Date.UTC(2026, 10, 2 + index * 7)).toISOString().slice(0, 10);
+    // A faixa de um vencimento (layout.ts, activeBandExpression): segunda-feira da semana ou dia 1 do mês.
+    const activeBand = (expiry: string) => {
+      const date = new Date(`${expiry}T00:00:00Z`);
+      if (expiry < '2027-10-19') return new Date(date.getTime() - ((date.getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10);
+      return `${expiry.slice(0, 7)}-01`;
+    };
+    await publishWith(storage, directory, 1, async (writer) => {
+      await writer.upsert(Array.from({ length: 24 }, (_, index) => at(index + 1, { expiresOn: week(index % 8) })));
+    }, limits);
+    const before = manifestOf(objects).datasets.vigentes;
+    const untouched = before.filter((file) => file.partition === week(7));
+    assert.ok(untouched.length > 0);
+    let summary: Awaited<ReturnType<ContractStoreWriter['publish']>> = null;
+    await publishWith(storage, directory, 2, async (writer) => {
+      // Muda contratos de 6 semanas para 10 semanas e 2 meses novos; a semana 7 não é tocada.
+      await writer.upsert(Array.from({ length: 18 }, (_, index) => index + 1).filter((number) => (number - 1) % 8 !== 7)
+        .map((number, index) => at(number, { expiresOn: index % 6 === 5 ? `2028-0${1 + (index % 2)}-20` : week(10 + index), payloadHash: `movido-${number}` })));
+      summary = await writer.publish();
+    }, limits);
+    const published = manifestOf(objects);
+    assert.equal(published.totals.active, 24);
+    const after = published.datasets.vigentes;
+    assert.deepEqual(after.filter((file) => file.partition === week(7)).map((file) => file.path), untouched.map((file) => file.path),
+      'a semana sem mudança mantém os arquivos');
+    const numbers: string[] = [];
+    const byPartition = new Map<string, typeof after>();
+    for (const file of after) byPartition.set(file.partition, [...(byPartition.get(file.partition) ?? []), file]);
+    for (const [partition, files] of byPartition) {
+      for (const [index, file] of files.entries()) {
+        assert.ok(file.rows <= 2);
+        const rows = await rowsOf(objects, file.path, `numero_controle_pncp, strftime(vencimento, '%Y-%m-%d') AS vencimento,
+          strftime(vencimento, '%Y-%m-%d') || '|' || coalesce(uf, '') || '|' || numero_controle_pncp AS chave`);
+        for (const row of rows) {
+          numbers.push(String(row['numero_controle_pncp']));
+          const expiry = String(row['vencimento']);
+          assert.equal(partition, activeBand(expiry), `${expiry} na parte ${partition}`);
+          assert.ok(String(row['chave']) >= file.from, 'linha dentro da faixa do arquivo');
+          const next = files[index + 1];
+          if (next) assert.ok(String(row['chave']) < next.from, 'linha antes da faixa seguinte');
+        }
+      }
+    }
+    assert.equal(numbers.length, 24);
+    assert.equal(new Set(numbers).size, 24, 'nenhum vigente perdido ou repetido');
+    const phases = (summary as Awaited<ReturnType<ContractStoreWriter['publish']>>)?.phases;
+    assert.ok(phases?.['vigentes'] && phases['vigentes'].files > 0, 'o resumo traz o tempo e os arquivos de cada etapa');
+    assert.ok(['chaves-antigas', 'contratos', 'fornecedor', 'primeira-pagina', 'manifesto-e-copia'].every((phase) => phases?.[phase]));
+    await assert.rejects(stat(join(directory, 'vigentes-atingidos.parquet')), 'o arquivo de trabalho dos vigentes é apagado');
+  });
+});
+
 test('vigentes incrementais: prorrogação, vencimento, ausência de data e mudança de UF atingem origem e destino', async () => {
   await withTempDirectory(async (directory) => {
     const { storage, objects } = createMemoryStorage();
