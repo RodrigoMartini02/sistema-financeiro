@@ -118,7 +118,7 @@ test('TCE-MA confere o total e usa o documento e a referência oficiais', async 
     const row = contracts
       ? { ...record, id: '22345678-1234-5678-9012-1234567890ab', anoContrato: 2022, entidadeIdProcedimento: 12, contratado: '12345678901' }
       : { ...record, id: '12345678-1234-5678-9012-1234567890ab', valorSigiloso: true, valorEstimado: 200 };
-    return Response.json({ content: [row], totalElements: 1, totalPages: 1, number: 0, numberOfElements: 1, size: 100 });
+    return Response.json({ content: [row], totalElements: 1, totalPages: 1, number: 0, numberOfElements: 1, size: 2000 });
   };
   const [noticeRow] = await collect(readMunicipalSource(window, 'notices', fetcher));
   const [contractRow] = await collect(readMunicipalSource(window, 'contracts', fetcher));
@@ -136,8 +136,83 @@ test('TCE-MA confere o total e usa o documento e a referência oficiais', async 
   assert.equal(contract?.supplierDocument, null);
   assert.deepEqual(parseMunicipalNoticeReference(contract?.purchaseControlNumber ?? null), { source: 'tce-ma', nativeId: notice?.nativeId });
 
-  const truncated: typeof fetch = async () => Response.json({ content: [], totalElements: 1, totalPages: 1, number: 0, numberOfElements: 0, size: 100 });
+  const truncated: typeof fetch = async () => Response.json({ content: [], totalElements: 1, totalPages: 1, number: 0, numberOfElements: 0, size: 2000 });
   await assert.rejects(collect(readMunicipalSource(window, 'notices', truncated)), /inconsistente/);
+});
+
+const TCE_MA_PAGE = 2000;
+const tceMaWindow = parseMunicipalWindow('tce-ma:2107308:2022');
+const muralId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const muralNotice = (n: number, extra: Record<string, unknown> = {}) => ({
+  id: muralId(n), enteIdEnvio: 2107308, entidadeId: 12, anoProcedimento: 2022, idProcedimento: `PE${n}2022`, objeto: `Aquisição ${n}`, ...extra,
+});
+
+/** Mural falso: confere a página de 2.000 e responde as páginas dadas, com o total de todas. */
+function tceMaMural(pages: Record<string, unknown>[][]): typeof fetch {
+  const total = pages.reduce((sum, page) => sum + page.length, 0);
+  return async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.searchParams.get('size'), String(TCE_MA_PAGE));
+    const page = Number(url.searchParams.get('page'));
+    const content = pages[page] ?? [];
+    return Response.json({ content, totalElements: total, totalPages: Math.ceil(total / TCE_MA_PAGE), number: page, numberOfElements: content.length, size: TCE_MA_PAGE });
+  };
+}
+
+async function readTceMa(dataset: 'notices' | 'contracts', pages: Record<string, unknown>[][]) {
+  const adjustments: Record<string, number> = {};
+  const rows = await collect(readMunicipalSource(tceMaWindow, dataset, tceMaMural(pages), {
+    onAdjustment: (detail, amount) => { adjustments[detail] = (adjustments[detail] ?? 0) + amount; },
+  }));
+  return { rows, adjustments };
+}
+
+test('TCE-MA aceita o envio de outro município quando o procedimento ou o contratante é o município pedido', async () => {
+  const looseName = `  ${tceMaWindow.municipality.name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()}  `;
+  const notices = await readTceMa('notices', [[muralNotice(1), muralNotice(2, { enteIdEnvio: 2112209, nomeEnteProcedimento: looseName })]]);
+  assert.deepEqual(notices.rows.map((row) => row['id']), [muralId(1), muralId(2)]);
+  assert.deepEqual(notices.adjustments, { otherSenderAccepted: 1 });
+  assert.equal(Object.hasOwn(notices.rows[1]!, 'nomeEnteProcedimento'), false, 'o nome do ente só serve para conferir');
+
+  const contract = { ...muralNotice(3), anoContrato: 2022, enteIdEnvio: 2112209, nomeEnteContratante: tceMaWindow.municipality.name };
+  assert.deepEqual((await readTceMa('contracts', [[contract]])).adjustments, { otherSenderAccepted: 1 });
+
+  await assert.rejects(readTceMa('notices', [[muralNotice(4, { enteIdEnvio: 2112209, nomeEnteProcedimento: 'Timon' })]]), /divergente/);
+  await assert.rejects(readTceMa('notices', [[muralNotice(5, { enteIdEnvio: 2112209 })]]), /divergente/, 'sem o ente, continua recusado');
+  await assert.rejects(readTceMa('notices', [[muralNotice(6, { anoProcedimento: 2021 })]]), /divergente/);
+  await assert.rejects(readTceMa('contracts', [[{ ...contract, nomeEnteContratante: 'Timon' }]]), /divergente/);
+});
+
+test('TCE-MA: edital reenviado fica só com o envio mais recente, sem marcar a leitura como incompleta', async () => {
+  const first = muralNotice(10, { idProcedimento: 'CP0012022SMCT\t', dataEnvio: '2022-07-01T08:54:57.288023', objeto: 'Obras' });
+  const resent = muralNotice(11, { idProcedimento: 'CP0012022SMCT', dataEnvio: '2022-10-07T11:12:35.952625', objeto: 'Serviços de engenharia' });
+  const { rows, adjustments } = await readTceMa('notices', [[resent, muralNotice(12), first]]);
+  assert.deepEqual(rows.map((row) => row['id']), [muralId(11), muralId(12)], 'a ordem do mural se mantém');
+  assert.deepEqual(adjustments, { resentDiscarded: 1 });
+  assert.equal(mapMunicipalNotice(tceMaWindow, first)?.nativeId, mapMunicipalNotice(tceMaWindow, resent)?.nativeId, 'mesma chave de edital');
+
+  const tie = await readTceMa('notices', [[muralNotice(21, { idProcedimento: 'PE1', dataEnvio: '2022-05-19T18:24:27' }),
+    muralNotice(20, { idProcedimento: 'PE1', dataEnvio: '2022-05-19T18:24:27' })]]);
+  assert.deepEqual(tie.rows.map((row) => row['id']), [muralId(21)], 'no empate, o maior UUID');
+  const undated = await readTceMa('notices', [[muralNotice(31, { idProcedimento: 'PE2' }), muralNotice(30, { idProcedimento: 'PE2', dataEnvio: '2022-01-01T00:00:00' })]]);
+  assert.deepEqual(undated.rows.map((row) => row['id']), [muralId(30)], 'sem data conta como o envio mais antigo');
+
+  const contracts = await readTceMa('contracts', [[{ ...first, anoContrato: 2022 }, { ...resent, anoContrato: 2022 }]]);
+  assert.equal(contracts.rows.length, 2, 'contratos têm o UUID como chave');
+  assert.deepEqual(contracts.adjustments, {});
+});
+
+test('TCE-MA lê o município inteiro antes de entregar: reenvio em outra página e id repetido entre páginas', async () => {
+  const firstPage = Array.from({ length: TCE_MA_PAGE }, (_, n) => muralNotice(100 + n));
+  firstPage[0] = muralNotice(100, { idProcedimento: 'PE-REENVIO', dataEnvio: '2022-02-01T00:00:00' });
+  const later = muralNotice(5000, { idProcedimento: 'PE-REENVIO', dataEnvio: '2022-03-01T00:00:00' });
+  const { rows, adjustments } = await readTceMa('notices', [firstPage, [later]]);
+  assert.equal(rows.length, TCE_MA_PAGE);
+  assert.equal(rows.some((row) => row['id'] === muralId(100)), false);
+  assert.equal(rows.at(-1)?.['id'], muralId(5000));
+  assert.deepEqual(adjustments, { resentDiscarded: 1 });
+
+  await assert.rejects(readTceMa('notices', [firstPage, [muralNotice(100)]]), /divergente/, 'id repetido entre páginas');
 });
 
 test('SACOP preserva o ano do contrato, o edital referenciado e os downloads do portal', async () => {

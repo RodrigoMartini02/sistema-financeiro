@@ -323,6 +323,7 @@ export function municipalHistoryWork(
       for await (const page of readMunicipalSource(window, dataset, countedFetch, {
         previousVersion: refresh?.version,
         onVersion: (next, unchangedVersion) => { version = next; unchanged = unchangedVersion; },
+        onAdjustment: (detail, amount) => tally.addDetailCount(detail, amount),
       })) {
         readingSource = false;
         const stoppedBy = await collectionStopReason(context, deadlineAt, store?.canContinue ?? true);

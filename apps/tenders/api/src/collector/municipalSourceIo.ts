@@ -10,6 +10,8 @@ export interface SourceVersion {
 export interface MunicipalSourceOptions {
   previousVersion?: SourceVersion;
   onVersion?: (version: SourceVersion, unchanged: boolean) => void;
+  /** Ajuste que a fonte fez nos dados (ex.: reenvio descartado), somado aos detalhes da execução. */
+  onAdjustment?: (detail: string, amount: number) => void;
 }
 
 export function requestMunicipalFile(url: string, fetcher: typeof fetch, version?: SourceVersion): Promise<Response> {

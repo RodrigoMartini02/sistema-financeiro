@@ -1,4 +1,4 @@
-import { readMunicipalFile, requestMunicipalFile } from './municipalSourceIo';
+import { readMunicipalFile, requestMunicipalFile, type MunicipalSourceOptions } from './municipalSourceIo';
 import { payloadHash } from './mapping';
 import type { MunicipalDataset, MunicipalWindow, SourceRow } from './municipalSources';
 
@@ -7,18 +7,19 @@ const TCE_MA_PUBLIC_API = 'https://sinc-contrata-api.apps.tcema.tc.br';
 const TCE_MA_PUBLIC_MURAL = 'https://contrata-mural.apps.tcema.tc.br';
 const DOCUMENT_ID = /^[A-Za-z0-9_-]{10,100}$/;
 const MAX_BYTES = 8 * 1024 * 1024;
-const PAGE_SIZE = 100;
+/** Uma página só até 2.000 registros: em páginas menores o mural repete registros (ele ignora a ordenação). */
+const PAGE_SIZE = 2000;
 const MAX_PAGES = 100;
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const ENDPOINTS = {
   notices: {
-    resource: 'procedimento', year: 'anoProcedimento',
+    resource: 'procedimento', year: 'anoProcedimento', entity: 'nomeEnteProcedimento',
     fields: ['idProcedimento', 'cnpjProcedimento', 'nomeEntidadeProcedimento', 'numeroProcesso', 'numeroProcedimento',
       'nomeTipoProcedimento', 'objeto', 'valorEstimado', 'valorSigiloso', 'dataPublicacao', 'dataSessao',
       'idContratacaoPncp', 'statusMuralStr'],
   },
   contracts: {
-    resource: 'contrato', year: 'anoContrato',
+    resource: 'contrato', year: 'anoContrato', entity: 'nomeEnteContratante',
     fields: ['idContrato', 'cnpjContratante', 'nomeEntidadeContratante', 'numeroProcesso', 'numeroContrato',
       'objeto', 'valor', 'dataAssinatura', 'dataInicio', 'dataFim', 'dataPublicacao', 'idContratoPncp',
       'entidadeIdProcedimento', 'anoProcedimento', 'idProcedimento', 'nomeContratado', 'contratado'],
@@ -98,14 +99,73 @@ export function tceMaCompanyDocument(value: unknown): string | undefined {
   return /^\d{14}$/.test(digits) ? digits : undefined;
 }
 
-export async function* readTceMaSource(window: MunicipalWindow, dataset: MunicipalDataset, fetcher: typeof fetch): AsyncGenerator<SourceRow[]> {
+/** O que a leitura do mural aceitou fora do padrão: vai para os detalhes da execução. */
+export enum TceMaSourceAdjustment {
+  /** Enviado por outro município, mas o procedimento (ou o contratante) é o município pedido. */
+  OtherSender = 'otherSenderAccepted',
+  /** Reenvio do mesmo edital: ficou só o envio mais recente. */
+  ResentDiscarded = 'resentDiscarded',
+}
+
+interface MuralRow {
+  data: SourceRow;
+  id: string;
+  sentAt: number;
+  noticeKey: string | null;
+}
+
+/** Nome comparável: sem acentos, sem diferença de maiúsculas e sem espaços extras. */
+function comparableName(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const name = value.normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim().toUpperCase();
+  return name || null;
+}
+
+function submittedAt(value: unknown): number {
+  const time = typeof value === 'string' ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(time) ? time : Number.NEGATIVE_INFINITY;
+}
+
+/** A mesma chave do `tceMaNoticeId`: o código do procedimento sem espaços nas pontas (um reenvio já veio com TAB). */
+function noticeKey(row: SourceRow): string | null {
+  const procedure = row['idProcedimento'];
+  if (typeof procedure !== 'string' || !procedure.trim()) return null;
+  return [String(row['entidadeId']), String(row['anoProcedimento']), procedure.trim()].join('|');
+}
+
+/** Reenvio do mesmo edital: fica o envio mais recente; sem data, conta como o mais antigo; no empate, o maior UUID. */
+function latestSubmission(current: MuralRow, candidate: MuralRow): MuralRow {
+  if (current.sentAt !== candidate.sentAt) return candidate.sentAt > current.sentAt ? candidate : current;
+  return candidate.id.toLowerCase() > current.id.toLowerCase() ? candidate : current;
+}
+
+function withoutResubmissions(rows: MuralRow[]): MuralRow[] {
+  const latest = new Map<string, MuralRow>();
+  for (const row of rows) {
+    if (row.noticeKey === null) continue;
+    const current = latest.get(row.noticeKey);
+    latest.set(row.noticeKey, current ? latestSubmission(current, row) : row);
+  }
+  return rows.filter((row) => row.noticeKey === null || latest.get(row.noticeKey) === row);
+}
+
+/**
+ * Lê o mural do município inteiro antes de entregar (plano .plans/tce-ma-mural-fora-do-padrao.md): o mural ignora a
+ * ordenação e, em páginas pequenas, repete registros; e o mesmo edital pode ter sido enviado duas vezes.
+ */
+export async function* readTceMaSource(
+  window: MunicipalWindow, dataset: MunicipalDataset, fetcher: typeof fetch, options: Pick<MunicipalSourceOptions, 'onAdjustment'> = {},
+): AsyncGenerator<SourceRow[]> {
   const { municipality, year } = window;
   if (municipality.state !== 'MA' || !/^21\d{5}$/.test(municipality.code) || !Number.isInteger(year) || year < 2000 || year > 2099) {
     throw new Error('Recorte inválido para o mural SINC-Contrata do TCE-MA.');
   }
   const endpoint = ENDPOINTS[dataset];
+  const municipalityName = comparableName(municipality.name);
   const ids = new Set<string>();
+  const collected: MuralRow[] = [];
   let expectedTotal: number | undefined;
+  let otherSender = 0;
   const fields = ['id', 'entidadeId', 'enteIdEnvio', 'idGdriveUploadDocumento', endpoint.year, ...endpoint.fields];
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const search = new URLSearchParams({ enteId: municipality.code, [endpoint.year]: String(year), page: String(page), size: String(PAGE_SIZE) });
@@ -120,10 +180,16 @@ export async function* readTceMaSource(window: MunicipalWindow, dataset: Municip
       throw new Error('Página ou total inconsistente no mural do TCE-MA.');
     }
     expectedTotal = total;
-    const sanitized = rows.map((row) => {
-      if (!object(row) || String(row['enteIdEnvio']) !== municipality.code || String(row[endpoint.year]) !== String(year) ||
+    for (const row of rows) {
+      if (!object(row) || String(row[endpoint.year]) !== String(year) ||
         typeof row['id'] !== 'string' || !UUID.test(row['id']) || ids.has(row['id'])) {
         throw new Error('Município, exercício ou registro divergente no mural do TCE-MA.');
+      }
+      if (String(row['enteIdEnvio']) !== municipality.code) {
+        if (!municipalityName || comparableName(row[endpoint.entity]) !== municipalityName) {
+          throw new Error('Município, exercício ou registro divergente no mural do TCE-MA.');
+        }
+        otherSender += 1;
       }
       ids.add(row['id']);
       const data = Object.fromEntries(fields.filter((field) => row[field] !== undefined).map((field) => [field, row[field]]));
@@ -133,10 +199,17 @@ export async function* readTceMaSource(window: MunicipalWindow, dataset: Municip
         else delete data['contratado'];
       }
       if (data['valorSigiloso'] === true) delete data['valorEstimado'];
-      return data;
-    });
-    if (sanitized.length) yield sanitized;
-    if (ids.size === total) return;
+      collected.push({ data, id: row['id'], sentAt: submittedAt(row['dataEnvio']), noticeKey: dataset === 'notices' ? noticeKey(row) : null });
+    }
+    if (ids.size !== total) continue;
+
+    const kept = dataset === 'notices' ? withoutResubmissions(collected) : collected;
+    if (otherSender) options.onAdjustment?.(TceMaSourceAdjustment.OtherSender, otherSender);
+    if (kept.length < collected.length) options.onAdjustment?.(TceMaSourceAdjustment.ResentDiscarded, collected.length - kept.length);
+    for (let offset = 0; offset < kept.length; offset += PAGE_SIZE) {
+      yield kept.slice(offset, offset + PAGE_SIZE).map((row) => row.data);
+    }
+    return;
   }
   throw new Error('O mural do TCE-MA ainda tem páginas pendentes no recorte.');
 }
