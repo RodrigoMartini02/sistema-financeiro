@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { BRAZILIAN_STATES } from '../domains';
 import type { CollectionJob } from './jobQueue';
 import {
-  DEFERRED_EXIT_CODE, DeferredJobError, PermanentJobError, SourceUnavailableJobError,
+  DEFERRED_EXIT_CODE, DeferredJobError, NativeCrashJobError, PermanentJobError, SourceUnavailableJobError,
   type JobBatchHandler, type JobBatchHandlers, type JobBatchItem, type JobHandler, type JobHandlers,
 } from './jobRunner';
 import { SOURCE_UNAVAILABLE_EXIT_CODE } from './sourceErrors';
@@ -82,7 +82,16 @@ export function childExitError(command: ChildCommand, code: number | null, stder
   if (code === DEFERRED_EXIT_CODE) {
     return new DeferredJobError(`${command.script} adiou trabalho (trava ocupada ou falta de recursos): ${output}`);
   }
-  return new Error(`${command.script} ${command.args.join(' ')} saiu com código ${code}: ${output}`);
+  const text = `${command.script} ${command.args.join(' ')} saiu com código ${code}: ${output}`;
+  return code !== null && isNativeCrashExitCode(code) ? new NativeCrashJobError(text) : new Error(text);
+}
+
+/** Primeiro código de status de erro do Windows (NTSTATUS de gravidade erro, como 0xC0000409, a queda do processo). */
+const WINDOWS_ERROR_STATUS = 0xC0000000;
+
+/** O código de saída é de uma queda nativa do processo no Windows (e não de um erro tratado pelo coletor)? */
+export function isNativeCrashExitCode(code: number): boolean {
+  return code >= WINDOWS_ERROR_STATUS;
 }
 
 export interface ChildCommand {

@@ -1,7 +1,6 @@
 import { brasiliaDate } from './dates';
 import { PNCP_COVERAGE_SOURCE, SIGPUB_STATES } from './coverageMap';
-import type { CollectionJobSlice } from '../db/schema';
-import { COLLECTION_JOB_PRIORITY, collectionJobKey, type NewCollectionJob, type OpenCollectionJob } from './jobQueue';
+import { COLLECTION_JOB_PRIORITY, collectionJobKey, municipalRoundWindow, type NewCollectionJob, type OpenCollectionJob } from './jobQueue';
 import { MunicipalSource, municipalHistoryWindows, type MunicipalWindow } from './municipalSources';
 import { DIARY_BACKLOG_SOURCE, DIARY_COLLECTION_SOURCES, REGIONAL_DIARY_SOURCES } from './jobCommands';
 
@@ -105,12 +104,6 @@ export function plannedCollectionJobs(
     priority: COLLECTION_JOB_PRIORITY.recentDiaries,
   };
   return [pncp, pncpContracts, ...diaryCollection, archive, ...diaries, ...backlog, ...municipal];
-}
-
-/** Janela de leitura de um recorte municipal (fonte, município, ano e órgão); recorte sem município ou ano não tem. */
-function municipalRoundWindow(source: string, slice: CollectionJobSlice | undefined): string | null {
-  if (!slice?.municipality || slice.year === undefined) return null;
-  return [source, slice.municipality, slice.year, slice.agency ?? ''].join('|');
 }
 
 export interface FilteredCollectionPlan {

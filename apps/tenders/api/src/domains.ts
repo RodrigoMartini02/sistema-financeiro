@@ -429,9 +429,16 @@ export type CollectionRunStatus = (typeof COLLECTION_RUN_STATUSES)[number];
 export const COLLECTION_JOB_KINDS = ['PNCP_DIARIA', 'PNCP_CONTRATOS', 'DIARIO_COLETA', 'DIARIO_PUBLICACAO', 'FONTE_MUNICIPAL'] as const;
 export type CollectionJobKind = (typeof COLLECTION_JOB_KINDS)[number];
 
-/** PENDENTE espera a vez; AGUARDANDO espera a próxima tentativa depois de uma falha; PAUSADA só volta por decisão humana. */
+/**
+ * PENDENTE espera a vez; AGUARDANDO espera a próxima tentativa depois de uma falha; PAUSADA espera a fonte voltar (o
+ * supervisor testa a fonte que ele pausou; a pausa manual só volta por decisão humana).
+ */
 export const COLLECTION_JOB_STATES = ['PENDENTE', 'EXECUTANDO', 'AGUARDANDO', 'CONCLUIDA', 'FALHOU', 'PAUSADA'] as const;
 export type CollectionJobState = (typeof COLLECTION_JOB_STATES)[number];
+
+/** Quem pausou a fonte (licitacoes.coleta_fonte_estado.pausa_origem, migration 0042): só a pausa do supervisor volta sozinha. */
+export const COLLECTION_SOURCE_PAUSE_ORIGINS = ['supervisor', 'manual'] as const;
+export type CollectionSourcePauseOrigin = (typeof COLLECTION_SOURCE_PAUSE_ORIGINS)[number];
 
 /** Situação de um município numa fonte, no mapa de cobertura (licitacoes.coleta_cobertura.situacao). */
 export const COVERAGE_STATUSES = ['EM_DIA', 'ATRASADA', 'PENDENTE', 'SEM_FONTE', 'BLOQUEADA'] as const;

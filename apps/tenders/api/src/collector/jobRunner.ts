@@ -11,6 +11,7 @@ import {
   deferCollectionSource,
   failCollectionJob,
   heartbeatCollectionJob,
+  JobFailureCause,
   nextDueCollectionJobAt,
   reserveCollectionJob,
   reserveCollectionJobs,
@@ -63,6 +64,23 @@ export const DEFERRED_EXIT_CODE = 75;
 /** A tarefa não pôde trabalhar agora: volta à fila em DEFERRAL_DELAY_MS, sem gastar tentativa. */
 export class DeferredJobError extends Error {
   override name = 'DeferredJobError';
+}
+
+/** O comando caiu com código de queda nativa do Windows: falha comum, que o supervisor pode devolver à fila. */
+export class NativeCrashJobError extends Error {
+  override name = 'NativeCrashJobError';
+}
+
+/** O lote terminou sem o resultado desta tarefa: falha comum, que o supervisor pode devolver à fila. */
+export class BatchResultMissingError extends Error {
+  override name = 'BatchResultMissingError';
+}
+
+/** A causa passageira da falha, quando há uma (vai para os detalhes da tarefa). */
+export function jobFailureCause(error: unknown): JobFailureCause | undefined {
+  if (error instanceof NativeCrashJobError) return JobFailureCause.NativeCrash;
+  if (error instanceof BatchResultMissingError) return JobFailureCause.BatchResultMissing;
+  return undefined;
 }
 
 /** A fonte está fora do ar (código 69 do filho): adia a tarefa e põe a fonte inteira em espera. */
@@ -395,7 +413,10 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
         return;
       }
       const outcome = await retrying(() =>
-        failCollectionJob(options.db, job, now(), error, { retryable: !(error instanceof PermanentJobError) }));
+        failCollectionJob(options.db, job, now(), error, {
+          retryable: !(error instanceof PermanentJobError),
+          failureCause: jobFailureCause(error),
+        }));
       summary.failed += 1;
       emit({ type: 'failed', job, error: message(error), willRetry: outcome?.state === 'AGUARDANDO' });
     }
@@ -429,7 +450,7 @@ export async function runCollectionQueue(options: RunnerOptions): Promise<Runner
         const item = items?.get(job.id);
         const produce = async (): Promise<JobHandlerResult> => {
           if (batchError !== null) throw batchError;
-          if (!item) throw new Error('O lote terminou sem resultado para esta tarefa.');
+          if (!item) throw new BatchResultMissingError('O lote terminou sem resultado para esta tarefa.');
           if (!item.ok) throw item.error;
           return item.result;
         };

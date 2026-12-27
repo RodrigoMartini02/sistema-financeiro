@@ -10,12 +10,15 @@ import { DIARY_PUBLICATION_SOURCE, DIARY_STATES, plannedCollectionJobs, weekStar
 import {
   admissionSlots,
   availableKinds,
+  BatchResultMissingError,
   defaultRunnerLimits,
   DEFERRED_EXIT_CODE,
   DeferredJobError,
   DIARY_DOWNLOAD_MIN_FREE_DISK_BYTES,
   diskBlockedSources,
   idleDecision,
+  jobFailureCause,
+  NativeCrashJobError,
   PermanentJobError,
   saturatedSources,
   SourceCooldowns,
@@ -23,7 +26,7 @@ import {
   SourceUnavailableJobError,
 } from './jobRunner';
 import { SOURCE_UNAVAILABLE_EXIT_CODE } from './sourceErrors';
-import { collectionJobKey, deferralOutcome } from './jobQueue';
+import { collectionJobKey, deferralOutcome, JobFailureCause } from './jobQueue';
 
 const MB = 1024 ** 2;
 const limits = defaultRunnerLimits(4);
@@ -45,6 +48,20 @@ test('o código 75 do filho vira adiamento; os demais códigos, falha com a saí
   assert.ok(!(failed instanceof DeferredJobError));
   assert.match(failed.message, /saiu com código 1: x+causa: \[57014\] canceling statement$/);
   assert.ok(failed.message.length <= 2_000);
+});
+
+test('a queda nativa do comando vira falha com causa passageira; os outros códigos seguem como antes', () => {
+  const command = { script: 'cli.ts', args: ['municipal-batch', '--windows', 'tce-rj:3300100:2026'] };
+  const crash = childExitError(command, 3221226505, 'Fonte municipal retornou HTTP 422');
+  assert.ok(crash instanceof NativeCrashJobError);
+  assert.match(crash.message, /saiu com código 3221226505: Fonte municipal retornou HTTP 422/);
+  assert.equal(jobFailureCause(crash), JobFailureCause.NativeCrash);
+  assert.ok(!(childExitError(command, 1, '') instanceof NativeCrashJobError));
+  assert.ok(childExitError(command, SOURCE_UNAVAILABLE_EXIT_CODE, '') instanceof SourceUnavailableJobError);
+  assert.ok(childExitError(command, DEFERRED_EXIT_CODE, '') instanceof DeferredJobError);
+  assert.equal(jobFailureCause(new BatchResultMissingError('O lote terminou sem resultado para esta tarefa.')), JobFailureCause.BatchResultMissing);
+  assert.equal(jobFailureCause(new Error('x')), undefined);
+  assert.equal(jobFailureCause(new PermanentJobError('x')), undefined);
 });
 
 test('o adiamento volta em 15 minutos e devolve a tentativa somada na reserva', () => {

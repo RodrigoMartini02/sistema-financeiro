@@ -13,6 +13,7 @@ import { withDbRetry } from './dbRetry';
 import { childBatchHandlers, childCommandHandlers, diaryDownloadSources } from './jobCommands';
 import { JOB_LOG_DIR_ENV, pruneJobLogs } from './jobLogs';
 import { historyYears, plannedCollectionJobs, withoutOpenMunicipalRounds } from './jobPlanner';
+import { isUndefinedTableError, recordCollectionSourcePause, recordCollectionSourceResumed } from './collectionSourceState';
 import { readTceRnUnits, tceRnWindows } from './tceRnSource';
 import { IBGE_MUNICIPALITIES } from '../services/domainLists';
 import { collectionQueueSummary, enqueueCollectionJobs, openCollectionJobs, retryFailedCollectionJob, setCollectionSourcePaused } from './jobQueue';
@@ -230,12 +231,22 @@ async function main() {
         for (const row of await coverageSummary(db)) console.log(JSON.stringify({ coverage: row }));
         break;
       case 'pause':
-      case 'resume':
-        log(`fonte ${options.command === 'pause' ? 'pausada' : 'retomada'}`, {
-          source: options.source,
-          jobs: await setCollectionSourcePaused(db, options.source ?? '', options.command === 'pause', now),
-        });
+      case 'resume': {
+        const source = options.source ?? '';
+        const paused = options.command === 'pause';
+        const jobs = await setCollectionSourcePaused(db, source, paused, now);
+        // A pausa à mão não volta sozinha; a retomada à mão limpa o teste do supervisor.
+        const state = await (paused
+          ? recordCollectionSourcePause(db, source, { origin: 'manual', pausedAt: now.toISOString(), nextCanaryAt: null }, now)
+          : recordCollectionSourceResumed(db, source, now))
+          .then(() => 'gravado')
+          .catch((error: unknown) => {
+            if (isUndefinedTableError(error)) return 'sem a migration 0042';
+            throw error;
+          });
+        log(`fonte ${paused ? 'pausada' : 'retomada'}`, { source, jobs, state });
         break;
+      }
       case 'retry':
         log('tarefa recolocada na fila', { id: options.id, retried: await retryFailedCollectionJob(db, options.id ?? 0, now) });
         break;

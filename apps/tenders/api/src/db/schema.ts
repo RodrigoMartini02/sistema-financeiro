@@ -31,6 +31,7 @@ import type {
   BillingMethod,
   CollectionJobKind,
   CollectionJobState,
+  CollectionSourcePauseOrigin,
   CollectionRunStatus,
   CollectionRunType,
   CoverageStatus,
@@ -675,6 +676,22 @@ export const tenderCollectionJobs = tendersSchema.table(
     bySource: index('coleta_tarefa_fonte').on(table.source, table.state),
   }),
 );
+
+/**
+ * Global: estado de cada fonte da fila para o supervisor (plano .plans/supervisor-com-autocorrecao.md, migration 0042):
+ * quem pausou e quando, a tarefa de teste (canário) que decide se a fonte voltou e quando ela foi retomada.
+ */
+export const tenderCollectionSourceStates = tendersSchema.table('coleta_fonte_estado', {
+  source: varchar('fonte', { length: 60 }).primaryKey(),
+  pauseOrigin: varchar('pausa_origem', { length: 20 }).$type<CollectionSourcePauseOrigin>(),
+  pausedAt: timestampWithZone('pausada_em'),
+  resumedAt: timestampWithZone('retomada_em'),
+  canaryJobId: bigint('canario_tarefa_id', { mode: 'number' }).references(() => tenderCollectionJobs.id, { onDelete: 'set null' }),
+  canaryAttempts: integer('canario_tentativas'),
+  canaryFailures: integer('canario_falhas').default(0).notNull(),
+  nextCanaryAt: timestampWithZone('proximo_canario_em'),
+  updatedAt: timestampWithZone('atualizada_em').defaultNow().notNull(),
+});
 
 /** Global: mapa de cobertura, um município do IBGE por fonte, com a data até onde a coleta chegou. */
 export const tenderCoverage = tendersSchema.table(

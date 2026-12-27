@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, lt, lte, min, notInArray, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gte, inArray, lt, lte, min, ne, notInArray, sql } from 'drizzle-orm';
 import { tenderCollectionJobs, type CollectionJobSlice } from '../db/schema';
 import type { CollectionJobKind, CollectionJobState } from '../domains';
 import type { TendersDb } from './database';
@@ -32,6 +32,20 @@ const MAX_KEY_LENGTH = 200;
 const FIRST_RETRY_MS = 5 * 60_000;
 const MAX_RETRY_MS = 6 * 60 * 60_000;
 const MAX_ERROR_LENGTH = 2_000;
+/**
+ * Causa passageira de uma falha, gravada em `detalhes.failureCause` (plano .plans/supervisor-com-autocorrecao.md): o
+ * supervisor devolve à fila, com limites, a tarefa que falhou por ela.
+ */
+export enum JobFailureCause {
+  /** O comando caiu com um código de queda nativa do Windows (por exemplo 0xC0000409). */
+  NativeCrash = 'native-crash',
+  /** O lote terminou sem devolver o resultado da tarefa. */
+  BatchResultMissing = 'batch-result-missing',
+}
+
+/** Chave da causa nos detalhes da tarefa. */
+export const FAILURE_CAUSE_DETAIL = 'failureCause';
+
 /** Tarefa adiada (trava ocupada, falta de recursos): volta à fila nesse prazo, sem gastar tentativa. */
 export const DEFERRAL_DELAY_MS = 15 * 60_000;
 
@@ -44,6 +58,12 @@ export interface NewCollectionJob {
   /** Sem ela, a tarefa pode sair já. */
   notBefore?: Date;
   details?: Record<string, unknown>;
+}
+
+/** Janela de leitura de um recorte municipal (fonte, município, ano e órgão); recorte sem município ou ano não tem. */
+export function municipalRoundWindow(source: string, slice: CollectionJobSlice | undefined): string | null {
+  if (!slice?.municipality || slice.year === undefined) return null;
+  return [source, slice.municipality, slice.year, slice.agency ?? ''].join('|');
 }
 
 /** Chave estável do recorte: a mesma tarefa enfileirada duas vezes vira uma só. */
@@ -249,7 +269,7 @@ export async function failCollectionJob(
   job: Pick<CollectionJob, 'id' | 'worker' | 'attempts' | 'maxAttempts'>,
   now: Date,
   error: unknown,
-  options: { retryable: boolean; runId?: number | null },
+  options: { retryable: boolean; runId?: number | null; failureCause?: JobFailureCause },
 ): Promise<FailureOutcome | null> {
   const outcome = failureOutcome(job, options.retryable, now);
   const updated = await db
@@ -260,6 +280,10 @@ export async function failCollectionJob(
       updatedAt: now.toISOString(),
       ...(outcome.nextAttemptAt ? { nextAttemptAt: outcome.nextAttemptAt.toISOString() } : { finishedAt: now.toISOString() }),
       ...(options.runId === undefined ? {} : { runId: options.runId }),
+      // A causa vale para esta falha: a de uma tentativa anterior não pode ficar nos detalhes.
+      details: options.failureCause
+        ? sql`${tenderCollectionJobs.details} || ${JSON.stringify({ [FAILURE_CAUSE_DETAIL]: options.failureCause })}::jsonb`
+        : sql`${tenderCollectionJobs.details} - ${FAILURE_CAUSE_DETAIL}::text`,
     })
     .where(ownedRunning(job.id, job.worker ?? ''))
     .returning({ id: tenderCollectionJobs.id });
@@ -336,13 +360,21 @@ export async function releaseStalledCollectionJobs(db: TendersDb, now: Date, sta
 }
 
 /** Pausa (ou retoma) as tarefas ainda não iniciadas de uma fonte; devolve quantas mudaram. */
-export async function setCollectionSourcePaused(db: TendersDb, source: string, paused: boolean, now: Date): Promise<number> {
+export async function setCollectionSourcePaused(
+  db: TendersDb,
+  source: string,
+  paused: boolean,
+  now: Date,
+  /** A tarefa de teste (canário) da fonte pausada pelo supervisor: não volta à pausa. */
+  exceptJobId: number | null = null,
+): Promise<number> {
   const updated = await db
     .update(tenderCollectionJobs)
     .set({ state: paused ? 'PAUSADA' : 'PENDENTE', updatedAt: now.toISOString() })
     .where(and(
       eq(tenderCollectionJobs.source, source),
       paused ? inArray(tenderCollectionJobs.state, RESERVABLE_STATES) : eq(tenderCollectionJobs.state, 'PAUSADA'),
+      exceptJobId === null ? undefined : ne(tenderCollectionJobs.id, exceptJobId),
     ))
     .returning({ id: tenderCollectionJobs.id });
   return updated.length;
@@ -438,4 +470,146 @@ export async function collectionQueueSummary(db: TendersDb): Promise<QueueSummar
     .from(tenderCollectionJobs)
     .groupBy(tenderCollectionJobs.source, tenderCollectionJobs.state)
     .orderBy(asc(tenderCollectionJobs.source), asc(tenderCollectionJobs.state));
+}
+
+/** Chaves das devoluções automáticas nos detalhes da tarefa (plano .plans/supervisor-com-autocorrecao.md). */
+export const AUTO_REQUEUES_DETAIL = 'autoRequeues';
+export const AUTO_REQUEUED_AT_DETAIL = 'autoRequeuedAt';
+
+/** Textos das falhas passageiras de antes da causa estruturada (queda nativa 0xC0000409 e lote sem resultado). */
+export const LEGACY_TRANSIENT_FAILURE_TEXTS = ['saiu com código 3221226505', 'O lote terminou sem resultado para esta tarefa.'] as const;
+
+export type FailedCollectionJob = Pick<CollectionJob, 'id' | 'key' | 'kind' | 'source' | 'slice' | 'error' | 'details' | 'finishedAt'>;
+
+const failedJobColumns = {
+  id: tenderCollectionJobs.id,
+  key: tenderCollectionJobs.key,
+  kind: tenderCollectionJobs.kind,
+  source: tenderCollectionJobs.source,
+  slice: tenderCollectionJobs.slice,
+  error: tenderCollectionJobs.error,
+  details: tenderCollectionJobs.details,
+  finishedAt: tenderCollectionJobs.finishedAt,
+};
+
+/** Quantas devoluções automáticas a tarefa já teve. */
+const autoRequeuesOf = sql`coalesce((${tenderCollectionJobs.details} ->> ${AUTO_REQUEUES_DETAIL})::int, 0)`;
+
+/** Tarefas que falharam por causa passageira (estruturada ou pelo texto antigo) e ainda podem voltar sozinhas. */
+export async function transientFailedCollectionJobs(
+  db: TendersDb,
+  options: { maxAutoRequeues: number; excludeSources: readonly string[]; limit: number },
+): Promise<FailedCollectionJob[]> {
+  if (options.limit < 1) return [];
+  const causes = Object.values(JobFailureCause);
+  return db
+    .select(failedJobColumns)
+    .from(tenderCollectionJobs)
+    .where(and(
+      eq(tenderCollectionJobs.state, 'FALHOU'),
+      sql`${autoRequeuesOf} < ${options.maxAutoRequeues}`,
+      sql`(${tenderCollectionJobs.details} ->> ${FAILURE_CAUSE_DETAIL} IN (${sql.join(causes.map((cause) => sql`${cause}`), sql`, `)})
+        OR ${sql.join(LEGACY_TRANSIENT_FAILURE_TEXTS.map((text) => sql`position(${text} in coalesce(${tenderCollectionJobs.error}, '')) > 0`), sql` OR `)})`,
+      options.excludeSources.length > 0 ? notInArray(tenderCollectionJobs.source, [...options.excludeSources]) : undefined,
+    ))
+    .orderBy(asc(tenderCollectionJobs.finishedAt), asc(tenderCollectionJobs.id))
+    .limit(options.limit);
+}
+
+/** Tarefas da fonte que falharam desde `since` (o surto que levou à pausa) e ainda podem voltar sozinhas. */
+export async function sourceFailedCollectionJobsSince(
+  db: TendersDb,
+  source: string,
+  since: Date,
+  options: { maxAutoRequeues: number; limit: number },
+): Promise<FailedCollectionJob[]> {
+  if (options.limit < 1) return [];
+  return db
+    .select(failedJobColumns)
+    .from(tenderCollectionJobs)
+    .where(and(
+      eq(tenderCollectionJobs.source, source),
+      eq(tenderCollectionJobs.state, 'FALHOU'),
+      gte(tenderCollectionJobs.finishedAt, since.toISOString()),
+      sql`${autoRequeuesOf} < ${options.maxAutoRequeues}`,
+    ))
+    .orderBy(asc(tenderCollectionJobs.finishedAt), asc(tenderCollectionJobs.id))
+    .limit(options.limit);
+}
+
+/** Devolve à fila, sozinho, tarefas que falharam: zera as tentativas e conta a devolução nos detalhes. */
+export async function autoRequeueCollectionJobs(db: TendersDb, ids: readonly number[], now: Date): Promise<number> {
+  if (ids.length === 0) return 0;
+  const at = now.toISOString();
+  const updated = await db
+    .update(tenderCollectionJobs)
+    .set({
+      state: 'PENDENTE',
+      attempts: 0,
+      nextAttemptAt: at,
+      finishedAt: null,
+      updatedAt: at,
+      details: sql`${tenderCollectionJobs.details} || jsonb_build_object(${AUTO_REQUEUES_DETAIL}::text, ${autoRequeuesOf} + 1, ${AUTO_REQUEUED_AT_DETAIL}::text, ${at}::text)`,
+    })
+    .where(and(inArray(tenderCollectionJobs.id, [...ids]), eq(tenderCollectionJobs.state, 'FALHOU')))
+    .returning({ id: tenderCollectionJobs.id });
+  return updated.length;
+}
+
+/** Devoluções automáticas feitas desde `since` (o teto diário conta todas as fontes). */
+export async function countAutoRequeuesSince(db: TendersDb, since: Date): Promise<number> {
+  const [row] = await db
+    .select({ total: count() })
+    .from(tenderCollectionJobs)
+    .where(sql`(${tenderCollectionJobs.details} ->> ${AUTO_REQUEUED_AT_DETAIL})::timestamptz >= ${since.toISOString()}::timestamptz`);
+  return row?.total ?? 0;
+}
+
+/** Fontes com tarefas pausadas: quantas e quando foi a última pausa. */
+export async function pausedCollectionSources(db: TendersDb): Promise<Array<{ source: string; jobs: number; lastPausedAt: string | null }>> {
+  return db
+    .select({ source: tenderCollectionJobs.source, jobs: count(), lastPausedAt: sql<string | null>`max(${tenderCollectionJobs.updatedAt})` })
+    .from(tenderCollectionJobs)
+    .where(eq(tenderCollectionJobs.state, 'PAUSADA'))
+    .groupBy(tenderCollectionJobs.source);
+}
+
+/** A tarefa de teste da fonte pausada: a pausada de maior prioridade (menor número), depois a mais antiga. */
+export async function releaseCanaryCollectionJob(
+  db: TendersDb,
+  source: string,
+  now: Date,
+): Promise<Pick<CollectionJob, 'id' | 'attempts'> | null> {
+  const candidate = db
+    .select({ id: tenderCollectionJobs.id })
+    .from(tenderCollectionJobs)
+    .where(and(eq(tenderCollectionJobs.source, source), eq(tenderCollectionJobs.state, 'PAUSADA')))
+    .orderBy(asc(tenderCollectionJobs.priority), asc(tenderCollectionJobs.id))
+    .limit(1)
+    .for('update', { skipLocked: true });
+  const [job] = await db
+    .update(tenderCollectionJobs)
+    .set({ state: 'PENDENTE', nextAttemptAt: now.toISOString(), updatedAt: now.toISOString() })
+    .where(and(inArray(tenderCollectionJobs.id, candidate), eq(tenderCollectionJobs.state, 'PAUSADA')))
+    .returning({ id: tenderCollectionJobs.id, attempts: tenderCollectionJobs.attempts });
+  return job ?? null;
+}
+
+/** Estado e tentativas de uma tarefa (o supervisor acompanha o canário). */
+export async function collectionJobProgress(db: TendersDb, id: number): Promise<Pick<CollectionJob, 'state' | 'attempts'> | null> {
+  const [job] = await db
+    .select({ state: tenderCollectionJobs.state, attempts: tenderCollectionJobs.attempts })
+    .from(tenderCollectionJobs)
+    .where(eq(tenderCollectionJobs.id, id));
+  return job ?? null;
+}
+
+/** Devolve à pausa uma tarefa livre (o canário que falhou e espera nova tentativa). */
+export async function pauseCollectionJob(db: TendersDb, id: number, now: Date): Promise<boolean> {
+  const updated = await db
+    .update(tenderCollectionJobs)
+    .set({ state: 'PAUSADA', updatedAt: now.toISOString() })
+    .where(and(eq(tenderCollectionJobs.id, id), inArray(tenderCollectionJobs.state, RESERVABLE_STATES)))
+    .returning({ id: tenderCollectionJobs.id });
+  return updated.length > 0;
 }
