@@ -310,7 +310,9 @@ export function municipalBatchItem(
 
 /**
  * Lote de FONTE_MUNICIPAL: um `municipal-batch` para até 25 municípios da mesma fonte, com um log por lote. Cada
- * linha de resultado vira o fechamento da tarefa do município; tarefa sem linha recebe o erro do filho.
+ * linha de resultado vira o fechamento da tarefa do município; tarefa sem linha recebe o erro do filho. Duas tarefas
+ * da mesma janela (rodadas semanais diferentes do mesmo município e ano) leem a janela uma vez e fecham com o mesmo
+ * resultado.
  */
 export function municipalBatchHandler(
   env: NodeJS.ProcessEnv,
@@ -321,10 +323,11 @@ export function municipalBatchHandler(
     size: MUNICIPAL_BATCH_MAX_WINDOWS,
     async run(jobs, context) {
       const items = new Map<number, JobBatchItem>();
-      const byWindow = new Map<string, CollectionJob>();
+      const byWindow = new Map<string, CollectionJob[]>();
       for (const job of jobs) {
         try {
-          byWindow.set(municipalJobWindow(job), job);
+          const window = municipalJobWindow(job);
+          byWindow.set(window, [...(byWindow.get(window) ?? []), job]);
         } catch (error) {
           items.set(job.id, { ok: false, error });
         }
@@ -366,8 +369,10 @@ export function municipalBatchHandler(
         log?.close();
       }
       const details = { commands: [[command.script, ...command.args].join(' ')], batch: batchIds, ...(log ? { log: log.path } : {}) };
-      for (const [window, job] of byWindow) {
-        items.set(job.id, municipalBatchItem(job, lines.get(window), childError, details, log?.path ?? null));
+      for (const [window, windowJobs] of byWindow) {
+        for (const job of windowJobs) {
+          items.set(job.id, municipalBatchItem(job, lines.get(window), childError, details, log?.path ?? null));
+        }
       }
       return items;
     },

@@ -13,6 +13,7 @@ import {
   failCollectionJob,
   heartbeatCollectionJob,
   nextDueCollectionJobAt,
+  openCollectionJobs,
   releaseStalledCollectionJobs,
   reserveCollectionJob,
   reserveCollectionJobs,
@@ -52,6 +53,26 @@ describe('fila da coleta', { skip: databaseTestsSkipReason }, () => {
       const job = { kind: 'PNCP_DIARIA' as const, source: 'pncp-teste', slice: { day: '2030-05-31' }, priority: 0 };
       assert.equal(await enqueueCollectionJobs(tx, [job, { ...job, priority: 10 }]), 1);
       assert.equal(await enqueueCollectionJobs(tx, [job]), 0);
+    });
+  });
+
+  test('as tarefas abertas são as livres, as que esperam nova tentativa e as que rodam, só do tipo pedido', async () => {
+    await withRollback(async (tx) => {
+      const source = 'tce-abertas-teste';
+      const municipal = (year: number, priority: number, extra: { notBefore?: Date } = {}) =>
+        ({ kind: 'FONTE_MUNICIPAL' as const, source, slice: { municipality: '2111300', year }, priority, ...extra });
+      await enqueueCollectionJobs(tx, [
+        municipal(2026, 1), municipal(2025, 2), municipal(2024, 3), municipal(2023, 4), municipal(2022, 5, { notBefore: later(60) }),
+        { kind: 'PNCP_DIARIA', source, slice: { day: '2030-06-01' }, priority: 0, notBefore: later(60) },
+      ]);
+      const [running, done, failed, waiting] = await reserveCollectionJobs(tx, { worker: 'w1', now, kind: 'FONTE_MUNICIPAL', source, limit: 4 });
+      assert.ok(running && done && failed && waiting);
+      assert.ok(await completeCollectionJob(tx, done, now));
+      assert.equal((await failCollectionJob(tx, failed, now, new Error('recorte inválido'), { retryable: false }))?.state, 'FALHOU');
+      assert.equal((await failCollectionJob(tx, waiting, now, new Error('HTTP 503'), { retryable: true }))?.state, 'AGUARDANDO');
+      const open = (await openCollectionJobs(tx, 'FONTE_MUNICIPAL')).filter((job) => job.source === source);
+      assert.deepEqual(open.map((job) => job.slice.year).sort(), [2022, 2023, 2026]);
+      assert.ok(open.every((job) => job.kind === 'FONTE_MUNICIPAL' && job.key === collectionJobKey(job.kind, job.source, job.slice)));
     });
   });
 

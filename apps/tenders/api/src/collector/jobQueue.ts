@@ -25,6 +25,8 @@ export const COLLECTION_JOB_PRIORITY = {
 } as const;
 
 const RESERVABLE_STATES: CollectionJobState[] = ['PENDENTE', 'AGUARDANDO'];
+/** Tarefas que ainda vão ler a fonte: livres, esperando a próxima tentativa ou rodando agora. */
+const OPEN_STATES: CollectionJobState[] = [...RESERVABLE_STATES, 'EXECUTANDO'];
 const SLICE_ORDER: Array<keyof CollectionJobSlice> = ['state', 'year', 'month', 'day', 'municipality', 'agency'];
 const MAX_KEY_LENGTH = 200;
 const FIRST_RETRY_MS = 5 * 60_000;
@@ -95,6 +97,21 @@ export async function enqueueCollectionJobs(db: TendersDb, jobs: readonly NewCol
     .onConflictDoNothing({ target: tenderCollectionJobs.key })
     .returning({ id: tenderCollectionJobs.id });
   return inserted.length;
+}
+
+export type OpenCollectionJob = Pick<CollectionJob, 'key' | 'kind' | 'source' | 'slice'>;
+
+/** Tarefas abertas de um tipo (o plano não enfileira outra rodada da mesma janela enquanto uma delas existir). */
+export async function openCollectionJobs(db: TendersDb, kind: CollectionJobKind): Promise<OpenCollectionJob[]> {
+  return db
+    .select({
+      key: tenderCollectionJobs.key,
+      kind: tenderCollectionJobs.kind,
+      source: tenderCollectionJobs.source,
+      slice: tenderCollectionJobs.slice,
+    })
+    .from(tenderCollectionJobs)
+    .where(and(eq(tenderCollectionJobs.kind, kind), inArray(tenderCollectionJobs.state, OPEN_STATES)));
 }
 
 export interface ReserveOptions {

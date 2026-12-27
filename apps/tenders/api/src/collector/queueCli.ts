@@ -12,10 +12,10 @@ import { createCollectorDatabase } from './database';
 import { withDbRetry } from './dbRetry';
 import { childBatchHandlers, childCommandHandlers, diaryDownloadSources } from './jobCommands';
 import { JOB_LOG_DIR_ENV, pruneJobLogs } from './jobLogs';
-import { historyYears, plannedCollectionJobs } from './jobPlanner';
+import { historyYears, plannedCollectionJobs, withoutOpenMunicipalRounds } from './jobPlanner';
 import { readTceRnUnits, tceRnWindows } from './tceRnSource';
 import { IBGE_MUNICIPALITIES } from '../services/domainLists';
-import { collectionQueueSummary, enqueueCollectionJobs, retryFailedCollectionJob, setCollectionSourcePaused } from './jobQueue';
+import { collectionQueueSummary, enqueueCollectionJobs, openCollectionJobs, retryFailedCollectionJob, setCollectionSourcePaused } from './jobQueue';
 import { DIARY_DOWNLOAD_MIN_FREE_DISK_BYTES, defaultRunnerLimits, runCollectionQueue, type RunnerEvent } from './jobRunner';
 import { describeQueueProblem, QUEUE_NO_DEMAND_EXIT_CODE, queueHasDemand, readQueueDemand, superviseCollectionQueue } from './queueSupervisor';
 import { errorMessage } from './logger';
@@ -142,10 +142,13 @@ async function planQueue(db: ReturnType<typeof createCollectorDatabase>['db'], n
     });
   // A cobertura só acrescenta o que falta.
   const onRetry = (error: unknown, attempt: number) => log('banco indisponível; o plano tenta de novo', { attempt, error: errorMessage(error) });
-  const jobs = plannedCollectionJobs(now, undefined, rnWindows);
+  // A rodada semanal de uma janela com outra rodada ainda aberta fica para depois (as duas no mesmo lote gastariam
+  // tentativas juntas).
+  const open = await withDbRetry(() => openCollectionJobs(db, 'FONTE_MUNICIPAL'), { onRetry });
+  const { jobs, skippedOpenRounds } = withoutOpenMunicipalRounds(plannedCollectionJobs(now, undefined, rnWindows), open);
   const added = await withDbRetry(() => enqueueCollectionJobs(db, jobs), { onRetry });
   const seeded = seedCoverageRows ? await withDbRetry(() => seedCoverage(db, plannedCoverageRows()), { onRetry }) : 0;
-  log('fila planejada', { added, ...(seedCoverageRows ? { coverageRows: seeded } : {}) });
+  log('fila planejada', { added, skippedOpenRounds, ...(seedCoverageRows ? { coverageRows: seeded } : {}) });
 }
 
 async function main() {

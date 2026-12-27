@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { diaryExitCode } from './diaryArchiveCli';
 import { childCommandHandler, childCommandHandlers, childExitError, DIARY_COLLECTION_SOURCES, diaryDownloadSources, jobCommands, jobCoverage } from './jobCommands';
+import type { CollectionJobSlice } from '../db/schema';
+import type { CollectionJobKind } from '../domains';
 import type { CollectionJob } from './jobQueue';
-import { DIARY_PUBLICATION_SOURCE, DIARY_STATES, plannedCollectionJobs, weekStart } from './jobPlanner';
+import type { MunicipalWindow } from './municipalSources';
+import { DIARY_PUBLICATION_SOURCE, DIARY_STATES, plannedCollectionJobs, weekStart, withoutOpenMunicipalRounds } from './jobPlanner';
 import {
   admissionSlots,
   availableKinds,
@@ -214,6 +217,37 @@ test('o plano do dia tem PNCP, a publicação de cada UF com diários e o histó
   assert.equal(recife2021?.slice?.day, undefined);
   assert.ok(jobs.every((item) => item.source !== 'tce-rs'), 'o TCE-RS precisa do órgão e não entra sem ele');
   assert.deepEqual(plannedCollectionJobs(now).map((item) => item.priority), jobs.map((item) => item.priority));
+});
+
+test('a rodada semanal espera a anterior da mesma janela; anos fechados, outros órgãos e outros tipos seguem', () => {
+  const now = new Date('2026-12-23T15:00:00Z');
+  const planned = plannedCollectionJobs(now, undefined, [
+    { source: 'tce-rn', municipality: { code: '2414407', state: 'RN' }, year: 2026, agencyCode: '492' },
+    { source: 'tce-rn', municipality: { code: '2414407', state: 'RN' }, year: 2026, agencyCode: '493' },
+  ] as unknown as MunicipalWindow[]);
+  const open = (source: string, slice: CollectionJobSlice, kind: CollectionJobKind = 'FONTE_MUNICIPAL') =>
+    ({ key: collectionJobKey(kind, source, slice), kind, source, slice });
+  const recifeCurrent = { state: 'PE', municipality: '2611606', year: 2026, day: '2026-12-21' };
+  const { jobs, skippedOpenRounds } = withoutOpenMunicipalRounds(planned, [
+    open('tce-pe', { ...recifeCurrent, day: '2026-12-14' }),
+    open('tce-rn', { state: 'RN', municipality: '2414407', year: 2026, agency: '492', day: '2026-12-14' }),
+    open('tce-pe', { state: 'PE', municipality: '2611507', year: 2026, day: '2026-12-21' }),
+    open('tce-pe', { state: 'PE', municipality: '2600054', year: 2025 }),
+    open('tce-pe', { state: 'PE', municipality: '2600104' }),
+    open('diario-sigpub', { state: 'PE', year: 2026, day: '2026-12-14' }, 'DIARIO_COLETA'),
+  ]);
+  const keys = new Set(jobs.map((item) => collectionJobKey(item.kind, item.source, item.slice)));
+  const has = (source: string, slice: CollectionJobSlice) => keys.has(collectionJobKey('FONTE_MUNICIPAL', source, slice));
+  assert.equal(skippedOpenRounds, 2);
+  assert.equal(jobs.length, planned.length - 2);
+  assert.ok(!has('tce-pe', recifeCurrent), 'Recife 2026 espera a rodada de 14/12');
+  assert.ok(!has('tce-rn', { state: 'RN', municipality: '2414407', year: 2026, agency: '492', day: '2026-12-21' }));
+  assert.ok(has('tce-rn', { state: 'RN', municipality: '2414407', year: 2026, agency: '493', day: '2026-12-21' }), 'outro órgão segue');
+  assert.ok(has('tce-pe', { state: 'PE', municipality: '2611507', year: 2026, day: '2026-12-21' }), 'a própria rodada já na fila segue no plano');
+  assert.ok(has('tce-pe', { state: 'PE', municipality: '2600054', year: 2026, day: '2026-12-21' }), 'outro ano aberto não bloqueia');
+  assert.ok(has('tce-pe', { state: 'PE', municipality: '2611606', year: 2021 }), 'ano fechado segue');
+  assert.ok(jobs.some((item) => item.kind === 'DIARIO_COLETA' && item.source === 'diario-sigpub' && item.slice?.state === 'PE' && item.slice.year === 2026));
+  assert.deepEqual(withoutOpenMunicipalRounds(planned, []), { jobs: planned, skippedOpenRounds: 0 });
 });
 
 test('a semana começa na segunda-feira', () => {

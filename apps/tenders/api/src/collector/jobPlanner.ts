@@ -1,6 +1,7 @@
 import { brasiliaDate } from './dates';
 import { PNCP_COVERAGE_SOURCE, SIGPUB_STATES } from './coverageMap';
-import { COLLECTION_JOB_PRIORITY, type NewCollectionJob } from './jobQueue';
+import type { CollectionJobSlice } from '../db/schema';
+import { COLLECTION_JOB_PRIORITY, collectionJobKey, type NewCollectionJob, type OpenCollectionJob } from './jobQueue';
 import { MunicipalSource, municipalHistoryWindows, type MunicipalWindow } from './municipalSources';
 import { DIARY_BACKLOG_SOURCE, DIARY_COLLECTION_SOURCES, REGIONAL_DIARY_SOURCES } from './jobCommands';
 
@@ -104,4 +105,43 @@ export function plannedCollectionJobs(
     priority: COLLECTION_JOB_PRIORITY.recentDiaries,
   };
   return [pncp, pncpContracts, ...diaryCollection, archive, ...diaries, ...backlog, ...municipal];
+}
+
+/** Janela de leitura de um recorte municipal (fonte, município, ano e órgão); recorte sem município ou ano não tem. */
+function municipalRoundWindow(source: string, slice: CollectionJobSlice | undefined): string | null {
+  if (!slice?.municipality || slice.year === undefined) return null;
+  return [source, slice.municipality, slice.year, slice.agency ?? ''].join('|');
+}
+
+export interface FilteredCollectionPlan {
+  jobs: NewCollectionJob[];
+  /** Rodadas do ano corrente que ficaram fora porque outra rodada da mesma janela ainda está aberta. */
+  skippedOpenRounds: number;
+}
+
+/**
+ * Tira do plano a rodada semanal do ano corrente (FONTE_MUNICIPAL com `day`) quando a mesma janela já tem uma tarefa
+ * aberta de outra rodada: a aberta lê o ano inteiro quando rodar, e duas no mesmo lote gastariam tentativas juntas.
+ * Anos fechados e os outros tipos passam sem mudança.
+ */
+export function withoutOpenMunicipalRounds(
+  planned: readonly NewCollectionJob[],
+  open: readonly OpenCollectionJob[],
+): FilteredCollectionPlan {
+  const openKeysByWindow = new Map<string, Set<string>>();
+  for (const job of open) {
+    if (job.kind !== 'FONTE_MUNICIPAL') continue;
+    const window = municipalRoundWindow(job.source, job.slice);
+    if (!window) continue;
+    openKeysByWindow.set(window, (openKeysByWindow.get(window) ?? new Set<string>()).add(job.key));
+  }
+  const jobs = planned.filter((job) => {
+    if (job.kind !== 'FONTE_MUNICIPAL' || job.slice?.day === undefined) return true;
+    const window = municipalRoundWindow(job.source, job.slice);
+    const openKeys = window ? openKeysByWindow.get(window) : undefined;
+    if (!openKeys) return true;
+    // A própria rodada já na fila segue no plano: o enfileiramento ignora a chave repetida.
+    return openKeys.has(collectionJobKey(job.kind, job.source, job.slice));
+  });
+  return { jobs, skippedOpenRounds: planned.length - jobs.length };
 }

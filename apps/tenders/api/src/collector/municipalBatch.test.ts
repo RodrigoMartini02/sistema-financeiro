@@ -108,3 +108,53 @@ test('quando o filho falha, o município sem linha recebe o erro do filho e o lo
   assert.ok(missing && !missing.ok);
   assert.match(String(missing.error), /log: C:\\logs\\lote\.log \| saiu com código 1/);
 });
+
+/** Rodada semanal do ano corrente: a chave muda com a segunda-feira, a janela não. */
+function weeklyRound(id: number, municipality: string, day: string): CollectionJob {
+  return { ...job(id, municipality, 'tce-ma'), slice: { municipality, year: 2026, day } } as CollectionJob;
+}
+
+test('duas rodadas da mesma janela no lote leem uma vez e fecham com o mesmo resultado', async () => {
+  const jobs = [weeklyRound(15659, '2111300', '2026-12-14'), weeklyRound(14549, '2100055', '2026-12-21'), weeklyRound(89585, '2111300', '2026-12-21')];
+  const commands: string[][] = [];
+  const handler = municipalBatchHandler({}, async (command, options) => {
+    commands.push(command.args);
+    options.onStdout?.(`${[
+      line({ window: 'tce-ma:2111300:2026', result: 'completed', runIds: [21811, 21829] }),
+      line({ window: 'tce-ma:2100055:2026', result: 'completed', runIds: [21812] }),
+    ].join('\n')}\n`);
+  }, () => null);
+  const items = await handler.run(jobs, { signal: new AbortController().signal, heartbeat: async () => true });
+  assert.deepEqual(commands, [['municipal-batch', '--windows', 'tce-ma:2111300:2026,tce-ma:2100055:2026', '--lock-wait-minutes', '10']]);
+  for (const id of [15659, 89585]) {
+    const item = items.get(id);
+    assert.ok(item?.ok, `a tarefa ${id} conclui`);
+    assert.deepEqual(item.result.details?.['runIds'], [21811, 21829]);
+    assert.deepEqual(item.result.coverage?.[0]?.municipalityCodes, ['2111300']);
+  }
+  assert.ok(items.get(14549)?.ok);
+});
+
+test('a janela repetida que falha, adia ou fica sem linha dá o mesmo erro às duas tarefas', async () => {
+  const pair = () => [weeklyRound(1, '2111300', '2026-12-14'), weeklyRound(2, '2111300', '2026-12-21')];
+  const runWith = async (out: string | null, childError?: Error) => {
+    const handler = municipalBatchHandler({}, async (_command, options) => {
+      if (out) options.onStdout?.(`${out}\n`);
+      if (childError) throw childError;
+    }, () => null);
+    const items = await handler.run(pair(), { signal: new AbortController().signal, heartbeat: async () => true });
+    return [1, 2].map((id) => {
+      const item = items.get(id);
+      assert.ok(item && !item.ok, `a tarefa ${id} não conclui`);
+      return item.error;
+    });
+  };
+  const failed = await runWith(line({ window: 'tce-ma:2111300:2026', result: 'failed', reason: 'mural divergente' }));
+  assert.ok(failed.every((error) => /municipal-batch tce-ma:2111300:2026: mural divergente/.test(String(error))));
+  const deferred = await runWith(line({ window: 'tce-ma:2111300:2026', result: 'deferred', reason: 'trava ocupada' }));
+  assert.ok(deferred.every((error) => error instanceof DeferredJobError));
+  const missing = await runWith(null);
+  assert.ok(missing.every((error) => /sem resultado para o município/.test(String(error))));
+  const crashed = await runWith(null, new Error('saiu com código 1'));
+  assert.ok(crashed.every((error) => /saiu com código 1/.test(String(error))));
+});
