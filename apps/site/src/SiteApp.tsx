@@ -111,6 +111,7 @@ function PublicSiteProviders({ initialLogin }: { initialLogin?: LoginRequest }) 
 
 function TendersGoogleReturn({ completion }: Pick<GoogleLoginReturn, 'completion'>) {
   const [error, setError] = useState('');
+  const [needsSignup, setNeedsSignup] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -120,6 +121,10 @@ function TendersGoogleReturn({ completion }: Pick<GoogleLoginReturn, 'completion
         setError(result.error);
         return;
       }
+      if ('signup' in result) {
+        setNeedsSignup(true);
+        return;
+      }
       openProductSession('tenders', result.session.token, result.session.usuario, true);
     }).catch(() => {
       if (active) setError('Não foi possível abrir sua sessão. Tente entrar novamente.');
@@ -127,6 +132,10 @@ function TendersGoogleReturn({ completion }: Pick<GoogleLoginReturn, 'completion
     return () => { active = false; };
   }, [completion]);
 
+  if (needsSignup) {
+    // E-mail do Google sem conta: a janela abre no cadastro da empresa, com os dados deste mesmo retorno.
+    return <PublicSiteProviders initialLogin={{ solution: 'tenders', mode: 'register', googleCompletion: completion }} />;
+  }
   if (error) {
     return <PublicSiteProviders initialLogin={{ solution: 'tenders', mode: 'login', initialError: error }} />;
   }
