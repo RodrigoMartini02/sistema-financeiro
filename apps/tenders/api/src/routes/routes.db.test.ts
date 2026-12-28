@@ -1479,7 +1479,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           );
           const deniedCompany = await post(colleague, { type: 'CONTRATO_SOCIAL', ...dates, file: pdfFile('contrato.pdf') });
           assert.deepEqual([deniedCompany.status, deniedCompany.body.message], [403, DEPENDENT_WRITE_DENIED], 'o dependente não guarda documento da empresa');
-          const procuracao = { type: 'PROCURACAO', personId: person.id, description: 'Pregão 4/2026', issuedOn: inDays(-20), validUntil: inDays(400), file: pdfFile('procuração.pdf') };
+          const procuracao = { type: 'PROCURACAO', personId: person.id, issuedOn: inDays(-20), validUntil: inDays(400), file: pdfFile('procuração.pdf') };
           assert.equal((await post(colleague, procuracao)).status, 403, 'nem de outra pessoa');
           assert.equal(objects.size, 1, 'os pedidos recusados não chegaram ao R2');
           const byOwner = await post(owner, { type: 'CONTRATO_SOCIAL', ...dates, file: pdfFile('contrato.pdf') });
@@ -1487,7 +1487,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           const personal = await post(owner, procuracao);
           assert.equal(personal.status, 201);
           assert.equal(personal.body.data.document.personId, person.id);
-          const strangerPerson = await post(outsider, { type: 'PROCURACAO', personId: person.id, description: 'x', ...dates, file: pdfFile() });
+          const strangerPerson = await post(outsider, { type: 'PROCURACAO', personId: person.id, ...dates, file: pdfFile() });
           assert.deepEqual([strangerPerson.status, strangerPerson.body.message], [404, 'Pessoa não encontrada']);
           assert.equal(objects.size, 3);
           assert.ok([...objects.keys()].every((key) => key.startsWith(`documentos/${account.accountId}/`)), 'os arquivos ficam na pasta da conta');
@@ -1503,23 +1503,23 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
           assert.ok(!raw.includes('documentos/') && !raw.includes('arquivo_chave') && !raw.includes('fileKey'), 'a chave do R2 não sai na API');
           assert.equal((await people(owner)).items[0]?.documentCount, 1, 'a pessoa conta o documento dela');
 
-          // Datas, descrição e arquivo: o titular atualiza; o dependente, não.
+          // Datas e arquivo: o titular atualiza; o dependente, não.
           const documentId = company.body.data.document.id;
           const personalId = personal.body.data.document.id;
-          const patched = await call<{ document: DocumentView }>('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: owner, body: { validUntil: inDays(60), description: 'Matriz' } });
-          assert.deepEqual([patched.status, patched.body.data.document.validUntil, patched.body.data.document.description, patched.body.data.document.status], [200, inDays(60), 'Matriz', 'VALID']);
+          const patched = await call<{ document: DocumentView }>('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: owner, body: { validUntil: inDays(60) } });
+          assert.deepEqual([patched.status, patched.body.data.document.validUntil, patched.body.data.document.status], [200, inDays(60), 'VALID']);
           assert.equal((await call('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: owner, body: {} })).body.message, 'Informe o que alterar');
           assert.equal((await call('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: owner, body: { validUntil: '2026-02-30' } })).body.message, 'Data de vencimento inválida');
           assert.equal((await call('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: owner, body: { validUntil: null } })).body.message, 'Informe o vencimento do documento');
-          assert.equal((await call('PATCH', '/api/tenders/vault/documents/abc', { as: owner, body: { description: 'x' } })).status, 400);
+          assert.equal((await call('PATCH', '/api/tenders/vault/documents/abc', { as: owner, body: { validUntil: inDays(60) } })).status, 400);
           const swapped = await call<{ document: DocumentView }>('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: owner, body: { file: pdfFile('nova.pdf') } });
           assert.equal(swapped.body.data.document.fileName, 'nova.pdf');
           assert.equal(objects.size, 3, 'o arquivo antigo saiu depois de o novo entrar');
-          assert.equal((await call('PATCH', `/api/tenders/vault/documents/${personalId}`, { as: colleague, body: { description: 'Revisão da procuração' } })).status, 403);
+          assert.equal((await call('PATCH', `/api/tenders/vault/documents/${personalId}`, { as: colleague, body: { validUntil: inDays(90) } })).status, 403);
           assert.equal((await call('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: colleague, body: { file: pdfFile('troca.pdf') } })).status, 403);
           assert.equal(objects.size, 3, 'a troca recusada não deixou arquivo no R2');
-          assert.equal((await call('PATCH', `/api/tenders/vault/documents/${personalId}`, { as: owner, body: { description: 'Revisão da procuração' } })).status, 200);
-          assert.equal((await call('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: outsider, body: { description: 'invasão' } })).status, 404);
+          assert.equal((await call('PATCH', `/api/tenders/vault/documents/${personalId}`, { as: owner, body: { validUntil: null } })).status, 200);
+          assert.equal((await call('PATCH', `/api/tenders/vault/documents/${documentId}`, { as: outsider, body: { validUntil: inDays(90) } })).status, 404);
 
           // O link assinado é entregue aos membros da conta.
           const link = await call<{ url: string; expiresInSeconds: number; fileName: string }>('GET', `/api/tenders/vault/documents/${documentId}/link`, { as: colleague });
@@ -1588,7 +1588,7 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
             if (response.status === 429) limited += 1;
           }
           assert.ok(limited >= 1, 'passou do limite: 429');
-          const withoutFile = await call('PATCH', '/api/tenders/vault/documents/1', { as: owner, body: { description: 'sem arquivo' } });
+          const withoutFile = await call('PATCH', '/api/tenders/vault/documents/1', { as: owner, body: { issuedOn: inDays(-20) } });
           assert.notEqual(withoutFile.status, 429, 'pedido sem arquivo não conta no limite de envios');
         },
         UPDATING_STORE,
@@ -1664,8 +1664,8 @@ describe('rotas /api/tenders (banco local)', { skip: databaseTestsSkipReason }, 
         assert.equal((await call('POST', path, { as, body: dre })).status, 403);
         const saved = await call<{ document: DocumentView }>('POST', path, { as: owner, body: dre });
         assert.deepEqual([saved.status, saved.body.data.document.accountingYear], [201, 2025]);
-        const certificate = await call<{ document: DocumentView }>('POST', path, { as: owner, body: { type: 'ATESTADO_CAPACIDADE', ...dates, description: 'Prefeitura de Exemplo', file: pdfFile() } });
-        assert.deepEqual([certificate.status, certificate.body.data.document.description], [201, 'Prefeitura de Exemplo'], 'atestado é documento comum da empresa');
+        const certificate = await call<{ document: DocumentView }>('POST', path, { as: owner, body: { type: 'ATESTADO_CAPACIDADE', ...dates, file: pdfFile() } });
+        assert.deepEqual([certificate.status, certificate.body.data.document.validUntil], [201, null], 'atestado é documento comum da empresa e não vence');
         const certificateId = certificate.body.data.document.id;
         // O vínculo atestado ↔ contrato saiu (task F): as rotas antigas não existem mais.
         assert.equal((await call('PUT', `${path}/${certificateId}/public-contract`, { as: owner, body: { linked: true, contractKey: sampleContract(91).pncpControlNumber } })).status, 404);

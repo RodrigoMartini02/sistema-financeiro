@@ -25,7 +25,7 @@ const DOCUMENT_TYPES_OF_NOTICE = ['DOCUMENTO_VENCE_5D'] as const;
 async function insertDocument(
   tx: TendersDb,
   account: TestAccount,
-  values: { type: string; validUntil: string; issuedOn?: string; personId?: number | null; description?: string | null },
+  values: { type: string; validUntil: string; issuedOn?: string; personId?: number | null; fileName?: string },
 ): Promise<number> {
   const [row] = await tx
     .insert(tenderDocuments)
@@ -33,7 +33,6 @@ async function insertDocument(
       accountId: account.accountId,
       personId: null,
       issuedOn: inDays(-400),
-      description: null,
       fileKey: `documentos/${account.accountId}/${randomUUID()}.pdf`,
       fileName: 'a.pdf',
       fileType: 'application/pdf',
@@ -85,7 +84,7 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
       // Documentos do mesmo tipo convivem: todos vigentes, cada um com o seu vencimento.
       const byDays = new Map<number, number>();
       for (const days of [6, 5, 3, 0, -1]) {
-        byDays.set(days, await insertDocument(tx, account, { type: 'ATESTADO_CAPACIDADE', validUntil: inDays(days), description: `Atestado ${days}` }));
+        byDays.set(days, await insertDocument(tx, account, { type: 'ATESTADO_CAPACIDADE', validUntil: inDays(days), fileName: `atestado-${days}.pdf` }));
       }
 
       const first = await notifyExpiringDocuments(tx, TODAY);
@@ -108,7 +107,7 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
   test('o mesmo documento avisa uma única vez nos 5 dias, mesmo com o coletor rodando todo dia', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'aviso-dias');
-      const documentId = await insertDocument(tx, account, { type: 'ATESTADO_CAPACIDADE', validUntil: inDays(20), description: 'Atestado' });
+      const documentId = await insertDocument(tx, account, { type: 'ATESTADO_CAPACIDADE', validUntil: inDays(20) });
 
       await notifyExpiringDocuments(tx, TODAY);
       assert.deepEqual(await noticesOf(tx, [account.accountId]), [], 'a 20 dias ainda não avisa');
@@ -125,7 +124,7 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
   test('vencimento novo (a data foi editada) avisa de novo; o mesmo vencimento não', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'aviso-novo-vencimento');
-      const documentId = await insertDocument(tx, account, { type: 'ATESTADO_CAPACIDADE', validUntil: inDays(3), description: 'Atestado' });
+      const documentId = await insertDocument(tx, account, { type: 'ATESTADO_CAPACIDADE', validUntil: inDays(3) });
       await notifyExpiringDocuments(tx, TODAY);
       assert.equal((await noticesOf(tx, [account.accountId])).length, 1);
 
@@ -146,7 +145,7 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
       const otherMember = await addAccountMember(tx, other, 'aviso-colega-da-outra', { access: true });
       const personId = await insertPerson(tx, account, 2100, 'Ana Souza');
       const company = await insertDocument(tx, account, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-20), validUntil: inDays(4) });
-      const personal = await insertDocument(tx, account, { type: 'PROCURACAO', personId, validUntil: inDays(4), description: 'Pregão 4/2026' });
+      const personal = await insertDocument(tx, account, { type: 'PROCURACAO', personId, validUntil: inDays(4) });
 
       await notifyExpiringDocuments(tx, TODAY);
       const notices = await noticesOf(tx, [account.accountId, other.accountId]);
@@ -199,12 +198,12 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
     });
   });
 
-  test('texto e destino: o nome do tipo e a data no título, a descrição na mensagem; a pessoa leva à aba Pessoas', async () => {
+  test('texto e destino: o nome do tipo e a data no título, o nome do arquivo na mensagem; a pessoa leva à aba Pessoas', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'aviso-texto');
       const personId = await insertPerson(tx, account, 2200, 'Ana Souza');
-      const company = await insertDocument(tx, account, { type: 'ATESTADO_CAPACIDADE', validUntil: inDays(3), description: 'Prefeitura de Imperatriz' });
-      const generic = await insertDocument(tx, account, { type: 'OUTRO_EMPRESA', validUntil: inDays(4), description: 'Alvará de funcionamento' });
+      const company = await insertDocument(tx, account, { type: 'ATESTADO_CAPACIDADE', validUntil: inDays(3), fileName: 'atestado-imperatriz.pdf' });
+      const generic = await insertDocument(tx, account, { type: 'OUTRO_EMPRESA', validUntil: inDays(4), fileName: 'alvara.pdf' });
       const personal = await insertDocument(tx, account, { type: 'DOCUMENTO_PESSOAL', personId, validUntil: inDays(5) });
 
       await notifyExpiringDocuments(tx, TODAY);
@@ -213,16 +212,16 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
       const day = (days: number) => inDays(days).split('-').reverse().join('/');
       assert.deepEqual(
         { title: of(company)?.title, message: of(company)?.message, link: of(company)?.link },
-        { title: `Atestado de capacidade técnica vence em ${day(3)}`, message: 'Prefeitura de Imperatriz', link: '/documentos?aba=habilitacao' },
+        { title: `Atestado de capacidade técnica vence em ${day(3)}`, message: 'atestado-imperatriz.pdf', link: '/documentos?aba=habilitacao' },
       );
-      // Sem tipo especial "Outro": o título é sempre o nome do tipo da conta e a descrição vai na mensagem.
+      // Sem tipo especial "Outro": o título é sempre o nome do tipo da conta e o nome do arquivo vai na mensagem.
       assert.deepEqual(
         { title: of(generic)?.title, message: of(generic)?.message },
-        { title: `Outro documento da empresa vence em ${day(4)}`, message: 'Alvará de funcionamento' },
+        { title: `Outro documento da empresa vence em ${day(4)}`, message: 'alvara.pdf' },
       );
       assert.deepEqual(
         { title: of(personal)?.title, link: of(personal)?.link },
-        { title: `Documento pessoal de Ana Souza vence em ${day(5)}`, link: '/documentos?aba=habilitacao' },
+        { title: `Documento de identidade do sócio ou representante (RG ou CNH) de Ana Souza vence em ${day(5)}`, link: '/documentos?aba=habilitacao' },
       );
     });
   });
@@ -282,7 +281,7 @@ describe('aviso de vencimento dos documentos do cofre (banco local)', { skip: da
       const withAccess = await addAccountMember(tx, account, 'aviso-restrito-colega', { access: true });
       const personId = await insertPerson(tx, account, 2300, 'Ana Souza');
       const company = await insertDocument(tx, account, { type: 'CERTIDAO_FGTS', issuedOn: inDays(-20), validUntil: inDays(4) });
-      const personal = await insertDocument(tx, account, { type: 'PROCURACAO', personId, validUntil: inDays(4), description: 'x' });
+      const personal = await insertDocument(tx, account, { type: 'PROCURACAO', personId, validUntil: inDays(4) });
 
       await tx.execute(sql`set local role licitacoes_coletor`);
       const summary = await notifyExpiringDocuments(tx, TODAY);

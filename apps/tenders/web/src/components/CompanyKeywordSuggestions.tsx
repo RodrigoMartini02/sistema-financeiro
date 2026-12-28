@@ -3,8 +3,6 @@ import { Check, Plus } from 'lucide-react';
 import { normalizeSearchText } from '@ui/utils/text';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { fetchCompany } from '../services/settingsService';
-import { fetchVaultDocuments } from '../services/vaultService';
-import { fetchDomainLists } from '../services/overviewService';
 import { suggestedTerms } from '../utils/keywordSuggestions';
 
 interface Props {
@@ -19,15 +17,12 @@ interface Props {
 export default function CompanyKeywordSuggestions({ accountId, userId, savedKeys, selectedKeys, onToggle }: Props) {
   const suggestions = useQuery({
     queryKey: [...tendersQueryKeys.companySuggestions, accountId, userId],
-    queryFn: async () => {
-      const [{ company }, documents, lists] = await Promise.all([fetchCompany(), fetchVaultDocuments(), fetchDomainLists()]);
-      return suggestedTerms(company, documents.items, lists.documentTypes);
-    },
+    queryFn: async () => suggestedTerms((await fetchCompany()).company),
     staleTime: 60_000,
     retry: false,
   });
 
-  if (suggestions.isPending) return <p role="status">Consultando atividades e atestados…</p>;
+  if (suggestions.isPending) return <p role="status">Consultando as atividades da empresa…</p>;
   if (suggestions.isError) {
     return (
       <p role="status">
@@ -42,11 +37,11 @@ export default function CompanyKeywordSuggestions({ accountId, userId, savedKeys
   const options = suggestions.data.filter((term) => !savedKeys.has(normalizeSearchText(term)));
   if (!options.length) {
     return <p>{suggestions.data.length ? 'Todas as sugestões já estão em Minhas palavras.' :
-      'Ainda não há sugestões a partir dos CNAEs e atestados da empresa.'}</p>;
+      'Ainda não há sugestões a partir dos CNAEs da empresa.'}</p>;
   }
   return (
     <>
-      <p className="mb-2">Sugestões dos CNAEs e atestados. Selecione os termos e clique em Buscar.</p>
+      <p className="mb-2">Sugestões dos CNAEs da empresa. Selecione os termos e clique em Buscar.</p>
       <div role="group" aria-label="Palavras sugeridas" className="scrollbar-thin flex max-h-32 flex-wrap gap-1.5 overflow-y-auto p-0.5">
         {options.map((term) => {
           const selected = selectedKeys.has(normalizeSearchText(term));

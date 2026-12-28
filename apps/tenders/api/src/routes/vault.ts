@@ -114,7 +114,7 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
     }),
   );
 
-  // POST /api/tenders/vault/documents { type, personId?, description?, issuedOn?, validUntil?, file: { name, data } } → 201
+  // POST /api/tenders/vault/documents { type, personId?, issuedOn, validUntil?, accountingYear?, file: { name, data } } → 201
   router.post(
     '/documents',
     limitUploads,
@@ -156,7 +156,7 @@ export function vaultRoutes(deps: TendersApiDeps, authConfig: TendersAuthConfig)
     }),
   );
 
-  // PATCH /api/tenders/vault/documents/:id { description?, issuedOn?, validUntil?, file? }: o tipo e a pessoa não mudam.
+  // PATCH /api/tenders/vault/documents/:id { issuedOn?, validUntil?, accountingYear?, file? }: o tipo e a pessoa não mudam.
   router.patch(
     '/documents/:id',
     [idParam('id'), validate],

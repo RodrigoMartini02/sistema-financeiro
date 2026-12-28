@@ -13,7 +13,7 @@ import { useDeleteVaultDocument, useOpenVaultDocument, useRecordDeclarationSigna
 import type { DocumentTypeInfo, VaultDocument } from '../types';
 import { formatIsoDate, formatIsoDateTime, getBrasiliaTodayIso } from '../utils/dates';
 import {
-  DOCUMENT_STATUS_LABELS, DOCUMENT_STATUS_TONES, buildDocumentEntries, companyDocuments, documentCategory,
+  DOCUMENT_STATUS_LABELS, DOCUMENT_STATUS_TONES, buildDocumentEntries, companyDocuments, compareDocumentTypes, documentCategory,
   documentCountdownLabel, documentStandingOn, documentTitle, findDocumentTypeInfo,
 } from '../utils/vault';
 import { DocumentFormDialog, type DocumentDraft, type DocumentFormTarget } from './DocumentFormDialog';
@@ -25,7 +25,11 @@ import { Pill, type PillTone } from './Pill';
 
 interface DocumentationRow {
   type: string;
+  /** O tipo no catálogo da conta; ausente quando o código saiu dele. */
+  info?: DocumentTypeInfo;
   title: string;
+  /** O nome do arquivo, que diferencia os documentos do mesmo tipo. */
+  detail?: string;
   category: string;
   holder?: string;
   document?: VaultDocument;
@@ -54,7 +58,7 @@ function sectionAccepts(section: DocumentSection, declarations: boolean, type: D
   }
 }
 
-/** Válido, Vencendo (até 5 dias) ou Vencido, com o contador de dias; declarações mostram a assinatura. */
+/** Válido, Vencendo (até 5 dias) ou Vencido, com o contador de dias de quem vence; declarações mostram a assinatura. */
 function standing(document: Pick<VaultDocument, 'status' | 'daysToExpire' | 'signatureConfirmedAt'>,
   declarations: boolean): { label: string; detail?: string; tone: PillTone } {
   if (declarations) {
@@ -62,7 +66,7 @@ function standing(document: Pick<VaultDocument, 'status' | 'daysToExpire' | 'sig
   }
   return {
     label: DOCUMENT_STATUS_LABELS[document.status],
-    detail: documentCountdownLabel(document.daysToExpire),
+    detail: document.daysToExpire === null ? undefined : documentCountdownLabel(document.daysToExpire),
     tone: DOCUMENT_STATUS_TONES[document.status],
   };
 }
@@ -109,8 +113,9 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   // Anexar nesta grade: a da ficha é da pessoa (ainda sem ficha, os anexos ficam pendentes); as outras são da empresa.
   // Na habilitação, o dependente com ficha própria ainda anexa os documentos pessoais dele (task F).
   const canAttachCompany = canWrite(null);
-  const canAttachRow = section === 'personal' ? person?.id === undefined || canWrite(person.id) : canAttachCompany;
   const ownOnly = !canAttachCompany && qualification && ownPersonIds.size > 0;
+  const canAttachRow = (row: DocumentationRow) => section === 'personal' ? person?.id === undefined || canWrite(person.id)
+    : canAttachCompany || (ownOnly && isPersonalDocument(row.info));
   const [attachmentSearch, setAttachmentSearch] = useState(workspace?.search ?? '');
   const search = filters?.search ?? attachmentSearch;
   const category = filters?.category ?? '';
@@ -139,40 +144,41 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
 
   const peopleById = new Map(people.data?.items.map(({ id, name }) => [id, name]));
   const holderOf = (document: VaultDocument) => document.personId === null ? undefined : peopleById.get(document.personId);
-  const titleOf = (document: VaultDocument) => {
-    const type = typeOf(document.type);
-    if (workspace && !type) return document.fileName + ' · A classificar';
-    return documentTitle(document, catalog);
-  };
   const drafts = person?.drafts ?? [];
   const withAttachment = new Set([
     ...entries.filter(({ document }) => document.current && !document.supersededAt).map(({ document }) => document.type),
     ...drafts.map(({ values }) => values.type),
   ]);
-  const rows: DocumentationRow[] = entries.map(({ document }) => ({
-    type: document.type, title: titleOf(document), document,
-    holder: qualification ? holderOf(document) : undefined,
-    category: documentCategory(typeOf(document.type), document),
-  }));
+  const rows: DocumentationRow[] = entries.map(({ document }) => {
+    const info = typeOf(document.type);
+    // Tipo fora do catálogo: o nome do arquivo vai no título, para conferência.
+    const unknown = Boolean(workspace) && !info;
+    return {
+      type: document.type, info, document,
+      title: unknown ? document.fileName + ' · A classificar' : documentTitle(document, catalog),
+      detail: unknown ? undefined : document.fileName,
+      holder: qualification ? holderOf(document) : undefined,
+      category: documentCategory(info, document),
+    };
+  });
   for (const draft of drafts) {
     const type = typeOf(draft.values.type);
-    if (type) rows.push({ type: type.id, title: type.name, category: documentCategory(type), draft });
+    if (type) rows.push({ type: type.id, info: type, title: type.name, detail: draft.file.name, category: documentCategory(type), draft });
   }
-  // Uma linha vazia por tipo ativo sem arquivo. Tipos de pessoa só têm linha vazia na ficha da pessoa, e lá só os
-  // obrigatórios dela: Documento pessoal sempre e Procuração para o Representante que não é sócio-administrador.
+  // Uma linha vazia por tipo ativo sem arquivo. Na ficha da pessoa, só os obrigatórios dela: o documento de identidade
+  // sempre e a procuração para o Representante que não é sócio-administrador.
   const requiredHere = inProfile ? new Set(personRequiredDocumentTypes(person?.roles ?? [])) : null;
   for (const type of types ?? []) {
-    if (type.archived || withAttachment.has(type.id) || proposalsOnly
-      || (qualification && isPersonalDocument(type)) || (requiredHere && !requiredHere.has(type.id))) continue;
-    rows.push({ type: type.id, title: type.name, category: documentCategory(type) });
+    if (type.archived || withAttachment.has(type.id) || proposalsOnly || (requiredHere && !requiredHere.has(type.id))) continue;
+    rows.push({ type: type.id, info: type, title: type.name, category: documentCategory(type) });
   }
-  rows.sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
+  rows.sort((a, b) => a.info && b.info ? compareDocumentTypes(a.info, b.info)
+    : Number(!a.info) - Number(!b.info) || a.title.localeCompare(b.title, 'pt-BR'));
   const query = normalizeSearchText(search);
   const visible = rows.filter((row) => (!row.document || !issued.has(row.document.id)) &&
     (!row.document?.originNoticeId || !workspace?.noticeId || row.document.originNoticeId === workspace.noticeId) &&
     (!category || row.category === category) &&
-    normalizeSearchText([row.title, row.category, row.holder, row.document?.fileName, row.document?.description, row.document?.accountingYear,
-    ].filter(Boolean).join(' ')).includes(query));
+    normalizeSearchText([row.title, row.category, row.holder, row.detail, row.document?.accountingYear].filter(Boolean).join(' ')).includes(query));
   const visibleFiles = visible.filter((row) => row.document).length;
   const totalFiles = entries.filter(({ document }) => !issued.has(document.id)).length;
   const label = declarations ? 'Declarações' : sectionLabels[section];
@@ -194,7 +200,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   }));
 
   function createDocument(type?: string, pending?: DocumentDraft) {
-    openForm({ mode: 'create', owner: section === 'personal' ? 'PESSOA' : 'EMPRESA', type,
+    openForm({ mode: 'create', owner: section === 'personal' || isPersonalDocument(typeOf(type ?? '')) ? 'PESSOA' : 'EMPRESA', type,
       byType: qualification && !type, personId: person?.id, declaration: declarations,
       originNoticeId: declarations ? workspace?.noticeId : undefined, draft: pending });
   }
@@ -249,7 +255,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
       ) : (
         <CompactTable scrollRows={!inProfile} label={label} items={visible} getKey={(row) => row.document?.id ?? row.draft?.id ?? row.type}
           rowAction={{
-            enabled: (row) => !person?.disabled && (Boolean(row.document || row.draft) || (storageAvailable && canAttachRow)),
+            enabled: (row) => !person?.disabled && (Boolean(row.document || row.draft) || (storageAvailable && canAttachRow(row))),
             label: (row) => row.document || row.draft ? row.title : 'Anexar ' + row.title,
             run: (row, element) => {
               element.focus({ preventScroll: true });
@@ -260,37 +266,42 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
           columns={[
             { key: 'title', label: declarations ? 'Declaração' : 'Documento', render: (row) => <div className="min-w-0 break-words [overflow-wrap:anywhere]">
               {row.title}
-              {/* Documentos do mesmo tipo convivem: a descrição diferencia as linhas. */}
-              {(((section === 'personal' || (workspace && row.document?.personId != null)) && (row.document || row.draft))
-                || row.document?.description) && <p className="text-xs text-slate-500">
-                {(row.document?.description || row.draft?.values.description) || (row.document?.fileName ?? row.draft?.file.name)}
-              </p>}
+              {row.detail && <p className="text-xs text-slate-500">{row.detail}</p>}
               {row.holder && <p className="text-xs text-slate-500">{row.holder}</p>}
+              {qualification && <p className="text-xs text-slate-500 sm:hidden">
+                {[row.category, row.document?.accountingYear].filter(Boolean).join(' · ')}
+              </p>}
               {row.document?.updatedAt && <p className="text-xs text-slate-500 sm:hidden">
                 {formatIsoDateTime(row.document.updatedAt)}
               </p>}
             </div> },
             ...(qualification ? [
-              { key: 'category', label: 'Grupo', render: (row: DocumentationRow) => row.category },
-              { key: 'accountingYear', label: 'Exercício',
+              { key: 'category', label: 'Grupo', phoneHidden: true,
+                render: (row: DocumentationRow) => <span className="lg:whitespace-nowrap">{row.category}</span> },
+              { key: 'accountingYear', label: 'Exercício', phoneHidden: true,
                 render: ({ document }: DocumentationRow) => document?.accountingYear ?? '—' },
             ] : []),
             { key: 'status', label: 'Situação', render: ({ document, draft }) => {
-              if (!document && !draft?.values.validUntil) return <Pill tone="muted">Sem arquivo</Pill>;
+              if (!document && !draft) return <Pill tone="muted">Sem arquivo</Pill>;
               // A situação sai do vencimento e do dia de hoje (não do momento em que a lista foi carregada).
               const state = standing(document ? { ...document, ...documentStandingOn(document.validUntil, today) }
-                : documentStandingOn(draft!.values.validUntil, today), declarations);
-              // No celular, o contador desce para baixo da pílula e a coluna Documento não fica espremida.
+                : documentStandingOn(draft!.values.validUntil || null, today), declarations);
+              const validUntil = document?.validUntil ?? draft?.values.validUntil;
+              // No celular, o contador e as datas descem para baixo da pílula e a coluna Documento não fica espremida.
               return <div className="grid justify-items-start gap-0.5">
                 <Pill tone={state.tone}>{state.label}{state.detail && <span className="hidden sm:inline">{' · ' + state.detail}</span>}</Pill>
                 {state.detail && <span className="text-xs text-slate-500 dark:text-slate-400 sm:hidden">{state.detail}</span>}
+                {declarations && document?.signatureConfirmedAt && <span className="text-xs text-slate-500 dark:text-slate-400 sm:hidden">
+                  {formatIsoDateTime(document.signatureConfirmedAt)}
+                </span>}
+                {validUntil && <span className="text-xs text-slate-500 dark:text-slate-400 sm:hidden">{'até ' + formatIsoDate(validUntil)}</span>}
               </div>;
             } },
-            { key: 'validUntil', label: 'Vencimento', render: ({ document, draft }) =>
+            { key: 'validUntil', label: 'Vencimento', phoneHidden: true, render: ({ document, draft }) =>
               formatIsoDate(document?.validUntil ?? draft?.values.validUntil) },
-            ...(declarations ? [{ key: 'signedAt', label: 'Registro de assinatura',
+            ...(declarations ? [{ key: 'signedAt', label: 'Registro de assinatura', phoneHidden: true,
               render: ({ document }: DocumentationRow) => formatIsoDateTime(document?.signatureConfirmedAt) }] : []),
-            { key: 'updatedAt', label: 'Atualizado em', render: ({ document }) => formatIsoDateTime(document?.updatedAt) },
+            { key: 'updatedAt', label: 'Atualizado em', phoneHidden: true, render: ({ document }) => formatIsoDateTime(document?.updatedAt) },
             { key: 'file', label: 'Arquivo', className: 'w-px text-center',
               render: ({ document, draft }) => <div className="flex justify-center">
                 {document && <FilePreviewButton filename={document.fileName} compact disabled={!storageAvailable || person?.disabled} onClick={() => opener.open(document)} />}

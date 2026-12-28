@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import {
-  canSignRoles, DEFAULT_DOCUMENT_VALIDITY_DAYS, DOCUMENT_PAGES, documentGroups, findDocumentType, isPersonalDocument, type DocumentGroup,
+  canSignRoles, DEFAULT_DOCUMENT_VALIDITY_DAYS, DOCUMENT_PAGES, documentExpiryRule, documentGroups, findDocumentType, isPersonalDocument, type DocumentGroup,
   type DocumentTypeDefinition, type TenderRole,
 } from '../domains';
 import { listDocumentTypes } from './documentTypes';
@@ -401,10 +401,9 @@ export async function saveStudio(
             type: type.id,
             personId,
             originNoticeId: payload.noticeId,
-            description: (payload.customType ? payload.customType + ' · ' + title : title).slice(0, 120),
             issuedOn,
-            // Documento emitido no editor: vence 60 dias depois da emissão (task B); a conta ajusta no acervo.
-            validUntil: addCalendarDays(issuedOn, DEFAULT_DOCUMENT_VALIDITY_DAYS),
+            // Emitido no editor: nos tipos que vencem, 60 dias depois da emissão; a conta ajusta no acervo.
+            validUntil: documentExpiryRule(type) === 'required' ? addCalendarDays(issuedOn, DEFAULT_DOCUMENT_VALIDITY_DAYS) : null,
             createdBy: userId,
             fileKey: pdfKey(accountId, pdfId),
             fileType: 'application/pdf',

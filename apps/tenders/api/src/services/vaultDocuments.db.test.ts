@@ -204,7 +204,7 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
       const other = actorOf(await createTestAccount(tx, 'declaracao-outra'));
       const { storage, objects } = createMemoryStorage();
       const context = deps(tx, storage);
-      const original = await createDocument(context, actor, newDocument('DECLARACAO', { description: 'Declaração de teste' }), PDF);
+      const original = await createDocument(context, actor, newDocument('DECLARACAO'), PDF);
       const signed = await recordDeclarationSignature(context, actor, original.id, true);
       assert.ok(signed.signatureConfirmedAt);
       assert.equal((await rejectedWith(recordDeclarationSignature(context, other, original.id, true))).status, 404);
@@ -306,14 +306,14 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
     });
   });
 
-  test('situação pelo dia: a 6 dias, válido; a 5 dias e no próprio dia, vencendo; ontem, vencido; sem vencimento, recusado', async () => {
+  test('situação pelo dia: a 6 dias, válido; a 5 dias e no próprio dia, vencendo; ontem, vencido; certidão sem vencimento, recusada', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'doc-situacao');
       const { storage } = createMemoryStorage();
       const created = new Map<string, Awaited<ReturnType<typeof createDocument>>>();
       // Documentos do mesmo tipo convivem (todos vigentes): cada um com o seu vencimento.
       for (const [label, validUntil] of [['mais6', inDays(6)], ['mais5', inDays(5)], ['hoje', inDays(0)], ['ontem', inDays(-1)]] as const) {
-        created.set(label, await createDocument(deps(tx, storage), actorOf(account), newDocument('ATESTADO_CAPACIDADE', { description: label, validUntil }), PDF));
+        created.set(label, await createDocument(deps(tx, storage), actorOf(account), newDocument('CERTIDAO_FGTS', { validUntil }), PDF));
       }
       const standing = (label: string) => {
         const view = created.get(label);
@@ -323,7 +323,7 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
       assert.deepEqual(standing('mais5'), ['EXPIRING', 5]);
       assert.deepEqual(standing('hoje'), ['EXPIRING', 0]);
       assert.deepEqual(standing('ontem'), ['EXPIRED', -1]);
-      assert.throws(() => newDocument('ATESTADO_CAPACIDADE', { validUntil: undefined }), /Informe o vencimento do documento/);
+      assert.throws(() => newDocument('CERTIDAO_FGTS', { validUntil: undefined }), /Informe o vencimento do documento/);
 
       const listed = await listDocuments(deps(tx, storage), actorOf(account));
       assert.equal(listed.items.length, 4);
@@ -368,7 +368,7 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
       const own = await createPerson(tx, titular, readPersonInput({ name: 'Bruno', cpf: testCpf(1101), roles: ['REPRESENTANTE'] }));
       await tx.update(tenderPeople).set({ userId: dependentId }).where(eq(tenderPeople.id, own.id));
 
-      const othersDoc = await createDocument(context, titular, newDocument('PROCURACAO', { personId: other.id, description: 'Pregão 4/2026' }), PDF);
+      const othersDoc = await createDocument(context, titular, newDocument('PROCURACAO', { personId: other.id }), PDF);
       const company = await createDocument(context, titular, newDocument('CONTRATO_SOCIAL'), PDF);
       const denied = async (run: Promise<unknown>) => {
         const error = await rejectedWith(run);
@@ -381,20 +381,20 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
       assert.equal((await documentLink(context, dependent, company.id)).fileName, 'certidao.pdf', 'o da empresa o dependente abre');
       await denied(createDocument(context, dependent, newDocument('CONTRATO_SOCIAL'), PDF));
       await denied(createDocument(context, dependent, newDocument('PROCURACAO', { personId: other.id }), PDF));
-      await denied(updateDocument(context, dependent, othersDoc.id, { description: 'Pregão 5/2026' }, null));
+      await denied(updateDocument(context, dependent, othersDoc.id, { validUntil: inDays(90) }, null));
       await denied(updateDocument(context, dependent, company.id, {}, PNG));
       await denied(deleteDocument(context, dependent, company.id));
       await denied(deleteDocument(context, dependent, othersDoc.id));
       assert.equal(objects.size, 2, 'nada foi gravado nem apagado no R2');
 
       // Própria ficha: o dependente cria, troca e apaga.
-      const mine = await createDocument(context, dependent, newDocument('PROCURACAO', { personId: own.id, description: 'Minha' }), PDF);
+      const mine = await createDocument(context, dependent, newDocument('PROCURACAO', { personId: own.id }), PDF);
       assert.equal(mine.personId, own.id);
-      assert.equal((await updateDocument(context, dependent, mine.id, { description: 'Minha, nova' }, PNG)).description, 'Minha, nova');
+      assert.equal((await updateDocument(context, dependent, mine.id, { validUntil: inDays(90) }, PNG)).validUntil, inDays(90));
       await deleteDocument(context, dependent, mine.id);
 
       // O titular segue alterando tudo da conta.
-      assert.equal((await updateDocument(context, titular, othersDoc.id, { description: 'Pregão 5/2026' }, null)).description, 'Pregão 5/2026');
+      assert.equal((await updateDocument(context, titular, othersDoc.id, { validUntil: null }, null)).validUntil, null, 'a procuração pode não ter vencimento');
       await deleteDocument(context, titular, company.id);
       assert.equal(objects.size, 1);
     });
@@ -424,7 +424,6 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
         Array.from({ length: MAX_DOCUMENTS_PER_ACCOUNT }, (_, index) => ({
           accountId: account.accountId,
           type: 'ATESTADO_CAPACIDADE' as const,
-          description: `Atestado ${index}`,
           issuedOn: inDays(-30),
           validUntil: inDays(300),
           fileKey: `documentos/${account.accountId}/${index}.pdf`,
@@ -487,13 +486,13 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'doc-linha-falha');
       const { storage, objects } = createMemoryStorage();
-      // Passa por cima da leitura do pedido de propósito: a descrição longa demais só o banco recusa.
-      const tooLong = { ...newDocument('ATESTADO_CAPACIDADE'), description: 'x'.repeat(121) };
+      // Passa por cima da leitura do pedido de propósito: o nome de arquivo longo demais só o banco recusa.
+      const tooLong = { ...PDF, fileName: 'x'.repeat(201) };
 
       const originalError = console.error;
       console.error = () => {};
       try {
-        await assert.rejects(createDocument(deps(tx, storage), actorOf(account), tooLong, PDF));
+        await assert.rejects(createDocument(deps(tx, storage), actorOf(account), newDocument('ATESTADO_CAPACIDADE'), tooLong));
       } finally {
         console.error = originalError;
       }
@@ -501,28 +500,29 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
     });
   });
 
-  test('alterar: datas e descrição; as regras do tipo valem sobre o que ficaria gravado; campo ausente mantém', async () => {
+  test('alterar: datas; as regras do tipo valem sobre o que ficaria gravado; campo ausente mantém', async () => {
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'doc-alterar');
       const { storage } = createMemoryStorage();
-      const created = await createDocument(deps(tx, storage), actorOf(account), newDocument('CERTIDAO_FEDERAL', { issuedOn: '2026-10-01', validUntil: '2027-03-30', description: 'Matriz' }), PDF);
+      const created = await createDocument(deps(tx, storage), actorOf(account), newDocument('CERTIDAO_FEDERAL', { issuedOn: '2026-10-01', validUntil: '2027-03-30' }), PDF);
 
       const renewed = await updateDocument(deps(tx, storage), actorOf(account), created.id, { validUntil: '2027-04-30' }, null);
       assert.equal(renewed.validUntil, '2027-04-30');
       assert.equal(renewed.issuedOn, '2026-10-01', 'campo ausente mantém');
-      assert.equal(renewed.description, 'Matriz');
       assert.equal(renewed.fileName, 'certidao.pdf', 'sem arquivo novo, o arquivo é o mesmo');
 
-      const cleared = await updateDocument(deps(tx, storage), actorOf(account), created.id, { description: null }, null);
-      assert.equal(cleared.description, null);
-
+      assert.equal(
+        (await rejectedWith(updateDocument(deps(tx, storage), actorOf(account), created.id, { validUntil: null }, null))).message,
+        'Informe o vencimento do documento',
+      );
       assert.equal(
         (await rejectedWith(updateDocument(deps(tx, storage), actorOf(account), created.id, { issuedOn: '2027-06-01' }, null))).message,
         'A emissão não pode ser depois do vencimento',
       );
-      // A descrição é opcional em qualquer tipo da conta (não há mais tipo "Outro" que a exija).
-      const generic = await createDocument(deps(tx, storage), actorOf(account), newDocument('OUTRO_EMPRESA', { description: 'Alvará' }), PDF);
-      assert.equal((await updateDocument(deps(tx, storage), actorOf(account), generic.id, { description: null }, null)).description, null);
+      // Tipo que não vence: fica sem data, na criação e na edição.
+      const contract = await createDocument(deps(tx, storage), actorOf(account), newDocument('CONTRATO_SOCIAL'), PDF);
+      assert.deepEqual([contract.validUntil, contract.status, contract.daysToExpire], [null, 'VALID', null]);
+      assert.equal((await updateDocument(deps(tx, storage), actorOf(account), contract.id, { validUntil: '2027-04-30' }, null)).validUntil, null);
       const [row] = await tx.select().from(tenderDocuments).where(eq(tenderDocuments.id, created.id));
       assert.equal(row?.validUntil, '2027-04-30', 'as recusas não gravaram nada');
       assert.ok(row && row.updatedAt >= row.createdAt);
@@ -556,13 +556,13 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
     await withRollback(async (tx) => {
       const account = await createTestAccount(tx, 'doc-trocar-falha');
       const { storage, objects } = createMemoryStorage();
-      const created = await createDocument(deps(tx, storage), actorOf(account), newDocument('ATESTADO_CAPACIDADE', { description: 'A' }), PDF);
+      const created = await createDocument(deps(tx, storage), actorOf(account), newDocument('ATESTADO_CAPACIDADE'), PDF);
       const oldKey = await storedKeyOf(tx, created.id);
 
       const originalError = console.error;
       console.error = () => {};
       try {
-        await assert.rejects(updateDocument(deps(tx, storage), actorOf(account), created.id, { description: 'x'.repeat(121) }, PNG));
+        await assert.rejects(updateDocument(deps(tx, storage), actorOf(account), created.id, {}, { ...PNG, fileName: 'x'.repeat(201) }));
       } finally {
         console.error = originalError;
       }
@@ -624,9 +624,9 @@ describe('documentos do cofre (banco local)', { skip: databaseTestsSkipReason },
       const created = await createDocument(deps(tx, storage), actorOf(account), newDocument('CONTRATO_SOCIAL'), PDF);
 
       assert.deepEqual((await listDocuments(deps(tx, storage), actorOf(stranger))).items, []);
-      assert.equal((await rejectedWith(updateDocument(deps(tx, storage), actorOf(stranger), created.id, { description: 'invasão' }, null))).status, 404);
+      assert.equal((await rejectedWith(updateDocument(deps(tx, storage), actorOf(stranger), created.id, { issuedOn: inDays(-10) }, null))).status, 404);
       const [row] = await tx.select().from(tenderDocuments).where(eq(tenderDocuments.id, created.id));
-      assert.equal(row?.description, null);
+      assert.equal(row?.issuedOn, inDays(-30));
     });
   });
 });

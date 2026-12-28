@@ -26,6 +26,8 @@ interface ListColumn<Item> {
   onSort?: () => void;
   sort?: 'ascending' | 'descending';
   className?: string;
+  /** Some na largura de celular: a informação aparece dentro de outra célula. */
+  phoneHidden?: boolean;
 }
 
 export function ListScrollArea({ label, resetKey, className = '', children }: {
@@ -60,7 +62,7 @@ export function CompactTable<Item>({ items, getKey, columns, label, rowAction, s
   const table = (
     <table aria-label={label} className="w-full border-collapse text-left text-sm text-slate-700 dark:text-slate-200">
       <thead className={`bg-slate-50 dark:bg-slate-900${scrollRows ? ' sticky top-0 z-10' : ''}`}>
-        <tr>{columns.map((column) => <th key={column.key} scope="col" aria-sort={column.sort} className={`whitespace-nowrap px-3 py-2 text-xs font-semibold ${column.className ?? ''}`}>
+        <tr>{columns.map((column) => <th key={column.key} scope="col" aria-sort={column.sort} className={`whitespace-nowrap px-3 py-2 text-xs font-semibold ${column.phoneHidden ? 'hidden sm:table-cell ' : ''}${column.className ?? ''}`}>
           {column.onSort ? <Button type="button" variant="ghost" size="sm" onClick={column.onSort}
             className="tenders-table-sort whitespace-nowrap">
             {column.label}
@@ -75,7 +77,7 @@ export function CompactTable<Item>({ items, getKey, columns, label, rowAction, s
         return <tr key={getKey(item)}
           className={`border-t border-slate-100 dark:border-slate-700 ${action ? focusRow : ''}`}
           {...(action && rowActionProps<HTMLTableRowElement>(action.label(item), row => action.run(item, row)))}>
-          {columns.map((column) => <td key={column.key} className="px-3 py-2 align-top">{column.render(item)}</td>)}
+          {columns.map((column) => <td key={column.key} className={`px-3 py-2 align-top${column.phoneHidden ? ' hidden sm:table-cell' : ''}`}>{column.render(item)}</td>)}
         </tr>;
       })}</tbody>
     </table>

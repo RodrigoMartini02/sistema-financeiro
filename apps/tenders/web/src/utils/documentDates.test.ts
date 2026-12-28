@@ -87,3 +87,11 @@ test('datas lidas de imagem vêm marcadas, inclusive quando o OCR erra um dígit
   assert.equal(mixed.fromImage, true, 'basta uma das datas vir da imagem');
   assert.equal(readDocumentDates([page('Data de emissão: 10/12/2026')], '2026-12-23').fromImage, undefined);
 });
+
+test('documento que não vence: só a emissão é procurada, sem aviso sobre vencimento', () => {
+  const reading = readDocumentDates([page('Emissão: 01/12/2026. Válida até 30/06/2027. Vencimento: 01/07/2027.')], '2026-12-23', false);
+  assert.equal(reading.issuedOn?.date, '2026-12-01');
+  assert.equal(reading.validUntil, undefined);
+  assert.equal(reading.warning, undefined);
+  assert.equal(readDocumentDates([page('Contrato social')], '2026-12-23', false).warning, 'A leitura não encontrou a data de emissão. Confira o arquivo.');
+});

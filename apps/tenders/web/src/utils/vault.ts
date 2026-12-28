@@ -1,6 +1,7 @@
 import { isValidCpf, onlyDigits } from '@ui/utils/brazilDocuments';
 import {
-  DEFAULT_DOCUMENT_VALIDITY_DAYS, DOCUMENT_GROUP_NAMES, isAccountingDocument, isPersonalDocument,
+  DEFAULT_DOCUMENT_VALIDITY_DAYS, DOCUMENT_GROUP_NAMES, SYSTEM_DOCUMENT_TYPES, documentExpiryRule, isAccountingDocument,
+  isPersonalDocument, type DocumentExpiryRule,
 } from '../../../api/src/domains';
 import type {
   DocumentOwner,
@@ -22,7 +23,6 @@ import type { DocumentDatesReading } from './documentDates';
 
 /** Arquivo de até 10 MB. */
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
-export const MAX_DOCUMENT_DESCRIPTION_LENGTH = 120;
 export const MAX_PERSON_NAME_LENGTH = 120;
 export const MAX_PERSON_EMAIL_LENGTH = 255;
 export const MAX_PERSON_PHONE_LENGTH = 20;
@@ -47,8 +47,12 @@ export const DOCUMENT_STATUS_TONES: Record<DocumentStatus, 'success' | 'warning'
 /** Faltando até 5 dias (inclusive), o documento está "vencendo" (a mesma regra da API, services/documentStatus.ts). */
 export const DOCUMENT_WARNING_DAYS = 5;
 
-/** A situação na data de referência, para o que ainda não veio da API (anexo pendente). O dia do vencimento ainda vale. */
-export function documentStandingOn(validUntil: string, today: string): Pick<VaultDocument, 'status' | 'daysToExpire'> {
+/**
+ * A situação na data de referência, para o que ainda não veio da API (anexo pendente). O dia do vencimento ainda vale; sem
+ * vencimento, o documento é sempre válido.
+ */
+export function documentStandingOn(validUntil: string | null, today: string): Pick<VaultDocument, 'status' | 'daysToExpire'> {
+  if (!validUntil) return { status: 'VALID', daysToExpire: null };
   const day = (iso: string) => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
   const daysToExpire = Math.round((day(validUntil) - day(today)) / 86_400_000);
   const status = daysToExpire < 0 ? 'EXPIRED' : daysToExpire <= DOCUMENT_WARNING_DAYS ? 'EXPIRING' : 'VALID';
@@ -84,8 +88,8 @@ export function documentTypeName(types: readonly DocumentTypeInfo[] | undefined,
   return findDocumentTypeInfo(types, id)?.name ?? id;
 }
 
-/** O título do documento: o nome do tipo que a conta criou; a descrição fica para a linha de detalhe. */
-export function documentTitle(document: Pick<VaultDocument, 'type' | 'description'>, types: readonly DocumentTypeInfo[] | undefined): string {
+/** O título do documento: o nome do tipo; o nome do arquivo fica para a linha de detalhe. */
+export function documentTitle(document: Pick<VaultDocument, 'type'>, types: readonly DocumentTypeInfo[] | undefined): string {
   return documentTypeName(types, document.type);
 }
 
@@ -97,6 +101,16 @@ export function attachableTypes(types: readonly DocumentTypeInfo[] | undefined):
 /** Os tipos da empresa ou os de pessoa (grupo Pessoais) que podem receber um arquivo, na ordem do catálogo. */
 export function typesOfOwner(types: readonly DocumentTypeInfo[] | undefined, owner: DocumentOwner): DocumentTypeInfo[] {
   return attachableTypes(types).filter((type) => isPersonalDocument(type) === (owner === 'PESSOA'));
+}
+
+/** Os grupos na ordem das telas; os documentos de pessoa (PESSOAIS) aparecem junto com os da empresa. */
+const GROUP_ORDER: Readonly<Record<DocumentTypeInfo['group'], number>> = { EMPRESA: 0, PESSOAIS: 0, CERTIDOES: 1, CONTABEIS: 2 };
+const SYSTEM_ORDER = new Map(SYSTEM_DOCUMENT_TYPES.map((type, index) => [type.id, index]));
+
+/** A ordem dos tipos nas telas: o grupo, os tipos padrão na ordem da lista do sistema e, depois, os da conta pelo nome. */
+export function compareDocumentTypes(a: DocumentTypeInfo, b: DocumentTypeInfo): number {
+  const order = (type: DocumentTypeInfo) => (type.system ? SYSTEM_ORDER.get(type.id) : undefined) ?? SYSTEM_ORDER.size;
+  return GROUP_ORDER[a.group] - GROUP_ORDER[b.group] || order(a) - order(b) || a.name.localeCompare(b.name, 'pt-BR');
 }
 
 // --- Agrupamento, resumo e filtro ---------------------------------------------------------------------------------------
@@ -131,15 +145,18 @@ export function companyDocuments(documents: readonly VaultDocument[] | undefined
   return (documents ?? []).filter((document) => document.personId === null);
 }
 
-/** O grupo do tipo (task B); documento vinculado a uma pessoa é Pessoais e tipo fora do catálogo fica para classificar. */
+/** Grupo do documento cujo tipo saiu do catálogo da conta. */
+const UNCLASSIFIED = 'A classificar';
+
+/** O nome do grupo na tela: documento de pessoa aparece em Empresa e tipo fora do catálogo fica para classificar. */
 export function documentCategory(type: DocumentTypeInfo | undefined, document?: Pick<VaultDocument, 'personId'>): string {
-  if (document?.personId != null || isPersonalDocument(type)) return DOCUMENT_GROUP_NAMES.PESSOAIS;
-  return type ? DOCUMENT_GROUP_NAMES[type.group] : 'A classificar';
+  if (document?.personId != null || isPersonalDocument(type)) return DOCUMENT_GROUP_NAMES.EMPRESA;
+  return type ? DOCUMENT_GROUP_NAMES[type.group] : UNCLASSIFIED;
 }
 
 /**
- * Os grupos com alguma linha no acervo de habilitação, para o filtro da barra: os dos documentos vigentes e os dos tipos
- * ativos da empresa, que têm linha mesmo sem arquivo.
+ * Os grupos com alguma linha no acervo de habilitação, na ordem das telas, para o filtro da barra: os dos documentos
+ * vigentes e os dos tipos ativos, que têm linha mesmo sem arquivo.
  */
 export function qualificationCategories(
   documents: readonly VaultDocument[] | undefined, types: readonly DocumentTypeInfo[] | undefined,
@@ -150,9 +167,10 @@ export function qualificationCategories(
     if (document.current && (!type || type.page === 'habilitacao')) categories.add(documentCategory(type, document));
   }
   for (const type of types ?? []) {
-    if (type.page === 'habilitacao' && !type.archived && !isPersonalDocument(type)) categories.add(documentCategory(type));
+    if (type.page === 'habilitacao' && !type.archived) categories.add(documentCategory(type));
   }
-  return [...categories].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const { EMPRESA, CERTIDOES, CONTABEIS } = DOCUMENT_GROUP_NAMES;
+  return [EMPRESA, CERTIDOES, CONTABEIS, UNCLASSIFIED].filter((name) => categories.has(name));
 }
 
 // --- Arquivo ------------------------------------------------------------------------------------------------------------
@@ -215,25 +233,23 @@ export function readFileAsDataUrl(file: File): Promise<string> {
 export interface DocumentFormValues {
   /** Código do tipo (o de pessoa ou o da empresa, conforme o formulário). */
   type: string;
-  /** Id da pessoa, como texto; vazio fora do grupo Pessoais. */
+  /** Id da pessoa, como texto; vazio fora dos documentos de pessoa. */
   personId: string;
-  description: string;
   /** AAAA-MM-DD, ou '' enquanto não preenchida (obrigatória para guardar). */
   issuedOn: string;
-  /** AAAA-MM-DD, ou '' enquanto não preenchida (obrigatória para guardar). */
+  /** AAAA-MM-DD, ou '' sem vencimento; o tipo diz se é obrigatório (`documentExpiryRule`). */
   validUntil: string;
   accountingYear?: number | null;
 }
 
-export const EMPTY_DOCUMENT_FORM: DocumentFormValues = { type: '', personId: '', description: '', issuedOn: '', validUntil: '' };
+export const EMPTY_DOCUMENT_FORM: DocumentFormValues = { type: '', personId: '', issuedOn: '', validUntil: '' };
 
 export function documentFormFrom(document: VaultDocument): DocumentFormValues {
   return {
     type: document.type,
     personId: document.personId === null ? '' : String(document.personId),
-    description: document.description ?? '',
     issuedOn: document.issuedOn,
-    validUntil: document.validUntil,
+    validUntil: document.validUntil ?? '',
     ...(document.accountingYear != null ? { accountingYear: document.accountingYear } : {}),
   };
 }
@@ -241,26 +257,28 @@ export function documentFormFrom(document: VaultDocument): DocumentFormValues {
 export type DocumentFormField = keyof DocumentFormValues | 'file';
 export type DocumentFormErrors = Partial<Record<DocumentFormField, string>>;
 
-/** Sem vencimento informado, a sugestão é a emissão mais 60 dias (a pessoa pode alterar). */
+/** Nos tipos com vencimento obrigatório, a sugestão é a emissão mais 60 dias (a pessoa pode alterar). */
 export function suggestedValidUntil(issuedOn: string): string {
   return isValidIsoDate(issuedOn) ? addDaysToIsoDate(issuedOn, DEFAULT_DOCUMENT_VALIDITY_DAYS) : '';
 }
 
 /**
- * Aplica as datas lidas do arquivo nos campos que a pessoa não mexeu. Sem vencimento lido, sugere emissão + 60 dias. Pede
- * conferência (o primeiro "Salvar" para) quando a leitura avisou algo, quando as datas vieram de imagem, quando sugeriu o
- * vencimento ou quando a leitura difere do que já estava no formulário; datas fora de ordem não mudam nada.
+ * Aplica as datas lidas do arquivo nos campos que a pessoa não mexeu. Sem vencimento lido, sugere emissão + 60 dias nos
+ * tipos em que ele é obrigatório; no tipo que não vence, só a emissão conta. Pede conferência (o primeiro "Salvar" para)
+ * quando a leitura avisou algo, quando as datas vieram de imagem, quando sugeriu o vencimento ou quando a leitura difere do
+ * que já estava no formulário; datas fora de ordem não mudam nada.
  */
 export function applyDocumentDateReading(
   values: DocumentFormValues,
   reading: DocumentDatesReading,
   edited: Readonly<Record<'issuedOn' | 'validUntil', boolean>>,
+  expiry: DocumentExpiryRule,
 ): { values: DocumentFormValues; needsReview: boolean } {
   const issued = reading.issuedOn?.date;
-  const validity = reading.validUntil?.date;
+  const validity = expiry === 'none' ? undefined : reading.validUntil?.date;
   const issuedOn = !values.issuedOn && !edited.issuedOn && issued ? issued : values.issuedOn;
   let validUntil = !values.validUntil && !edited.validUntil && validity ? validity : values.validUntil;
-  const suggested = Boolean(issuedOn && !validUntil && !edited.validUntil);
+  const suggested = Boolean(expiry === 'required' && issuedOn && !validUntil && !edited.validUntil);
   if (suggested) validUntil = suggestedValidUntil(issuedOn);
   if (issuedOn && validUntil && issuedOn > validUntil) {
     return { values, needsReview: true };
@@ -273,9 +291,9 @@ export function applyDocumentDateReading(
 }
 
 /**
- * Confere o formulário antes de enviar (a API confere de novo): o tipo, a pessoa (grupo Pessoais), o exercício (grupo
- * Contábeis), o tamanho da descrição, a emissão e o vencimento (obrigatórios) e o arquivo (obrigatório ao guardar; ao
- * editar, só se trocar).
+ * Confere o formulário antes de enviar (a API confere de novo): o tipo, a pessoa (documentos de pessoa), o exercício
+ * (contábeis), a emissão, o vencimento (nos tipos que o exigem) e o arquivo (obrigatório ao guardar; ao editar, só se
+ * trocar).
  */
 export function validateDocumentForm(
   values: DocumentFormValues,
@@ -298,17 +316,14 @@ export function validateDocumentForm(
     && !(Number.isInteger(values.accountingYear) && values.accountingYear >= 1900 && values.accountingYear <= 2100)) {
     errors.accountingYear = 'Informe um exercício entre 1900 e 2100.';
   }
-  const description = values.description.trim();
-  if (description.length > MAX_DOCUMENT_DESCRIPTION_LENGTH) {
-    errors.description = `Até ${MAX_DOCUMENT_DESCRIPTION_LENGTH} caracteres`;
-  }
   if (!values.issuedOn) {
     errors.issuedOn = 'Informe a data de emissão';
   }
-  if (!values.validUntil) {
+  const expiry = documentExpiryRule(type);
+  if (expiry === 'required' && !values.validUntil) {
     errors.validUntil = 'Informe o vencimento do documento';
   }
-  if (values.issuedOn !== '' && values.validUntil !== '' && values.issuedOn > values.validUntil) {
+  if (expiry !== 'none' && values.issuedOn !== '' && values.validUntil !== '' && values.issuedOn > values.validUntil) {
     errors.issuedOn = 'A emissão não pode ser depois do vencimento';
   }
   if (file) {
@@ -320,12 +335,7 @@ export function validateDocumentForm(
   return errors;
 }
 
-function optionalText(value: string): string | undefined {
-  const text = value.trim();
-  return text === '' ? undefined : text;
-}
-
-/** Corpo de guardar: a descrição em branco não vai; a pessoa só vai no grupo Pessoais. */
+/** Corpo de guardar: a pessoa só vai nos documentos de pessoa e o vencimento, só quando há. */
 export function buildNewDocument(
   values: DocumentFormValues,
   file: { name: string; data: string },
@@ -335,18 +345,16 @@ export function buildNewDocument(
   return {
     type: values.type,
     ...(isPersonalDocument(type) && values.personId !== '' ? { personId: Number(values.personId) } : {}),
-    description: optionalText(values.description),
     issuedOn: values.issuedOn,
-    validUntil: values.validUntil,
+    ...(values.validUntil !== '' && documentExpiryRule(type) !== 'none' ? { validUntil: values.validUntil } : {}),
     ...(values.accountingYear != null ? { accountingYear: values.accountingYear } : {}),
     file,
   };
 }
 
-/** Corpo de editar: manda a descrição (vazia limpa) e as duas datas, e o arquivo só se foi trocado. */
+/** Corpo de editar: manda as duas datas (vencimento vazio limpa) e o arquivo só se foi trocado. */
 export function buildDocumentChanges(values: DocumentFormValues, file: { name: string; data: string } | null): VaultDocumentChanges {
   return {
-    description: values.description.trim(),
     issuedOn: values.issuedOn,
     validUntil: values.validUntil,
     ...(values.accountingYear !== undefined ? { accountingYear: values.accountingYear } : {}),
@@ -402,6 +410,11 @@ export function withRepresentative(roles: readonly string[], representative: boo
   const kept = roles.filter((role) => role !== 'REPRESENTANTE' && role !== 'EQUIPE');
   const next = representative ? [...kept, 'REPRESENTANTE'] : kept;
   return next.length > 0 ? next : ['EQUIPE'];
+}
+
+function optionalText(value: string): string | undefined {
+  const text = value.trim();
+  return text === '' ? undefined : text;
 }
 
 /** Corpo do cadastro: o que ficou em branco não vai. */

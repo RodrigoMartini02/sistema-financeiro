@@ -23,6 +23,10 @@ test('o próprio dia do vencimento ainda vale: vencendo, com 0 dia; vencido só 
   assert.deepEqual(documentStatusOn('2020-01-01', TODAY).status, 'EXPIRED');
 });
 
+test('sem vencimento, sempre válido e sem contador', () => {
+  assert.deepEqual(documentStatusOn(null, TODAY), { status: 'VALID', daysToExpire: null });
+});
+
 test('vencendo de 0 a 5 dias; com 6 dias ou mais, válido', () => {
   assert.deepEqual(documentStatusOn('2026-11-12', TODAY), { status: 'EXPIRING', daysToExpire: 1 });
   assert.deepEqual(documentStatusOn('2026-11-16', TODAY), { status: 'EXPIRING', daysToExpire: 5 });

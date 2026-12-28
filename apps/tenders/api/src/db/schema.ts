@@ -463,11 +463,10 @@ export const tenderDocuments = tendersSchema.table(
     accountId: integer('conta_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
     type: varchar('tipo', { length: 30 }).notNull(),
     personId: bigint('pessoa_id', { mode: 'number' }),
-    description: varchar('descricao', { length: 120 }),
     /** AAAA-MM-DD; obrigatória (migration 0036). */
     issuedOn: date('emitido_em', { mode: 'string' }).notNull(),
-    /** AAAA-MM-DD; o próprio dia ainda vale; obrigatória (migration 0036). */
-    validUntil: date('valido_ate', { mode: 'string' }).notNull(),
+    /** AAAA-MM-DD; o próprio dia ainda vale; nulo no documento que não vence (migration 0043). */
+    validUntil: date('valido_ate', { mode: 'string' }),
     accountingYear: smallint('exercicio_ano'),
     /** Chave do objeto no R2 (relativa à pasta do ambiente); nunca sai na API. */
     originNoticeId: bigint('edital_origem_id',{mode:'number'}).references(()=>tenderNotices.id),

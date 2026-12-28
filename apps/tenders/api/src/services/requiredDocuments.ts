@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, max } from 'drizzle-orm';
+import { and, eq, inArray, isNull, max, sql } from 'drizzle-orm';
 import { brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
 import { users } from '../db/identity';
@@ -9,13 +9,13 @@ import {
 
 // Documentos obrigatórios por usuário (task F, parte F2; plano .plans/documentos-F-cadastro-e-bloqueio.md).
 // Calculados sobre o cofre, sem tabela própria:
-// - empresa (responsabilidade do titular): Cartão CNPJ, Contrato Social e pelo menos um Balanço não vencido, de
+// - empresa (responsabilidade do titular): Cartão CNPJ, Contrato social e pelo menos um Balanço, de
 //   qualquer exercício. Alterações contratuais e atestados são opcionais;
 // - cada ficha: Documento pessoal e, se for Representante sem ser sócio-administrador, a Procuração. A ficha com login
 //   é responsabilidade do próprio usuário; a ficha sem login (sócios e outras pessoas), do titular;
 // - quem entrou sem ficha (o titular que não é sócio, ou o dependente) precisa cadastrá-la, com o Documento pessoal.
 // Cumprido = há documento vigente (não substituído) do tipo, da pessoa certa (ou da empresa), vencendo hoje ou depois
-// (dia de Brasília). Vencendo em até 5 dias ainda vale.
+// (dia de Brasília) ou sem vencimento. Vencendo em até 5 dias ainda vale.
 
 const REQUIRED_TYPES = [...COMPANY_REQUIRED_DOCUMENT_TYPES, PERSONAL_DOCUMENT_TYPE, POWER_OF_ATTORNEY_TYPE];
 
@@ -27,7 +27,7 @@ export interface RequiredDocument {
   personId: number | null;
   personName: string | null;
   status: RequiredDocumentStatus;
-  /** O vencimento mais distante entre os vigentes do tipo; null quando não há nenhum. */
+  /** O vencimento mais distante entre os vigentes do tipo; null quando não há nenhum ou quando algum não vence. */
   validUntil: string | null;
   /** Quem entrou ainda não tem ficha: cadastrá-la (com o Documento pessoal) cumpre o item. */
   needsPerson?: true;
@@ -56,18 +56,20 @@ export async function listRequiredDocuments(db: TendersDb, actor: RequiredDocume
       .from(tenderPeople)
       .where(eq(tenderPeople.accountId, actor.accountId))
       .orderBy(tenderPeople.name, tenderPeople.id),
-    db.select({ type: tenderDocuments.type, personId: tenderDocuments.personId, validUntil: max(tenderDocuments.validUntil) })
+    db.select({ type: tenderDocuments.type, personId: tenderDocuments.personId, validUntil: max(tenderDocuments.validUntil),
+      neverExpires: sql<boolean>`bool_or(${tenderDocuments.validUntil} is null)` })
       .from(tenderDocuments)
       .where(and(eq(tenderDocuments.accountId, actor.accountId), isNull(tenderDocuments.supersededAt),
         inArray(tenderDocuments.type, REQUIRED_TYPES)))
       .groupBy(tenderDocuments.type, tenderDocuments.personId),
   ]);
-  const newest = new Map(latest.map(({ type, personId, validUntil }) => [`${type}:${personId ?? ''}`, validUntil]));
+  const newest = new Map(latest.map(({ type, personId, validUntil, neverExpires }) =>
+    [`${type}:${personId ?? ''}`, neverExpires ? null : validUntil]));
   const item = (type: string, person?: { id: number; name: string }): RequiredDocument => {
-    const validUntil = newest.get(`${type}:${person?.id ?? ''}`) ?? null;
+    const validUntil = newest.get(`${type}:${person?.id ?? ''}`);
     return {
-      type, personId: person?.id ?? null, personName: person?.name ?? null, validUntil,
-      status: validUntil === null ? 'MISSING' : validUntil >= today ? 'OK' : 'EXPIRED',
+      type, personId: person?.id ?? null, personName: person?.name ?? null, validUntil: validUntil ?? null,
+      status: validUntil === undefined ? 'MISSING' : validUntil === null || validUntil >= today ? 'OK' : 'EXPIRED',
     };
   };
 

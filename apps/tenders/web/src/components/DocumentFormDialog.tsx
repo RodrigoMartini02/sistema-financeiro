@@ -7,7 +7,7 @@ import { InfoBanner } from '@ui/components/InfoBanner';
 import { useCreateVaultDocument, useUpdateVaultDocument } from '../hooks/useVault';
 import { newDocumentTypeInput, useCreateDocumentType } from '../hooks/useDocumentTypes';
 import type { DocumentOwner, DocumentPage, DocumentTypeInfo, VaultDocument, VaultPerson } from '../types';
-import { DOCUMENT_PAGE_NAMES, isAccountingDocument, isPersonalDocument } from '../../../api/src/domains';
+import { DOCUMENT_PAGE_NAMES, documentExpiryRule, isAccountingDocument, isPersonalDocument } from '../../../api/src/domains';
 import { IMAGE_READING_WARNING, type DocumentDatesReading } from '../utils/documentDates';
 import { readAttachmentDates } from '../utils/readAttachmentDates';
 import { addVaultAccountingYear, fetchVaultDocumentFile } from '../services/vaultService';
@@ -18,10 +18,11 @@ import { DocumentIconButton } from './DocumentIconButton';
 import {
   DOCUMENT_FILE_ACCEPT,
   EMPTY_DOCUMENT_FORM,
-  MAX_DOCUMENT_DESCRIPTION_LENGTH,
   applyDocumentDateReading,
   buildDocumentChanges,
   buildNewDocument,
+  compareDocumentTypes,
+  documentCategory,
   documentFormFrom,
   fileSizeText,
   attachableTypes,
@@ -122,6 +123,7 @@ function DocumentForm({
 
   const documentType = values.type;
   const type = findDocumentTypeInfo(types, documentType);
+  const expiry = documentExpiryRule(type);
   const byType = target.mode === 'create' && target.byType;
   const owner: DocumentOwner = target.mode === 'edit' || byType ? (isPersonalDocument(type) ? 'PESSOA' : 'EMPRESA') : target.owner;
   const saving = reading || create.isPending || update.isPending;
@@ -153,9 +155,9 @@ function DocumentForm({
         const { blob, filename } = await fetchVaultDocumentFile(storedId, signal);
         selected = new File([blob], filename, { type: blob.type });
       }
-      const dates = await readAttachmentDates(selected, signal);
+      const dates = await readAttachmentDates(selected, signal, expiry !== 'none');
       if (controller.signal.aborted) return;
-      const result = applyDocumentDateReading(latestValues.current, dates, manualDates.current);
+      const result = applyDocumentDateReading(latestValues.current, dates, manualDates.current, expiry);
       lastRead.current = { source, type: documentType };
       setDateReading(dates);
       setValues(result.values);
@@ -176,7 +178,7 @@ function DocumentForm({
         setScanning(false);
       }
     }
-  }, [canReadFile, documentType, file, source, storedId]);
+  }, [canReadFile, documentType, expiry, file, source, storedId]);
 
   useEffect(() => {
     if (file && file !== draft?.file) void readDates();
@@ -211,8 +213,8 @@ function DocumentForm({
     if (field === 'validUntil') manualDates.current.validUntil = true;
     setValues((current) => {
       const next = { ...current, [field]: value };
-      // Sem vencimento digitado, a emissão sugere o vencimento (emissão + 60 dias); a pessoa pode trocar.
-      if (field === 'issuedOn' && !manualDates.current.validUntil
+      // Vencimento obrigatório e não digitado: a emissão o sugere (emissão + 60 dias); a pessoa pode trocar.
+      if (field === 'issuedOn' && expiry === 'required' && !manualDates.current.validUntil
         && (!current.validUntil || current.validUntil === suggestedValidUntil(current.issuedOn))) {
         return { ...next, validUntil: suggestedValidUntil(next.issuedOn) };
       }
@@ -316,10 +318,10 @@ function DocumentForm({
 
   const typeOptions = (byType ? attachableTypes(types) : typesOfOwner(types, owner))
     .filter((entry) => entry.id === values.type || !options || options(entry))
-    .sort((left, right) => left.name.localeCompare(right.name, 'pt-BR'));
+    .sort(compareDocumentTypes);
   const optionsByCategory = new Map<string, DocumentTypeInfo[]>();
   for (const entry of typeOptions) {
-    const category = DOCUMENT_PAGE_NAMES[entry.page] + (isPersonalDocument(entry) ? ' · pessoa' : '');
+    const category = byType && entry.page === 'habilitacao' ? documentCategory(entry) : DOCUMENT_PAGE_NAMES[entry.page];
     const group = optionsByCategory.get(category) ?? [];
     group.push(entry);
     optionsByCategory.set(category, group);
@@ -330,7 +332,7 @@ function DocumentForm({
   const readingWarning = dateReading && [
     dateReading.warning,
     dateReading.fromImage && IMAGE_READING_WARNING,
-    !dateReading.validUntil && values.validUntil && !manualDates.current.validUntil
+    expiry === 'required' && !dateReading.validUntil && values.validUntil && !manualDates.current.validUntil
       && 'A leitura não encontrou vencimento no arquivo: sugerimos a emissão + 60 dias. Confira a data.',
   ].filter(Boolean).join(' ');
   const dateSuggestions = [
@@ -389,37 +391,28 @@ function DocumentForm({
 
         {type && (
           <>
-            {isAccountingDocument(type) && <Field label="Exercício contábil" required={mode === 'create'} error={errors.accountingYear}>
-              <Input type="number" inputMode="numeric" min={1900} max={2100} placeholder="Ex.: 2025" aria-label="Exercício contábil"
-                value={values.accountingYear ?? ''} onChange={(event) =>
-                  setField('accountingYear', event.target.value === '' ? null : Number(event.target.value))} />
-            </Field>}
-            <Field label="Descrição" error={errors.description}
-              hint={type.id === 'ATESTADO_CAPACIDADE' ? 'Contratante e objeto do atestado.' : 'Opcional. Ex.: matriz, filial, órgão emissor.'}>
-              <Input
-                aria-label="Descrição"
-                value={values.description}
-                onChange={(event) => setField('description', event.target.value)}
-                maxLength={MAX_DOCUMENT_DESCRIPTION_LENGTH}
-              />
-            </Field>
-
             <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
+              {isAccountingDocument(type) && <Field label="Exercício contábil" required={mode === 'create'} error={errors.accountingYear}>
+                <Input type="number" inputMode="numeric" min={1900} max={2100} placeholder="Ex.: 2025" aria-label="Exercício contábil"
+                  value={values.accountingYear ?? ''} onChange={(event) =>
+                    setField('accountingYear', event.target.value === '' ? null : Number(event.target.value))} />
+              </Field>}
               <Field label="Emitido em" required error={errors.issuedOn}>
                 <DocumentDateField label="Emitido em" value={values.issuedOn} onChange={(iso) => setField('issuedOn', iso)} />
               </Field>
-              <Field
+              {expiry !== 'none' && <Field
                 label="Vencimento"
-                required
+                required={expiry === 'required'}
                 error={errors.validUntil}
-                hint="Use a data do documento. Sem ela, sugerimos a emissão + 60 dias."
+                hint={expiry === 'required' ? 'Use a data do documento. Sem ela, sugerimos a emissão + 60 dias.'
+                  : 'Opcional. Preencha se o documento tiver vencimento.'}
               >
                 <DocumentDateField
                   label="Vencimento"
                   value={values.validUntil}
                   onChange={(iso) => setField('validUntil', iso)}
                 />
-              </Field>
+              </Field>}
             </div>
 
             {scanning && <p role="status" className="text-sm">Lendo as datas do documento…</p>}
@@ -494,7 +487,7 @@ function DocumentForm({
 
 const quickPages: DocumentPage[] = ['habilitacao', 'proposta', 'declaracoes'];
 
-/** Cria um tipo na hora, só com nome, página e de quem é (pessoa vira o grupo Pessoais); o grupo se ajusta em Configurações. */
+/** Cria um tipo na hora, só com nome, página e de quem é (empresa ou pessoa); o grupo se ajusta em Configurações. */
 function QuickTypeCreate({ owner, onCreated }: { owner?: DocumentOwner; onCreated: (type: DocumentTypeInfo) => void }) {
   const create = useCreateDocumentType();
   const [open, setOpen] = useState(false);

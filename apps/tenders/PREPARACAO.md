@@ -27,7 +27,7 @@ O avatar mantém **Meus dados** e **Sair**. A edição de senha depende da sess�
 
 ## Sugestões em Editais
 
-**Minhas palavras** mostra as etiquetas pessoais. Abra **Sugestões para sua empresa** para consultar até 16 termos dos CNAEs e dos atestados de capacidade técnica da conta. Termos já salvos ficam disponíveis em Minhas palavras. Clique para incluir ou retirar sugestões e use **Buscar** para aplicar a seleção com os demais filtros.
+**Minhas palavras** mostra as etiquetas pessoais. Abra **Sugestões para sua empresa** para consultar até 16 termos dos CNAEs da empresa. Termos já salvos ficam disponíveis em Minhas palavras. Clique para incluir ou retirar sugestões e use **Buscar** para aplicar a seleção com os demais filtros.
 
 **Salvar etiquetas** guarda palavras para reutilização. Após pesquisar, **Salvar busca** permite conferir os critérios compatíveis e escolher se deseja receber avisos. Prazos, número, esfera e demais filtros exclusivos da tela continuam na pesquisa atual. Uma busca salva aberta mantém os critérios originais. Para fazer uma nova seleção, retire o filtro da busca salva.
 
@@ -39,7 +39,7 @@ O avatar mantém **Meus dados** e **Sair**. A edição de senha depende da sess�
 | Oportunidades | **Editais → Sugestões para sua empresa**. Os links `/configuracoes/oportunidades` e `?config=oportunidades` levam a `/buscar`. |
 | Proposta antiga sem edital | **Meus editais → Propostas sem edital** permite conferir e vincular o original e a readequada a uma participação. |
 | Documentação, habilitação | Arquivos permanentes em **Documentos da empresa**. Conferência, seleção, envio e substituição no checklist por edital. |
-| Tipos de documento | **Configurações → Tipos de documento**: nome, página e grupo; os tipos padrão do sistema são só leitura. Todo documento tem emissão e vencimento e fica Vencendo a partir de 5 dias antes. Ao anexar no "Adicionar documento", a leitura no navegador (`utils/documentReader.ts`: texto do PDF ou OCR da imagem) preenche só a emissão e o vencimento; sem vencimento no arquivo, emissão + 60 dias; datas lidas de imagem pedem conferência antes de salvar. |
+| Tipos de documento | **Configurações → Tipos de documento**: nome, página e grupo; os 33 tipos padrão do sistema são só leitura e já aparecem em **Documentos** para anexar. Todo documento tem emissão; o vencimento depende do tipo (contrato social e contábeis não vencem) e fica Vencendo a partir de 5 dias antes. Ao anexar no "Adicionar documento", a leitura no navegador (`utils/documentReader.ts`: texto do PDF ou OCR da imagem) preenche só a emissão e o vencimento; sem vencimento no arquivo de um tipo que o exige, emissão + 60 dias; datas lidas de imagem pedem conferência antes de salvar. |
 | Documentação, declarações | Acervo, vias e confirmação de assinatura em **Documentos da empresa**. Criação, vínculo e conferência por exigência na preparação. |
 | Contabilidade, atestados, ficha do fornecedor | Acervo da empresa, incluindo exercícios e ficha cadastral. O atestado é um documento comum, sem vínculo com contratos (task F). O dependente vê o acervo e só altera os documentos da própria ficha. |
 | Pessoas, representantes e quadro societário | **Dependentes** e **Empresa**. O preenchimento de dados ausentes e a concessão de login continuam explícitos. |

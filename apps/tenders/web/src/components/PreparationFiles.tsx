@@ -64,7 +64,6 @@ export function PreparationFiles({
                   {f.fileName}
                   <small className="block">
                     {[
-                      f.description,
                       f.issuedOn,
                       f.validUntil && 'Validade ' + f.validUntil,
                       unavailable && 'Revisão necessária',

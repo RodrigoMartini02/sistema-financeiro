@@ -36,7 +36,7 @@ interface ExpiringDocument {
   page: DocumentPage | null;
   group: DocumentTypeGroup | null;
   personId: number | null;
-  description: string | null;
+  fileName: string;
   /** AAAA-MM-DD. */
   validUntil: string;
   personName: string | null;
@@ -50,13 +50,14 @@ function formatDay(day: string): string {
 
 /** O texto e o destino do aviso de um documento (puro, para ter teste). */
 export function documentNoticeContent(
-  document: Pick<ExpiringDocument, 'typeName' | 'page' | 'personId' | 'description' | 'validUntil' | 'personName'>,
+  document: Pick<ExpiringDocument, 'typeName' | 'page' | 'personId' | 'fileName' | 'validUntil' | 'personName'>,
 ): { title: string; message: string | null; link: string } {
   const name = document.typeName ?? 'Documento';
   const owner = document.personName === null ? '' : ` de ${document.personName}`;
   return {
     title: `${name}${owner} vence em ${formatDay(document.validUntil)}`,
-    message: document.description,
+    // Documentos do mesmo tipo convivem: o nome do arquivo diz qual deles vence.
+    message: document.fileName,
     link: '/documentos?aba=' + (documentGroup(document.page ? { page: document.page } : undefined) ?? 'habilitacao'),
   };
 }
@@ -72,8 +73,9 @@ async function readExpiringDocuments(db: TendersDb, today: string): Promise<Expi
       page: tenderDocumentTypes.page,
       group: tenderDocumentTypes.group,
       personId: tenderDocuments.personId,
-      description: tenderDocuments.description,
-      validUntil: tenderDocuments.validUntil,
+      fileName: tenderDocuments.fileName,
+      // O filtro abaixo só traz documentos com vencimento.
+      validUntil: sql<string>`${tenderDocuments.validUntil}::text`,
       personName: tenderPeople.name,
     })
     .from(tenderDocuments)

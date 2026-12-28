@@ -10,6 +10,7 @@ import { useDomainLists } from '../../hooks/useDomainLists';
 import { newDocumentTypeInput, useArchiveDocumentType, useCreateDocumentType, useUpdateDocumentType } from '../../hooks/useDocumentTypes';
 import type { DocumentTypeInput } from '../../services/documentTypesService';
 import type { DocumentPage, DocumentTypeGroup, DocumentTypeInfo } from '../../types';
+import { compareDocumentTypes } from '../../utils/vault';
 import { DocumentIconButton } from '../DocumentIconButton';
 import { CompactTable } from '../ListView';
 import { LoadError, LoadingBlock } from '../LoadStates';
@@ -23,10 +24,10 @@ const PAGE_HINTS: Record<DocumentPage, string> = {
 };
 
 const GROUP_HINTS: Record<DocumentTypeGroup, string> = {
-  EMPRESA: 'Documentos da empresa.',
-  CERTIDOES: 'Certidões e registros da empresa.',
-  CONTABEIS: 'Balanços e demonstrações: o documento pede o exercício.',
-  PESSOAIS: 'Documentos de uma pessoa: ao anexar, escolha de quem é.',
+  EMPRESA: 'Documentos da empresa. O vencimento é opcional.',
+  CERTIDOES: 'Certidões, registros e alvarás da empresa: o documento pede o vencimento.',
+  CONTABEIS: 'Balanços e demonstrações: o documento pede o exercício e não tem vencimento.',
+  PESSOAIS: 'Documentos de uma pessoa: ao anexar, escolha de quem é. O vencimento é opcional.',
 };
 
 function TypeForm({ initial, editing, onClose }: { initial: DocumentTypeInput; editing?: DocumentTypeInfo; onClose: () => void }) {
@@ -71,12 +72,12 @@ function TypeForm({ initial, editing, onClose }: { initial: DocumentTypeInput; e
         </Field>}
       </div>
       <p className="text-xs text-slate-500 dark:text-slate-400">
-        Todo documento tem emissão e vencimento, e a situação fica Vencendo a partir de 5 dias antes do vencimento.
+        Todo documento tem emissão. Nos que vencem, a situação fica Vencendo a partir de 5 dias antes do vencimento.
       </p>
       {editing && editing.page !== values.page && (editing.page === 'declaracoes' || values.page === 'declaracoes') &&
         <InfoBanner variant="warn">Tipos com documentos não podem entrar nem sair de Declarações.</InfoBanner>}
       {editing && grouped && (editing.group === 'PESSOAIS') !== (values.group === 'PESSOAIS') &&
-        <InfoBanner variant="warn">Tipos com documentos não podem entrar nem sair de Pessoais.</InfoBanner>}
+        <InfoBanner variant="warn">Tipos com documentos não podem mudar entre empresa e pessoa.</InfoBanner>}
       {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
@@ -146,7 +147,7 @@ export function DocumentTypesSettings() {
       </label>}
       {archive.error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{archive.error.message}</p>}
       {DOCUMENT_PAGES.map((page) => {
-        const items = visible.filter((type) => type.page === page);
+        const items = visible.filter((type) => type.page === page).sort(compareDocumentTypes);
         return (
           <section key={page} className="grid gap-2" aria-label={DOCUMENT_PAGE_NAMES[page]}>
             <div>

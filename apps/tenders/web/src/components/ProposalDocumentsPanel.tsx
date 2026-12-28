@@ -129,7 +129,7 @@ export function ProposalDocumentsPanel({
                 <span className="block">{document.fileName}</span>
                 <span className="block text-xs text-slate-600 dark:text-slate-300">
                   {documentTypeName(types, document.type)}
-                  {' · Vence em ' + formatIsoDate(document.validUntil)}
+                  {document.validUntil && ' · Vence em ' + formatIsoDate(document.validUntil)}
                   {older ? ' · Via anterior' : ''}
                   {visibleIssue ? ' · ' + visibleIssue : ''}
                 </span>

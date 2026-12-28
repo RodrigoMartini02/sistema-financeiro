@@ -75,9 +75,9 @@ test('edital fora da lista continua escolhido e órgão vazio não deixa sobra n
 
 test('o grupo é só da habilitação e lista os grupos do acervo', () => {
   assert.doesNotMatch(render({ group: 'declaracoes' }), /Todos os grupos/);
-  const html = render({ group: 'habilitacao', category: 'Certidões' });
+  const html = render({ group: 'habilitacao', category: 'Certidões e regularidade' });
   assert.match(html, /<select[^>]*aria-label="Grupo"/);
-  assert.match(html, /<option value="">Todos os grupos<\/option><option value="Certidões" selected="">Certidões<\/option><option value="Empresa">/);
+  assert.match(html, /<option value="">Todos os grupos<\/option><option value="Empresa">Empresa<\/option><option value="Certidões e regularidade" selected="">/);
 });
 
 test('Filtros só aparece com documentos do editor e conta os filtros, não a busca', () => {

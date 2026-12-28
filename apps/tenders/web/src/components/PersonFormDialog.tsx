@@ -92,7 +92,7 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
   const [errors, setErrors] = useState<PersonFormErrors & { password?: string }>({});
   const [saveError, setSaveError] = useState<Error | null>(null);
   const [saving, setSaving] = useState(false);
-  // Ficha nova (task F): os documentos vão como rascunhos e são enviados logo depois de salvar; o Documento pessoal (e a
+  // Ficha nova (task F): os documentos vão como rascunhos e são enviados logo depois de salvar; o documento de identidade (e a
   // Procuração, se Representante) é obrigatório. Só quem poderá alterar a ficha anexa: o titular ou a própria pessoa.
   const [drafts, setDrafts] = useState<DocumentDraft[]>([]);
   const [documentsError, setDocumentsError] = useState('');
@@ -272,7 +272,7 @@ export function PersonFormDialog({ target, accountId, canManageTeam, onClose, on
         {(personId !== undefined || draftsHere) && <fieldset className={sectionClass} disabled={saving}>
           <legend className={legendClass}>Documentos pessoais</legend>
           {draftsHere && !existingSheet && <p className="text-xs text-slate-500 dark:text-slate-400">
-            Obrigatórios: Documento pessoal{personRequiredDocumentTypes(values.roles).length > 1 ? ' e Procuração (Representante)' : ''}.
+            Obrigatórios: documento de identidade{personRequiredDocumentTypes(values.roles).length > 1 ? ' e procuração (Representante)' : ''}.
             Os arquivos são enviados ao salvar.
           </p>}
           <DocumentationFilesTab section="personal" person={personId !== undefined ? { id: personId, roles: values.roles, disabled: saving } : {

@@ -65,15 +65,15 @@ async function ocrPages(pdf: PDFDocumentProxy | null, file: File, pages: number[
   });
 }
 
-/** A emissão e o vencimento do arquivo (PDF, JPG ou PNG), iguais para todo tipo de documento. */
-export async function readDocumentFile(file: File, signal: AbortSignal): Promise<DocumentDatesReading> {
+/** A emissão e, no documento que vence (`expires`), o vencimento do arquivo (PDF, JPG ou PNG). */
+export async function readDocumentFile(file: File, signal: AbortSignal, expires: boolean): Promise<DocumentDatesReading> {
   signal.throwIfAborted();
   if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
     const pages = await ocrPages(null, file, [1], signal);
-    const dates = readDocumentDates(pages);
+    const dates = readDocumentDates(pages, undefined, expires);
     return pages.length === 1 ? dates : partial(dates);
   }
-  return withPdf(file, signal, pdf => readPdfDates(pdf, file, signal));
+  return withPdf(file, signal, pdf => readPdfDates(pdf, file, signal, expires));
 }
 
 async function withPdf<T>(file: File, signal: AbortSignal, read: (pdf: PDFDocumentProxy) => Promise<T>): Promise<T> {
@@ -120,13 +120,15 @@ export async function readContractPages(file: File, signal: AbortSignal): Promis
   });
 }
 
-async function readPdfDates(pdf: PDFDocumentProxy, file: File, signal: AbortSignal): Promise<DocumentDatesReading> {
+async function readPdfDates(
+  pdf: PDFDocumentProxy, file: File, signal: AbortSignal, expires: boolean,
+): Promise<DocumentDatesReading> {
   const pages: DocumentTextPage[] = [];
   const pageNumbers = limitPages(Array.from({ length: pdf.numPages }, (_, index) => index + 1), MAX_PDF_TEXT_PAGES);
   const imagePages = new Set<number>();
   let incomplete = pageNumbers.length < pdf.numPages;
   for (const page of pageNumbers) {
-    if (signal.aborted) return partial(readDocumentDates(pages));
+    if (signal.aborted) return partial(readDocumentDates(pages, undefined, expires));
     try {
       const text = await pageText(pdf, page);
       if (!text) imagePages.add(page);
@@ -136,8 +138,8 @@ async function readPdfDates(pdf: PDFDocumentProxy, file: File, signal: AbortSign
       imagePages.add(page);
     }
   }
-  const detected = readDocumentDates(pages);
-  if (!detected.issuedOn || !detected.validUntil) {
+  const detected = readDocumentDates(pages, undefined, expires);
+  if (!detected.issuedOn || (expires && !detected.validUntil)) {
     for (const page of pageNumbers) {
       if (signal.aborted) return partial(detected);
       if (imagePages.has(page)) continue;
@@ -155,7 +157,7 @@ async function readPdfDates(pdf: PDFDocumentProxy, file: File, signal: AbortSign
   const candidates = limitPages(pageNumbers.filter((page) => imagePages.has(page)), MAX_PDF_OCR_PAGES);
   try {
     const recognized = await ocrPages(pdf, file, candidates, signal);
-    const dates = readDocumentDates([...pages, ...recognized]);
+    const dates = readDocumentDates([...pages, ...recognized], undefined, expires);
     return incomplete || recognized.length < imagePages.size ? partial(dates) : dates;
   } catch {
     return partial(detected);

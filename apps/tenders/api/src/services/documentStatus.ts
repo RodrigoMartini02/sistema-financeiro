@@ -21,19 +21,22 @@ export function calendarDaysBetween(from: string, to: string): number {
 
 export interface DocumentStanding {
   status: DocumentStatus;
-  /** Dias até o vencimento: 0 no próprio dia, negativo depois de vencer. */
-  daysToExpire: number;
+  /** Dias até o vencimento: 0 no próprio dia, negativo depois de vencer; nulo no documento que não vence. */
+  daysToExpire: number | null;
 }
 
 /**
  * A situação do documento na data de referência. O próprio dia do vencimento ainda vale (vencendo, com 0 dia); vencido é
- * só a partir do dia seguinte. Faltando até `warningDays` dias, vencendo.
+ * só a partir do dia seguinte. Faltando até `warningDays` dias, vencendo. Sem vencimento, sempre válido.
  */
 export function documentStatusOn(
-  validUntil: string,
+  validUntil: string | null,
   referenceDate: string,
   warningDays: number = DOCUMENT_WARNING_DAYS,
 ): DocumentStanding {
+  if (validUntil === null) {
+    return { status: 'VALID', daysToExpire: null };
+  }
   const daysToExpire = calendarDaysBetween(referenceDate, validUntil);
   if (daysToExpire < 0) {
     return { status: 'EXPIRED', daysToExpire };

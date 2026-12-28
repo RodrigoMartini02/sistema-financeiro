@@ -201,15 +201,15 @@ export const DOCUMENT_PAGE_NAMES: Readonly<Record<DocumentPage, string>> = {
 /**
  * Grupo do tipo (migration 0035), só na página de habilitação; nas outras páginas é sempre EMPRESA. O grupo organiza a lista
  * e, por exceção pedida pela task F, decide duas coisas: Pessoais é documento de uma pessoa (pede de quem é e só quem vê
- * documentos pessoais o recebe) e Contábeis pede o exercício.
+ * documentos pessoais o recebe) e Contábeis pede o exercício. Em Documentos, os Pessoais aparecem junto com Empresa.
  */
 export const DOCUMENT_GROUPS = ['EMPRESA', 'CERTIDOES', 'CONTABEIS', 'PESSOAIS'] as const;
 export type DocumentTypeGroup = (typeof DOCUMENT_GROUPS)[number];
 export const DOCUMENT_GROUP_NAMES: Readonly<Record<DocumentTypeGroup, string>> = {
   EMPRESA: 'Empresa',
-  CERTIDOES: 'Certidões',
+  CERTIDOES: 'Certidões e regularidade',
   CONTABEIS: 'Contábeis',
-  PESSOAIS: 'Pessoais',
+  PESSOAIS: 'Empresa (de uma pessoa)',
 };
 
 /** Um tipo de documento da conta. O `id` é o código gravado em `documento.tipo` e o `name`, o texto da tela. */
@@ -228,23 +228,48 @@ export interface DocumentTypeDefinition {
 export const DOCUMENT_TYPE_CODE = /^[A-Z0-9_]{1,30}$/;
 
 /**
- * Tipos padrão do sistema, todos de habilitação (a migration 0035 grava a lista em cada conta). Vínculo com a empresa e
- * Certificação saíram da lista: a 0039 os deixou como tipos comuns arquivados, e os arquivos antigos seguem abrindo.
+ * Tipos padrão do sistema, na ordem em que as telas os mostram; a API os grava em cada conta (`listDocumentTypes`). Vínculo
+ * com a empresa e Certificação saíram da lista: a 0039 os deixou como tipos comuns arquivados, e os arquivos antigos abrem.
  */
 export const SYSTEM_DOCUMENT_TYPES: readonly DocumentTypeDefinition[] = ([
-  ['CARTAO_CNPJ', 'Cartão CNPJ', 'EMPRESA'],
-  ['CONTRATO_SOCIAL', 'Contrato Social', 'EMPRESA'],
-  ['ALTERACAO_CONTRATUAL', 'Alteração contratual', 'EMPRESA'],
-  ['BALANCO', 'Balanço patrimonial', 'CONTABEIS'],
-  ['ATESTADO_CAPACIDADE', 'Atestado de capacidade técnica', 'EMPRESA'],
-  ['DOCUMENTO_PESSOAL', 'Documento pessoal', 'PESSOAIS'],
-  ['PROCURACAO', 'Procuração', 'PESSOAIS'],
-] as const).map(([id, name, group]): DocumentTypeDefinition => ({ id, name, page: 'habilitacao', group, system: true, archived: false }));
+  ['CONTRATO_SOCIAL', 'Contrato social ou ato constitutivo', 'habilitacao', 'EMPRESA'],
+  ['ALTERACAO_CONTRATUAL', 'Alteração contratual', 'habilitacao', 'EMPRESA'],
+  ['DOCUMENTO_PESSOAL', 'Documento de identidade do sócio ou representante (RG ou CNH)', 'habilitacao', 'PESSOAIS'],
+  ['PROCURACAO', 'Procuração do representante legal', 'habilitacao', 'PESSOAIS'],
+  ['INSCRICAO_ESTADUAL_MUNICIPAL', 'Comprovante de inscrição estadual ou municipal', 'habilitacao', 'EMPRESA'],
+  ['ATESTADO_CAPACIDADE', 'Atestado de capacidade técnica', 'habilitacao', 'EMPRESA'],
+  ['CONTRATO_ATESTADO', 'Contrato ou nota fiscal que comprova o atestado', 'habilitacao', 'EMPRESA'],
+  ['REGISTRO_INPI', 'Certificado de registro no INPI (marca ou patente)', 'habilitacao', 'EMPRESA'],
+  ['CARTAO_CNPJ', 'Comprovante de inscrição no CNPJ (Cartão CNPJ)', 'habilitacao', 'CERTIDOES'],
+  ['CERTIDAO_FEDERAL', 'Certidão de débitos federais e dívida ativa da União (inclui INSS)', 'habilitacao', 'CERTIDOES'],
+  ['CERTIDAO_ESTADUAL', 'Certidão de regularidade com a Fazenda Estadual', 'habilitacao', 'CERTIDOES'],
+  ['CERTIDAO_MUNICIPAL', 'Certidão de regularidade com a Fazenda Municipal', 'habilitacao', 'CERTIDOES'],
+  ['CERTIDAO_FGTS', 'Certificado de regularidade do FGTS (CRF)', 'habilitacao', 'CERTIDOES'],
+  ['CERTIDAO_TRABALHISTA', 'Certidão negativa de débitos trabalhistas (CNDT)', 'habilitacao', 'CERTIDOES'],
+  ['CERTIDAO_FALENCIA', 'Certidão negativa de falência e recuperação judicial', 'habilitacao', 'CERTIDOES'],
+  ['CERTIDAO_CORRECIONAL', 'Certidão negativa correcional (CGU)', 'habilitacao', 'CERTIDOES'],
+  ['CERTIDAO_SIMPLIFICADA', 'Certidão simplificada da Junta Comercial', 'habilitacao', 'CERTIDOES'],
+  ['CERTIDAO_ESPECIFICA', 'Certidão específica da Junta Comercial', 'habilitacao', 'CERTIDOES'],
+  ['SICAF', 'Comprovante de cadastro no SICAF', 'habilitacao', 'CERTIDOES'],
+  ['ALVARA_FUNCIONAMENTO', 'Alvará de localização e funcionamento', 'habilitacao', 'CERTIDOES'],
+  ['BALANCO', 'Balanço patrimonial', 'habilitacao', 'CONTABEIS'],
+  ['DRE', 'Demonstração do resultado do exercício (DRE)', 'habilitacao', 'CONTABEIS'],
+  ['TERMOS_ABERTURA_ENCERRAMENTO', 'Termos de abertura e encerramento', 'habilitacao', 'CONTABEIS'],
+  ['RECIBO_ECD', 'Recibo de entrega da escrituração contábil (SPED/ECD)', 'habilitacao', 'CONTABEIS'],
+  ['INDICES_ECONOMICOS', 'Demonstrativo de índices econômicos', 'habilitacao', 'CONTABEIS'],
+  ['DECLARACAO_CONJUNTA', 'Declaração conjunta', 'declaracoes', 'EMPRESA'],
+  ['DECLARACAO_ME_EPP', 'Declaração de enquadramento como ME ou EPP', 'declaracoes', 'EMPRESA'],
+  ['DECLARACAO_MENOR', 'Declaração de que não emprega menor', 'declaracoes', 'EMPRESA'],
+  ['DECLARACAO_FATO_IMPEDITIVO', 'Declaração de inexistência de fato impeditivo', 'declaracoes', 'EMPRESA'],
+  ['DECLARACAO_HABILITACAO', 'Declaração de cumprimento dos requisitos de habilitação', 'declaracoes', 'EMPRESA'],
+  ['DECLARACAO_RESERVA_CARGOS', 'Declaração de reserva de cargos para pessoa com deficiência e reabilitado', 'declaracoes', 'EMPRESA'],
+  ['DECLARACAO_INDEPENDENTE', 'Declaração de elaboração independente de proposta', 'declaracoes', 'EMPRESA'],
+  ['CREDENCIAMENTO', 'Carta de credenciamento', 'declaracoes', 'EMPRESA'],
+] as const).map(([id, name, page, group]): DocumentTypeDefinition => ({ id, name, page, group, system: true, archived: false }));
 
-/** Os exemplos editáveis com que cada conta começa, um por página fora da habilitação. */
+/** Os exemplos editáveis com que cada conta começa, nas páginas sem tipo padrão. */
 export const DEFAULT_DOCUMENT_TYPES: readonly DocumentTypeDefinition[] = [
   { id: 'PROPOSTA_COMERCIAL', name: 'Proposta comercial', page: 'proposta', group: 'EMPRESA', system: false, archived: false },
-  { id: 'DECLARACAO_ME_EPP', name: 'Declaração de ME/EPP', page: 'declaracoes', group: 'EMPRESA', system: false, archived: false },
   { id: 'ORCAMENTO', name: 'Orçamento', page: 'orcamento', group: 'EMPRESA', system: false, archived: false },
 ];
 
@@ -270,7 +295,7 @@ export function isDeclaration(type: Pick<DocumentTypeDefinition, 'page'> | undef
   return type?.page === 'declaracoes';
 }
 
-/** Sem vencimento informado, a tela sugere (e o editor grava) a emissão mais estes dias. */
+/** Nos tipos com vencimento obrigatório, sem ele a tela sugere (e o editor grava) a emissão mais estes dias. */
 export const DEFAULT_DOCUMENT_VALIDITY_DAYS = 60;
 
 /** Grupo Contábeis (balanços e demonstrações): o documento pertence a um exercício. */
@@ -281,6 +306,24 @@ export function isAccountingDocument(type: Pick<DocumentTypeDefinition, 'group'>
 /** Grupo Pessoais (identidade, procuração): o documento é de uma pessoa e só quem vê documentos pessoais o recebe. */
 export function isPersonalDocument(type: Pick<DocumentTypeDefinition, 'group'> | undefined): boolean {
   return type?.group === 'PESSOAIS';
+}
+
+/**
+ * O vencimento do tipo: `required` pede e sugere a emissão + 60 dias; `optional` aceita em branco, sem sugestão; `none` não
+ * tem (o contrato social vale até mudar e os contábeis se controlam pelo exercício).
+ */
+export type DocumentExpiryRule = 'required' | 'optional' | 'none';
+/** Tipos padrão que vencem só em alguns casos. */
+const OPTIONAL_EXPIRY_TYPES: readonly string[] = ['ALVARA_FUNCIONAMENTO', 'REGISTRO_INPI'];
+export function documentExpiryRule(type: Pick<DocumentTypeDefinition, 'id' | 'page' | 'group' | 'system'> | undefined): DocumentExpiryRule {
+  if (!type || type.page !== 'habilitacao') return 'required';
+  if (type.system && OPTIONAL_EXPIRY_TYPES.includes(type.id)) return 'optional';
+  switch (type.group) {
+    case 'CERTIDOES': return 'required';
+    case 'CONTABEIS': return 'none';
+    case 'PESSOAIS': return 'optional';
+    case 'EMPRESA': return type.system ? 'none' : 'optional';
+  }
 }
 
 /** Papéis da pessoa na empresa (item 5), gravados em `pessoa.papeis`: a pessoa pode ter mais de um. */

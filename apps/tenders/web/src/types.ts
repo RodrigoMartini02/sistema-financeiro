@@ -1001,7 +1001,7 @@ export interface CompetitorSummaryList {
 export type DocumentOwner = 'EMPRESA' | 'PESSOA';
 export type DocumentTypeGroup = 'EMPRESA' | 'CERTIDOES' | 'CONTABEIS' | 'PESSOAIS';
 
-/** Situação do documento no dia, calculada pela API (válido, vencendo em até 30 dias ou vencido). */
+/** Situação do documento no dia, calculada pela API (válido, vencendo em até 5 dias ou vencido). */
 export type DocumentStatus = 'VALID' | 'EXPIRING' | 'EXPIRED';
 
 /** Página onde o tipo aparece: as três abas de Documentos e o Orçamento, emitido só no Comercial. */
@@ -1012,7 +1012,7 @@ export interface DocumentTypeInfo {
   id: string;
   name: string;
   page: DocumentPage;
-  /** Grupo (só na habilitação): Pessoais é documento de uma pessoa e Contábeis pede o exercício. */
+  /** Grupo (só na habilitação): PESSOAIS é documento de uma pessoa (aparece em Empresa) e CONTABEIS pede o exercício. */
   group: DocumentTypeGroup;
   /** Tipo padrão do sistema: igual em toda conta, sem edição nem arquivamento. */
   system: boolean;
@@ -1027,11 +1027,10 @@ export interface VaultDocument {
   type: string;
   /** A pessoa do documento; nulo nos documentos da empresa. */
   personId: number | null;
-  description: string | null;
   /** AAAA-MM-DD; obrigatória. */
   issuedOn: string;
-  /** AAAA-MM-DD; obrigatória; o próprio dia ainda vale. */
-  validUntil: string;
+  /** AAAA-MM-DD; o próprio dia ainda vale; nulo no documento que não vence. */
+  validUntil: string | null;
   accountingYear?: number | null;
   fileName: string;
   /** application/pdf, image/jpeg ou image/png. */
@@ -1039,8 +1038,8 @@ export interface VaultDocument {
   /** Bytes. */
   fileSize: number;
   status: DocumentStatus;
-  /** Dias até vencer (0 no dia, negativo depois de vencer). */
-  daysToExpire: number;
+  /** Dias até vencer (0 no dia, negativo depois de vencer); nulo no documento que não vence. */
+  daysToExpire: number | null;
   /** Vigente: ainda não foi substituído por uma via nova; falso: via antiga, só no histórico. */
   current: boolean;
   createdAt: string | null;
@@ -1067,16 +1066,15 @@ export interface NewVaultDocument {
   type: string;
   personId?: number;
   uploadId?: string;
-  description?: string;
   issuedOn: string;
-  validUntil: string;
+  /** Fora do corpo quando o documento não vence. */
+  validUntil?: string;
   accountingYear?: number;
   file: { name: string; data: string };
 }
 
 /** Na alteração, campo ausente mantém e vazio limpa; o arquivo só vai quando troca. */
 export interface VaultDocumentChanges {
-  description?: string | null;
   issuedOn?: string;
   validUntil?: string;
   accountingYear?: number | null;

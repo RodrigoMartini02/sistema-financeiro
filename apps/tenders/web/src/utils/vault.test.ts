@@ -15,6 +15,7 @@ import {
   buildNewDocument,
   buildNewPerson,
   companyDocuments,
+  compareDocumentTypes,
   documentCategory,
   documentFileMimeType,
   documentCountdownLabel,
@@ -48,7 +49,7 @@ const type = (id: string, overrides: Partial<DocumentTypeInfo> = {}): DocumentTy
 });
 
 const TYPES: DocumentTypeInfo[] = [
-  type('CONTRATO_SOCIAL', { name: 'Contrato social' }),
+  type('CONTRATO_SOCIAL', { name: 'Contrato social', system: true }),
   type('CERTIDAO_FGTS', { name: 'Certificado do FGTS', group: 'CERTIDOES' }),
   type('ATESTADO', { name: 'Atestado' }),
   type('OUTRO_EMPRESA', { name: 'Alvará de funcionamento' }),
@@ -65,20 +66,20 @@ test('leitura sugere novas datas sem substituir datas gravadas ou alteradas', ()
   };
   const values = { ...EMPTY_DOCUMENT_FORM, type: 'CERTIDAO_FGTS', issuedOn: '2026-12-19' };
   const manual = { issuedOn: false, validUntil: true };
-  const edited = applyDocumentDateReading(values, dates, manual);
+  const edited = applyDocumentDateReading(values, dates, manual, 'required');
   assert.equal(edited.needsReview, true);
   assert.deepEqual(edited.values, values);
-  const read = applyDocumentDateReading({ ...values, issuedOn: '' }, dates, { ...manual, validUntil: false });
+  const read = applyDocumentDateReading({ ...values, issuedOn: '' }, dates, { ...manual, validUntil: false }, 'required');
   assert.equal(read.needsReview, false);
   assert.equal(read.values.issuedOn, '2026-12-20');
   assert.equal(read.values.validUntil, '2027-03-03');
   // Datas lidas de imagem (OCR) entram no formulário, mas o primeiro "Salvar" para e pede conferência.
   const empty = { ...EMPTY_DOCUMENT_FORM, type: 'CERTIDAO_FGTS' };
-  const image = applyDocumentDateReading(empty, { ...dates, fromImage: true }, { issuedOn: false, validUntil: false });
+  const image = applyDocumentDateReading(empty, { ...dates, fromImage: true }, { issuedOn: false, validUntil: false }, 'required');
   assert.equal(image.needsReview, true);
   assert.equal(image.values.issuedOn, '2026-12-20');
   assert.equal(image.values.validUntil, '2027-03-03');
-  const reversed = applyDocumentDateReading(empty, { issuedOn: dates.validUntil, validUntil: dates.issuedOn }, { issuedOn: false, validUntil: false });
+  const reversed = applyDocumentDateReading(empty, { issuedOn: dates.validUntil, validUntil: dates.issuedOn }, { issuedOn: false, validUntil: false }, 'required');
   assert.deepEqual(reversed, { values: empty, needsReview: true }, 'datas fora de ordem não mudam nada');
 });
 
@@ -86,14 +87,26 @@ test('sem vencimento lido, a leitura sugere a emissão + 60 dias e pede conferê
   const values = { ...EMPTY_DOCUMENT_FORM, type: 'CERTIDAO_FGTS' };
   const manual = { issuedOn: false, validUntil: false };
   const reading = { issuedOn: { date: '2026-12-20', page: 1, excerpt: 'Emitido em 20/12/2026' } };
-  const suggested = applyDocumentDateReading(values, reading, manual);
+  const suggested = applyDocumentDateReading(values, reading, manual, 'required');
   assert.equal(suggested.values.issuedOn, '2026-12-20');
   assert.equal(suggested.values.validUntil, '2027-02-18');
   assert.equal(suggested.needsReview, true);
-  const typed = applyDocumentDateReading(values, reading, { issuedOn: false, validUntil: true });
+  const typed = applyDocumentDateReading(values, reading, { issuedOn: false, validUntil: true }, 'required');
   assert.equal(typed.values.validUntil, '', 'vencimento já mexido pela pessoa não é sugerido');
   assert.equal(suggestedValidUntil('2026-12-20'), '2027-02-18');
   assert.equal(suggestedValidUntil(''), '');
+});
+
+test('vencimento opcional: entra o que foi lido, sem sugestão; documento que não vence: só a emissão conta', () => {
+  const values = { ...EMPTY_DOCUMENT_FORM, type: 'PROCURACAO' };
+  const manual = { issuedOn: false, validUntil: false };
+  const issuedOn = { date: '2026-12-20', page: 1, excerpt: 'Emitido em 20/12/2026' };
+  const validUntil = { date: '2027-03-03', page: 1, excerpt: 'Válida até 03/03/2027' };
+  assert.deepEqual(applyDocumentDateReading(values, { issuedOn }, manual, 'optional'),
+    { values: { ...values, issuedOn: '2026-12-20' }, needsReview: false });
+  assert.equal(applyDocumentDateReading(values, { issuedOn, validUntil }, manual, 'optional').values.validUntil, '2027-03-03');
+  assert.deepEqual(applyDocumentDateReading(values, { issuedOn, validUntil }, manual, 'none'),
+    { values: { ...values, issuedOn: '2026-12-20' }, needsReview: false });
 });
 
 test('situação e contador de dias, com a mesma regra da API (vencendo até 5 dias)', () => {
@@ -101,6 +114,7 @@ test('situação e contador de dias, com a mesma regra da API (vencendo até 5 d
   assert.deepEqual(documentStandingOn('2026-11-17', '2026-11-11'), { status: 'VALID', daysToExpire: 6 });
   assert.deepEqual(documentStandingOn('2026-11-11', '2026-11-11'), { status: 'EXPIRING', daysToExpire: 0 });
   assert.deepEqual(documentStandingOn('2026-11-10', '2026-11-11'), { status: 'EXPIRED', daysToExpire: -1 });
+  assert.deepEqual(documentStandingOn(null, '2026-11-11'), { status: 'VALID', daysToExpire: null }, 'documento que não vence');
   assert.equal(documentCountdownLabel(0), 'vence hoje');
   assert.equal(documentCountdownLabel(1), 'vence em 1 dia');
   assert.equal(documentCountdownLabel(12), 'vence em 12 dias');
@@ -114,7 +128,7 @@ test('uma emissão divergente da digitada pede conferência; o vencimento sugeri
     validityNotInformed: true as const,
   };
   const values = { ...EMPTY_DOCUMENT_FORM, type: 'CARTAO_CNPJ', issuedOn: '2026-11-01' };
-  const { values: saved, needsReview } = applyDocumentDateReading(values, reading, { issuedOn: false, validUntil: false });
+  const { values: saved, needsReview } = applyDocumentDateReading(values, reading, { issuedOn: false, validUntil: false }, 'required');
   assert.equal(needsReview, true);
   assert.equal(saved.issuedOn, '2026-11-01');
   assert.equal(saved.validUntil, '2026-12-31');
@@ -125,7 +139,6 @@ const document = (overrides: Partial<VaultDocument> = {}): VaultDocument => ({
   id: nextId++,
   type: 'CERTIDAO_FGTS',
   personId: null,
-  description: null,
   issuedOn: '2026-11-01',
   validUntil: '2026-12-01',
   fileName: 'certidao.pdf',
@@ -171,8 +184,7 @@ test('catálogo: nome do tipo (ou o código, se saiu do catálogo), título pelo
   assert.equal(documentTypeName(TYPES, 'CERTIDAO_FGTS'), 'Certificado do FGTS');
   assert.equal(documentTypeName(TYPES, 'SUMIU'), 'SUMIU');
   assert.equal(documentTypeName(undefined, 'CERTIDAO_FGTS'), 'CERTIDAO_FGTS', 'catálogo ainda carregando');
-  assert.equal(documentTitle({ type: 'OUTRO_EMPRESA', description: 'Matriz' }, TYPES), 'Alvará de funcionamento');
-  assert.equal(documentTitle({ type: 'ATESTADO', description: 'Prefeitura' }, TYPES), 'Atestado', 'a descrição fica para a linha de detalhe');
+  assert.equal(documentTitle({ type: 'OUTRO_EMPRESA' }, TYPES), 'Alvará de funcionamento');
   assert.deepEqual(typesOfOwner(TYPES, 'EMPRESA').map((item) => item.id), ['CONTRATO_SOCIAL', 'CERTIDAO_FGTS', 'ATESTADO', 'OUTRO_EMPRESA']);
   assert.deepEqual(typesOfOwner(TYPES, 'PESSOA').map((item) => item.id), ['DOCUMENTO_IDENTIDADE', 'PROCURACAO']);
   assert.deepEqual(typesOfOwner(undefined, 'PESSOA'), []);
@@ -212,22 +224,35 @@ test('agrupamento: o vigente de cada tipo na ordem do catálogo, com o históric
   assert.deepEqual(buildDocumentEntries([newFgts], undefined).map((entry) => entry.document.id), [newFgts.id], 'catálogo ainda carregando');
 });
 
-test('grupo do documento: o do tipo; de pessoa é Pessoais e fora do catálogo fica a classificar', () => {
-  assert.equal(documentCategory(TYPES[1]), 'Certidões');
-  assert.equal(documentCategory(TYPES[1], { personId: null }), 'Certidões');
-  assert.equal(documentCategory(TYPES[1], { personId: 7 }), 'Pessoais');
-  assert.equal(documentCategory(TYPES[7]), 'Pessoais');
+test('ordem dos tipos: grupo, padrões na ordem do sistema (os de pessoa junto com Empresa) e os da conta pelo nome', () => {
+  const system = (id: string, group: DocumentTypeInfo['group']) => type(id, { group, system: true });
+  const sorted = [
+    type('T2', { name: 'Zelo' }), system('BALANCO', 'CONTABEIS'), type('T1', { name: 'Ata' }), system('CERTIDAO_FGTS', 'CERTIDOES'),
+    system('CARTAO_CNPJ', 'CERTIDOES'), system('PROCURACAO', 'PESSOAIS'), type('T3', { name: 'CREA', group: 'CERTIDOES' }),
+    system('ATESTADO_CAPACIDADE', 'EMPRESA'), system('CONTRATO_SOCIAL', 'EMPRESA'),
+  ].sort(compareDocumentTypes);
+  assert.deepEqual(sorted.map(({ id }) => id), [
+    'CONTRATO_SOCIAL', 'PROCURACAO', 'ATESTADO_CAPACIDADE', 'T1', 'T2', 'CARTAO_CNPJ', 'CERTIDAO_FGTS', 'T3', 'BALANCO',
+  ]);
+});
+
+test('grupo do documento: o do tipo; de pessoa aparece em Empresa e fora do catálogo fica a classificar', () => {
+  assert.equal(documentCategory(TYPES[1]), 'Certidões e regularidade');
+  assert.equal(documentCategory(TYPES[1], { personId: null }), 'Certidões e regularidade');
+  assert.equal(documentCategory(TYPES[1], { personId: 7 }), 'Empresa');
+  assert.equal(documentCategory(TYPES[7]), 'Empresa');
   assert.equal(documentCategory(undefined), 'A classificar');
 });
 
-test('grupos da habilitação: os dos vigentes e os dos tipos ativos da empresa, em ordem alfabética', () => {
+test('grupos da habilitação: os dos vigentes e os dos tipos ativos, na ordem das telas', () => {
   const declarationType = type('DECLARACAO', { page: 'declaracoes', group: 'CONTABEIS' });
   const types = [...TYPES, declarationType];
-  assert.deepEqual(qualificationCategories([], types), ['Certidões', 'Empresa'], 'tipo de pessoa só conta com arquivo');
+  assert.deepEqual(qualificationCategories([], types), ['Empresa', 'Certidões e regularidade']);
+  assert.deepEqual(qualificationCategories([], [type('PROCURACAO', { group: 'PESSOAIS' })]), ['Empresa'], 'tipo de pessoa também tem linha');
   assert.deepEqual(qualificationCategories(undefined, undefined), []);
   assert.deepEqual(qualificationCategories([
     document({ type: 'PROCURACAO', personId: 7 }), document({ type: 'SUMIU' }), document({ type: 'DECLARACAO' }),
-  ], types), ['A classificar', 'Certidões', 'Empresa', 'Pessoais'], 'declaração não é da habilitação');
+  ], types), ['Empresa', 'Certidões e regularidade', 'A classificar'], 'declaração não é da habilitação');
   const archived = [type('ANTIGO', { group: 'CONTABEIS', archived: true })];
   assert.deepEqual(qualificationCategories([], archived), []);
   assert.deepEqual(qualificationCategories([document({ type: 'ANTIGO' })], archived), ['Contábeis'], 'tipo arquivado com arquivo');
@@ -262,7 +287,7 @@ test('vencimento sugerido: 60 dias após a emissão válida', () => {
   assert.equal(suggestedValidUntil('2026-02-30'), '');
 });
 
-test('formulário de documento: tipo, pessoa, descrição, emissão e vencimento obrigatórios, ordem das datas e arquivo', () => {
+test('formulário de documento: tipo, pessoa, emissão, vencimento conforme o tipo, ordem das datas e arquivo', () => {
   const form = { ...EMPTY_DOCUMENT_FORM, type: 'CERTIDAO_FGTS', issuedOn: '2026-11-01', validUntil: '2026-12-01' };
   assert.deepEqual(validateDocumentForm(form, PDF_FILE, TYPES, 'create'), {});
   assert.deepEqual(validateDocumentForm(EMPTY_DOCUMENT_FORM, PDF_FILE, TYPES, 'create'), { type: 'Escolha o tipo de documento' });
@@ -273,10 +298,13 @@ test('formulário de documento: tipo, pessoa, descrição, emissão e vencimento
   assert.deepEqual(validateDocumentForm(form, NO_FILE, TYPES, 'create'), { file: 'Escolha o arquivo do documento' });
   assert.deepEqual(validateDocumentForm(form, { name: 'a.zip', size: 10, type: 'application/zip' }, TYPES, 'create'), { file: FILE_TYPE_MESSAGE });
 
-  // A descrição é opcional em todos os tipos, de até 120 caracteres.
+  // Vencimento opcional (tipo da conta em Empresa) e documento que não vence (contrato social).
   const generic = { ...form, type: 'OUTRO_EMPRESA' };
-  assert.deepEqual(validateDocumentForm(generic, PDF_FILE, TYPES, 'create'), {});
-  assert.deepEqual(validateDocumentForm({ ...generic, description: 'x'.repeat(121) }, PDF_FILE, TYPES, 'create'), { description: 'Até 120 caracteres' });
+  assert.deepEqual(validateDocumentForm({ ...generic, validUntil: '' }, PDF_FILE, TYPES, 'create'), {});
+  assert.deepEqual(validateDocumentForm({ ...generic, issuedOn: '2026-12-02' }, PDF_FILE, TYPES, 'create'), { issuedOn: 'A emissão não pode ser depois do vencimento' });
+  const contract = { ...form, type: 'CONTRATO_SOCIAL', validUntil: '' };
+  assert.deepEqual(validateDocumentForm(contract, PDF_FILE, TYPES, 'create'), {});
+  assert.deepEqual(validateDocumentForm({ ...contract, issuedOn: '' }, PDF_FILE, TYPES, 'create'), { issuedOn: 'Informe a data de emissão' });
 
   // Tipo de pessoa: a pessoa é obrigatória ao guardar.
   const personal = { ...form, type: 'PROCURACAO' };
@@ -292,29 +320,40 @@ test('formulário de documento: tipo, pessoa, descrição, emissão e vencimento
 test('corpo de guardar: o que ficou em branco não vai; a pessoa só nos tipos de pessoa', () => {
   const file = { name: 'a.pdf', data: 'data:application/pdf;base64,AAAA' };
   assert.deepEqual(
-    JSON.parse(JSON.stringify(buildNewDocument({ type: 'CERTIDAO_FGTS', personId: '', description: '  ', issuedOn: '2026-11-01', validUntil: '2026-12-01' }, file, TYPES))),
+    JSON.parse(JSON.stringify(buildNewDocument({ type: 'CERTIDAO_FGTS', personId: '', issuedOn: '2026-11-01', validUntil: '2026-12-01' }, file, TYPES))),
     { type: 'CERTIDAO_FGTS', issuedOn: '2026-11-01', validUntil: '2026-12-01', file },
   );
   assert.deepEqual(
-    JSON.parse(JSON.stringify(buildNewDocument({ type: 'PROCURACAO', personId: '7', description: ' Pregão 4/2026 ', issuedOn: '2026-11-01', validUntil: '2026-12-31' }, file, TYPES))),
-    { type: 'PROCURACAO', personId: 7, description: 'Pregão 4/2026', issuedOn: '2026-11-01', validUntil: '2026-12-31', file },
+    JSON.parse(JSON.stringify(buildNewDocument({ type: 'PROCURACAO', personId: '7', issuedOn: '2026-11-01', validUntil: '2026-12-31' }, file, TYPES))),
+    { type: 'PROCURACAO', personId: 7, issuedOn: '2026-11-01', validUntil: '2026-12-31', file },
+  );
+  assert.deepEqual(
+    buildNewDocument({ type: 'PROCURACAO', personId: '7', issuedOn: '2026-11-01', validUntil: '' }, file, TYPES),
+    { type: 'PROCURACAO', personId: 7, issuedOn: '2026-11-01', file },
+    'sem vencimento, ele não vai',
+  );
+  assert.deepEqual(
+    buildNewDocument({ type: 'CONTRATO_SOCIAL', personId: '', issuedOn: '2026-11-01', validUntil: '2026-12-31' }, file, TYPES),
+    { type: 'CONTRATO_SOCIAL', issuedOn: '2026-11-01', file },
+    'documento que não vence',
   );
   assert.equal(
-    'personId' in JSON.parse(JSON.stringify(buildNewDocument({ type: 'CERTIDAO_FGTS', personId: '7', description: '', issuedOn: '', validUntil: '2026-12-01' }, file, TYPES))),
+    'personId' in JSON.parse(JSON.stringify(buildNewDocument({ type: 'CERTIDAO_FGTS', personId: '7', issuedOn: '', validUntil: '2026-12-01' }, file, TYPES))),
     false,
     'tipo da empresa nunca manda a pessoa',
   );
 });
 
-test('corpo de editar: manda as datas e a descrição (vazio limpa) e o arquivo só se trocou', () => {
-  const values = { ...EMPTY_DOCUMENT_FORM, type: 'CERTIDAO_FGTS', description: ' Matriz ', issuedOn: '2026-11-01', validUntil: '' };
-  assert.deepEqual(buildDocumentChanges(values, null), { description: 'Matriz', issuedOn: '2026-11-01', validUntil: '' });
+test('corpo de editar: manda as datas (vencimento vazio limpa) e o arquivo só se trocou', () => {
+  const values = { ...EMPTY_DOCUMENT_FORM, type: 'CERTIDAO_FGTS', issuedOn: '2026-11-01', validUntil: '' };
+  assert.deepEqual(buildDocumentChanges(values, null), { issuedOn: '2026-11-01', validUntil: '' });
   const file = { name: 'b.png', data: 'data:image/png;base64,AAAA' };
-  assert.deepEqual(buildDocumentChanges(values, file), { description: 'Matriz', issuedOn: '2026-11-01', validUntil: '', file });
+  assert.deepEqual(buildDocumentChanges(values, file), { issuedOn: '2026-11-01', validUntil: '', file });
   assert.deepEqual(
-    documentFormFrom(document({ type: 'PROCURACAO', personId: 7, description: 'Pregão', issuedOn: '2026-12-01', validUntil: '2027-01-01' })),
-    { type: 'PROCURACAO', personId: '7', description: 'Pregão', issuedOn: '2026-12-01', validUntil: '2027-01-01' },
+    documentFormFrom(document({ type: 'PROCURACAO', personId: 7, issuedOn: '2026-12-01', validUntil: '2027-01-01' })),
+    { type: 'PROCURACAO', personId: '7', issuedOn: '2026-12-01', validUntil: '2027-01-01' },
   );
+  assert.equal(documentFormFrom(document({ validUntil: null })).validUntil, '');
 });
 
 test('formulário de pessoa: nome, CPF válido e e-mail válido, se houver', () => {

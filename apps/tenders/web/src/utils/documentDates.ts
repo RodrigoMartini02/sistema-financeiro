@@ -1,6 +1,6 @@
 import { getBrasiliaTodayIso, isValidIsoDate } from './dates';
 
-// Leitura das datas de um documento (task D): só a emissão e o vencimento, iguais para todo tipo. Procura as datas pelos
+// Leitura das datas de um documento (task D): a emissão e, nos tipos que vencem, o vencimento. Procura as datas pelos
 // rótulos impressos ("Data de emissão", "Válida até", "Validade", "Período de vigência"...). Sem vencimento no arquivo,
 // quem chama sugere a emissão + 60 dias (utils/vault.ts). A pessoa sempre confere e pode corrigir.
 
@@ -55,9 +55,12 @@ function isoFromPrintedDate(value: string): string | null {
 
 /**
  * A emissão e o vencimento do texto das páginas. A mesma data repetida conta uma vez; datas diferentes para o mesmo campo,
- * data impossível, emissão depois do vencimento ou emissão futura lida de imagem deixam o campo em branco, com o aviso.
+ * data impossível, emissão depois do vencimento ou emissão futura lida de imagem deixam o campo em branco, com o aviso. Em
+ * documento que não vence (`expires` falso), só a emissão é procurada.
  */
-export function readDocumentDates(pages: readonly DocumentTextPage[], today = getBrasiliaTodayIso()): DocumentDatesReading {
+export function readDocumentDates(
+  pages: readonly DocumentTextPage[], today = getBrasiliaTodayIso(), expires = true,
+): DocumentDatesReading {
   const issued = new Map<string, DocumentDateEvidence & { fromOcr: boolean }>();
   const validity = new Map<string, DocumentDateEvidence & { fromOcr: boolean }>();
   let unreadable = false;
@@ -68,6 +71,7 @@ export function readDocumentDates(pages: readonly DocumentTextPage[], today = ge
     for (const [pattern, destination, position] of [
       [issuePattern, issued, 1], [endPattern, validity, 1], [periodPattern, validity, 2], [validityPattern, validity, 1],
     ] as const) {
+      if (destination === validity && !expires) continue;
       for (const match of plain.matchAll(pattern)) {
         const date = isoFromPrintedDate(match[position]!);
         if (!date) { unreadable = true; continue; }
@@ -95,7 +99,9 @@ export function readDocumentDates(pages: readonly DocumentTextPage[], today = ge
     issuedOn = undefined;
     validUntil = undefined;
   }
-  if (!issued.size && !validity.size && !unreadable) warnings.push('A leitura não encontrou datas de emissão ou vencimento. Confira o arquivo.');
+  if (!issued.size && !validity.size && !unreadable) {
+    warnings.push(`A leitura não encontrou ${expires ? 'datas de emissão ou vencimento' : 'a data de emissão'}. Confira o arquivo.`);
+  }
 
   const evidence = (value: typeof issuedOn) => value && { date: value.date, page: value.page, excerpt: value.excerpt };
   return {

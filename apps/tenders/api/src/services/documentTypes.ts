@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { and, asc, count, eq, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { TendersDb } from '../collector/database';
 import { tenderDocuments, tenderDocumentTypes as types } from '../db/schema';
@@ -31,9 +31,12 @@ function toDefinition({ archivedAt, ...row }: TypeRow): DocumentTypeDefinition {
 
 /**
  * Grava os tipos padrão do sistema e os exemplos. Os padrão voltam ao nome, página e grupo do sistema (e saem do arquivo);
- * os exemplos não mudam o que a conta já tem.
+ * os exemplos não mudam o que a conta já tem. O nome é único na conta: o tipo dela com o nome de um padrão é renomeado antes.
  */
 export async function seedDocumentTypes(db: TendersDb, accountId: number): Promise<void> {
+  await db.update(types).set({ name: sql`left(${types.name}, 106) || ' — da conta'`, updatedAt: sql`now()` })
+    .where(and(eq(types.accountId, accountId), or(...SYSTEM_DOCUMENT_TYPES.map(({ id, name }) =>
+      and(ne(types.id, id), sql`lower(${types.name}) = lower(${name})`)))));
   await db.insert(types).values(SYSTEM_DOCUMENT_TYPES.map(({ archived: _archived, ...type }) => ({ ...type, accountId })))
     .onConflictDoUpdate({
       target: [types.accountId, types.id],
@@ -113,11 +116,11 @@ export async function updateDocumentType(
       .for('update');
     if (!current) throw new RequestInputError('Tipo de documento não encontrado.', 404);
     if (current.system) throw new RequestInputError(SYSTEM_TYPE_MESSAGE, 409);
-    // Tipo com documentos não muda de grupo para dentro ou para fora de Pessoais: a pessoa do documento já gravado segue.
+    // Tipo com documentos não muda entre empresa e pessoa: a pessoa do documento já gravado segue.
     if ((current.group === 'PESSOAIS') !== (input.group === 'PESSOAIS')) {
       const [used] = await tx.select({ id: tenderDocuments.id }).from(tenderDocuments)
         .where(and(eq(tenderDocuments.accountId, accountId), eq(tenderDocuments.type, id))).limit(1);
-      if (used) throw new RequestInputError('Este tipo já tem documentos. Crie outro tipo para mudar de ou para Pessoais.', 409);
+      if (used) throw new RequestInputError('Este tipo já tem documentos. Crie outro tipo para mudar entre empresa e pessoa.', 409);
     }
     // A página decide a assinatura e a aba dos documentos já gravados: com documentos, só pode mudar entre páginas que não
     // assinam, para não deixar assinatura confirmada fora de Declarações.

@@ -14,7 +14,7 @@ import { toBrasiliaIso } from './dates';
 import { documentRecencyOrder } from './documentRecency';
 import { MAX_DOCUMENT_BYTES, type DocumentUpload } from './documentUpload';
 import { documentStatusOn } from './documentStatus';
-import { assertDocumentFields, type DocumentChanges, type DocumentFields, type NewDocumentInput } from './vaultInput';
+import { assertDocumentFields, storedValidUntil, type DocumentChanges, type DocumentFields, type NewDocumentInput } from './vaultInput';
 import { documentFileKey, removeDocumentFiles, requireDocumentStorage, signDocumentFileLink, storeDocumentFile } from './vaultFiles';
 import { assertOwnSheetOrTitular, lockPeopleForAccount } from './vaultPeople';
 
@@ -60,9 +60,9 @@ export interface DocumentView {
   type: string;
   /** A pessoa do documento; nulo nos documentos da empresa. */
   personId: number | null;
-  description: string | null;
   issuedOn: string;
-  validUntil: string;
+  /** Nulo no documento que não vence. */
+  validUntil: string | null;
   accountingYear: number | null;
   fileName: string;
   /** Tipo do arquivo (application/pdf, image/jpeg ou image/png). */
@@ -71,8 +71,8 @@ export interface DocumentView {
   fileSize: number;
   /** Válido, vencendo (até 5 dias) ou vencido, no dia de hoje (Brasília). */
   status: DocumentStatus;
-  /** Dias até vencer: 0 no próprio dia, negativo depois. */
-  daysToExpire: number;
+  /** Dias até vencer: 0 no próprio dia, negativo depois; nulo no documento que não vence. */
+  daysToExpire: number | null;
   /**
    * Vigente: o documento ainda não foi substituído por uma via nova (troca de arquivo de documento já usado, ou nova versão
    * de declaração). Documentos do mesmo tipo convivem: anexar outro não tira o anterior da lista. As vias antigas ficam no
@@ -100,7 +100,6 @@ const viewColumns = {
   id: tenderDocuments.id,
   type: tenderDocuments.type,
   personId: tenderDocuments.personId,
-  description: tenderDocuments.description,
   issuedOn: tenderDocuments.issuedOn,
   validUntil: tenderDocuments.validUntil,
   accountingYear: tenderDocuments.accountingYear,
@@ -122,7 +121,6 @@ function toView(row: DocumentViewRow, current: boolean, today: string, declarati
     originNoticeId:row.originNoticeId,
     type: row.type,
     personId: row.personId,
-    description: row.description,
     issuedOn: row.issuedOn,
     validUntil: row.validUntil,
     accountingYear: row.accountingYear,
@@ -249,7 +247,6 @@ export async function createDocument(
         type: input.type.id,
         originNoticeId:input.originNoticeId,
         personId: input.personId,
-        description: input.description,
         issuedOn: input.issuedOn,
         validUntil: input.validUntil,
         accountingYear: input.accountingYear,
@@ -318,7 +315,7 @@ export async function createPersonDocumentOnce(
 }
 
 /**
- * Altera a descrição e as datas e, se vier, troca o arquivo (o objeto novo é gravado antes, e o antigo só sai depois de a
+ * Altera as datas e o exercício e, se vier, troca o arquivo (o objeto novo é gravado antes, e o antigo só sai depois de a
  * linha apontar para o novo). O tipo e a pessoa não mudam. As regras do tipo valem sobre o que ficaria gravado.
  */
 export async function updateDocument(
@@ -332,13 +329,13 @@ export async function updateDocument(
   await assertDocumentWriteAllowed(deps.db, actor, current.personId);
   if (current.supersededAt) throw new RequestInputError('Esta via já foi substituída.', 409);
   const merged: DocumentFields = {
-    description: changes.description !== undefined ? changes.description : current.description,
     issuedOn: changes.issuedOn !== undefined ? changes.issuedOn : current.issuedOn,
     validUntil: changes.validUntil !== undefined ? changes.validUntil : current.validUntil,
     accountingYear: changes.accountingYear === undefined ? current.accountingYear : changes.accountingYear,
   };
   const type = findDocumentType(await listDocumentTypes(deps.db, actor.accountId), current.type);
   if (type) {
+    merged.validUntil = storedValidUntil(type, merged.validUntil);
     assertDocumentFields(type, merged);
   }
   if (changes.accountingYear !== undefined) await assertAccountingYear(deps.db, actor.accountId, changes.accountingYear);

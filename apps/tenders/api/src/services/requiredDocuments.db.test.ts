@@ -19,12 +19,12 @@ const inDays = (days: number) => addCalendarDays(TODAY, days);
 let fileCounter = 0;
 
 async function addDocument(tx: TendersDb, accountId: number, type: string, options: {
-  personId?: number; validUntil?: string; superseded?: boolean; accountingYear?: number;
+  personId?: number; validUntil?: string | null; superseded?: boolean; accountingYear?: number;
 } = {}) {
   fileCounter += 1;
-  const validUntil = options.validUntil ?? inDays(200);
+  const validUntil = options.validUntil === undefined ? inDays(200) : options.validUntil;
   await tx.insert(tenderDocuments).values({
-    accountId, type, personId: options.personId ?? null, issuedOn: addCalendarDays(validUntil, -30), validUntil,
+    accountId, type, personId: options.personId ?? null, issuedOn: addCalendarDays(validUntil ?? TODAY, -30), validUntil,
     accountingYear: options.accountingYear ?? null, supersededAt: options.superseded ? NOW.toISOString() : null,
     fileKey: `documentos/${accountId}/obrigatorio-${fileCounter}.pdf`, fileName: 'a.pdf', fileType: 'application/pdf', fileSize: 10,
   });
@@ -129,5 +129,18 @@ describe('documentos obrigatórios (banco local)', { skip: databaseTestsSkipReas
     assert.equal(view.items[2]?.validUntil, inDays(3));
     assert.deepEqual(summary((await listRequiredDocuments(tx, titularOf(other), NOW)).items).slice(0, 3),
       ['CARTAO_CNPJ · OK', 'CONTRATO_SOCIAL · OK', 'BALANCO · OK'], 'cada conta tem os seus');
+  }));
+
+  test('sem vencimento cumpre o item, mesmo ao lado de uma via vencida; a substituída continua fora', () => withRollback(async (tx) => {
+    const account = await createTestAccount(tx, 'obrigatorios-sem-vencimento');
+    await addDocument(tx, account.accountId, 'CONTRATO_SOCIAL', { validUntil: null });
+    await addAccountingYear(tx, account.accountId, 2024);
+    await addDocument(tx, account.accountId, 'BALANCO', { accountingYear: 2024, validUntil: inDays(-100) });
+    await addDocument(tx, account.accountId, 'BALANCO', { accountingYear: 2024, validUntil: null });
+    await addDocument(tx, account.accountId, 'CARTAO_CNPJ', { validUntil: null, superseded: true });
+    const view = await listRequiredDocuments(tx, titularOf(account), NOW);
+    assert.deepEqual(view.items.slice(0, 3).map(({ type, status, validUntil }) => [type, status, validUntil]), [
+      ['CARTAO_CNPJ', 'MISSING', null], ['CONTRATO_SOCIAL', 'OK', null], ['BALANCO', 'OK', null],
+    ]);
   }));
 });

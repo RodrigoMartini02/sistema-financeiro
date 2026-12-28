@@ -38,7 +38,7 @@ const TYPES: DocumentTypeInfo[] = [
 ];
 
 const atestado: VaultDocument = {
-  id: 1, type: 'ATESTADO_CAPACIDADE', personId: null, description: null, issuedOn: '2026-01-10', validUntil: inDays(190),
+  id: 1, type: 'ATESTADO_CAPACIDADE', personId: null, issuedOn: '2026-01-10', validUntil: inDays(190),
   fileName: 'atestado.pdf', fileType: 'application/pdf', fileSize: 15, status: 'VALID', daysToExpire: 190,
   current: true, createdAt: '2026-12-14T10:00:00-03:00', updatedAt: '2026-12-14T10:00:00-03:00',
 };
@@ -74,14 +74,17 @@ function render(declarations: boolean, items = [atestado, declaracao], section?:
 test('habilitação lista os tipos da página pelo grupo, sem declarações, proposta ou orçamento', () => {
   const html = render(false);
   assert.match(html, />Empresa</);
-  assert.match(html, />Certidões</);
+  assert.match(html, />Certidões e regularidade</);
   assert.match(html, />Contábeis</);
   assert.doesNotMatch(html, /Com validade|Sem validade/);
   assert.match(html, /aria-label="Anexar Certidão Negativa Correcional da CGU"/);
   assert.match(html, />Atestado de Capacidade Técnica</);
   assert.doesNotMatch(html, /Atestado de Capacidade Técnica · atestado\.pdf/, 'o atestado é um documento comum (task F)');
   assert.doesNotMatch(html, /Filtrar por situação|Continuar para declarações|Declaração Conjunta|Proposta comercial|Orçamento/);
-  assert.doesNotMatch(html, /Certidão antiga|Anexar Procuração|Anexar Documento Pessoal|Ficha Cadastral/);
+  assert.match(html, /aria-label="Anexar Procuração"/, 'os documentos de pessoa também têm linha');
+  assert.match(html, /aria-label="Anexar Documento Pessoal"/);
+  assert.doesNotMatch(html, />Pessoais</, 'eles aparecem no grupo Empresa');
+  assert.doesNotMatch(html, /Certidão antiga|Certificação|Ficha Cadastral/);
   assert.match(html, />Válido<span class="hidden sm:inline"> · vence em 190 dias<\/span><\/span><span class="text-xs text-slate-500 dark:text-slate-400 sm:hidden">vence em 190 dias</);
 });
 
@@ -107,10 +110,30 @@ test('situação e contador saem do vencimento e do dia de hoje, não do que a l
   assert.doesNotMatch(html, /Revisar|Sem validade|Aguarda envio/);
 });
 
+test('documento sem vencimento fica válido, sem contador, e a linha mostra o nome do arquivo', () => {
+  const html = render(false, [{ ...atestado, validUntil: null, daysToExpire: null }]);
+  const row = /<tr[^>]*aria-label="Atestado de Capacidade Técnica"[\s\S]*?<\/tr>/.exec(html)?.[0] ?? '';
+  assert.match(row, />Válido<\/span>/);
+  assert.doesNotMatch(row, /vence|vencido/);
+  assert.match(row, />atestado\.pdf<\/p>/);
+  const found = render(false, [atestado], undefined, { filters: { search: 'atestado.pdf', category: '' } });
+  assert.match(found, /1 de 1 documentos anexados/, 'a busca acha pelo nome do arquivo');
+});
+
+test('as linhas seguem a ordem dos grupos: Empresa, Certidões e regularidade e Contábeis', () => {
+  const rows = [...render(false, []).matchAll(/aria-label="Anexar ([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(rows, [
+    'Atestado de Capacidade Técnica', 'Cartão CNPJ', 'Contrato Social', 'Documento Pessoal', 'Procuração',
+    'Certidão Municipal', 'Certidão Negativa Correcional da CGU', 'Balanço Patrimonial', 'Demonstração do Resultado do Exercício',
+  ]);
+});
+
 test('habilitação mostra o exercício em coluna própria; as outras grades não têm a coluna', () => {
   const balanco: VaultDocument = { ...atestado, id: 5, type: 'BALANCO_PATRIMONIAL', fileName: 'balanco.pdf', accountingYear: 2025 };
   const html = render(false, [balanco, atestado]);
   assert.match(html, /<th[^>]*>Exercício<\/th>/);
+  assert.match(html, /<th[^>]*class="[^"]*hidden sm:table-cell[^"]*">Exercício<\/th>/, 'no celular, o grupo e o exercício descem para baixo do nome');
+  assert.match(html, /<p class="text-xs text-slate-500 sm:hidden">Contábeis · 2025<\/p>/);
   assert.match(html, /<td[^>]*>2025<\/td>/);
   assert.match(html, /<td[^>]*>—<\/td>/, 'documento sem exercício mostra um traço');
   assert.doesNotMatch(html, /<p class="text-xs text-slate-500">2025<\/p>/, 'o ano saiu da linha de baixo do título');
@@ -123,7 +146,7 @@ test('conta sem arquivos já pode anexar os tipos ativos de cada grade', () => {
   assert.match(documents, /aria-label="Anexar Cartão CNPJ"/);
   assert.match(documents, /aria-label="Anexar Contrato Social"/);
   assert.match(documents, /Sem arquivo/);
-  assert.doesNotMatch(documents, /Declaração Conjunta|Procuração|Documento Pessoal|Orçamento|Certidão antiga/);
+  assert.doesNotMatch(documents, /Declaração Conjunta|Orçamento|Certidão antiga/);
 
   const declarations = render(true, []);
   assert.match(declarations, /aria-label="Anexar Declaração Conjunta"/);
@@ -160,7 +183,7 @@ test('habilitação e declarações só aplicam a busca e o grupo da barra da te
   assert.match(searched, /Declaração de ME\/EPP/, 'a busca ignora acentos e maiúsculas');
   assert.doesNotMatch(searched, /Declaração Conjunta/);
 
-  const certificates = render(false, undefined, undefined, { filters: { search: '', category: 'Certidões' } });
+  const certificates = render(false, undefined, undefined, { filters: { search: '', category: 'Certidões e regularidade' } });
   assert.match(certificates, /Certidão Municipal/);
   assert.doesNotMatch(certificates, /Cartão CNPJ|Atestado de Capacidade Técnica/);
   assert.match(render(false, undefined, undefined, { filters: { search: 'municipal', category: 'Contábeis' } }),
@@ -174,7 +197,7 @@ test('os grupos do filtro são exatamente os das linhas da grade', () => {
   const rowsOf = (category: string) =>
     [...render(false, items, 'qualification', { workspace, filters: { search: '', category } }).matchAll(/<tr[^>]* aria-label=/g)].length;
   const categories = qualificationCategories(items, TYPES);
-  assert.deepEqual(categories, ['A classificar', 'Certidões', 'Contábeis', 'Empresa', 'Pessoais']);
+  assert.deepEqual(categories, ['Empresa', 'Certidões e regularidade', 'Contábeis', 'A classificar']);
   assert.ok(categories.every((category) => rowsOf(category) > 0), 'nenhuma opção leva a uma lista vazia');
   assert.equal(categories.reduce((total, category) => total + rowsOf(category), 0), rowsOf(''), 'nenhuma linha fica sem grupo');
 });
