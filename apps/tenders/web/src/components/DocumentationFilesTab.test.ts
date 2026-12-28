@@ -7,6 +7,7 @@ import { ConfirmProvider } from '@ui/context/ConfirmContext';
 import { tendersQueryKeys } from '../services/queryKeys';
 import type { DocumentPage, DocumentTypeInfo, VaultDocument } from '../types';
 import { addDaysToIsoDate, getBrasiliaTodayIso } from '../utils/dates';
+import { qualificationCategories } from '../utils/vault';
 import { DocumentationFilesTab } from './DocumentationFilesTab';
 
 /** Um catálogo de conta qualquer: as grades seguem o grupo e a página de cada tipo. */
@@ -45,10 +46,12 @@ const declaracao: VaultDocument = {
   ...atestado, id: 2, type: 'DECLARACAO_CONJUNTA', fileName: 'declaracao.pdf', validUntil: '2026-12-28',
 };
 
+const workspace = { actions: { current: null }, onClose: () => {}, noticeId: 44 };
+
 type TabProps = React.ComponentProps<typeof DocumentationFilesTab>;
 
 function render(declarations: boolean, items = [atestado, declaracao], section?: TabProps['section'],
-  options?: Pick<TabProps, 'person' | 'workspace'>, editorDocumentIds: number[] = [], role: 'TITULAR' | 'DEPENDENTE' = 'TITULAR') {
+  options?: Pick<TabProps, 'filters' | 'person' | 'workspace'>, editorDocumentIds: number[] = [], role: 'TITULAR' | 'DEPENDENTE' = 'TITULAR') {
   const client = new QueryClient();
   const previousReact = Object.getOwnPropertyDescriptor(globalThis, 'React');
   Object.defineProperty(globalThis, 'React', { configurable: true, value: React });
@@ -70,12 +73,10 @@ function render(declarations: boolean, items = [atestado, declaracao], section?:
 
 test('habilitação lista os tipos da página pelo grupo, sem declarações, proposta ou orçamento', () => {
   const html = render(false);
-  assert.match(html, /Todos os grupos/);
   assert.match(html, />Empresa</);
   assert.match(html, />Certidões</);
   assert.match(html, />Contábeis</);
   assert.doesNotMatch(html, /Com validade|Sem validade/);
-  assert.match(html, /Adicionar documento/);
   assert.match(html, /aria-label="Anexar Certidão Negativa Correcional da CGU"/);
   assert.match(html, />Atestado de Capacidade Técnica</);
   assert.doesNotMatch(html, /Atestado de Capacidade Técnica · atestado\.pdf/, 'o atestado é um documento comum (task F)');
@@ -140,15 +141,42 @@ test('arquivo de tipo arquivado continua na grade com o nome do tipo, sem linha 
   assert.doesNotMatch(html, /Anexar Certidão antiga/);
 });
 
-test('a área de rolagem da grade fica abaixo da busca e mantém o cabeçalho das colunas', () => {
+test('a área de rolagem da grade mantém o cabeçalho das colunas', () => {
   for (const [declarations, label] of [[false, 'documentos de habilitação'], [true, 'declarações']] as const) {
     const html = render(declarations);
     const region = html.indexOf(`role="region" aria-label="Rolagem de ${label}"`);
-    const search = html.indexOf('type="search"');
-    assert.ok(search >= 0 && region > search);
+    assert.ok(region >= 0);
     assert.match(html.slice(region), /^role="region"[^>]*tabindex="0"[^>]*overflow-auto/);
     assert.match(html.slice(region), /<thead class="[^"]*sticky top-0/);
   }
+});
+
+test('habilitação e declarações só aplicam a busca e o grupo da barra da tela, sem desenhar controles', () => {
+  const controls = /type="search"|<select|Todos os grupos|Adicionar documento|Anexar declaração/;
+  assert.doesNotMatch(render(false), controls);
+  assert.doesNotMatch(render(true), controls);
+
+  const searched = render(true, undefined, undefined, { filters: { search: 'declaracao de me', category: '' } });
+  assert.match(searched, /Declaração de ME\/EPP/, 'a busca ignora acentos e maiúsculas');
+  assert.doesNotMatch(searched, /Declaração Conjunta/);
+
+  const certificates = render(false, undefined, undefined, { filters: { search: '', category: 'Certidões' } });
+  assert.match(certificates, /Certidão Municipal/);
+  assert.doesNotMatch(certificates, /Cartão CNPJ|Atestado de Capacidade Técnica/);
+  assert.match(render(false, undefined, undefined, { filters: { search: 'municipal', category: 'Contábeis' } }),
+    /Nenhum resultado para os filtros selecionados/, 'busca e grupo valem juntos');
+});
+
+test('os grupos do filtro são exatamente os das linhas da grade', () => {
+  const items: VaultDocument[] = [atestado, declaracao,
+    { ...atestado, id: 7, type: 'PROCURACAO', personId: 7 }, { ...atestado, id: 8, type: 'TIPO_ANTIGO' },
+    { ...atestado, id: 9, type: 'CERTIDAO_ANTIGA' }, { ...atestado, id: 10, type: 'SUMIU', current: false }];
+  const rowsOf = (category: string) =>
+    [...render(false, items, 'qualification', { workspace, filters: { search: '', category } }).matchAll(/<tr[^>]* aria-label=/g)].length;
+  const categories = qualificationCategories(items, TYPES);
+  assert.deepEqual(categories, ['A classificar', 'Certidões', 'Contábeis', 'Empresa', 'Pessoais']);
+  assert.ok(categories.every((category) => rowsOf(category) > 0), 'nenhuma opção leva a uma lista vazia');
+  assert.equal(categories.reduce((total, category) => total + rowsOf(category), 0), rowsOf(''), 'nenhuma linha fica sem grupo');
 });
 
 test('somente arquivos existentes ganham uma ação na grade e a linha de tipo vazio continua acessível', () => {
@@ -189,14 +217,11 @@ test('ficha: arquivo de tipo arquivado e Procuração de quem deixou de ser Repr
   assert.doesNotMatch(html, /aria-label="Anexar Certificação"|Outro arquivo/);
 });
 
-const workspace = { actions: { current: null }, onClose: () => {}, noticeId: 44 };
-
 test('acervo omite só a emissão já no editor e respeita o edital inclusive com nomes iguais', () => {
   const items = [declaracao, { ...declaracao, id: 3, originNoticeId: 44 },
     { ...declaracao, id: 4, originNoticeId: 45 }, { ...declaracao, id: 5, originNoticeId: 44 }];
   const html = render(true, items, 'qualification', { workspace }, [3]);
   assert.match(html, /2 de 3 declarações anexadas/);
-  assert.match(html, /Anexar declaração/);
   assert.match(render(true, items, 'qualification', { workspace: { ...workspace, noticeId: undefined } }, [3]),
     /3 de 3 declarações anexadas/);
   assert.match(render(true, items, 'qualification', { workspace }, [3, 5]), /1 de 2 declarações anexadas/);
@@ -222,16 +247,27 @@ test('anexos da proposta ficam disponíveis sem repetir a emissão do editor', (
   assert.match(render(false, [proposal], 'proposal'), /Proposta comercial/);
 });
 
+test('os anexos da proposta mantêm a busca própria, acima da grade, com o texto guardado pela tela', () => {
+  const proposal = { ...atestado, type: 'PROPOSTA_COMERCIAL' };
+  const items = [{ ...proposal, fileName: 'final.pdf' }, { ...proposal, id: 2, fileName: 'rascunho.pdf' }];
+  const html = render(false, items, 'proposal', { workspace });
+  const search = html.indexOf('type="search"');
+  assert.ok(search >= 0 && html.indexOf('role="region"') > search);
+  const restored = render(false, items, 'proposal', { workspace: { ...workspace, search: 'final' } });
+  assert.match(restored, /value="final"/);
+  assert.match(restored, /1 de 2 documentos anexados/);
+  assert.doesNotMatch(render(false, [proposal], 'proposal', { workspace }), /type="search"/, 'um anexo só dispensa a busca');
+});
+
 test('dependente vê os documentos da empresa e de outra pessoa, mas não anexa nem exclui (task F)', () => {
   const company = render(false, [atestado], 'qualification', undefined, [], 'DEPENDENTE');
   assert.match(company, />Atestado de Capacidade Técnica</);
-  assert.doesNotMatch(company, /Adicionar documento/);
   assert.doesNotMatch(company, /aria-label="Anexar /, 'linha vazia da empresa não abre o formulário');
   assert.match(company, /aria-label="Atestado de Capacidade Técnica"/, 'o documento abre para consulta');
   const declarations = render(true, [declaracao], undefined, undefined, [], 'DEPENDENTE');
-  assert.doesNotMatch(declarations, /Adicionar declaração/);
+  assert.doesNotMatch(declarations, /aria-label="Anexar /);
   const others = render(false, [{ ...atestado, id: 9, type: 'PROCURACAO', personId: 7 }], 'personal', { person: { id: 7 } }, [], 'DEPENDENTE');
   assert.match(others, />Procuração</);
   assert.doesNotMatch(others, /aria-label="Anexar /, 'ficha de outra pessoa: sem anexar');
-  assert.match(render(false, [atestado], 'qualification'), /Adicionar documento/, 'o titular segue anexando');
+  assert.match(render(false, [atestado], 'qualification'), /aria-label="Anexar Cartão CNPJ"/, 'o titular segue anexando');
 });

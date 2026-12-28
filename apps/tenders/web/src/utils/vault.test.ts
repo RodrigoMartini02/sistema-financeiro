@@ -15,6 +15,7 @@ import {
   buildNewDocument,
   buildNewPerson,
   companyDocuments,
+  documentCategory,
   documentFileMimeType,
   documentCountdownLabel,
   documentFormFrom,
@@ -24,6 +25,7 @@ import {
   fileSizeText,
   personFormFrom,
   personRolesText,
+  qualificationCategories,
   suggestedValidUntil,
   typesOfOwner,
   validateDocumentFile,
@@ -208,6 +210,28 @@ test('agrupamento: o vigente de cada tipo na ordem do catálogo, com o históric
   );
   assert.deepEqual(buildDocumentEntries([], TYPES), []);
   assert.deepEqual(buildDocumentEntries([newFgts], undefined).map((entry) => entry.document.id), [newFgts.id], 'catálogo ainda carregando');
+});
+
+test('grupo do documento: o do tipo; de pessoa é Pessoais e fora do catálogo fica a classificar', () => {
+  assert.equal(documentCategory(TYPES[1]), 'Certidões');
+  assert.equal(documentCategory(TYPES[1], { personId: null }), 'Certidões');
+  assert.equal(documentCategory(TYPES[1], { personId: 7 }), 'Pessoais');
+  assert.equal(documentCategory(TYPES[7]), 'Pessoais');
+  assert.equal(documentCategory(undefined), 'A classificar');
+});
+
+test('grupos da habilitação: os dos vigentes e os dos tipos ativos da empresa, em ordem alfabética', () => {
+  const declarationType = type('DECLARACAO', { page: 'declaracoes', group: 'CONTABEIS' });
+  const types = [...TYPES, declarationType];
+  assert.deepEqual(qualificationCategories([], types), ['Certidões', 'Empresa'], 'tipo de pessoa só conta com arquivo');
+  assert.deepEqual(qualificationCategories(undefined, undefined), []);
+  assert.deepEqual(qualificationCategories([
+    document({ type: 'PROCURACAO', personId: 7 }), document({ type: 'SUMIU' }), document({ type: 'DECLARACAO' }),
+  ], types), ['A classificar', 'Certidões', 'Empresa', 'Pessoais'], 'declaração não é da habilitação');
+  const archived = [type('ANTIGO', { group: 'CONTABEIS', archived: true })];
+  assert.deepEqual(qualificationCategories([], archived), []);
+  assert.deepEqual(qualificationCategories([document({ type: 'ANTIGO' })], archived), ['Contábeis'], 'tipo arquivado com arquivo');
+  assert.deepEqual(qualificationCategories([document({ type: 'ANTIGO', current: false })], archived), [], 'só o vigente conta');
 });
 
 test('documentos da empresa excluem arquivos de pessoas', () => {

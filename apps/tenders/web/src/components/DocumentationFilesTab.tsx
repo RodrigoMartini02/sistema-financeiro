@@ -1,13 +1,11 @@
 import { useImperativeHandle, useState, type Ref } from 'react';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 import { Button } from '@ui/components/button';
-import { Input, Select } from '@ui/components/form';
+import { Input } from '@ui/components/form';
 import { InfoBanner } from '@ui/components/InfoBanner';
 import { useConfirm } from '@ui/context/ConfirmContext';
 import { normalizeSearchText } from '@ui/utils/text';
-import {
-  DOCUMENT_GROUP_NAMES, isPersonalDocument, personRequiredDocumentTypes,
-} from '../../../api/src/domains';
+import { isPersonalDocument, personRequiredDocumentTypes } from '../../../api/src/domains';
 import { useDocumentWriteAccess } from '../hooks/useDocumentWriteAccess';
 import { useDomainLists } from '../hooks/useDomainLists';
 import { useNow } from '../hooks/useNow';
@@ -15,8 +13,8 @@ import { useDeleteVaultDocument, useOpenVaultDocument, useRecordDeclarationSigna
 import type { DocumentTypeInfo, VaultDocument } from '../types';
 import { formatIsoDate, formatIsoDateTime, getBrasiliaTodayIso } from '../utils/dates';
 import {
-  DOCUMENT_STATUS_LABELS, DOCUMENT_STATUS_TONES, buildDocumentEntries, companyDocuments, documentCountdownLabel,
-  documentStandingOn, documentTitle, findDocumentTypeInfo,
+  DOCUMENT_STATUS_LABELS, DOCUMENT_STATUS_TONES, buildDocumentEntries, companyDocuments, documentCategory,
+  documentCountdownLabel, documentStandingOn, documentTitle, findDocumentTypeInfo,
 } from '../utils/vault';
 import { DocumentFormDialog, type DocumentDraft, type DocumentFormTarget } from './DocumentFormDialog';
 import { AttachmentPreviewDialog, FilePreviewButton } from './AttachmentPreviewDialog';
@@ -56,12 +54,6 @@ function sectionAccepts(section: DocumentSection, declarations: boolean, type: D
   }
 }
 
-/** O grupo do tipo (task B); documento vinculado a uma pessoa é Pessoais. */
-function typeCategory(type: DocumentTypeInfo | undefined, document?: VaultDocument): string {
-  if (document?.personId != null || isPersonalDocument(type)) return DOCUMENT_GROUP_NAMES.PESSOAIS;
-  return type ? DOCUMENT_GROUP_NAMES[type.group] : 'A classificar';
-}
-
 /** Válido, Vencendo (até 5 dias) ou Vencido, com o contador de dias; declarações mostram a assinatura. */
 function standing(document: Pick<VaultDocument, 'status' | 'daysToExpire' | 'signatureConfirmedAt'>,
   declarations: boolean): { label: string; detail?: string; tone: PillTone } {
@@ -75,13 +67,16 @@ function standing(document: Pick<VaultDocument, 'status' | 'daysToExpire' | 'sig
   };
 }
 
-export type DocumentFilesActions = { editFile: (document: VaultDocument) => void };
+export type DocumentFilesActions = { editFile: (document: VaultDocument) => void; create: () => void };
 
-export function DocumentationFilesTab({ declarations = false, section = 'qualification', person, workspace }: {
+export function DocumentationFilesTab({ declarations = false, section = 'qualification', filters, person, workspace }: {
+  /** A busca e o grupo escolhidos na barra da tela (Habilitação e Declarações): a grade só aplica. */
+  filters?: { search: string; category: string };
   workspace?: {
     actions: Ref<DocumentFilesActions>;
-    filters?: { search: string; category: string };
-    onFilter?: (filters: { search: string; category: string }) => void;
+    /** A busca dos anexos da proposta fica na própria grade; a tela guarda o texto para a volta. */
+    search?: string;
+    onSearch?: (search: string) => void;
     personId?: number;
     noticeId?: number;
     onClose: () => void;
@@ -116,9 +111,9 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   const canAttachCompany = canWrite(null);
   const canAttachRow = section === 'personal' ? person?.id === undefined || canWrite(person.id) : canAttachCompany;
   const ownOnly = !canAttachCompany && qualification && ownPersonIds.size > 0;
-  const canAttach = canAttachRow || ownOnly;
-  const [search, setSearch] = useState(workspace?.filters?.search ?? '');
-  const [category, setCategory] = useState(workspace?.filters?.category ?? '');
+  const [attachmentSearch, setAttachmentSearch] = useState(workspace?.search ?? '');
+  const search = filters?.search ?? attachmentSearch;
+  const category = filters?.category ?? '';
   const [form, setForm] = useState<DocumentFormTarget | null>(() => workspace?.personId
     ? { mode: 'create', owner: 'PESSOA', personId: workspace.personId } : null);
   const [draftPreview, setDraftPreview] = useState<File | null>(null);
@@ -157,11 +152,11 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   const rows: DocumentationRow[] = entries.map(({ document }) => ({
     type: document.type, title: titleOf(document), document,
     holder: qualification ? holderOf(document) : undefined,
-    category: typeCategory(typeOf(document.type), document),
+    category: documentCategory(typeOf(document.type), document),
   }));
   for (const draft of drafts) {
     const type = typeOf(draft.values.type);
-    if (type) rows.push({ type: type.id, title: type.name, category: typeCategory(type), draft });
+    if (type) rows.push({ type: type.id, title: type.name, category: documentCategory(type), draft });
   }
   // Uma linha vazia por tipo ativo sem arquivo. Tipos de pessoa só têm linha vazia na ficha da pessoa, e lá só os
   // obrigatórios dela: Documento pessoal sempre e Procuração para o Representante que não é sócio-administrador.
@@ -169,10 +164,9 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   for (const type of types ?? []) {
     if (type.archived || withAttachment.has(type.id) || proposalsOnly
       || (qualification && isPersonalDocument(type)) || (requiredHere && !requiredHere.has(type.id))) continue;
-    rows.push({ type: type.id, title: type.name, category: typeCategory(type) });
+    rows.push({ type: type.id, title: type.name, category: documentCategory(type) });
   }
   rows.sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
-  const categories = [...new Set(rows.map((row) => row.category))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const query = normalizeSearchText(search);
   const visible = rows.filter((row) => (!row.document || !issued.has(row.document.id)) &&
     (!row.document?.originNoticeId || !workspace?.noticeId || row.document.originNoticeId === workspace.noticeId) &&
@@ -182,7 +176,6 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   const visibleFiles = visible.filter((row) => row.document).length;
   const totalFiles = entries.filter(({ document }) => !issued.has(document.id)).length;
   const label = declarations ? 'Declarações' : sectionLabels[section];
-  const showCategory = qualification;
   const selected = form?.mode === 'edit' ? files.find(({ id }) => id === form.document.id) ?? form.document : undefined;
   const draft = form?.mode === 'create' ? form.draft : undefined;
   const history = entries.find(({ document }) => document.id === selected?.id)?.history ?? [];
@@ -197,6 +190,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   }
   useImperativeHandle(workspace?.actions, () => ({
     editFile: (document: VaultDocument) => openForm({ mode: 'edit', document }),
+    create: () => createDocument(),
   }));
 
   function createDocument(type?: string, pending?: DocumentDraft) {
@@ -233,28 +227,12 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   return (
     <section className="tenders-documents-grid flex min-h-0 min-w-0 flex-1 flex-col gap-3" aria-label={label}>
       {proposalsOnly && !!visible.length && <h2 className="text-sm font-semibold">{label}</h2>}
-      {!inProfile && (!proposalsOnly || totalFiles > 1 || !!search) &&
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <div className="min-w-48 flex-1">
-          <Input type="search" aria-label={declarations ? 'Buscar declaração' : 'Buscar documento'} placeholder={declarations ? 'Buscar declaração' : 'Buscar documento'}
-            value={search} onChange={(event) => {
-              setSearch(event.target.value);
-              workspace?.onFilter?.({ search: event.target.value, category });
-            }} />
-        </div>
-        {showCategory && <Select aria-label="Grupo" className="w-auto max-w-full" value={category}
+      {proposalsOnly && (totalFiles > 1 || !!search) &&
+        <Input type="search" className="shrink-0" aria-label="Buscar documento" placeholder="Buscar documento" value={search}
           onChange={(event) => {
-            setCategory(event.target.value);
-            workspace?.onFilter?.({ category: event.target.value, search });
-          }}>
-          <option value="">Todos os grupos</option>
-          {categories.map((value) => <option key={value} value={value}>{value}</option>)}
-        </Select>}
-        {!proposalsOnly && canAttach && <Button type="button" icon={<Plus size={16} aria-hidden="true" />}
-          disabled={!storageAvailable || (!qualification && !types?.some((type) => !type.archived))} onClick={() => createDocument()}>
-          {declarations ? (workspace ? 'Anexar declaração' : 'Adicionar declaração') : 'Adicionar documento'}
-        </Button>}
-      </div>}
+            setAttachmentSearch(event.target.value);
+            workspace?.onSearch?.(event.target.value);
+          }} />}
       {lists.isError && <LoadError title="Não foi possível carregar os tipos de documento" message={lists.error.message}
         onRetry={() => void lists.refetch()} retrying={lists.isFetching} />}
       {documents.data && !storageAvailable && <InfoBanner variant="warn">O envio e a abertura de arquivos estão indisponíveis agora.</InfoBanner>}
@@ -292,9 +270,11 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
                 {formatIsoDateTime(row.document.updatedAt)}
               </p>}
             </div> },
-            ...(showCategory ? [{ key: 'category', label: 'Grupo', render: (row: DocumentationRow) => row.category }] : []),
-            ...(qualification ? [{ key: 'accountingYear', label: 'Exercício',
-              render: ({ document }: DocumentationRow) => document?.accountingYear ?? '—' }] : []),
+            ...(qualification ? [
+              { key: 'category', label: 'Grupo', render: (row: DocumentationRow) => row.category },
+              { key: 'accountingYear', label: 'Exercício',
+                render: ({ document }: DocumentationRow) => document?.accountingYear ?? '—' },
+            ] : []),
             { key: 'status', label: 'Situação', render: ({ document, draft }) => {
               if (!document && !draft?.values.validUntil) return <Pill tone="muted">Sem arquivo</Pill>;
               // A situação sai do vencimento e do dia de hoje (não do momento em que a lista foi carregada).

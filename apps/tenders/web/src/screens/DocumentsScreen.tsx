@@ -2,13 +2,15 @@ import { TabPanel, Tabs } from '../components/Tabs';
 import { DocumentationFilesTab, type DocumentFilesActions } from '../components/DocumentationFilesTab';
 import type { ProposalGuard } from '../components/ProposalDraftsTab';
 import { DocumentContext } from '../components/documents/DocumentContext';
+import { DocumentsToolbar } from '../components/documents/DocumentsToolbar';
 import { activeDocumentTab, documentTabs, documentTabSearch } from '../utils/documentTabs';
-import { DOCUMENT_PAGES, DOCUMENT_PAGE_NAMES, documentGroup, findDocumentType, type DocumentGroup } from '../../../api/src/domains';
+import { DOCUMENT_PAGES, DOCUMENT_PAGE_NAMES, findDocumentType, type DocumentGroup } from '../../../api/src/domains';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { useDocumentTypes } from '../hooks/useDocumentTypes';
 import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { History, Copy, Plus, Star, X, FilePenLine, Eye, FileCheck } from 'lucide-react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { History, Copy, Loader2, Plus, Star, X, FilePenLine, Eye, FileCheck } from 'lucide-react';
 import { DocumentIconButton } from '../components/DocumentIconButton';
 import { Button } from '@ui/components/button';
 import { focusRow, rowActionProps } from '../components/listActions';
@@ -41,6 +43,9 @@ import {
 import Session, { Overlay, type Resources } from '../components/documents/Session';
 import { Preview } from '../components/documents/Preview';
 import '../components/documents/documents.css';
+
+/** A pausa na digitação antes de a busca da barra ir ao servidor. */
+const SEARCH_DELAY_MS = 300;
 
 type Mode = 'document' | 'template' | 'letterhead';
 export default function DocumentsScreen({ mode = 'document' }: { mode?: Mode }) {
@@ -95,16 +100,25 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
     lastRow.current = undefined;
   }, [editing, preview, history, busy]);
   const vault = useVaultDocuments(!!group);
+  // Habilitação e Declarações têm uma barra só: a busca dela vale para os documentos do editor e para o acervo.
+  const toolbarGroup = group === 'habilitacao' || group === 'declaracoes' ? group : undefined;
   const listKey = account + ':' + (group ?? mode);
   const previous = location.state?.documentList;
   const restored = previous?.key === listKey ? previous : undefined;
   const [page, changePage] = useState<number>(restored?.page ?? 0);
   const [filters, setFilters] = useState<Record<string, string>>(restored?.filters ?? {});
+  const [category, setCategory] = useState<string>(restored?.filesFilter?.category ?? '');
   const notice = Number(params.get('edital'));
   const noticeId = group && Number.isSafeInteger(notice) && notice > 0 ? notice : undefined;
-  const queryFilters: Record<string, string> = { ...filters, kind: mode, page: String(page) };
-  if (group) queryFilters.group = group;
-  if (noticeId) queryFilters.notice = String(noticeId);
+  const settledSearch = useDebouncedValue((filters.q ?? '').trim(), SEARCH_DELAY_MS);
+  const listScope: Record<string, string> = { kind: mode };
+  if (group) listScope.group = group;
+  if (noticeId) listScope.notice = String(noticeId);
+  const queryFilters: Record<string, string> = { ...filters, ...listScope, page: String(page) };
+  if (toolbarGroup) {
+    if (settledSearch) queryFilters.q = settledSearch;
+    else delete queryFilters.q;
+  }
   function remember(nextPage: number, nextFilters = filters, nextParams = params, filesFilter = restored?.filesFilter) {
     changePage(nextPage);
     setFilters(nextFilters);
@@ -123,13 +137,25 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
   const profile = useCompanyProfile();
   const logo = useCompanyLogo(account);
   const people = useVaultPeople(true);
+  const fetchList = (query: Record<string, string>, signal: AbortSignal) =>
+    tendersSummaryRequest<Summary[]>(path + '?' + new URLSearchParams(query), signal);
   const grid = useQuery({
-    queryKey: ['studio', account, mode, queryFilters],
-    queryFn: ({ signal }) =>
-      tendersSummaryRequest<Summary[]>(
-        path + '?' + new URLSearchParams(queryFilters),
-        signal,
-      ),
+    queryKey: ['studio', account, mode, queryFilters] as const,
+    queryFn: ({ signal }) => fetchList(queryFilters, signal),
+    // Com a barra, as linhas ficam na tela enquanto a busca chega. Nunca as de outro edital ou de outra página.
+    placeholderData: (rows, previousQuery) => {
+      const before = previousQuery?.queryKey[3];
+      return toolbarGroup && before?.notice === queryFilters.notice && before?.page === queryFilters.page ? rows : undefined;
+    },
+  });
+  // Se a aba tem documentos do editor, sem contar a busca e os filtros. Sem nenhum deles, é a mesma consulta da lista.
+  const unfilteredQuery = { ...listScope, page: '0' };
+  const unfiltered = useQuery({
+    queryKey: ['studio', account, mode, unfilteredQuery] as const,
+    enabled: !!toolbarGroup,
+    queryFn: ({ signal }) => fetchList(unfilteredQuery, signal),
+    // Ao trocar de edital, vale a resposta anterior até a nova chegar: a lista e os Filtros não somem no caminho.
+    placeholderData: keepPreviousData,
   });
   const list = useQuery({
     queryKey: ['studio', account, 'library'],
@@ -229,7 +255,11 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
       loading(false);
     }
   }
-  const failure = [profile, people, list, grid, options, logo, templates].find((q) => q.isError);
+  // Com a barra, a falha da lista do editor aparece no lugar dela, ou acima das linhas que já estavam na tela. O edital,
+  // a busca e o acervo continuam.
+  const editorFailure = toolbarGroup
+    ? grid.error ?? (grid.data?.length || unfiltered.data ? null : unfiltered.error) : null;
+  const failure = [profile, people, list, ...(toolbarGroup ? [] : [grid]), options, logo, templates].find((q) => q.isError);
   if (failure)
     return (
       <LoadError
@@ -277,12 +307,23 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
   const attachment = group === 'habilitacao' && params.get('anexar') === '1';
   const person = attachment ? people.data.items.find(item => item.id === Number(params.get('pessoa'))) : undefined;
   const vaultById = new Map(vault.data?.items.map(file => [file.id, file]));
-  const showLibrary = !group || !!grid.data?.length || page > 0 || Object.keys(filters).length > 0;
+  const hasEditorDocuments = page > 0 || !!grid.data?.length || !!unfiltered.data?.length;
+  // Com a barra, a busca não conta: uma aba sem documentos do editor não ganha uma lista vazia ao digitar.
+  const showLibrary = !group || hasEditorDocuments
+    || (toolbarGroup ? !!editorFailure : Object.keys(filters).length > 0);
   return (
     <div className="grid min-w-0 gap-4">
       {group ? <>
+        {toolbarGroup && <DocumentsToolbar group={toolbarGroup} notices={notices.data ?? []} noticeId={noticeId}
+          onNotice={id => void chooseNotice(id)} filters={filters} onFilter={filter}
+          onClearFilters={() => remember(0, filters.q ? { q: filters.q } : {})}
+          category={category} onCategory={value => {
+            setCategory(value);
+            remember(page, filters, params, { category: value });
+          }}
+          hasEditorDocuments={hasEditorDocuments} onWrite={() => setCreating(true)} onAttach={() => files.current?.create()} />}
         <DocumentContext group={group} account={account} notices={notices.data ?? []} noticeId={noticeId}
-          guard={proposalGuard} choose={chooseNotice} create={() => setCreating(true)} canConfigureAi={canConfigureAi}
+          guard={proposalGuard} choose={chooseNotice} canConfigureAi={canConfigureAi}
           openProposal={() => {
             const next = documentTabSearch(params, 'proposta');
             if (noticeId) next.set('edital', String(noticeId));
@@ -306,25 +347,28 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
         </p>
       )}
       {showLibrary && <>
-      {group && <h2 className="text-sm font-semibold">Documentos do editor</h2>}
-      <div className="ds grid min-w-0 gap-4">
-      <div className={group === 'proposta'
+      {group && <div className="flex items-center gap-2">
+        <h2 className="text-sm font-semibold">Documentos do editor</h2>
+        {grid.isPlaceholderData && <Loader2 size={14} className="animate-spin text-brand-600" aria-label="Atualizando" />}
+      </div>}
+      {editorFailure && <LoadError message={message(editorFailure)} retrying={grid.isFetching || unfiltered.isFetching}
+        onRetry={() => void client.invalidateQueries({ queryKey: ['studio', account, mode] })} />}
+      {(!editorFailure || !!grid.data?.length) && <div className="ds grid min-w-0 gap-4">
+      {!toolbarGroup && <div className={documents
         ? 'grid grid-cols-2 items-end gap-3 xl:grid-cols-[minmax(0,1fr)_9rem_auto_auto]'
-        : documents ? 'grid grid-cols-2 items-end gap-3 md:grid-cols-3 xl:grid-cols-[minmax(0,1fr)_12rem_9rem_auto_auto]'
         : 'flex flex-wrap items-end gap-3'}>
         <label className="min-w-0 flex-1 basis-56 max-md:col-span-full">
           Buscar
           <input type="search" value={filters.q ?? ''} placeholder={group ? 'Buscar no editor' : 'Buscar ' + label} onChange={(e) => filter('q', e.target.value)} />
         </label>
-        {mode !== 'letterhead' && group !== 'proposta' && (
-          <label className={documents ? 'min-w-0' : 'w-full sm:w-60'}>
+        {templatesPage && (
+          <label className="w-full sm:w-60">
             Tipo
             <select value={filters.type ?? ''} onChange={(e) => filter('type', e.target.value)}>
               <option value="">Todos</option>
-              {(catalog ?? []).filter(t => (!t.archived || t.id === filters.type)
-                && (group ? documentGroup(t) === group : documents ? t.page !== 'orcamento' : true)).map((t) => (
+              {(catalog ?? []).filter(t => !t.archived || t.id === filters.type).map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.name}{group ? '' : ' · ' + DOCUMENT_PAGE_NAMES[t.page]}
+                  {t.name} · {DOCUMENT_PAGE_NAMES[t.page]}
                 </option>
               ))}
             </select>
@@ -359,8 +403,9 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
             </label>
           </>
         )}
-      </div>
-      <div className="overflow-auto rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+      </div>}
+      <div className={'overflow-auto rounded-xl border border-slate-200 bg-white transition-opacity dark:border-slate-700 dark:bg-slate-800'
+        + (grid.isPlaceholderData ? ' opacity-60' : '')}>
         <table className="ds-library w-full text-left text-sm [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-3">
           <thead className="bg-slate-50 text-xs text-slate-500 dark:bg-slate-900 dark:text-slate-300">
             <tr>
@@ -473,18 +518,17 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
           </Button>
         </nav>
       )}
-      </div>
+      </div>}
       </>}
       {group && <>
-        <div className={group === 'proposta' ? 'contents' : 'grid min-w-0 gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800'}>
-          {group !== 'proposta' && <h2 className="text-sm font-semibold">Acervo</h2>}
-          <DocumentationFilesTab key={person?.id ?? 'files'} section={group === 'proposta' ? 'proposal' : 'qualification'}
-            declarations={group === 'declaracoes'}
-            workspace={{ actions: files, personId: person?.id, noticeId, filters: restored?.filesFilter,
-              onFilter: next => remember(page, filters, params, next), onClose: () => {
-              if (attachment) remember(page, filters, documentTabSearch(params, group));
-            } }} />
-        </div>
+        {toolbarGroup && showLibrary && <h2 className="text-sm font-semibold">Acervo</h2>}
+        <DocumentationFilesTab key={person?.id ?? 'files'} section={group === 'proposta' ? 'proposal' : 'qualification'}
+          declarations={group === 'declaracoes'}
+          filters={toolbarGroup && { search: filters.q ?? '', category }}
+          workspace={{ actions: files, personId: person?.id, noticeId, search: restored?.filesFilter?.search,
+            onSearch: search => remember(page, filters, params, { search }), onClose: () => {
+            if (attachment) remember(page, filters, documentTabSearch(params, group));
+          } }} />
       </>}
       <div className="ds contents">
       {creating && templates.data && (

@@ -1,8 +1,5 @@
 import type { Ref } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
-import { Button } from '@ui/components/button';
-import { Select } from '@ui/components/form';
 import type { DocumentGroup } from '../../../../api/src/domains';
 import type { ProposalNoticeOption } from '../../../../api/src/services/proposalAnalysisTypes';
 import { fetchProposalDrafts } from '../../services/proposalDraftService';
@@ -11,38 +8,36 @@ import { LegacyProposals } from '../LegacyProposals';
 import { ProposalDraftsTab, type ProposalGuard } from '../ProposalDraftsTab';
 import { CompactTable } from '../ListView';
 import { LoadError, LoadingBlock } from '../LoadStates';
+import { NoticeSelect } from './DocumentsToolbar';
 import { RequirementsPanel } from './RequirementsPanel';
 
-export function DocumentContext({ group, account, notices, noticeId, choose, create, guard, canConfigureAi, openProposal }: {
+/** O que o edital traz para a aba: as exigências em Habilitação e Declarações; em Proposta, a escolha dele e a proposta. */
+export function DocumentContext({ group, account, notices, noticeId, choose, guard, canConfigureAi, openProposal }: {
   group: DocumentGroup;
   account: number;
   notices: ProposalNoticeOption[];
   noticeId?: number;
   choose: (id: string, draft?: string) => void;
   guard?: Ref<ProposalGuard>;
-  create: () => void;
   canConfigureAi: boolean;
   openProposal: () => void;
 }) {
-  const current = notices.find(n => n.id === noticeId);
+  if (group !== 'proposta') {
+    return noticeId ? <RequirementsPanel key={noticeId} account={account} noticeId={noticeId} group={group}
+      canConfigure={canConfigureAi} onOpenProposal={openProposal} /> : null;
+  }
   return <>
     <div className="flex flex-wrap items-end gap-3">
       <label className="min-w-0 flex-auto basis-72 text-sm font-medium">
         Edital
-        <Select className="mt-1 w-full" aria-label="Edital" value={noticeId ?? ''} onChange={e => choose(e.target.value)}>
-          <option value="">Todos os editais</option>
-          {noticeId && !current && <option value={noticeId}>Edital {noticeId}</option>}
-          {notices.map(n => <option key={n.id} value={n.id}>{n.number ?? n.id} · {n.agency}</option>)}
-        </Select>
+        <NoticeSelect className="mt-1 w-full" notices={notices} noticeId={noticeId} onChange={choose} />
       </label>
-      {group === 'proposta' && !noticeId && <LegacyProposals />}
-      {group === 'declaracoes' && <Button icon={<Plus size={16} />} onClick={create}>Nova declaração</Button>}
+      {!noticeId && <LegacyProposals />}
     </div>
-    {group !== 'proposta' && noticeId && <RequirementsPanel key={noticeId} account={account} noticeId={noticeId} group={group}
-      canConfigure={canConfigureAi} onOpenProposal={openProposal} />}
-    {group === 'proposta' && (noticeId
-      ? <ProposalDraftsTab key={noticeId} accountId={account} noticeId={noticeId} inline choice={current} guard={guard} />
-      : <ProposalList account={account} notices={notices} choose={choose} />)}
+    {noticeId
+      ? <ProposalDraftsTab key={noticeId} accountId={account} noticeId={noticeId} inline guard={guard}
+          choice={notices.find(n => n.id === noticeId)} />
+      : <ProposalList account={account} notices={notices} choose={choose} />}
   </>;
 }
 

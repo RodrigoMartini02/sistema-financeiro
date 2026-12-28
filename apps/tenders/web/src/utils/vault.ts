@@ -1,5 +1,7 @@
 import { isValidCpf, onlyDigits } from '@ui/utils/brazilDocuments';
-import { DEFAULT_DOCUMENT_VALIDITY_DAYS, isAccountingDocument, isPersonalDocument } from '../../../api/src/domains';
+import {
+  DEFAULT_DOCUMENT_VALIDITY_DAYS, DOCUMENT_GROUP_NAMES, isAccountingDocument, isPersonalDocument,
+} from '../../../api/src/domains';
 import type {
   DocumentOwner,
   DocumentStatus,
@@ -127,6 +129,30 @@ export function buildDocumentEntries(documents: readonly VaultDocument[], types:
 /** Os documentos da empresa: os que não têm pessoa. */
 export function companyDocuments(documents: readonly VaultDocument[] | undefined): VaultDocument[] {
   return (documents ?? []).filter((document) => document.personId === null);
+}
+
+/** O grupo do tipo (task B); documento vinculado a uma pessoa é Pessoais e tipo fora do catálogo fica para classificar. */
+export function documentCategory(type: DocumentTypeInfo | undefined, document?: Pick<VaultDocument, 'personId'>): string {
+  if (document?.personId != null || isPersonalDocument(type)) return DOCUMENT_GROUP_NAMES.PESSOAIS;
+  return type ? DOCUMENT_GROUP_NAMES[type.group] : 'A classificar';
+}
+
+/**
+ * Os grupos com alguma linha no acervo de habilitação, para o filtro da barra: os dos documentos vigentes e os dos tipos
+ * ativos da empresa, que têm linha mesmo sem arquivo.
+ */
+export function qualificationCategories(
+  documents: readonly VaultDocument[] | undefined, types: readonly DocumentTypeInfo[] | undefined,
+): string[] {
+  const categories = new Set<string>();
+  for (const document of documents ?? []) {
+    const type = findDocumentTypeInfo(types, document.type);
+    if (document.current && (!type || type.page === 'habilitacao')) categories.add(documentCategory(type, document));
+  }
+  for (const type of types ?? []) {
+    if (type.page === 'habilitacao' && !type.archived && !isPersonalDocument(type)) categories.add(documentCategory(type));
+  }
+  return [...categories].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 }
 
 // --- Arquivo ------------------------------------------------------------------------------------------------------------
