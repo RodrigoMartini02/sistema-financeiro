@@ -25,7 +25,7 @@ import { fetchTenderDownload } from '../services/tendersApi';
 import { formatIsoDateTime } from '../utils/dates';
 import { LoadingBlock, LoadError } from '../components/LoadStates';
 import {
-  companyPaper,
+  noPaper,
   emptySettings,
   fresh,
   listItems,
@@ -295,7 +295,7 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
       edit(
         fresh('Timbrado de ' + (company.tradeName || company.legalName || 'Empresa'), {
           kind: 'letterhead',
-          paper: companyPaper(resources.logo),
+          paper: noPaper,
         }),
       );
       return;
