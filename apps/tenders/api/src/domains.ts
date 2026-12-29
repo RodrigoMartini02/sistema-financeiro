@@ -277,6 +277,35 @@ export const DEFAULT_DOCUMENT_TYPES: readonly DocumentTypeDefinition[] = [
 export const documentGroups = ['proposta', 'habilitacao', 'declaracoes'] as const;
 export type DocumentGroup = (typeof documentGroups)[number];
 
+/**
+ * O que se baixa de uma vez dos documentos de um edital. Empresa, Certidões e Contábeis são partes da habilitação; a proposta
+ * não entra em nenhum, para o preço não ir junto.
+ */
+export const DOWNLOAD_SUBJECTS = ['tudo', 'habilitacao', 'declaracoes', 'empresa', 'certidoes', 'contabeis'] as const;
+export type DownloadSubject = (typeof DOWNLOAD_SUBJECTS)[number];
+export const DOWNLOAD_SUBJECT_NAMES: Readonly<Record<DownloadSubject, string>> = {
+  tudo: 'Tudo',
+  habilitacao: 'Habilitação',
+  declaracoes: 'Declarações',
+  empresa: 'Empresa',
+  certidoes: 'Certidões e regularidade',
+  contabeis: 'Contábeis',
+};
+const SUBJECT_OF_GROUP: Readonly<Record<DocumentTypeGroup, DownloadSubject>> = {
+  EMPRESA: 'empresa',
+  PESSOAIS: 'empresa',
+  CERTIDOES: 'certidoes',
+  CONTABEIS: 'contabeis',
+};
+
+/** Se a exigência dessa aba, com esse tipo de documento, faz parte do assunto. */
+export function inDownloadSubject(
+  subject: DownloadSubject, page: DocumentGroup, type: Pick<DocumentTypeDefinition, 'group'> | undefined,
+): boolean {
+  if (page === 'proposta') return false;
+  return subject === 'tudo' || subject === page || (page === 'habilitacao' && subject === SUBJECT_OF_GROUP[type?.group ?? 'EMPRESA']);
+}
+
 /** O tipo da lista da conta pelo código; código fora da lista, undefined. */
 export function findDocumentType<T extends Pick<DocumentTypeDefinition, 'id'>>(
   types: readonly T[] | undefined, id: string | null | undefined,
@@ -294,6 +323,9 @@ export function documentGroup(type: Pick<DocumentTypeDefinition, 'page'> | undef
 export function isDeclaration(type: Pick<DocumentTypeDefinition, 'page'> | undefined): boolean {
   return type?.page === 'declaracoes';
 }
+
+/** A declaração que reúne várias: serve para qualquer exigência de declaração do edital. */
+export const JOINT_DECLARATION_TYPE = 'DECLARACAO_CONJUNTA';
 
 /** Nos tipos com vencimento obrigatório, sem ele a tela sugere (e o editor grava) a emissão mais estes dias. */
 export const DEFAULT_DOCUMENT_VALIDITY_DAYS = 60;

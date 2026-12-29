@@ -7,7 +7,7 @@ import { activeDocumentTab, documentTabs, documentTabSearch } from '../utils/doc
 import { DOCUMENT_PAGES, DOCUMENT_PAGE_NAMES, findDocumentType, type DocumentGroup } from '../../../api/src/domains';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { useDocumentTypes } from '../hooks/useDocumentTypes';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { History, Copy, Loader2, Plus, Star, X, FilePenLine, Eye, FileCheck } from 'lucide-react';
@@ -20,6 +20,7 @@ import { tendersSummaryRequest } from '../services/tendersApi';
 import { tendersQueryKeys } from '../services/queryKeys';
 import { useTenderAccess } from '../hooks/useTenderAccess';
 import { useCompanyLogo, useCompanyProfile } from '../hooks/useCompanyProfile';
+import { usePreparation } from '../hooks/usePreparation';
 import { useVaultDocuments, useVaultPeople } from '../hooks/useVault';
 import { fetchTenderDownload } from '../services/tendersApi';
 import { formatIsoDateTime } from '../utils/dates';
@@ -75,6 +76,27 @@ export default function DocumentsScreen({ mode = 'document' }: { mode?: Mode }) 
   );
 }
 
+/**
+ * Com um edital escolhido, os documentos da empresa vêm depois do de/para dele, com a barra deles: recolhidos quando a lista
+ * já existe, abertos enquanto não há o que comparar. Sem edital, só o conteúdo.
+ */
+function CompanyFiles({ notice, compared, toolbar, children }: {
+  notice: boolean;
+  compared: boolean;
+  toolbar: ReactNode;
+  children: ReactNode;
+}) {
+  if (!notice) return children;
+  return (
+    <details className="min-w-0" open={!compared}>
+      <summary className="tenders-disclosure text-sm font-medium">
+        {compared ? 'Outros documentos da empresa' : 'Documentos da empresa'}
+      </summary>
+      <div className="mt-2 grid min-w-0 gap-4">{toolbar}{children}</div>
+    </details>
+  );
+}
+
 function Library({ account, mode, group, proposalGuard, canConfigureAi = false }: {
   proposalGuard?: React.RefObject<ProposalGuard | null>;
   account: number;
@@ -91,6 +113,11 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
   const [error, report] = useState('');
   const [busy, loading] = useState(false);
   const [creating, setCreating] = useState(params.has('novo') || (params.has('variaveis') && !params.has('editar')));
+  // "Criar documento" do de/para chega pelo endereço com a tela já aberta.
+  const requested = params.has('novo') ? params.toString() : '';
+  useEffect(() => {
+    if (requested) setCreating(true);
+  }, [requested]);
   const location = useLocation();
   const files = useRef<DocumentFilesActions>(null);
   const lastRow = useRef<string | undefined>(undefined);
@@ -110,6 +137,11 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
   const [category, setCategory] = useState<string>(restored?.filesFilter?.category ?? '');
   const notice = Number(params.get('edital'));
   const noticeId = group && Number.isSafeInteger(notice) && notice > 0 ? notice : undefined;
+  const comparison = usePreparation(account, toolbarGroup ? noticeId : undefined);
+  // Enquanto a lista do edital carrega, vale como se existisse: os documentos da empresa não abrem para depois recolher.
+  const compared = comparison.data ? comparison.data.analysed || comparison.data.rows.length > 0 : !comparison.isError;
+  const linkedIds = compared && comparison.data
+    ? new Set(comparison.data.rows.flatMap(row => row.group === 'main' ? row.ids : [])) : undefined;
   const settledSearch = useDebouncedValue((filters.q ?? '').trim(), SEARCH_DELAY_MS);
   const listScope: Record<string, string> = { kind: mode };
   if (group) listScope.group = group;
@@ -311,17 +343,20 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
   // Com a barra, a busca não conta: uma aba sem documentos do editor não ganha uma lista vazia ao digitar.
   const showLibrary = !group || hasEditorDocuments
     || (toolbarGroup ? !!editorFailure : Object.keys(filters).length > 0);
+  const toolbar = (show: 'all' | 'notice' | 'documents') => toolbarGroup && (
+    <DocumentsToolbar show={show} group={toolbarGroup} notices={notices.data ?? []} noticeId={noticeId}
+      onNotice={id => void chooseNotice(id)} filters={filters} onFilter={filter}
+      onClearFilters={() => remember(0, filters.q ? { q: filters.q } : {})}
+      category={category} onCategory={value => {
+        setCategory(value);
+        remember(page, filters, params, { category: value });
+      }}
+      hasEditorDocuments={hasEditorDocuments} onWrite={() => setCreating(true)} onAttach={() => files.current?.create()} />
+  );
   return (
     <div className="grid min-w-0 gap-4">
       {group ? <>
-        {toolbarGroup && <DocumentsToolbar group={toolbarGroup} notices={notices.data ?? []} noticeId={noticeId}
-          onNotice={id => void chooseNotice(id)} filters={filters} onFilter={filter}
-          onClearFilters={() => remember(0, filters.q ? { q: filters.q } : {})}
-          category={category} onCategory={value => {
-            setCategory(value);
-            remember(page, filters, params, { category: value });
-          }}
-          hasEditorDocuments={hasEditorDocuments} onWrite={() => setCreating(true)} onAttach={() => files.current?.create()} />}
+        {toolbar(noticeId ? 'notice' : 'all')}
         <DocumentContext group={group} account={account} notices={notices.data ?? []} noticeId={noticeId}
           guard={proposalGuard} choose={chooseNotice} canConfigureAi={canConfigureAi}
           openProposal={() => {
@@ -346,6 +381,7 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
           {error}
         </p>
       )}
+      <CompanyFiles notice={!!toolbarGroup && !!noticeId} compared={compared} toolbar={toolbar('documents')}>
       {showLibrary && <>
       {group && <div className="flex items-center gap-2">
         <h2 className="text-sm font-semibold">Documentos do editor</h2>
@@ -525,11 +561,12 @@ function Library({ account, mode, group, proposalGuard, canConfigureAi = false }
         <DocumentationFilesTab key={person?.id ?? 'files'} section={group === 'proposta' ? 'proposal' : 'qualification'}
           declarations={group === 'declaracoes'}
           filters={toolbarGroup && { search: filters.q ?? '', category }}
-          workspace={{ actions: files, personId: person?.id, noticeId, search: restored?.filesFilter?.search,
+          workspace={{ actions: files, personId: person?.id, noticeId, linkedIds, search: restored?.filesFilter?.search,
             onSearch: search => remember(page, filters, params, { search }), onClose: () => {
             if (attachment) remember(page, filters, documentTabSearch(params, group));
           } }} />
       </>}
+      </CompanyFiles>
       <div className="ds contents">
       {creating && templates.data && (
         <NewDocument

@@ -1,8 +1,9 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import { z } from 'zod';
 import { alias } from 'drizzle-orm/pg-core';
+import { z } from 'zod';
 import { brasiliaDate } from '../collector/dates';
 import type { TendersDb } from '../collector/database';
+import { accounts, users } from '../db/identity';
 import {
   preparations as history,
   preparationDocuments as links,
@@ -11,68 +12,79 @@ import {
   tenderTrackings,
   tenderProposalDrafts as proposals,
   tenderProposalAnalyses as analyses,
-  tenderPeople,
   tenderDocuments,
 } from '../db/schema';
+import { DOCUMENT_TYPE_CODE, documentGroups, findDocumentType, isDeclaration, type DocumentTypeDefinition } from '../domains';
 import { RequestInputError } from '../utils/requestInput';
-import { DOCUMENT_TYPE_CODE, findDocumentType, isDeclaration } from '../domains';
+import { toBrasiliaIso } from './dates';
 import { listDocumentTypes } from './documentTypes';
-import { listDocuments, recordDeclarationSignature, type VaultActor } from './vaultDocuments';
+import { mergeAnalysis } from './preparationMerge';
 import {
-  evaluate,
-  mergeAnalysis,
+  adoptTypes,
+  countRows,
+  evaluatePreparation,
+  followReplacements,
   newRequirement,
-  progress,
-  type Preparation,
+  proposalReminders,
+  selectableFiles,
   type Candidate,
+  type ChecklistItem,
+  type Preparation,
+  type PreparationRow,
+  type RequirementFields,
   type WorkFile,
 } from './preparationRules';
-import { toBrasiliaIso } from './dates';
+import { listDocuments, recordDeclarationSignature, type VaultActor } from './vaultDocuments';
 
-const tracking = alias(tenderTrackings, 'tracked');
+// O de/para gravado por conta e edital. As regras ficam em preparationRules; aqui, o banco: junta a lista, os arquivos da
+// empresa e a leitura da IA, e grava uma revisão a cada mudança.
+
+const MAX_ITEMS = 600;
+const MAX_LINKS = 5000;
 const positive = z.number().int().positive().safe();
-const edit = z
+const requirementFields = z
   .object({
     label: z.string().trim().min(1).max(280),
-    type: z.string().max(30).nullable(),
-    category: z.string().trim().min(1).max(100),
+    type: z.string().regex(DOCUMENT_TYPE_CODE).nullable(),
+    page: z.enum(documentGroups),
+    reference: z.string().trim().max(280),
+    condition: z.string().trim().max(450),
     notes: z.string().trim().max(2000),
-    condition: z.string().max(450),
-    phase: z.string().max(120),
-    lot: z.string().max(100),
-    due: z.union([z.literal(''), z.string().date()]),
-    reference: z.string().max(280),
-    signature: z.boolean(),
-    anonymous: z.boolean(),
-    officialModel: z.string().max(180),
-    scope: z.enum(['current', 'future', 'excluded', 'evaluate']),
+    officialModel: z.string().trim().max(180),
     maxAgeDays: positive.max(3650).nullable(),
-    personId: positive.nullable().optional(),
-    year: positive.min(1900).max(2199).nullable().optional(),
+    fiscalYears: positive.max(10).nullable(),
+    channel: z.enum(['file', 'portal']),
+    scope: z.enum(['current', 'excluded']),
   })
-  .strict();
-const command = z
-  .object({
-    revision: z.number().int().nonnegative(),
-    action: z.enum(['sync', 'add', 'edit', 'link', 'sign', 'review', 'reopen', 'validate', 'finish']),
-    id: z.string().uuid().optional(),
-    fields: edit.optional(),
-    files: z.array(positive).max(300).optional(),
-    versions: z.array(z.string().max(100)).max(300).optional(),
-  })
-  .strict();
+  .strict()
+  .partial();
+const list = { revision: z.number().int().nonnegative() };
+const row = { ...list, id: z.string().uuid() };
+/** Os arquivos que a pessoa tinha na tela: se mudaram depois, o pedido não vale. */
+const seen = { ...row, versions: z.array(z.string().max(100)).max(300) };
+const command = z.discriminatedUnion('action', [
+  z.object({ ...list, action: z.literal('sync') }).strict(),
+  z.object({ ...list, action: z.literal('validate') }).strict(),
+  z.object({ ...list, action: z.literal('add'), fields: requirementFields.required({ label: true }) }).strict(),
+  z.object({ ...row, action: z.literal('edit'), fields: requirementFields }).strict(),
+  z.object({ ...row, action: z.literal('link'), files: z.array(positive).max(300) }).strict(),
+  z.object({ ...row, action: z.literal('reopen') }).strict(),
+  z.object({ ...seen, action: z.literal('sign') }).strict(),
+  z.object({ ...seen, action: z.literal('review') }).strict(),
+]);
 export type PreparationCommand = z.infer<typeof command>;
+type ItemCommand = Extract<PreparationCommand, { id: string }>;
+
 const conflict = () =>
-  new RequestInputError('A preparação ou os documentos mudaram. Atualize antes de continuar.', 409);
-const scope = (accountId: number, noticeId: number) =>
-  and(eq(history.accountId, accountId), eq(history.noticeId, noticeId));
-// Um conjunto de consultas por página do quadro. O navegador recebe apenas os totais.
-async function loadResources(db: TendersDb, actor: VaultActor, ids: number[]) {
+  new RequestInputError('A lista ou os documentos mudaram. Atualize antes de continuar.', 409);
+const tracking = alias(tenderTrackings, 'tracked');
+
+/** Os arquivos que podem atender o edital e os rascunhos dele no editor. */
+async function loadFiles(db: TendersDb, actor: VaultActor, noticeId: number) {
   const { accountId } = actor;
-  const documents = await listDocuments({ db, storage: null, now: () => new Date() }, actor, ids);
+  const documents = await listDocuments({ db, storage: null, now: () => new Date() }, actor, [noticeId]);
   const writings = await db
     .select({
-      noticeId: studio.noticeId,
       id: studio.id,
       documentId: studio.documentId,
       title: studio.title,
@@ -86,7 +98,7 @@ async function loadResources(db: TendersDb, actor: VaultActor, ids: number[]) {
     .where(
       and(
         eq(studio.accountId, accountId),
-        inArray(studio.noticeId, ids),
+        eq(studio.noticeId, noticeId),
         eq(studio.kind, 'document'),
         eq(studio.current, true),
       ),
@@ -95,12 +107,12 @@ async function loadResources(db: TendersDb, actor: VaultActor, ids: number[]) {
   const prices = await db
     .select({ id: proposals.id, revision: proposals.revision })
     .from(proposals)
-    .where(and(eq(proposals.accountId, accountId), inArray(proposals.noticeId, ids)));
+    .where(and(eq(proposals.accountId, accountId), eq(proposals.noticeId, noticeId)));
   const issued = new Map(writings.filter((w) => w.documentId).map((w) => [w.documentId, w]));
-  const files: Candidate[] = documents.items.map((f) => {
-    const source = issued.get(f.id);
+  const files = documents.items.map((file): Candidate => {
+    const source = issued.get(file.id);
     return {
-      ...f,
+      ...file,
       requirementId: source?.requirementId ?? undefined,
       proposalId: source?.proposalId,
       outdated:
@@ -108,53 +120,22 @@ async function loadResources(db: TendersDb, actor: VaultActor, ids: number[]) {
         prices.find((p) => p.id === source.proposalId)?.revision !== Number(source.proposalRevision),
     };
   });
-  return (noticeId: number) => {
-    const drafts: WorkFile[] = writings
-      .filter((w) => !w.final && w.noticeId === noticeId)
-      .map(({ id, title, type, requirementId }) => ({ id, title, type, requirementId }));
-
-    return { files: files.filter((f) => !f.originNoticeId || f.originNoticeId === noticeId), drafts };
-  };
+  const drafts = writings
+    .filter((w) => !w.final)
+    .map(({ id, title, type, requirementId }): WorkFile => ({ id, title, type, requirementId }));
+  return { files: followReplacements(files), drafts };
 }
 
-// O quadro precisa saber se há resultado sem transferir os anexos e as exigências da análise.
-const analysisFields = {
-  provider: analyses.provider,
-  version: analyses.sourceVersion,
-  noticeVersion: analyses.noticeVersion,
-  running: sql<boolean>`coalesce(${analyses.expiresAt} > now(), false)`,
-  interrupted: sql<boolean>`${analyses.error} is not null or (${analyses.executionId} is not null and not coalesce(${analyses.expiresAt} > now(), false))`,
-  hasResult: sql<boolean>`${analyses.result} is not null`,
-};
-
-function reviewStatus(
-  state: Preparation,
-  noticeVersion: string,
-  analysis?: {
-    provider: string;
-    version: string | null;
-    noticeVersion: string | null;
-    running: boolean;
-    interrupted: boolean;
-    hasResult: boolean;
-  },
-) {
-  const token = analysis ? analysis.provider + ':' + analysis.version : undefined;
-  const pending = !!(
-    analysis?.hasResult && !analysis.interrupted && !analysis.running &&
-    analysis.noticeVersion === noticeVersion && state.analysis !== token
-  );
-  const outdated =
-    state.noticeVersion !== noticeVersion ||
-    (!state.validated && !state.analysis && !!analysis?.hasResult && analysis.noticeVersion !== noticeVersion);
-  const needsValidation = outdated || (!state.validated && (!state.complete || !!analysis?.interrupted));
-  return { pending, outdated, token, needsValidation, covered: !needsValidation && !pending && !analysis?.running };
-}
-
-async function context(db: TendersDb, actor: VaultActor, noticeId: number, write: boolean) {
+/** O de/para do edital com tudo que as regras usam. */
+export async function loadPreparation(db: TendersDb, actor: VaultActor, noticeId: number, write: boolean) {
   const { accountId } = actor;
   const query = db
-    .select({ hash: notices.payloadHash, deadline: notices.proposalClosesAt, status: tracking.status })
+    .select({
+      hash: notices.payloadHash,
+      deadline: notices.proposalClosesAt,
+      number: sql<string | null>`coalesce(${notices.purchaseNumber}, ${notices.processNumber})`,
+      status: tracking.status,
+    })
     .from(tracking)
     .innerJoin(notices, eq(notices.id, tracking.noticeId))
     .where(and(eq(tracking.accountId, accountId), eq(tracking.noticeId, noticeId)));
@@ -162,208 +143,220 @@ async function context(db: TendersDb, actor: VaultActor, noticeId: number, write
   const [saved] = await db
     .select({ revision: history.revision, state: history.state })
     .from(history)
-    .where(scope(accountId, noticeId))
+    .where(and(eq(history.accountId, accountId), eq(history.noticeId, noticeId)))
     .orderBy(desc(history.revision))
     .limit(1);
   if (!notice || (!saved && notice.status !== 'PARTICIPAR'))
-    throw new RequestInputError('Marque o edital em Vou participar para iniciar a preparação.', 404);
+    throw new RequestInputError('Marque o edital em Vou participar para conferir as exigências.', 404);
   const noticeVersion = [notice.hash, notice.deadline].join('|');
   const state: Preparation = saved?.state ?? { items: [], sources: [], complete: false, noticeVersion };
   const [analysis] = await db
     .select({
-      ...analysisFields,
+      provider: analyses.provider,
+      version: analyses.sourceVersion,
+      noticeVersion: analyses.noticeVersion,
+      running: sql<boolean>`coalesce(${analyses.expiresAt} > now(), false)`,
+      finished: sql<boolean>`${analyses.error} is null and ${analyses.executionId} is null`,
       result: analyses.result,
     })
     .from(analyses)
     .where(and(eq(analyses.accountId, accountId), eq(analyses.noticeId, noticeId)))
     .orderBy(desc(analyses.updatedAt))
     .limit(1);
-  const status = reviewStatus(state, noticeVersion, analysis);
-  const deadline = toBrasiliaIso(notice.deadline)?.slice(0, 10) ?? brasiliaDate(new Date());
-  const assets = await loadResources(db, actor, [noticeId]);
-  const { files, drafts } = assets(noticeId);
+  const token = analysis && analysis.provider + ':' + analysis.version;
+  const { files, drafts } = await loadFiles(db, actor, noticeId);
   const catalog = await listDocumentTypes(db, accountId);
-  function summary() {
-    const rows = state.items.map((item) => evaluate(item, files, drafts, deadline, catalog));
-    const counts = progress(rows, status.covered);
-    return { rows, counts };
-  }
+  const [company] = await db
+    .select({
+      size: accounts.size,
+      legalType: accounts.legalType,
+      legalNature: accounts.legalNature,
+      document: accounts.document,
+    })
+    .from(accounts)
+    .where(eq(accounts.id, accountId));
+  if (!company) throw new RequestInputError('Empresa não encontrada.', 404);
+  const today = brasiliaDate(new Date());
+  const deadline = toBrasiliaIso(notice.deadline)?.slice(0, 10) ?? today;
+  adoptTypes(state.items, catalog);
   return {
     state,
+    number: notice.number,
     revision: saved?.revision ?? 0,
     noticeVersion,
     analysis,
-    ...status,
+    token,
+    /** Há uma leitura nova, deste mesmo edital, que ainda não entrou na lista. */
+    pending: !!analysis?.result && analysis.finished && analysis.noticeVersion === noticeVersion && state.analysis !== token,
+    /** O edital mudou depois da última leitura ou conferência. */
+    outdated: state.noticeVersion !== noticeVersion,
     deadline,
     files,
-    drafts,
     catalog,
-    summary,
+    rows: evaluatePreparation(state.items, { files, drafts, noticeId, deadline, today, catalog, company }),
   };
+}
+type LoadedPreparation = Awaited<ReturnType<typeof loadPreparation>>;
+
+async function reviewerNames(db: TendersDb, rows: readonly PreparationRow[]): Promise<Map<number, string>> {
+  const ids = [...new Set(rows.flatMap(({ item, reviewed }) => (reviewed && item.review ? [item.review.by] : [])))];
+  if (!ids.length) return new Map();
+  const people = await db
+    .select({ id: users.id, name: users.name, lastName: users.lastName })
+    .from(users)
+    .where(inArray(users.id, ids));
+  return new Map(people.map(({ id, name, lastName }) => [id, [name, lastName].filter(Boolean).join(' ')]));
 }
 
 export async function readPreparation(db: TendersDb, actor: VaultActor, noticeId: number, storageAvailable = false) {
-  const data = await context(db, actor, noticeId, false);
-  const { state, revision, pending, outdated, deadline, files } = data;
-  const { rows, counts } = data.summary();
+  const { state, rows, files, catalog, ...data } = await loadPreparation(db, actor, noticeId, false);
+  const names = await reviewerNames(db, rows);
+  const offered = new Set([...selectableFiles(files, catalog), ...rows.flatMap((entry) => entry.files)].map(({ id }) => id));
   return {
-    revision,
-    state,
-    pending,
-    outdated,
-    needsValidation: data.needsValidation,
+    revision: data.revision,
+    pending: data.pending,
+    outdated: data.outdated,
+    analysed: !!state.analysis,
+    /** Parte do edital não pôde ser lida, e ninguém disse que já conferiu. */
+    partial: !!state.analysis && !state.complete && !state.validated,
     storageAvailable,
-    deadline,
-    files,
-    counts,
-    /** Tipos que a análise sugere criar, sem repetir o nome: a conta cria em Tipos de documento e depois vincula. */
-    toCreate: [...new Map(rows.flatMap(({ missingType, item }) =>
-      missingType && !item.removed && item.scope !== 'excluded' ? [[missingType.name.toLocaleLowerCase('pt-BR'), missingType]] : [],
-    )).values()],
-    rows: rows.map(({ item, versions, draft, status, files, missingType }) => ({
+    deadline: data.deadline,
+    sources: state.sources,
+    notices: state.notices ?? [],
+    reminders: proposalReminders(rows).map(({ item }) => item.id),
+    counts: { habilitacao: countRows(rows, 'habilitacao'), declaracoes: countRows(rows, 'declaracoes') },
+    files: files.filter(({ id }) => offered.has(id)),
+    rows: rows.map(({ item, files: used, deliverable, reviewed, ...entry }) => ({
+      ...entry,
       item,
-      versions,
-      draft,
-      status,
-      missingType,
-      ids: files.map((f) => f.id),
+      ids: used.map(({ id }) => id),
+      deliverable: deliverable.map(({ id }) => id),
+      reviewed: reviewed && item.review ? { name: names.get(item.review.by) ?? '', at: item.review.at } : null,
     })),
   };
 }
 export type PreparationView = Awaited<ReturnType<typeof readPreparation>>;
 
-export async function changePreparation(db: TendersDb, actor: VaultActor, noticeId: number, body: unknown) {
+/** Só tipos ativos da conta, ou o que a exigência já tinha; o orçamento não é exigência de edital. */
+function assertType(type: string | null | undefined, catalog: readonly DocumentTypeDefinition[], current?: string | null) {
+  if (!type || type === current) return;
+  const chosen = findDocumentType(catalog, type);
+  if (!chosen || chosen.archived || chosen.page === 'orcamento')
+    throw new RequestInputError('Escolha um tipo de documento ativo da empresa.');
+}
+
+const REQUIREMENT_FIELDS = Object.keys(requirementFields.shape) as (keyof RequirementFields)[];
+/** Mudar só o texto não muda que arquivo atende: a conferência continua valendo. */
+const TEXT_FIELDS: readonly (keyof RequirementFields)[] = ['label', 'reference', 'condition', 'notes'];
+
+/** Grava o que a pessoa mudou e marca os campos, para a releitura do edital não mexer neles. */
+function editItem(item: ChecklistItem, fields: Partial<RequirementFields>): void {
+  const sent = REQUIREMENT_FIELDS.filter((field) => fields[field] !== undefined);
+  const changed = sent.filter((field) => (item[field] ?? null) !== fields[field]);
+  if (changed.includes('type')) item.files = [];
+  if (changed.some((field) => !TEXT_FIELDS.includes(field))) delete item.review;
+  item.edits = [...new Set([...(item.edits ?? (item.edited ? REQUIREMENT_FIELDS : [])), ...sent])];
+  Object.assign(item, fields);
+  if (fields.scope === 'current' && item.removed) {
+    delete item.removed;
+    delete item.change;
+  }
+}
+
+/** Muda uma exigência. A assinatura não fica na lista: é gravada no próprio documento. */
+function changeItem({ rows, files, catalog }: LoadedPreparation, input: ItemCommand, userId: number): void {
+  const current = rows.find(({ item }) => item.id === input.id);
+  if (!current || (current.item.removed && input.action !== 'edit')) throw conflict();
+  const { item } = current;
+  if ('versions' in input && [...input.versions].sort().join() !== current.versions.join()) throw conflict();
+  switch (input.action) {
+    case 'edit':
+      assertType(input.fields.type, catalog, item.type);
+      editItem(item, input.fields);
+      break;
+    case 'link': {
+      const offered = new Set(selectableFiles(files, catalog).map(({ id }) => id));
+      if (item.channel === 'portal' || !input.files.every((id) => offered.has(id))) throw conflict();
+      item.files = [...new Set(input.files)];
+      delete item.review;
+      break;
+    }
+    case 'reopen':
+      delete item.review;
+      break;
+    case 'sign':
+      if (current.action !== 'sign') throw conflict();
+      break;
+    case 'review':
+      if (!current.reviewable) throw new RequestInputError('Resolva o que falta antes de marcar como conferido.', 409);
+      item.review = { by: userId, at: new Date().toISOString(), versions: current.versions };
+      delete item.change;
+  }
+}
+
+/** Muda a lista conforme o pedido. */
+function applyCommand(data: LoadedPreparation, input: PreparationCommand, userId: number): void {
+  const { state, catalog, analysis } = data;
+  switch (input.action) {
+    case 'sync':
+      if (!analysis?.result) throw conflict();
+      mergeAnalysis(state, analysis.result, catalog);
+      state.noticeVersion = data.noticeVersion;
+      state.analysis = data.token;
+      state.provider = analysis.provider;
+      break;
+    case 'validate':
+      if (data.pending || analysis?.running) throw conflict();
+      state.validated = true;
+      state.noticeVersion = data.noticeVersion;
+      break;
+    case 'add':
+      if (state.items.length >= MAX_ITEMS) throw new RequestInputError('Limite de exigências atingido.');
+      assertType(input.fields.type, catalog);
+      state.items.push({ ...newRequirement(input.fields), manual: true });
+      break;
+    default:
+      changeItem(data, input, userId);
+  }
+}
+
+/** Os arquivos escolhidos e os conferidos: gravados com a revisão, não podem ser apagados. */
+function linkedFiles({ files, review }: ChecklistItem): number[] {
+  return [...new Set([...files, ...(review?.versions ?? []).map((version) => Number.parseInt(version, 10))])];
+}
+
+export async function changePreparation(db: TendersDb, actor: VaultActor, noticeId: number, body: unknown): Promise<void> {
   const parsed = command.safeParse(body);
-  if (!parsed.success) throw new RequestInputError('Confira os campos da preparação.');
+  if (!parsed.success) throw new RequestInputError('Confira os campos da exigência.');
   const input = parsed.data;
   const { accountId, userId } = actor;
-  return db.transaction(async (tx) => {
-    const data = await context(tx, actor, noticeId, true);
-    const { state, analysis, noticeVersion } = data;
+  await db.transaction(async (tx) => {
+    const data = await loadPreparation(tx, actor, noticeId, true);
+    // Duas telas abertas recebem a mesma leitura: a segunda não tem mais o que fazer.
+    if (input.action === 'sync' && !data.pending) return;
     if (input.revision !== data.revision) throw conflict();
-    const { rows, counts } = data.summary();
-    const row = rows.find((r) => r.item.id === input.id);
-    if (input.action !== 'finish') state.ready = false;
-    switch (input.action) {
-      case 'sync': {
-        if (!data.pending || !analysis?.result) return;
-        mergeAnalysis(state, analysis.result, data.catalog);
-        state.noticeVersion = noticeVersion;
-        state.analysis = data.token;
-        state.provider = analysis.provider;
-        break;
-      }
-      case 'validate':
-        if (data.pending || analysis?.running) throw conflict();
-        if (state.noticeVersion !== noticeVersion) for (const item of state.items) delete item.review;
-        state.validated = true;
-        state.noticeVersion = noticeVersion;
-        break;
-      case 'finish':
-        if (!counts.canFinish)
-          throw new RequestInputError('Resolva as pendências e confira as fontes antes de concluir.', 409);
-        state.ready = true;
-        break;
-      case 'add':
-      case 'edit': {
-        const values = input.fields;
-        // Só vincula tipos ativos da conta; criar tipo é em Tipos de documento ou ao anexar.
-        const chosen = values?.type ? findDocumentType(data.catalog, values.type) : undefined;
-        if (!values || (values.type && (!DOCUMENT_TYPE_CODE.test(values.type) || !chosen || chosen.page === 'orcamento'
-          || (chosen.archived && values.type !== row?.item.type))))
-          throw new RequestInputError('Confira o tipo documental.');
-        if (values.personId) {
-          const [person] = await tx
-            .select({ id: tenderPeople.id })
-            .from(tenderPeople)
-            .where(and(eq(tenderPeople.accountId, accountId), eq(tenderPeople.id, values.personId)));
-          if (!person) throw new RequestInputError('Confira a pessoa selecionada.');
-        }
-        if (input.action === 'add') {
-          if (state.items.length >= 600) throw new RequestInputError('Limite de exigências atingido.');
-          state.items.push({ ...newRequirement(values.label, values.type, data.catalog), ...values, manual: true });
-        } else {
-          if (!row) throw conflict();
-          if (row.item.type !== values.type) row.item.files = [];
-          Object.assign(row.item, values, {
-            edited: true,
-            removed: false,
-            change: undefined,
-            review: undefined,
-            signed: undefined,
-          });
-        }
-        break;
-      }
-      default: {
-        if (!row || row.item.removed) throw conflict();
-        const item = row.item;
-        if (input.action === 'reopen') {
-          delete item.review;
-          delete item.signed;
-          break;
-        }
-        if (input.action === 'link') {
-          if (!input.files) throw conflict();
-          const ids = [...new Set(input.files)];
-          if (
-            !ids.every((id) =>
-              data.files.some(
-                (f) =>
-                  f.id === id &&
-                  (!item.type || f.type === item.type) &&
-                  (!item.personId || f.personId === item.personId),
-              ),
-            )
-          )
-            throw conflict();
-          item.files = ids;
-          item.detached = !ids.length;
-          delete item.review;
-          delete item.signed;
-          break;
-        }
-        if (
-          (!row.files.length && (item.type || item.signature || !item.notes)) ||
-          item.scope !== 'current' ||
-          JSON.stringify(input.versions) !== JSON.stringify(row.versions)
-        )
-          throw conflict();
-        item.files = row.files.map((f) => f.id);
-        if (input.action === 'sign') {
-          if (row.status !== 'Assinatura pendente') throw conflict();
-          item.signed = row.versions;
-        } else {
-          if (!['Disponível', 'Necessita conferência'].includes(row.status)) throw conflict();
-          item.review = { by: userId, at: new Date().toISOString(), versions: row.versions };
-        }
-      }
-    }
+    applyCommand(data, input, userId);
+
+    const { state } = data;
     const revision = data.revision + 1;
     const refs = state.items.flatMap((item) =>
-      item.files.map((documentId) => ({ accountId, noticeId, revision, requirementId: item.id, documentId })),
-    );
-    if (refs.length > 5000) throw new RequestInputError('Excesso de vínculos.');
-    if (refs.length) {
-      const ids = [...new Set(refs.map((r) => r.documentId))];
+      linkedFiles(item).map((documentId) => ({ accountId, noticeId, revision, requirementId: item.id, documentId })));
+    if (refs.length > MAX_LINKS) throw new RequestInputError('Excesso de vínculos.');
+    const signing = input.action === 'sign' ? data.rows.find((entry) => entry.item.id === input.id)?.files ?? [] : [];
+    const ids = [...new Set([...refs.map(({ documentId }) => documentId), ...signing.map(({ id }) => id)])];
+    if (ids.length) {
       const locked = await tx
         .select({ id: tenderDocuments.id, version: tenderDocuments.updatedAt })
         .from(tenderDocuments)
         .where(and(eq(tenderDocuments.accountId, accountId), inArray(tenderDocuments.id, ids)))
         .orderBy(tenderDocuments.id)
-        .for(input.action === 'sign' ? 'update' : 'share');
-      if (
-        locked.length !== ids.length ||
-        locked.some((f) => data.files.find((d) => d.id === f.id)?.version !== f.version)
-      )
-        throw conflict();
+        .for(signing.length ? 'update' : 'share');
+      const versions = new Map(data.files.map(({ id, version }) => [id, version]));
+      if (locked.length !== ids.length || locked.some(({ id, version }) => versions.get(id) !== version)) throw conflict();
     }
-    if (input.action === 'sign' && row) {
-      for (const file of row.files) {
-        if (isDeclaration(findDocumentType(data.catalog, file.type)) && !file.signatureConfirmedAt) {
-          await recordDeclarationSignature({ db: tx, storage: null, now: () => new Date() }, actor, file.id, true);
-        }
-      }
+    for (const file of signing) {
+      if (file.signatureConfirmedAt || !isDeclaration(findDocumentType(data.catalog, file.type))) continue;
+      await recordDeclarationSignature({ db: tx, storage: null, now: () => new Date() }, actor, file.id, true);
     }
     const [saved] = await tx
       .insert(history)
@@ -372,6 +365,5 @@ export async function changePreparation(db: TendersDb, actor: VaultActor, notice
       .returning({ revision: history.revision });
     if (!saved) throw conflict();
     if (refs.length) await tx.insert(links).values(refs);
-    return revision;
   });
 }

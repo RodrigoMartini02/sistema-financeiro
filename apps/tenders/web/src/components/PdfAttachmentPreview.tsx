@@ -7,10 +7,10 @@ import { LoadingBlock } from './LoadStates';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-export default function PdfAttachmentPreview({ blob }: { blob: Blob }) {
+export default function PdfAttachmentPreview({ blob, page = 1 }: { blob: Blob; page?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
-  const [pageNumber, setPageNumber] = useState(1);
+  const [pageNumber, setPageNumber] = useState(page);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -21,7 +21,11 @@ export default function PdfAttachmentPreview({ blob }: { blob: Blob }) {
       if (!active) return;
       task = getDocument({ data, isEvalSupported: false, useSystemFonts: true });
       return task.promise;
-    }).then((document) => { if (active && document) setPdf(document); }).catch(() => {
+    }).then((document) => {
+      if (!active || !document) return;
+      setPageNumber((current) => Math.min(Math.max(current, 1), document.numPages));
+      setPdf(document);
+    }).catch(() => {
       if (active) setError('Não foi possível ler este PDF. Você ainda pode baixá-lo.');
     });
     return () => {

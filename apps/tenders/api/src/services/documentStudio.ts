@@ -3,8 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { addCalendarDays, brasiliaDate } from '../collector/dates';
 import {
-  canSignRoles, DEFAULT_DOCUMENT_VALIDITY_DAYS, DOCUMENT_PAGES, documentExpiryRule, documentGroups, findDocumentType, isPersonalDocument, type DocumentGroup,
-  type DocumentTypeDefinition, type TenderRole,
+  canSignRoles, DEFAULT_DOCUMENT_VALIDITY_DAYS, DOCUMENT_PAGES, JOINT_DECLARATION_TYPE, documentExpiryRule, documentGroups,
+  findDocumentType, isDeclaration, isPersonalDocument, type DocumentGroup, type DocumentTypeDefinition, type TenderRole,
 } from '../domains';
 import { listDocumentTypes } from './documentTypes';
 import { assertDocumentWriteAllowed, MAX_DOCUMENTS_PER_ACCOUNT } from './vaultDocuments';
@@ -142,7 +142,8 @@ async function checkLinks(db: TendersDb, accountId: number, payload: StudioPaylo
   }
   if (payload.kind !== 'document' && payload.kind !== 'template') return;
   // Modelo e documento sempre têm tipo da conta: é ele que decide a aba, a assinatura e onde o modelo aparece.
-  const type = findDocumentType(await listDocumentTypes(db, accountId), payload.documentType);
+  const catalog = await listDocumentTypes(db, accountId);
+  const type = findDocumentType(catalog, payload.documentType);
   if (!type) throw new RequestInputError('Escolha o tipo do documento.');
   if (payload.kind === 'document' && type.page === 'orcamento')
     throw new RequestInputError('Orçamentos são emitidos no Comercial.');
@@ -187,7 +188,10 @@ async function checkLinks(db: TendersDb, accountId: number, payload: StudioPaylo
       .orderBy(desc(preparations.revision))
       .limit(1);
     const req = source?.state.items.find((item) => item.id === payload.requirementId);
-    if (!req || req.removed || (req.type && req.type !== payload.documentType))
+    // Uma declaração conjunta pode responder por qualquer declaração pedida.
+    const accepted = !req?.type || req.type === payload.documentType
+      || (payload.documentType === JOINT_DECLARATION_TYPE && isDeclaration(findDocumentType(catalog, req.type)));
+    if (!req || req.removed || !accepted)
       throw new RequestInputError('Confira a exigência e o tipo documental.', 409);
     if (req.anonymous) payload.anonymous = true;
     payload.officialModel = req.officialModel || undefined;

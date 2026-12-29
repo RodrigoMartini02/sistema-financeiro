@@ -11,12 +11,13 @@ import { getProposalAnalysis, listProposalNotices, startProposalAnalysis } from 
 import { getProposalAiKey, getProposalAiSettings, setPreferredProposalProvider, setProposalAiKey } from './proposalAiSettings';
 import { createProposalAdaptation, getProposalDraft, readProposalDraftInput as readDraft, saveProposalDraft } from './proposalDrafts';
 import { TEST_DOCUMENT_TYPES } from './documentTypesTestSupport';
+import { changePreparation, readPreparation } from './preparations';
 
 const readProposalDraftInput = (body: unknown) => readDraft(body, TEST_DOCUMENT_TYPES);
 
 describe('integrações e análise de propostas', { skip: databaseTestsSkipReason }, () => {
   after(closeLocalTestDatabase);
-  test('isola chaves, análises e editais, reutiliza fontes idênticas e detecta retificação', async () => {
+  test('isola chaves, análises e editais, reutiliza fontes idênticas, detecta retificação e não perde o que continua no edital', async () => {
     const env = 'TENDERS_PROPOSAL_AI_ENCRYPTION_KEY';
     const previous = 'TENDERS_PROPOSAL_AI_PREVIOUS_ENCRYPTION_KEY';
     const original = process.env[env];
@@ -48,7 +49,14 @@ describe('integrações e análise de propostas', { skip: databaseTestsSkipReaso
         assert.equal(await getProposalAiKey(db, accountId, 'openai'), 'openai-key-ficticia');
 
         let calls = 0;
-        let text = 'Apresentar certidão federal emitida nos últimos 90 dias.';
+        const [federal, contract] = ['8.1 Apresentar certidão federal emitida nos últimos 90 dias.', '8.2 Apresentar contrato social em vigor.'];
+        const answer = (item: string, trecho: string, documento: string, tipo: string, change = {}) => ({ item, anexo: null, trecho, fonte: 1, pagina: 1,
+          documento, tipo, tipoNovo: null, condicao: null, alternativa: null, exercicios: null, diasEmissao: null, diasSemValidade: null,
+          modelo: null, forma: null, entrega: 'habilitacao', onde: 'arquivo', soPara: null, ...change });
+        const both = [answer('8.1', federal, 'Certidão federal', 'CERTIDAO_FEDERAL', { diasEmissao: 90 }),
+          answer('8.2', contract, 'Contrato social', 'CONTRATO_SOCIAL')];
+        let text = federal + '\n' + contract;
+        let answers = both;
         const deps: TendersApiDeps = {
           db, now: () => new Date(), userFiles: null,
           companyLookup: { lookup: async () => { throw new Error('Consulta não usada no teste'); } },
@@ -63,10 +71,7 @@ describe('integrações e análise de propostas', { skip: databaseTestsSkipReaso
             assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer openai-key-ficticia');
             calls++;
             return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text',
-              text: JSON.stringify({ complete: true, items: [], requirements: [{
-                label: 'Certidão federal', type: 'CERTIDAO_FEDERAL', maxAgeDays: 90, condition: null,
-                evidence: { source: 1, page: 1, clause: null, excerpt: text },
-              }] }) }] }] });
+              text: JSON.stringify({ exigencias: answers, avisos: [] }) }] }] });
           },
         };
         async function analyze() {
@@ -82,14 +87,33 @@ describe('integrações e análise de propostas', { skip: databaseTestsSkipReaso
           assert.fail('A análise não terminou no teste');
         }
         const first = await analyze();
-        assert.equal(first?.requirements[0]?.evidence.verified, true);
+        assert.deepEqual(first?.requirements.map(({ type, maxAgeDays, evidence }) => [type, maxAgeDays, evidence.verified, evidence.clauseVerified]),
+          [['CERTIDAO_FEDERAL', 90, true, true], ['CONTRATO_SOCIAL', null, true, true]]);
         assert.equal(first?.items[0]?.quantity, 2);
         assert.equal(calls, 1);
         await analyze();
         assert.equal(calls, 1);
-        text = 'Retificação. Apresentar certidão federal emitida nos últimos 90 dias.';
-        assert.equal((await analyze())?.sourcesChanged, true);
+        const actor = { accountId, userId: owner.ownerId, role: 'TITULAR' as const };
+        const sync = async () => changePreparation(db, actor, noticeId, { action: 'sync', revision: (await readPreparation(db, actor, noticeId)).revision });
+        const listed = async () => (await readPreparation(db, actor, noticeId)).rows.map(({ item }) => [item.reference, !!item.source?.unconfirmed, !!item.removed]);
+        await sync();
+
+        // Na retificação a IA deixa passar o contrato social, que continua no texto: ele fica, para alguém conferir.
+        text = 'Retificação do edital.\n' + text;
+        answers = both.slice(0, 1);
+        const rectified = await analyze();
+        assert.equal(rectified?.sourcesChanged, true);
+        assert.deepEqual(rectified?.requirements.map(({ type, unconfirmed }) => [type, !!unconfirmed]), [['CERTIDAO_FEDERAL', false], ['CONTRATO_SOCIAL', true]]);
         assert.equal(calls, 2);
+        await sync();
+        assert.deepEqual(await listed(), [['8.1', false, false], ['8.2', true, false]]);
+
+        // Quando o texto sai mesmo do edital, a exigência sai da lista.
+        text = 'Retificação do edital.\n' + federal;
+        assert.equal((await analyze())?.requirements.length, 1);
+        await sync();
+        assert.deepEqual(await listed(), [['8.1', false, false], ['8.2', true, true]]);
+        assert.equal(calls, 3);
         assert.equal((await getProposalAnalysis(db, accountId, noticeId, 'anthropic')).status, 'idle');
       });
     } finally {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { DocumentTypeInfo } from '../types';
-import { activeDocumentTab, documentTabs, documentTabSearch, documentsOrigin, noticeDocumentsLink, typeCreationLink } from './documentTabs';
+import { activeDocumentTab, documentTabs, documentTabSearch, documentsOrigin, noticeDocumentsLink } from './documentTabs';
 
 const type = (id: string, page: DocumentTypeInfo['page']): DocumentTypeInfo => ({
   id, name: id, page, group: 'EMPRESA', system: false, archived: false,
@@ -20,7 +20,7 @@ test('Documentos abre em propostas e os tipos da conta levam à aba da página d
 });
 
 test('mudar de aba conserva o edital sem reabrir formulário, anexo ou editor', () => {
-  const from = new URLSearchParams('edital=44&aba=habilitacao&origem=documentos&pessoa=2&anexar=1&editar=id&novo=1&preparacao=1&proposta=r&tipo=X&pagina=proposta&exigencia=a&oficial=x&anonimo=1&arquivo=b');
+  const from = new URLSearchParams('edital=44&aba=habilitacao&origem=documentos&pessoa=2&anexar=1&editar=id&novo=1&preparacao=1&proposta=r&tipo=X&pagina=proposta&exigencia=a&oficial=x&anonimo=1&arquivo=b&foco=linha');
   assert.equal(documentTabSearch(from, 'declaracoes').toString(), 'edital=44&aba=declaracoes');
   assert.equal(from.get('pessoa'), '2');
 });
@@ -30,6 +30,4 @@ test('o edital abre em Documentos com o painel de exigências e a origem só ace
   assert.equal(noticeDocumentsLink(44, 'declaracoes', 'a&b'), '/documentos?aba=declaracoes&edital=44&foco=a%26b');
   assert.equal(documentsOrigin(new URLSearchParams('origem=documentos&aba=declaracoes')), 'declaracoes');
   assert.equal(documentsOrigin(new URLSearchParams('origem=documentos&aba=externo')), undefined);
-  assert.equal(typeCreationLink(44, 'CND & FGTS', 'habilitacao'),
-    '/configuracoes/tipos-documento?nome=CND+%26+FGTS&pagina=habilitacao&edital=44');
 });

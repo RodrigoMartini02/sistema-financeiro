@@ -71,8 +71,8 @@ export function tendersRequest<T>(path: string, init: RequestInit = {}): Promise
   return apiJson<T>(`/tenders${path}`, init);
 }
 
-export async function fetchTenderDownload(path: string, signal?: AbortSignal): Promise<{ blob: Blob; filename: string }> {
-  const timeout = AbortSignal.timeout(60_000);
+export async function fetchTenderDownload(path: string, signal?: AbortSignal, timeoutMs = 60_000): Promise<{ blob: Blob; filename: string }> {
+  const timeout = AbortSignal.timeout(timeoutMs);
   const init: RequestInit = { signal: signal ? AbortSignal.any([timeout, signal]) : timeout, redirect: 'error' };
   const token = getToken();
   const response = await apiResponse(`/tenders${path}`, init, token);

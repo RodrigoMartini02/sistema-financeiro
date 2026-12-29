@@ -23,7 +23,7 @@ export function activeDocumentTab(params: URLSearchParams, types?: readonly Docu
 export function documentTabSearch(params: URLSearchParams, group: DocumentGroup) {
   const next = new URLSearchParams(params);
   for (const key of ['novo', 'editar', 'tipo', 'pagina', 'proposta', 'exigencia', 'nome', 'preparacao', 'anonimo',
-    'oficial', 'arquivo', 'variaveis', 'cliente', 'pessoa', 'anexar', 'area', 'origem']) next.delete(key);
+    'oficial', 'arquivo', 'variaveis', 'cliente', 'pessoa', 'anexar', 'area', 'origem', 'foco']) next.delete(key);
   next.set('aba', group);
   return next;
 }
@@ -38,9 +38,4 @@ export function noticeDocumentsLink(noticeId: number, area: DocumentGroup = 'hab
   const params = new URLSearchParams({ aba: area, edital: String(noticeId) });
   if (focus) params.set('foco', focus);
   return '/documentos?' + params;
-}
-
-/** O endereço de Tipos de documento com o nome e a página que a análise sugeriu, voltando para o edital. */
-export function typeCreationLink(noticeId: number, name: string, page: string) {
-  return '/configuracoes/tipos-documento?' + new URLSearchParams({ nome: name, pagina: page, edital: String(noticeId) });
 }

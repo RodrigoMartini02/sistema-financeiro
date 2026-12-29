@@ -36,9 +36,14 @@ export function FilePreviewButton({ filename, onClick, disabled, compact }: {
   </Button>;
 }
 
-export function AttachmentPreviewDialog({ path, file, title, onClose }: ({ path: string; file?: never } | {
+export function AttachmentPreviewDialog({ path, file, title, page, onClose }: ({ path: string; file?: never } | {
   path?: never; file: File;
-}) & { title: string; onClose: () => void }) {
+}) & {
+  title: string;
+  /** A página em que o PDF abre; sem ela, a primeira. */
+  page?: number;
+  onClose: () => void;
+}) {
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [imageError, setImageError] = useState(false);
@@ -83,7 +88,7 @@ export function AttachmentPreviewDialog({ path, file, title, onClose }: ({ path:
         <Button type="button" variant="secondary" size="sm" onClick={() => setAttempt((value) => value + 1)}>Tentar novamente</Button>
       </div> : !attachment ? <LoadingBlock label="Carregando arquivo…" />
         : attachment.type === 'application/pdf' ? <Suspense fallback={<LoadingBlock label="Abrindo PDF…" />}>
-          <PdfAttachmentPreview blob={attachment.blob} />
+          <PdfAttachmentPreview blob={attachment.blob} page={page} />
         </Suspense> : attachment.type === 'video/mp4'
           ? <video controls preload="metadata" src={attachment.url} aria-label={attachment.filename} className="mx-auto max-h-full max-w-full" />
           : attachment.type ? (imageError

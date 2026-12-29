@@ -196,8 +196,10 @@ function AddDeclarationMenu({ attachDisabled, onWrite, onAttach }: {
  * acervo, o Grupo só o acervo e os Filtros só o editor.
  */
 export function DocumentsToolbar({
-  group, notices, noticeId, onNotice, filters, onFilter, onClearFilters, category, onCategory, hasEditorDocuments, onWrite, onAttach,
+  show = 'all', group, notices, noticeId, onNotice, filters, onFilter, onClearFilters, category, onCategory, hasEditorDocuments, onWrite, onAttach,
 }: {
+  /** Com um edital escolhido, ele fica no topo e o resto da barra acompanha os documentos da empresa, mais abaixo. */
+  show?: 'all' | 'notice' | 'documents';
   group: ToolbarGroup;
   notices: readonly ProposalNoticeOption[];
   noticeId?: number;
@@ -226,36 +228,41 @@ export function DocumentsToolbar({
   return (
     <div className="relative flex flex-wrap items-center gap-2">
       {/* O edital encolhe até 13rem antes de a barra quebrar a linha; o nome cortado aparece inteiro na dica. */}
-      <div className="w-full min-w-0 sm:max-w-80 sm:flex-[1_1_13rem]" title={notice && noticeName(notice)}>
-        <NoticeSelect className="text-ellipsis" notices={notices} noticeId={noticeId} onChange={onNotice} />
-      </div>
-      <div className="min-w-48 flex-[3]">
-        <Input type="search" aria-label={searchLabel} placeholder={searchLabel} maxLength={MAX_SEARCH_LENGTH}
-          value={filters.q ?? ''} onChange={(event) => onFilter('q', event.target.value)} />
-      </div>
-      {!declarations && (
-        <div className="flex-auto sm:flex-none">
-          <Select aria-label="Grupo" className="sm:w-auto" value={category} onChange={(event) => onCategory(event.target.value)}>
-            <option value="">Todos os grupos</option>
-            {qualificationCategories(documents.data?.items, types).map((name) => <option key={name} value={name}>{name}</option>)}
-          </Select>
+      {show !== 'documents' && (
+        <div className={'w-full min-w-0 sm:flex-[1_1_13rem] ' + (show === 'notice' ? 'sm:max-w-xl' : 'sm:max-w-80')}
+          title={notice && noticeName(notice)}>
+          <NoticeSelect className="text-ellipsis" notices={notices} noticeId={noticeId} onChange={onNotice} />
         </div>
       )}
-      <div className="ml-auto flex flex-wrap justify-end gap-2 empty:hidden">
-        {hasEditorDocuments && <EditorFilters group={group} filters={filters} onFilter={onFilter} onClear={onClearFilters} />}
-        {declarations && canAttach && (
-          <AddDeclarationMenu onWrite={onWrite} onAttach={onAttach}
-            attachDisabled={!storageAvailable || !types?.some((type) => type.page === 'declaracoes' && !type.archived)} />
+      {show !== 'notice' && <>
+        <div className="min-w-48 flex-[3]">
+          <Input type="search" aria-label={searchLabel} placeholder={searchLabel} maxLength={MAX_SEARCH_LENGTH}
+            value={filters.q ?? ''} onChange={(event) => onFilter('q', event.target.value)} />
+        </div>
+        {!declarations && (
+          <div className="flex-auto sm:flex-none">
+            <Select aria-label="Grupo" className="sm:w-auto" value={category} onChange={(event) => onCategory(event.target.value)}>
+              <option value="">Todos os grupos</option>
+              {qualificationCategories(documents.data?.items, types).map((name) => <option key={name} value={name}>{name}</option>)}
+            </Select>
+          </div>
         )}
-        {declarations && !canAttach && (
-          <Button type="button" size="sm" icon={<Plus size={16} aria-hidden="true" />} onClick={onWrite}>Redigir declaração</Button>
-        )}
-        {!declarations && canAttach && (
-          <Button type="button" size="sm" icon={<Plus size={16} aria-hidden="true" />} disabled={!storageAvailable} onClick={onAttach}>
-            Adicionar documento
-          </Button>
-        )}
-      </div>
+        <div className="ml-auto flex flex-wrap justify-end gap-2 empty:hidden">
+          {hasEditorDocuments && <EditorFilters group={group} filters={filters} onFilter={onFilter} onClear={onClearFilters} />}
+          {declarations && canAttach && (
+            <AddDeclarationMenu onWrite={onWrite} onAttach={onAttach}
+              attachDisabled={!storageAvailable || !types?.some((type) => type.page === 'declaracoes' && !type.archived)} />
+          )}
+          {declarations && !canAttach && (
+            <Button type="button" size="sm" icon={<Plus size={16} aria-hidden="true" />} onClick={onWrite}>Redigir declaração</Button>
+          )}
+          {!declarations && canAttach && (
+            <Button type="button" size="sm" icon={<Plus size={16} aria-hidden="true" />} disabled={!storageAvailable} onClick={onAttach}>
+              Adicionar documento
+            </Button>
+          )}
+        </div>
+      </>}
     </div>
   );
 }

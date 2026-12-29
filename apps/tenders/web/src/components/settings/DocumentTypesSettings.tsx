@@ -1,11 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
 import { Archive, ArchiveRestore, Pencil, Plus } from 'lucide-react';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
 import { Field, Input, Select } from '@ui/components/form';
 import { InfoBanner } from '@ui/components/InfoBanner';
-import { DOCUMENT_GROUPS, DOCUMENT_GROUP_NAMES, DOCUMENT_PAGES, DOCUMENT_PAGE_NAMES, documentGroups } from '../../../../api/src/domains';
+import { DOCUMENT_GROUPS, DOCUMENT_GROUP_NAMES, DOCUMENT_PAGES, DOCUMENT_PAGE_NAMES } from '../../../../api/src/domains';
 import { useDomainLists } from '../../hooks/useDomainLists';
 import { newDocumentTypeInput, useArchiveDocumentType, useCreateDocumentType, useUpdateDocumentType } from '../../hooks/useDocumentTypes';
 import type { DocumentTypeInput } from '../../services/documentTypesService';
@@ -99,25 +98,9 @@ function inputOf(type: DocumentTypeInfo): DocumentTypeInput {
 export function DocumentTypesSettings() {
   const lists = useDomainLists();
   const archive = useArchiveDocumentType();
-  const [params, setParams] = useSearchParams();
   const [showArchived, setShowArchived] = useState(false);
-  const requested = params.get('nome');
-  const requestedPage = DOCUMENT_PAGES.find((page) => page === params.get('pagina'));
-  const notice = Number(params.get('edital'));
-  const back = Number.isSafeInteger(notice) && notice > 0
-    ? '/documentos?aba=' + (documentGroups.find((group) => group === requestedPage) ?? 'habilitacao') + '&edital=' + notice : null;
-  const [form, setForm] = useState<{ initial: DocumentTypeInput; editing?: DocumentTypeInfo } | null>(() => requested
-    ? { initial: newDocumentTypeInput(requested.slice(0, 120), requestedPage ?? 'habilitacao') } : null);
-
-  function close() {
-    setForm(null);
-    if (requested) {
-      const next = new URLSearchParams(params);
-      next.delete('nome');
-      next.delete('pagina');
-      setParams(next, { replace: true });
-    }
-  }
+  const [form, setForm] = useState<{ initial: DocumentTypeInput; editing?: DocumentTypeInfo } | null>(null);
+  const close = () => setForm(null);
 
   if (lists.isPending) return <LoadingBlock label="Carregando tipos de documento…" />;
   if (lists.isError) return <LoadError message={lists.error.message} retrying={lists.isFetching} onRetry={() => void lists.refetch()} />;
@@ -134,12 +117,9 @@ export function DocumentTypesSettings() {
             Os tipos da sua empresa. Modelos, anexos e exigências dos editais usam esta lista.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {back && <Link to={back} className="text-sm font-semibold text-brand-700 underline dark:text-brand-300">Voltar ao edital</Link>}
-          <Button icon={<Plus size={16} aria-hidden="true" />} onClick={() => setForm({ initial: newDocumentTypeInput('', 'habilitacao') })}>
-            Novo tipo
-          </Button>
-        </div>
+        <Button icon={<Plus size={16} aria-hidden="true" />} onClick={() => setForm({ initial: newDocumentTypeInput('', 'habilitacao') })}>
+          Novo tipo
+        </Button>
       </div>
       {archivedCount > 0 && <label className="flex w-fit items-center gap-2 text-sm">
         <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />

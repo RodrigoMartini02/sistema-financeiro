@@ -5,7 +5,9 @@ import { useState } from 'react';
 import { Dialog } from '@ui/components/dialog';
 import { downloadPreparationFile } from '../PreparationFiles';
 import { Link } from 'react-router-dom';
-import { DOCUMENT_PAGE_NAMES, documentGroup, findDocumentType, isPersonalDocument, type DocumentGroup } from '../../../../api/src/domains';
+import {
+  DOCUMENT_PAGE_NAMES, JOINT_DECLARATION_TYPE, documentGroup, findDocumentType, isDeclaration, isPersonalDocument, type DocumentGroup,
+} from '../../../../api/src/domains';
 import { useDocumentTypes } from '../../hooks/useDocumentTypes';
 import { fresh, newWriting, openItem, type Item, type Summary } from './studio';
 import { canSign } from './variables';
@@ -79,6 +81,13 @@ export function NewDocument({
   const personal = isPersonalDocument(findDocumentType(catalog, type));
   const page = expectedPage ?? group;
   const pageOf = (id?: string | null) => findDocumentType(catalog, id)?.page;
+  // A exigência aceita o tipo dela; sendo declaração, também a conjunta, que reúne várias.
+  const forRequirement = !!expected && !!requirementId;
+  const accepts = (id: string) => id === expected
+    || (forRequirement && id === JOINT_DECLARATION_TYPE && isDeclaration(findDocumentType(catalog, expected)));
+  // A conjunta não leva o nome de uma exigência só.
+  const suggestedTitle = (id: string) =>
+    (forRequirement && id === JOINT_DECLARATION_TYPE ? findDocumentType(catalog, id)?.name : params.get('nome')) ?? '';
   const [customerId, setCustomerId] = useState(params.get('cliente') ?? '');
   const [notice, setNotice] = useState(params.get('edital') ?? '');
   const [paper, setPaper] = useState(anonymous || official ? 'none' : '');
@@ -95,14 +104,15 @@ export function NewDocument({
       ? []
       : [
           ...modelsList.map((t) => ({ id: t.id, name: t.title, type: t.documentType, page: pageOf(t.documentType) })),
-        ].filter((o) => o.page !== 'orcamento' && (!expected || !o.type || expected === o.type) &&
+        ].filter((o) => o.page !== 'orcamento' && (!expected || !o.type || accepts(o.type)) &&
           (!page || !o.page || o.page === page));
-  const typeOptions = typesForPage(catalog).filter((t) => t.id === type || !page || documentGroup(t) === page);
+  const typeOptions = typesForPage(catalog).filter((t) =>
+    forRequirement ? accepts(t.id) : t.id === type || !page || documentGroup(t) === page);
   function choose(id: string) {
     setSource(id);
     const model = options.find((m) => m.id === id);
     setTitle(model?.name ?? params.get('nome') ?? '');
-    setType(expected || model?.type || '');
+    setType(model?.type || expected);
   }
   async function submit() {
     setBusy(true);
@@ -168,7 +178,7 @@ export function NewDocument({
           <div role="alert">
             Modelo oficial obrigatório · {official}. Use o original como base. Arquivos Word podem ser importados no
             editor. Confira a formatação e os campos antes da emissão. Se o formato for obrigatório, preencha o original
-            e anexe pelo checklist.
+            e use Anexar arquivo pronto, no menu da exigência.
             {original && /^[a-zA-Z0-9_-]+$/.test(original) && (
               <button
                 type="button"
@@ -208,9 +218,12 @@ export function NewDocument({
           Tipo de documento
           <select
             required
-            disabled={!!expected && !!requirementId}
+            disabled={forRequirement && typeOptions.length < 2}
             value={type}
-            onChange={(e) => setType(e.target.value)}
+            onChange={(e) => {
+              if (title === suggestedTitle(type)) setTitle(suggestedTitle(e.target.value));
+              setType(e.target.value);
+            }}
           >
             <option value="">Selecione</option>
             {typeOptions.map((t) => (

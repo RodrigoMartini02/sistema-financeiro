@@ -1,186 +1,111 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, type FormEvent } from 'react';
 import { Button } from '@ui/components/button';
 import { Dialog } from '@ui/components/dialog';
-import { Input, Select } from '@ui/components/form';
-import { DOCUMENT_PAGE_NAMES, findDocumentType } from '../../../api/src/domains';
-import type { ChecklistItem } from '../../../api/src/services/preparationRules';
-import type { SuggestedDocumentType } from '../../../api/src/services/proposalAnalysisTypes';
-import type { PreparationCommand } from '../../../api/src/services/preparations';
-import { useVaultPeople } from '../hooks/useVault';
+import { Field, Input, Select, Textarea } from '@ui/components/form';
+import { DOCUMENT_PAGE_NAMES, documentGroups, findDocumentType, isAccountingDocument, type DocumentGroup } from '../../../api/src/domains';
 import type { DocumentTypeInfo } from '../types';
-import { attachableTypes } from '../utils/vault';
-import { typeCreationLink } from '../utils/documentTabs';
+import { attachableTypes, compareDocumentTypes } from '../utils/vault';
+import { changedFields, formFields, type FormFields, type RequirementRow } from './documents/requirementRows';
 
-const OTHER_CATEGORIES = ['Garantias', 'Obrigações complementares', 'Obrigações futuras'];
-const PAGE_CATEGORIES = [DOCUMENT_PAGE_NAMES.proposta, DOCUMENT_PAGE_NAMES.habilitacao, DOCUMENT_PAGE_NAMES.declaracoes];
+const numberOrNull = (value: string) => Number(value) || null;
 
-/** Inclui ou revisa uma exigência: só vincula tipos que a conta já tem; o que falta, a análise aponta para criar. */
-export function RequirementDialog({
-  item,
-  missingType,
-  noticeId,
-  types,
-  save,
-  close,
-  busy,
-  error,
-}: {
-  item?: ChecklistItem;
-  missingType?: SuggestedDocumentType;
-  noticeId: number;
+/** Inclui ou corrige uma exigência do edital. Só mostra os campos que servem ao tipo escolhido. */
+export function RequirementDialog({ row, page, types, busy, error, onSave, onClose }: {
+  row?: RequirementRow;
+  /** A aba aberta, onde a exigência nova entra. */
+  page: DocumentGroup;
   types: readonly DocumentTypeInfo[] | undefined;
-  save: (fields: NonNullable<PreparationCommand['fields']>) => void;
-  close: () => void;
   busy: boolean;
   error?: string;
+  /** Na correção, só o que mudou; na inclusão, o que foi preenchido. */
+  onSave: (fields: Partial<FormFields> & Pick<FormFields, 'label'>) => void;
+  onClose: () => void;
 }) {
-  const people = useVaultPeople(true);
-  const [type, setType] = useState(item?.type && findDocumentType(types, item.type) ? item.type : '');
-  const chosen = findDocumentType(types, type);
-  const [category, setCategory] = useState(item?.category ?? DOCUMENT_PAGE_NAMES.habilitacao);
-  const options = attachableTypes(types).filter((entry) => entry.id !== item?.type || !entry.archived);
-  const current = item?.type ? findDocumentType(types, item.type) : undefined;
-  const categories = [...new Set([...PAGE_CATEGORIES, ...OTHER_CATEGORIES, category])];
+  const [initial] = useState(() => formFields(row, page));
+  const [fields, setFields] = useState(initial);
+  const set = <Name extends keyof FormFields>(name: Name, value: FormFields[Name]) =>
+    setFields((current) => ({ ...current, [name]: value }));
+
+  const type = findDocumentType(types, fields.type);
+  const shownPage = type && type.page !== 'orcamento' ? type.page : fields.page;
+  const options = attachableTypes(types).sort(compareDocumentTypes);
+  const missingLabel = row?.item.source && !initial.type ? 'Não está na sua lista' : 'Nenhum, só conferir';
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const changed = changedFields(initial, { ...fields, label: fields.label.trim() });
+    if (row && !Object.keys(changed).length) {
+      onClose();
+      return;
+    }
+    onSave(row ? changed as Partial<FormFields> & Pick<FormFields, 'label'> : { ...changed, label: fields.label.trim(), page: fields.page });
+  }
+
   return (
-    <Dialog portal open centered title={item ? 'Revisar exigência' : 'Incluir exigência'} size="lg" onClose={close}>
-      <form
-        className="grid gap-3 text-sm sm:grid-cols-2 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const form = new FormData(e.currentTarget);
-          const get = (key: string) => String(form.get(key) ?? '');
-          save({
-            label: get('label'),
-            type: type || null,
-            category: chosen && chosen.page !== 'orcamento' ? DOCUMENT_PAGE_NAMES[chosen.page] : category,
-            reference: get('reference'),
-            condition: get('condition'),
-            notes: get('notes'),
-            phase: get('phase'),
-            lot: get('lot'),
-            due: get('due'),
-            maxAgeDays: Number(get('age')) || null,
-            scope: get('scope') as ChecklistItem['scope'],
-            signature: form.has('signature'),
-            anonymous: form.has('anonymous'),
-            officialModel: get('model'),
-            personId: Number(get('person')) || null,
-            year: Number(get('year')) || null,
-          });
-        }}
-      >
-        <label className="sm:col-span-2">
-          Exigência
-          <Input required name="label" defaultValue={item?.label} maxLength={280} />
-        </label>
-        <label>
-          Tipo de documento
-          <Select value={type} onChange={(e) => setType(e.target.value)}>
-            <option value="">Conferência manual com observação</option>
-            {current?.archived && <option value={current.id}>{current.name} (arquivado)</option>}
-            {options.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name} · {DOCUMENT_PAGE_NAMES[t.page]}
-              </option>
+    <Dialog portal open centered size="lg" title={row ? 'Editar exigência' : 'Incluir exigência'} onClose={onClose}>
+      <form className="tenders-controls grid items-start gap-3.5 sm:grid-cols-2" onSubmit={submit}>
+        <div className="sm:col-span-2">
+          <Field label="O que o edital exige" required>
+            <Input required aria-label="O que o edital exige" maxLength={280} value={fields.label} data-dialog-autofocus
+              onChange={(event) => set('label', event.target.value)} />
+          </Field>
+        </div>
+        <Field label="Tipo de documento" hint="É o tipo que diz qual arquivo da empresa atende.">
+          <Select aria-label="Tipo de documento" value={fields.type ?? ''} onChange={(event) => set('type', event.target.value || null)}>
+            <option value="">{missingLabel}</option>
+            {type?.archived && <option value={type.id}>{type.name} (arquivado)</option>}
+            {documentGroups.map((group) => (
+              <optgroup key={group} label={DOCUMENT_PAGE_NAMES[group]}>
+                {options.filter((option) => option.page === group).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+              </optgroup>
             ))}
           </Select>
-        </label>
-        <label>
-          Grupo
-          <Select value={chosen && chosen.page !== 'orcamento' ? DOCUMENT_PAGE_NAMES[chosen.page] : category}
-            disabled={!!chosen} onChange={(e) => setCategory(e.target.value)}>
-            {categories.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
+        </Field>
+        <Field label="Aba" hint={type ? 'Segue o tipo de documento.' : undefined}>
+          <Select aria-label="Aba" value={shownPage} disabled={!!type} onChange={(event) => set('page', event.target.value as DocumentGroup)}>
+            {documentGroups.map((group) => <option key={group} value={group}>{DOCUMENT_PAGE_NAMES[group]}</option>)}
           </Select>
-        </label>
-        {missingType && !type && (
-          <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900 sm:col-span-2 dark:bg-amber-950 dark:text-amber-200">
-            A análise sugere o tipo «{missingType.name}» ({DOCUMENT_PAGE_NAMES[missingType.page]}), que a conta ainda não tem.{' '}
-            <Link className="font-semibold underline" to={typeCreationLink(noticeId, missingType.name, missingType.page)}>Criar tipo</Link>
-            {' '}e depois vincule aqui.
-          </p>
-        )}
-        <label>
-          Aplicabilidade
-          <Select name="scope" defaultValue={item?.scope ?? 'current'}>
-            <option value="current">Fase atual</option>
-            <option value="evaluate">A avaliar</option>
-            <option value="future">Exigência futura</option>
-            <option value="excluded">Não aplicável</option>
-          </Select>
-        </label>
-        <label>
-          Referência
-          <Input name="reference" defaultValue={item?.reference} maxLength={280} placeholder="Cláusula ou anexo" />
-        </label>
-        <label>
-          Condição
-          <Input name="condition" defaultValue={item?.condition} maxLength={450} />
-        </label>
-        <label>
-          Fase
-          <Input name="phase" defaultValue={item?.phase} maxLength={120} />
-        </label>
-        <label>
-          Data de referência
-          <Input name="due" type="date" defaultValue={item?.due} />
-        </label>
-        <label>
-          Prazo máximo de emissão em dias
-          <Input name="age" type="number" min={1} max={3650} defaultValue={item?.maxAgeDays ?? ''} />
-        </label>
-        <label>
-          Lote
-          <Input name="lot" defaultValue={item?.lot} maxLength={100} />
-        </label>
-        <label>
-          Pessoa ou representante
-          <Select name="person" defaultValue={item?.personId ?? ''}>
-            <option value="">Selecionar quando aplicável</option>
-            {people.data?.items.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label>
-          Exercício contábil
-          <Input name="year" type="number" min={1900} max={2199} defaultValue={item?.year ?? ''} />
-        </label>
-        <label>
-          Modelo oficial
-          <Input name="model" maxLength={180} defaultValue={item?.officialModel} />
-        </label>
-        <label className="grid-cols-[auto_1fr]">
-          <input type="checkbox" name="signature" defaultChecked={item?.signature} /> Exige assinatura
-        </label>
-        <label className="grid-cols-[auto_1fr]">
-          <input type="checkbox" name="anonymous" defaultChecked={item?.anonymous} /> Veda identificação
-        </label>
-        <label className="sm:col-span-2">
-          Observações ou justificativa
-          <textarea
-            className="rounded-md border bg-transparent p-2 dark:border-slate-600"
-            name="notes"
-            maxLength={2000}
-            defaultValue={item?.notes}
-          />
-        </label>
-        {error && (
-          <p role="alert" className="text-red-600">
-            {error}
-          </p>
-        )}
+        </Field>
+        <Field label="Item do edital">
+          <Input aria-label="Item do edital" maxLength={280} placeholder="Ex.: 9.1.2 b" value={fields.reference}
+            onChange={(event) => set('reference', event.target.value)} />
+        </Field>
+        {shownPage === 'habilitacao' && <Field label="Emitido há no máximo (dias)">
+          <Input aria-label="Emitido há no máximo (dias)" type="number" min={1} max={3650} value={fields.maxAgeDays ?? ''}
+            onChange={(event) => set('maxAgeDays', numberOrNull(event.target.value))} />
+        </Field>}
+        {isAccountingDocument(type) && <Field label="Quantos exercícios">
+          <Input aria-label="Quantos exercícios" type="number" min={1} max={10} value={fields.fiscalYears ?? ''}
+            onChange={(event) => set('fiscalYears', numberOrNull(event.target.value))} />
+        </Field>}
+        {shownPage === 'declaracoes' && <>
+          <Field label="Como se entrega">
+            <Select aria-label="Como se entrega" value={fields.channel} onChange={(event) => set('channel', event.target.value as FormFields['channel'])}>
+              <option value="file">Arquivo</option>
+              <option value="portal">Marcada no portal da licitação</option>
+            </Select>
+          </Field>
+          <Field label="Modelo do edital">
+            <Input aria-label="Modelo do edital" maxLength={180} placeholder="Ex.: Anexo IV" value={fields.officialModel}
+              onChange={(event) => set('officialModel', event.target.value)} />
+          </Field>
+        </>}
+        <div className="sm:col-span-2">
+          <Field label="Condição">
+            <Textarea aria-label="Condição" rows={2} maxLength={450} value={fields.condition}
+              onChange={(event) => set('condition', event.target.value)} />
+          </Field>
+        </div>
+        <div className="sm:col-span-2">
+          <Field label="Suas observações">
+            <Textarea aria-label="Suas observações" rows={2} maxLength={2000} value={fields.notes}
+              onChange={(event) => set('notes', event.target.value)} />
+          </Field>
+        </div>
+        {error && <p role="alert" className="text-sm text-red-700 sm:col-span-2 dark:text-red-300">{error}</p>}
         <div className="flex justify-end gap-2 sm:col-span-2">
-          <Button type="button" variant="secondary" onClick={close}>
-            Cancelar
-          </Button>
-          <Button type="submit" disabled={busy}>
-            Salvar exigência
-          </Button>
+          <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
+          <Button type="submit" disabled={busy}>{busy ? 'Salvando…' : 'Salvar'}</Button>
         </div>
       </form>
     </Dialog>

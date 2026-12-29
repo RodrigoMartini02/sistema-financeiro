@@ -76,7 +76,7 @@ export function TenderDocumentList({ files, path, portalUrl }: {
               if (event.target instanceof Element && event.target.closest('button, a')) return;
               openPreview();
             })}>
-            <div className="flex min-w-0 flex-1 items-start gap-2">
+            <div className="flex min-w-0 flex-1 basis-56 items-start gap-2">
               <FileText size={16} className="mt-0.5 shrink-0 text-slate-400" aria-hidden="true" />
               <div className="min-w-0">
                 <p className="break-words text-sm font-medium text-slate-800 dark:text-slate-100">{title}</p>

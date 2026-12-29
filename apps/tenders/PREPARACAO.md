@@ -1,6 +1,6 @@
 # Fin-Gerence Licitações · Preparar licitação
 
-O fluxo começa em **Rastreador → Editais → Vou participar**. Em **Licitação → Meus editais**, abra o cartão ou o detalhe do edital. O acompanhamento comercial e o progresso da preparação são independentes. Mover o edital para outra coluna conserva o histórico. O pacote é baixado pelo usuário e a confirmação de prontidão é interna.
+O fluxo começa em **Rastreador → Editais → Vou participar**. Em **Licitação → Meus editais**, abra o cartão ou o detalhe do edital. O acompanhamento comercial e o progresso da preparação são independentes. Mover o edital para outra coluna conserva o histórico. Em **Licitação → Documentos**, escolha o edital para ver, item por item, o que ele exige e o que a empresa tem. O usuário baixa os arquivos em um ZIP e faz o envio no portal da licitação.
 
 ## Navegação e acesso
 
@@ -55,10 +55,9 @@ Rotas autenticadas sob `/api/tenders`.
 
 | Operação | Comportamento |
 | --- | --- |
-| `GET /preparations?ids=...` | Progresso do quadro em lote, com versões e prazos atuais. |
-| `GET /preparations/:id` | Revisão, fontes, arquivos visíveis, correspondências, estados e pendências. |
-| `POST /preparations/:id` | Recebe `revision` e `action`. Admite `sync`, `add`, `edit`, `link`, `sign`, `review`, `reopen`, `validate`, `finish` e `package`. Conflitos de versão retornam 409. |
-| `GET /preparations/:id/packages/:revision` | Entrega o ZIP do manifesto autorizado da revisão solicitada. |
+| `GET /preparations/:id` | O de/para do edital em Vou participar: revisão, exigências na ordem do edital (sinal, motivos, arquivos e conferência), avisos, lembretes, contagem e fontes. |
+| `POST /preparations/:id` | Recebe `revision` e `action`: `sync`, `validate`, `add`, `edit`, `link`, `reopen`, `sign` e `review`. Revisão antiga ou análise em andamento retornam 409. |
+| `GET /preparations/:id/download?conteudo=...` | Um ZIP com os arquivos da lista: `tudo`, `habilitacao`, `declaracoes`, `empresa`, `certidoes` ou `contabeis`. Até 300 MB, e 10 pedidos a cada 5 minutos por usuário. |
 | `POST /proposal-drafts/:id/notice` | Associa uma proposta antiga à participação da conta e atualiza a readequada. |
 | `/document-studio` | Lista por natureza, nome, tipo, situação, período e edital. Abre revisões, salva, emite e serve o PDF privado. |
 | `/vault/documents` | Aceita origem no edital para arquivos específicos, valida o acompanhamento e conserva vias referenciadas. |
@@ -69,13 +68,15 @@ A migração pressupõe a 0021. Em ambiente existente, conferir o histórico ant
 
 ## Análise e revisão
 
-1. A análise só inicia sob solicitação. O serviço de propostas reutiliza fontes, itens, preferência de provedor e credencial da conta. O identificador da análise inclui a versão das regras, o edital, o prazo, os arquivos e os itens estruturados.
-2. A leitura considera até 12 arquivos, 6 MiB por arquivo, 160 páginas por PDF, 420 mil caracteres no conjunto e até 24 páginas para leitura visual. Textos extensos seguem em lotes com a origem e a numeração das páginas. PDF, TXT e CSV são processados conforme o conteúdo disponível. O limite, uma falha ou evidência incerta exigem conferência.
-3. A extração registra trecho, página, cláusula, condição, prazo, lote, fase, assinatura, modelo oficial e restrição de identificação quando disponíveis. Os dados do cofre são comparados no servidor. Os provedores recebem o material oficial necessário à análise.
-4. A comparação usa a conta, o edital de origem, tipo, pessoa, exercício, vigência, prazo de emissão, assinatura e revisão comercial. Na dúvida o usuário seleciona ou corrige. A adequação de poderes, quantitativos, índices, formato oficial e conteúdo assinado depende de conferência humana. Uma confirmação de assinatura registra a conferência do usuário e não assina o arquivo.
-5. Uma reanálise preserva inclusões manuais e marca divergências. Uma leitura parcial não exclui automaticamente o que deixou de ser encontrado. Nos casos sem IA a lista pode ser preenchida e validada manualmente. Exigências futuras e excluídas ficam fora do total atual. A conferência é vinculada às versões dos arquivos. Uma proposta alterada exige nova emissão ou revisão.
-6. A emissão grava uma via privada do PDF, com referência entre editor e cofre na mesma transação. A repetição idêntica recupera a emissão existente. Rascunhos, modelos e timbrados não são arquivos finais. O checklist localiza o PDF pelo edital e pela exigência, sem novo upload. A desvinculação conserva o original.
-7. A montagem do ZIP parte dos arquivos conferidos. O usuário revisa a seleção e pode filtrar por categoria. A API grava o manifesto, deduplica por documento e envia os bytes sem recompressão, um arquivo por vez. O navegador recebe o pacote como um único arquivo. Dados internos da análise ficam fora do ZIP.
+1. A análise só inicia sob solicitação, com o provedor e a chave da conta (`claude-haiku-5-5` na Anthropic, `gpt-4.1-mini` na OpenAI). O provedor recebe o texto do edital e a lista de tipos de documento da conta. Nenhum arquivo da empresa é enviado. O resultado fica guardado e só é refeito quando o edital, os arquivos ou as regras mudam.
+2. A leitura abre PDF, Word (DOCX), ODT, TXT, CSV e ZIP com esses arquivos: até 12 arquivos, 6 MB por arquivo solto (30 MB por ZIP), 600 páginas e 1,5 milhão de caracteres no conjunto, e até 24 páginas escaneadas. O edital segue inteiro em um pedido, com até 5 minutos por análise. O que não pôde ser lido (RAR, 7z, DOC antigo, Excel, escaneado longo) aparece como "Não lido", com o nome do arquivo.
+3. A IA só lista o que o edital exige: item, documento, condição, prazo, modelo, para quem vale e avisos (visita, amostra, garantias). A página vem da busca do trecho no texto do edital, e o número do item também é confirmado (`services/noticeExcerpts.ts`). Itens, valores e prazo vêm só do portal.
+4. A comparação é regra do sistema (`services/preparationRules.ts`), sem IA. Cada exigência procura o arquivo pelo tipo de documento e confere validade no dia da licitação, prazo de emissão, exercícios, edital de origem e assinatura registrada. Resultado: **em ordem** (tem e está válido), **para conferir** (há uma dúvida) ou **falta**. Poderes, quantitativos, índices e conteúdo assinado dependem de conferência humana.
+5. "Conferido" é marcado pela pessoa, com nome e data, e vale para aquelas versões dos arquivos: trocar um arquivo desfaz a marca. Registrar a assinatura não assina o arquivo.
+6. Ficam em grupos recolhidos, fora da contagem: o que não vale para o porte ou o tipo da empresa (`services/companyFit.ts`), o que só vem depois de vencer e o que a pessoa marcou como "Não se aplica". O que vai com a proposta aparece como lembrete.
+7. Uma nova leitura preserva o que a pessoa incluiu, corrigiu ou excluiu e marca o que mudou (`services/preparationMerge.ts`). O que a leitura nova não trouxe só sai da lista quando o trecho também sumiu do edital. Sem IA, a lista pode ser preenchida à mão.
+8. A emissão grava uma via privada do PDF, com referência entre editor e cofre na mesma transação. A repetição idêntica recupera a emissão existente. Rascunhos, modelos e timbrados não são arquivos finais. O checklist localiza o PDF pelo edital e pela exigência, sem novo upload. A desvinculação conserva o original.
+9. "Baixar documentos" monta um ZIP na hora, sem guardar nada (`services/preparationDownload.ts`): os arquivos em uso na lista, numerados na ordem do edital, com o item no nome (`1 - Habilitação/01 - 9.1.1 b - Contrato social.pdf`). O mesmo arquivo em dois itens vai uma vez, com os dois números. Ficam fora os vencidos, os rascunhos, os grupos recolhidos e tudo que é da proposta, para o preço não ir junto. A janela mostra o que falta e o que conferir, mas deixa baixar.
 
 ## Limites de validação
 

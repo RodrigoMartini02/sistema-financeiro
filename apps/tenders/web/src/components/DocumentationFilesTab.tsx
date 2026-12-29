@@ -83,6 +83,8 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
     onSearch?: (search: string) => void;
     personId?: number;
     noticeId?: number;
+    /** Os arquivos que já aparecem no de/para do edital. Com ele na tela, a grade mostra só os outros e nenhuma linha vazia. */
+    linkedIds?: ReadonlySet<number>;
     onClose: () => void;
   };
   declarations?: boolean;
@@ -132,7 +134,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   const allFiles = documents.data?.items ?? [];
   // Uma emissão tem ações de PDF e histórico na grade do editor. Os dados e a assinatura
   // continuam acessíveis pelo mesmo formulário do acervo, inclusive fora da página atual.
-  const issued = new Set(workspace ? documents.data?.editorDocumentIds : []);
+  const shownElsewhere = new Set([...(workspace ? documents.data?.editorDocumentIds ?? [] : []), ...(workspace?.linkedIds ?? [])]);
   const scopedFiles = qualification ? allFiles : section === 'personal'
     ? allFiles.filter(({ personId }) => personId === person?.id) : companyDocuments(allFiles);
   const files = scopedFiles.filter((document) => (typeIds.has(document.type)
@@ -169,18 +171,19 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
   // sempre e a procuração para o Representante que não é sócio-administrador.
   const requiredHere = inProfile ? new Set(personRequiredDocumentTypes(person?.roles ?? [])) : null;
   for (const type of types ?? []) {
-    if (type.archived || withAttachment.has(type.id) || proposalsOnly || (requiredHere && !requiredHere.has(type.id))) continue;
+    if (type.archived || withAttachment.has(type.id) || proposalsOnly || workspace?.linkedIds
+      || (requiredHere && !requiredHere.has(type.id))) continue;
     rows.push({ type: type.id, info: type, title: type.name, category: documentCategory(type) });
   }
   rows.sort((a, b) => a.info && b.info ? compareDocumentTypes(a.info, b.info)
     : Number(!a.info) - Number(!b.info) || a.title.localeCompare(b.title, 'pt-BR'));
   const query = normalizeSearchText(search);
-  const visible = rows.filter((row) => (!row.document || !issued.has(row.document.id)) &&
+  const visible = rows.filter((row) => (!row.document || !shownElsewhere.has(row.document.id)) &&
     (!row.document?.originNoticeId || !workspace?.noticeId || row.document.originNoticeId === workspace.noticeId) &&
     (!category || row.category === category) &&
     normalizeSearchText([row.title, row.category, row.holder, row.detail, row.document?.accountingYear].filter(Boolean).join(' ')).includes(query));
   const visibleFiles = visible.filter((row) => row.document).length;
-  const totalFiles = entries.filter(({ document }) => !issued.has(document.id)).length;
+  const totalFiles = entries.filter(({ document }) => !shownElsewhere.has(document.id)).length;
   const label = declarations ? 'Declarações' : sectionLabels[section];
   const selected = form?.mode === 'edit' ? files.find(({ id }) => id === form.document.id) ?? form.document : undefined;
   const draft = form?.mode === 'create' ? form.draft : undefined;
@@ -282,7 +285,7 @@ export function DocumentationFilesTab({ declarations = false, section = 'qualifi
                 render: ({ document }: DocumentationRow) => document?.accountingYear ?? '—' },
             ] : []),
             { key: 'status', label: 'Situação', render: ({ document, draft }) => {
-              if (!document && !draft) return <Pill tone="muted">Sem arquivo</Pill>;
+              if (!document && !draft) return <Pill tone="muted">Não anexado</Pill>;
               // A situação sai do vencimento e do dia de hoje (não do momento em que a lista foi carregada).
               const state = standing(document ? { ...document, ...documentStandingOn(document.validUntil, today) }
                 : documentStandingOn(draft!.values.validUntil || null, today), declarations);

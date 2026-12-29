@@ -1,18 +1,21 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, eq, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, lte, or, sql } from 'drizzle-orm';
 import type { TendersDb } from '../collector/database';
-import { tenderNotices as notices, tenderProposalAnalyses as analyses, tenderTrackings as trackings } from '../db/schema';
+import { preparations, tenderNotices as notices, tenderProposalAnalyses as analyses, tenderTrackings as trackings } from '../db/schema';
 import type { TendersApiDeps } from '../routes/deps';
 import { RequestInputError } from '../utils/requestInput';
 import { toBrasiliaIso } from './dates';
 import { getNoticeFiles, getNoticeItems } from './pncpDetails';
 import { getProposalAiKey } from './proposalAiSettings';
-import { extractProposal, type ProposalExtraction, type ProposalAiPart } from './proposalAiProvider';
+import { extractProposal } from './proposalAiProvider';
 import { listDocumentTypes } from './documentTypes';
+import { stillRequired } from './preparationMerge';
 import { collectProposalSources, resolveProposalExtraction } from './proposalAnalysisSources';
 import type { ProposalAnalysis, ProposalAnalysisResult, ProposalProvider } from './proposalAnalysisTypes';
 
-const EXECUTION_MS = 105_000;
+// Um edital grande leva mais de dois minutos na IA. A concessão no banco passa um pouco do limite da execução.
+const EXECUTION_MS = 300_000;
+const LEASE_SECONDS = 345;
 let activeAnalyses = 0;
 
 function participation(accountId: number) {
@@ -56,32 +59,27 @@ export async function getProposalAnalysis(db: TendersDb, accountId: number, noti
   if (row.executionId || row.error) return {
     provider, status: 'error', updatedAt, error: row.error ?? 'A análise foi interrompida. Inicie outra tentativa.',
   };
-  return row.result ? { provider, status: 'ready', updatedAt, result: row.result, outdated: row.version !== version }
+  return row.result ? { provider, status: 'ready', updatedAt, result: proposalView(row.result), outdated: row.version !== version }
     : { provider, status: 'idle' };
 }
 
-// Limita cada requisição e repete a identificação de fonte e página nos cortes.
-export function sourceBatches(parts:ProposalAiPart[],limit=140000){
- const batches:ProposalAiPart[][]=[];
- let batch:ProposalAiPart[]=[],used=0;
- for(const part of parts){
-  if(!('text' in part)){batch.push(part);continue}
-  const [heading,...pages]=part.text.split(/\n(?=Página \d+\n)/);
-  if(!pages.length){batch.push(part);continue}
-  for(const page of pages){
-   const split=page.indexOf('\n');
-   const prefix=heading+'\n'+page.slice(0,split+1);
-   const body=page.slice(split+1);
-   const chunk=Math.max(1,limit-prefix.length);
-   for(let i=0;i<body.length;i+=chunk){
-    const text=prefix+body.slice(i,i+chunk);
-    if(batch.length&&used+text.length>limit){batches.push(batch);batch=[];used=0}
-    batch.push({text});used+=text.length;
-   }
-  }
- }
- if(batch.length)batches.push(batch);
- return batches;
+/**
+ * O que a aba Proposta recebe: só o que é arquivo e vem antes da contratação. O que não vale para todos vai na condição,
+ * para a aba pedir conferência em vez de cobrar o documento.
+ */
+export function proposalView(result: ProposalAnalysisResult): ProposalAnalysisResult {
+  return { ...result, requirements: result.requirements
+    .filter(({ channel, phase }) => channel !== 'portal' && phase !== 'Contratação')
+    .map((row) => ({ ...row, condition: [row.onlyFor && 'Só para: ' + row.onlyFor,
+      row.alternative && 'Aceita também: ' + row.alternative, row.condition].filter(Boolean).join(' · ') || null })) };
+}
+
+/** A lista de Documentos deste edital, como está na última revisão. */
+async function savedPreparation(db: TendersDb, accountId: number, noticeId: number) {
+  const [saved] = await db.select({ state: preparations.state }).from(preparations)
+    .where(and(eq(preparations.accountId, accountId), eq(preparations.noticeId, noticeId)))
+    .orderBy(desc(preparations.revision)).limit(1);
+  return saved?.state;
 }
 
 async function runProposalAnalysis(
@@ -105,7 +103,8 @@ async function runProposalAnalysis(
     // Os tipos da conta entram na versão: com um tipo novo, a próxima análise casa de novo as exigências.
     const catalog = await listDocumentTypes(deps.db, accountId);
     const typeVersion = catalog.filter((type) => !type.archived).map(({ id, name, page }) => [id, name, page]);
-    const sourceVersion = createHash('sha256').update(JSON.stringify([3,version, official.version, structured, typeVersion,
+    // O primeiro número é a versão da leitura: ao mudar o pedido à IA, ele sobe para a próxima análise ler de novo.
+    const sourceVersion = createHash('sha256').update(JSON.stringify([4, version, official.version, structured, typeVersion,
       files.status === 'fulfilled' && !files.value.hasMore && !files.value.stale,
       items.status === 'fulfilled' && !items.value.hasMore && !items.value.stale,
     ])).digest('hex');
@@ -113,19 +112,20 @@ async function runProposalAnalysis(
     let result = previous.result;
     if (!result || sourceVersion !== priorVersion) {
       stages.set(executionId,'extract');
-      const output:ProposalExtraction={items:[],requirements:[],complete:official.parts.length>0};
-      for(const parts of sourceBatches(official.parts)){
-        const part=await extractProposal(provider,apiKey,parts,signal,deps.proposalProviderFetch,undefined,catalog);
-        output.items.push(...part.items);
-        output.requirements.push(...part.requirements);
-        output.complete &&= part.complete;
+      if (!official.parts.length) {
+        throw new RequestInputError('Nenhum arquivo do edital pôde ser lido. Abra os arquivos oficiais e inclua as exigências manualmente.', 422);
       }
+      const output = await extractProposal(provider, apiKey, official.parts, catalog, signal, deps.proposalProviderFetch);
       stages.set(executionId,'compare');
-      const resolved = resolveProposalExtraction(output, structured, official.checkEvidence, catalog);
+      const resolved = resolveProposalExtraction(output, official.locate, catalog);
+      const { sources } = official;
+      const listed = await savedPreparation(deps.db, accountId, noticeId);
+      const kept = listed ? stillRequired(listed, { ...resolved, sources }, official.locate, catalog) : [];
       result = {
-        ...resolved, sources: official.sources, sourcesChanged: Boolean(priorVersion),
+        // Os itens vêm só do portal: todo edital da coleta tem a lista oficial.
+        ...resolved, requirements: [...resolved.requirements, ...kept], items: structured, sources, sourcesChanged: Boolean(priorVersion),
         complete: resolved.complete && files.status === 'fulfilled' && !files.value.hasMore && !files.value.stale
-          && official.sources.every(({ status }) => status === 'text' || status === 'visual'),
+          && sources.every(({ status }) => status === 'text' || status === 'visual'),
       };
     }
     await deps.db.update(analyses).set({ ...finished, noticeVersion: version, sourceVersion, result, error: null }).where(filter);
@@ -144,7 +144,7 @@ export async function startProposalAnalysis(deps: TendersApiDeps, accountId: num
   try {
     const executionId = randomUUID();
     const lease = {
-      executionId, expiresAt: sql`now() + interval '150 seconds'`, updatedAt: sql`now()`, error: null,
+      executionId, expiresAt: sql`now() + make_interval(secs => ${LEASE_SECONDS})`, updatedAt: sql`now()`, error: null,
     };
     const [claimed] = await deps.db.insert(analyses).values({ accountId, noticeId, provider, ...lease })
       .onConflictDoUpdate({

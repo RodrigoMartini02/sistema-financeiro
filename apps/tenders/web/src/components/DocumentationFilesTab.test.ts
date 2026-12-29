@@ -145,13 +145,13 @@ test('conta sem arquivos já pode anexar os tipos ativos de cada grade', () => {
   const documents = render(false, []);
   assert.match(documents, /aria-label="Anexar Cartão CNPJ"/);
   assert.match(documents, /aria-label="Anexar Contrato Social"/);
-  assert.match(documents, /Sem arquivo/);
+  assert.match(documents, />Não anexado<\/span>/);
   assert.doesNotMatch(documents, /Declaração Conjunta|Orçamento|Certidão antiga/);
 
   const declarations = render(true, []);
   assert.match(declarations, /aria-label="Anexar Declaração Conjunta"/);
   assert.match(declarations, /aria-label="Anexar Declaração de ME\/EPP"/);
-  assert.equal([...declarations.matchAll(/>Sem arquivo<\/span>/g)].length, 2);
+  assert.equal([...declarations.matchAll(/>Não anexado<\/span>/g)].length, 2);
 
   // A proposta só lista anexos: sem arquivo, a grade some.
   assert.equal(render(false, [], 'proposal'), '');
@@ -248,6 +248,16 @@ test('acervo omite só a emissão já no editor e respeita o edital inclusive co
   assert.match(render(true, items, 'qualification', { workspace: { ...workspace, noticeId: undefined } }, [3]),
     /3 de 3 declarações anexadas/);
   assert.match(render(true, items, 'qualification', { workspace }, [3, 5]), /1 de 2 declarações anexadas/);
+});
+
+test('com o de/para do edital na tela, a grade mostra só o que não está nele, sem linhas vazias', () => {
+  const contrato = { ...atestado, id: 6, type: 'CONTRATO_SOCIAL', fileName: 'contrato.pdf' };
+  const html = render(false, [atestado, contrato], 'qualification', { workspace: { ...workspace, linkedIds: new Set([atestado.id]) } });
+  assert.match(html, /contrato\.pdf/);
+  assert.doesNotMatch(html, /atestado\.pdf|Não anexado|aria-label="Anexar /);
+  assert.match(html, /1 de 1 documentos anexados/);
+  assert.match(render(false, [atestado], 'qualification', { workspace: { ...workspace, linkedIds: new Set([atestado.id]) } }),
+    /Nenhum anexo para exibir/);
 });
 
 test('habilitação reúne procurações da mesma pessoa e mantém anexo sem tipo conhecido para conferência', () => {

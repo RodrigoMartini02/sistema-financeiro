@@ -45,7 +45,8 @@ export interface DocumentDraft {
 
 export type DocumentFormTarget =
   | { mode: 'create'; originNoticeId?: number; owner: DocumentOwner; byType?: boolean; personId?: number; type?: string; declaration?: boolean; accountingYear?: number; draft?: DocumentDraft }
-  | { mode: 'edit'; document: VaultDocument };
+  /** `replacing`: aberto para pôr uma via nova no lugar; as datas salvas são da antiga e dão lugar às do arquivo escolhido. */
+  | { mode: 'edit'; document: VaultDocument; replacing?: boolean };
 
 interface DocumentFormDialogProps {
   onSaved?:(document:VaultDocument)=>void;
@@ -236,13 +237,14 @@ function DocumentForm({
       const { issuedOn, validUntil } = values;
       datesBeforeFileChange.current = { values: { issuedOn, validUntil }, manual: { ...manualDates.current } };
     }
-    if (file || mode === 'edit') {
-      const previous = datesBeforeFileChange.current.values;
+    const replacing = target.mode === 'edit' && target.replacing;
+    if (file || replacing) {
+      const previous = replacing ? EMPTY_DOCUMENT_FORM : datesBeforeFileChange.current.values;
       const manual = manualDates.current;
       setValues((current) => ({
         ...current,
-        issuedOn: file && !manual.issuedOn ? previous.issuedOn : current.issuedOn,
-        validUntil: file && !manual.validUntil ? previous.validUntil : current.validUntil,
+        issuedOn: manual.issuedOn ? current.issuedOn : previous.issuedOn,
+        validUntil: manual.validUntil ? current.validUntil : previous.validUntil,
       }));
     }
     setFile(picked);

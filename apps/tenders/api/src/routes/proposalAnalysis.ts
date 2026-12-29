@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { requireTenderTitular, tenderAccessOf } from '../middleware/tenderAccess';
 import { validate } from '../middleware/validation';
 import { getProposalAnalysis, startProposalAnalysis } from '../services/proposalAnalysis';
-import { extractProposal } from '../services/proposalAiProvider';
+import { testProposalConnection } from '../services/proposalAiProvider';
 import { getProposalAiKey, getProposalAiSettings, setPreferredProposalProvider, setProposalAiKey } from '../services/proposalAiSettings';
 import { PROPOSAL_PROVIDERS } from '../services/proposalAnalysisTypes';
 import { readRecord, RequestInputError } from '../utils/requestInput';
@@ -50,8 +50,7 @@ export function proposalAiRoutes(deps: TendersApiDeps): Router {
   router.post('/settings/:provider/test', requireTenderTitular, tenderRoute('Proposal AI key test failed', 'Não foi possível testar a integração.', async (req, res) => {
     const provider = readProvider(req.params['provider']);
     const key = await getProposalAiKey(deps.db, tenderAccessOf(req).account.id, provider);
-    await extractProposal(provider, key, [{ text: 'Teste de conexão. Sem fontes, itens ou exigências.' }],
-      AbortSignal.timeout(15_000), deps.proposalProviderFetch, 256);
+    await testProposalConnection(provider, key, AbortSignal.timeout(15_000), deps.proposalProviderFetch);
     res.json({ success: true, data: { connected: true } });
   }));
 

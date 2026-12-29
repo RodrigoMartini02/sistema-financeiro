@@ -67,6 +67,18 @@ test('cada aba tem uma busca só, com o edital ao lado', () => {
   }
 });
 
+test('com um edital escolhido, ele fica sozinho no topo e o resto acompanha os documentos', () => {
+  for (const group of ['declaracoes', 'habilitacao'] as const) {
+    const top = render({ group, noticeId: 44, show: 'notice', hasEditorDocuments: true });
+    assert.match(top, /<select[^>]*aria-label="Edital"/);
+    assert.doesNotMatch(top, /type="search"|<button|aria-label="Grupo"/);
+    const below = render({ group, noticeId: 44, show: 'documents', hasEditorDocuments: true });
+    assert.doesNotMatch(below, /aria-label="Edital"/);
+    assert.match(below, /type="search"/);
+    assert.match(below, />Filtros<\/button>/);
+  }
+});
+
 test('edital fora da lista continua escolhido e órgão vazio não deixa sobra no nome', () => {
   assert.match(render({ group: 'declaracoes', noticeId: 90 }), /<option value="90" selected="">Edital 90<\/option>/);
   const unnamed = render({ group: 'declaracoes', notices: [{ id: 5, number: null, agency: null, deadline: null }] });

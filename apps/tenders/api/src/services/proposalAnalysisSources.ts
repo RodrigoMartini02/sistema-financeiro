@@ -1,24 +1,47 @@
 import { createHash } from 'node:crypto';
-import { dirname } from 'node:path';
-import { fetchOfficialDocument, fileFormat, officialDocumentDownloadId, type OfficialDocument } from './officialDocuments';
-import type { ProposalAiPart, ProposalExtraction } from './proposalAiProvider';
-import type { AnalyzedProposalItem, AnalyzedRequirement, ProposalEvidence, ProposalSource } from './proposalAnalysisTypes';
+import { fetchOfficialDocument, officialDocumentDownloadId, type OfficialDocument } from './officialDocuments';
+import { openNoticePackage, readDocumentText } from './officialDocumentText';
+import { createExcerptFinder, lettersOf, type NoticeText } from './noticeExcerpts';
+import type { ProposalAiPart } from './proposalAiProvider';
+import type { ProposalExtraction } from './proposalAiRequest';
+import type { AnalyzedNotice, AnalyzedRequirement, ProposalSource, SuggestedDocumentType } from './proposalAnalysisTypes';
 import { findDocumentType, type DocumentTypeDefinition } from '../domains';
 
+const MEGABYTE = 1024 * 1024;
 const MAX_FILES = 12;
-const MAX_FILE_BYTES = 6 * 1024 * 1024;
+/** Arquivos listados na tela: num pacote enorme, os que passarem daqui nem aparecem. */
+const MAX_SOURCES = 40;
+const MAX_FILE_BYTES = 6 * MEGABYTE;
+const MAX_ARCHIVE_BYTES = 30 * MEGABYTE;
+const MAX_ARCHIVED_FILE_BYTES = 20 * MEGABYTE;
+const MAX_EXPANDED_BYTES = 60 * MEGABYTE;
 const MAX_VISUAL_PAGES = 24;
-const MAX_TEXT = 420_000;
-const MAX_PAGES = 160;
+const MAX_VISUAL_BYTES = 12 * MEGABYTE;
+const MAX_TEXT = 1_500_000;
+const MAX_PAGES = 600;
+const READING_MS = 90_000;
+const DOWNLOAD_MS = 20_000;
 
 function compact(value: string) {
   return value.normalize('NFKC').toLocaleLowerCase('pt-BR').replace(/\u00ad/g, '')
     .replace(/\s+/g, ' ').trim();
 }
 
+/** O edital vem primeiro, para as exigências saírem com o número dele; a retificação, antes de tudo. */
+function readingPriority(label: string) {
+  const name = compact(label);
+  if (/retifica|republica|errata/.test(name)) return 0;
+  if (/edital/.test(name)) return 1;
+  if (/termo de refer|(?:^|[^a-z])tr(?:[^a-z]|$)/.test(name)) return 2;
+  // Dentro de um ZIP, o edital às vezes só leva o nome da modalidade.
+  return /preg[aã]o|concorr[eê]ncia/.test(name) ? 1 : 3;
+}
+
+const isArchive = (bytes: Uint8Array) => bytes[0] === 0x50 && bytes[1] === 0x4b;
+
 async function readOfficialFile(document: OfficialDocument, signal: AbortSignal, fetcher: typeof fetch) {
-  const response = await fetchOfficialDocument(document.url, AbortSignal.any([signal, AbortSignal.timeout(9_000)]), fetcher);
-  if (!response.ok || !response.body || Number(response.headers.get('content-length')) > MAX_FILE_BYTES) {
+  const response = await fetchOfficialDocument(document.url, AbortSignal.any([signal, AbortSignal.timeout(DOWNLOAD_MS)]), fetcher);
+  if (!response.ok || !response.body || Number(response.headers.get('content-length')) > MAX_ARCHIVE_BYTES) {
     await response.body?.cancel();
     return null;
   }
@@ -30,158 +53,177 @@ async function readOfficialFile(document: OfficialDocument, signal: AbortSignal,
       const chunk = await reader.read();
       if (chunk.done) break;
       size += chunk.value.byteLength;
-      if (size > MAX_FILE_BYTES) return null;
       chunks.push(chunk.value);
+      if (size > (isArchive(chunks[0]!) ? MAX_ARCHIVE_BYTES : MAX_FILE_BYTES)) return null;
     }
   } finally {
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
-  const bytes = Buffer.concat(chunks);
-  const format = fileFormat(bytes.subarray(0, 512), (response.headers.get('content-type') ?? '').split(';')[0]!.toLowerCase().trim());
-  return { bytes, extension: format.extension };
+  return { bytes: Buffer.concat(chunks), contentType: (response.headers.get('content-type') ?? '').split(';')[0]!.toLowerCase().trim() };
 }
 
-async function readPdf(bytes: Buffer, signal: AbortSignal) {
-  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  signal.throwIfAborted();
-  const pdfAssets = dirname(require.resolve('pdfjs-dist/package.json')).replaceAll('\\', '/');
-  const task = getDocument({
-    data: new Uint8Array(bytes), isEvalSupported: false, useSystemFonts: false, useWasm: false, disableFontFace: true,
-    standardFontDataUrl: pdfAssets + '/standard_fonts/',
-    cMapUrl: pdfAssets + '/cmaps/', cMapPacked: true,
-  });
-  const abort = () => void task.destroy().catch(() => undefined);
-  signal.addEventListener('abort', abort, { once: true });
-  try {
-    const pdf = await task.promise;
-    const count = pdf.numPages;
-    const pages: string[] = [];
-    let chars = 0;
-    for (let index = 1; index <= Math.min(count, MAX_PAGES) && chars < MAX_TEXT; index++) {
-      signal.throwIfAborted();
-      const page = await pdf.getPage(index);
-      const content = await page.getTextContent();
-      const text = content.items.map((item) => 'str' in item ? item.str + (item.hasEOL ? '\n' : '') : '').join('').trim();
-      page.cleanup();
-      pages.push(text.slice(0, MAX_TEXT - chars));
-      chars += text.length;
-    }
-    return { count, pages, truncated: count > pages.length || chars > MAX_TEXT };
-  } finally {
-    signal.removeEventListener('abort', abort);
-    await task.destroy();
-  }
-}
+const archivedJunk = /(?:^|\/)(?:__MACOSX\/|\.|~\$|thumbs\.db$|desktop\.ini$)/i;
+const plainTypes: Readonly<Record<string, string>> = { txt: 'text/plain', csv: 'text/csv' };
 
+/** Baixa e lê os arquivos oficiais, abrindo os pacotes ZIP. O que não puder ser lido continua na lista, pelo nome. */
 export async function collectProposalSources(documents: OfficialDocument[], signal: AbortSignal, fetcher: typeof fetch) {
   const sources: ProposalSource[] = [];
   const parts: ProposalAiPart[] = [];
-  const verifiedPages = new Map<number, string[]>();
+  const texts: NoticeText[] = [];
   const visualPages = new Map<number, number>();
   const hash = createHash('sha256').update(JSON.stringify(documents));
+  let files = 0;
   let remainingText = MAX_TEXT;
+  let remainingPages = MAX_PAGES;
   let remainingVisualPages = MAX_VISUAL_PAGES;
-  let remainingVisualBytes = 12 * 1024 * 1024;
-  const readingSignal = AbortSignal.any([signal, AbortSignal.timeout(35_000)]);
-  const unique = [...new Map(documents.map((document) => [document.url, document])).values()];
-  const priority = ({ title, typeName }: OfficialDocument) => {
-    const label = compact([title, typeName].filter(Boolean).join(' '));
-    return /retifica|republica|errata/.test(label) ? 0 : /edital|termo de refer/.test(label) ? 1 : 2;
-  };
-  unique.sort((left, right) => priority(left) - priority(right) || left.sequence - right.sequence);
-  for (const [index, document] of unique.entries()) {
-    signal.throwIfAborted();
-    const id = index + 1;
-    const name = (document.title ?? document.typeName ?? 'Arquivo oficial ' + document.sequence).slice(0, 200);
-    const source: ProposalSource = { id, name, downloadId: officialDocumentDownloadId(document.url), status: 'unavailable' };
+  let remainingVisualBytes = MAX_VISUAL_BYTES;
+  let remainingExpanded = MAX_EXPANDED_BYTES;
+  const readingSignal = AbortSignal.any([signal, AbortSignal.timeout(READING_MS)]);
+
+  function addSource(name: string, downloadId: string | null, archive?: string): ProposalSource {
+    const source: ProposalSource = {
+      id: sources.length + 1, name: name.slice(0, 200), downloadId, ...(archive ? { archive: archive.slice(0, 200) } : {}),
+      status: 'unavailable',
+    };
     sources.push(source);
-    if (!source.downloadId || index >= MAX_FILES || readingSignal.aborted) continue;
+    return source;
+  }
+
+  async function readSource(source: ProposalSource, bytes: Buffer, contentType: string, publishedAt: string | null) {
+    source.contentHash = createHash('sha256').update(bytes).digest('hex');
+    hash.update(source.contentHash);
+    const document = await readDocumentText(bytes, contentType, { pages: remainingPages, characters: remainingText }, readingSignal);
+    if (!document?.count) return;
+    const { pages, count, format } = document;
+    const heading = `Fonte ${source.id}. ${source.name}. Publicação: ${publishedAt ?? 'não informada'}.`;
+    const needsVision = format === 'pdf' && pages.some((page) => compact(page).length < 32);
+    if (needsVision && count <= remainingVisualPages && bytes.length <= remainingVisualBytes) {
+      remainingVisualPages -= count;
+      remainingVisualBytes -= bytes.length;
+      parts.push({ text: heading }, { filename: `fonte-${source.id}.pdf`, pdf: bytes });
+      visualPages.set(source.id, count);
+      texts.push({ id: source.id, pages });
+      source.status = 'visual';
+      return;
+    }
+    let partial = document.truncated || needsVision;
+    const provided = pages.map((page) => {
+      const included = page.slice(0, remainingText);
+      remainingText -= included.length;
+      partial ||= included.length !== page.length;
+      return included;
+    });
+    remainingPages -= pages.length;
+    if (!provided.some((page) => page.trim())) return;
+    if (format !== 'pdf') source.unpaged = true;
+    texts.push({ id: source.id, pages: provided });
+    parts.push({ text: heading + '\n' + provided.map((page, index) =>
+      page.trim() ? `Página ${index + 1}\n${page}` : '').filter(Boolean).join('\n\n') });
+    source.status = partial ? 'partial' : 'text';
+  }
+
+  async function attempt(source: Pick<ProposalSource, 'id'>, read: () => Promise<void>) {
     try {
-      const file = await readOfficialFile(document, readingSignal, fetcher);
-      if (!file) continue;
-      source.contentHash = createHash('sha256').update(file.bytes).digest('hex');
-      hash.update(source.contentHash);
-      const heading = `Fonte ${id}. ${name}. Publicação: ${document.publishedAt ?? 'não informada'}.`;
-      const { pages, count, truncated } = file.extension === 'pdf' ? await readPdf(file.bytes, readingSignal)
-        : ['txt', 'csv'].includes(file.extension)
-          ? { pages: [file.bytes.toString('utf8')], count: 1, truncated: false }
-          : { pages: [], count: 0, truncated: true };
-      if (!count) continue;
-      const needsVision = pages.some((page) => compact(page).length < 32);
-      if (needsVision && file.extension === 'pdf' && count <= remainingVisualPages && file.bytes.length <= remainingVisualBytes) {
-        remainingVisualPages -= count;
-        remainingVisualBytes -= file.bytes.length;
-        parts.push({ text: heading }, { filename: `fonte-${id}.pdf`, pdf: file.bytes });
-        visualPages.set(id, count);
-        verifiedPages.set(id, pages.map(compact));
-        source.status = 'visual';
-        continue;
-      }
-      let partial = truncated || needsVision;
-      const provided = pages.map((page) => {
-        const included = page.slice(0, remainingText);
-        remainingText -= included.length;
-        partial ||= included.length !== page.length;
-        return included;
-      });
-      if (!provided.some((page) => page.trim())) continue;
-      verifiedPages.set(id, provided.map(compact));
-      parts.push({ text: heading + '\n' + provided.map((page, pageIndex) =>
-        page.trim() ? `Página ${pageIndex + 1}\n${page}` : '').filter(Boolean).join('\n\n') });
-      source.status = partial ? 'partial' : 'text';
+      await read();
     } catch (error) {
       signal.throwIfAborted();
-      console.warn('Proposal official source could not be read:', { id, kind: error instanceof Error ? error.name : 'unknown' });
+      console.warn('Proposal official source could not be read:', { id: source.id, kind: error instanceof Error ? error.name : 'unknown' });
     }
   }
-  const version = hash.update(JSON.stringify(sources)).digest('hex');
 
-  function checkEvidence(evidence: Omit<ProposalEvidence, 'verified'>): ProposalEvidence | null {
-    const text = verifiedPages.get(evidence.source)?.[evidence.page - 1];
-    const excerpt = compact(evidence.excerpt);
-    const verified = excerpt.length >= 12 && Boolean(text?.includes(excerpt));
-    if (!verified && !text && (visualPages.get(evidence.source) ?? 0) < evidence.page) return null;
-    return { ...evidence, verified };
+  async function readPackage(archive: NonNullable<Awaited<ReturnType<typeof openNoticePackage>>>, name: string,
+    downloadId: string, publishedAt: string | null) {
+    const entries = archive.names.filter((entry) => !archivedJunk.test(entry))
+      .sort((left, right) => readingPriority(left) - readingPriority(right) || left.localeCompare(right, 'pt-BR', { numeric: true }));
+    for (const entry of entries) {
+      if (sources.length >= MAX_SOURCES) break;
+      signal.throwIfAborted();
+      const source = addSource(entry.split('/').at(-1)!, downloadId, name);
+      if (files >= MAX_FILES || readingSignal.aborted) continue;
+      files += 1;
+      await attempt(source, async () => {
+        const bytes = await archive.read(entry, Math.min(MAX_ARCHIVED_FILE_BYTES, remainingExpanded));
+        if (!bytes) return;
+        remainingExpanded -= bytes.length;
+        await readSource(source, bytes, plainTypes[/\.(\w+)$/.exec(entry)?.[1]?.toLowerCase() ?? ''] ?? '', publishedAt);
+      });
+    }
   }
-  return { sources, parts, version, checkEvidence };
+
+  const unique = [...new Map(documents.map((document) => [document.url, document])).values()];
+  const labelOf = ({ title, typeName }: OfficialDocument) => [title, typeName].filter(Boolean).join(' ');
+  unique.sort((left, right) => readingPriority(labelOf(left)) - readingPriority(labelOf(right)) || left.sequence - right.sequence);
+  for (const document of unique) {
+    if (sources.length >= MAX_SOURCES) break;
+    signal.throwIfAborted();
+    const name = document.title ?? document.typeName ?? 'Arquivo oficial ' + document.sequence;
+    const downloadId = officialDocumentDownloadId(document.url);
+    let opened = false;
+    const position = sources.length;
+    await attempt({ id: position + 1 }, async () => {
+      if (!downloadId || files >= MAX_FILES || readingSignal.aborted) return;
+      const file = await readOfficialFile(document, readingSignal, fetcher);
+      if (!file) return;
+      const archive = isArchive(file.bytes) ? await openNoticePackage(file.bytes) : null;
+      opened = archive !== null && archive.names.length > 0;
+      if (archive && opened) {
+        await readPackage(archive, name, downloadId, document.publishedAt);
+        return;
+      }
+      files += 1;
+      await readSource(addSource(name, downloadId), file.bytes, file.contentType, document.publishedAt);
+    });
+    if (sources.length === position) addSource(name, downloadId);
+  }
+  const version = hash.update(JSON.stringify(sources)).digest('hex');
+  const findExcerpt = createExcerptFinder(texts);
+
+  /** Confere o trecho no texto. No arquivo só de imagem não há texto: vale a página que a IA indicou, sem confirmação. */
+  function locate(evidence: Parameters<typeof findExcerpt>[0]) {
+    const located = findExcerpt(evidence);
+    if (located.verified) return located;
+    const pages = visualPages.get(evidence.source) ?? texts.find(({ id }) => id === evidence.source)?.pages.length;
+    return { ...located, page: Math.min(evidence.page, pages ?? 1) };
+  }
+  return { sources, parts, version, locate };
 }
 
+// Sem tipo nem sugestão, um nome no plural fala do conjunto ("Declarações diversas"), não de um documento a entregar.
+const genericLabel = /^(?:declarações|documentos|documentação|certidões)(?:\s|$)/i;
+
+// "Não será exigida garantia" não pede nada de ninguém.
+const notRequired = /^não\s+(?:se\s+)?(?:há|haverá|consta|é|será|serão|exige|prevê)(?:\s|$)/i;
+
+/** A IA nem sempre sugere o tipo a criar: o nome da exigência serve, e a pessoa confirma a aba ao adicionar. */
+function suggestType(row: ProposalExtraction['requirements'][number]): SuggestedDocumentType {
+  if (/^(?:declara|termo de|carta)/i.test(row.label)) return { name: row.label, page: 'declaracoes' };
+  return { name: row.label, page: row.phase === 'Proposta' ? 'proposta' : 'habilitacao' };
+}
+
+/** Confere no texto do edital o que a IA listou e liga cada exigência ao tipo da conta. */
 export function resolveProposalExtraction(
-  output: ProposalExtraction, publicItems: AnalyzedProposalItem[], checkEvidence: Awaited<ReturnType<typeof collectProposalSources>>['checkEvidence'],
+  output: ProposalExtraction, locate: Awaited<ReturnType<typeof collectProposalSources>>['locate'],
   catalog: readonly DocumentTypeDefinition[] = [],
 ) {
-  const items = new Map(publicItems.map((item) => [item.number, item]));
   const requirements = new Map<string, AnalyzedRequirement>();
-  let complete = output.complete;
   for (const row of output.requirements) {
-    const evidence = checkEvidence(row.evidence);
-    if (!evidence?.verified) complete = false;
-    if (!evidence) continue;
     // Só vale o código de um tipo ativo da conta; sem ele, fica a sugestão de tipo a criar.
     const type = findDocumentType(catalog, row.type);
     const catalogType = type && !type.archived && type.page !== 'orcamento' ? type.id : null;
-    const suggestedType = catalogType ? null : row.suggestedType ?? null;
-    const key = JSON.stringify([catalogType, compact(row.label), row.maxAgeDays, row.condition && compact(row.condition),row.lot,row.phase,row.due,row.officialModel,row.anonymous,row.signature]);
-    const existing = requirements.get(key);
-    if (!existing || (!existing.evidence.verified && evidence.verified)) {
-      requirements.set(key, { ...row, type: catalogType, suggestedType, evidence });
-    }
+    if (!catalogType && !row.suggestedType && genericLabel.test(row.label)) continue;
+    // Num item do corpo do edital, a IA às vezes repete em "anexo" o modelo a seguir: o item não está no anexo.
+    const annex = /^\s*\d/.test(row.evidence.clause ?? '') && lettersOf(row.annex) === lettersOf(row.officialModel) ? null : row.annex;
+    const key = [catalogType, row.label, row.evidence.clause, annex, row.officialModel, row.onlyFor].map(lettersOf).join('|');
+    const evidence = locate(row.evidence);
+    if (requirements.has(key) && (requirements.get(key)!.evidence.verified || !evidence.verified)) continue;
+    // O mesmo limite nos dois campos: só vale para o documento sem validade impressa.
+    const maxAgeDays = row.maxAgeDays === row.maxAgeDaysWithoutExpiry ? null : row.maxAgeDays;
+    requirements.set(key, {
+      ...row, annex, type: catalogType, suggestedType: catalogType ? null : row.suggestedType ?? suggestType(row), maxAgeDays, evidence,
+    });
   }
-  for (const row of output.items) {
-    const evidence = checkEvidence(row.evidence);
-    if (!evidence?.verified) complete = false;
-    if (!evidence) continue;
-    const existing = items.get(row.number);
-    if (!existing) {
-      items.set(row.number, { ...row, evidence });
-    } else if (!existing.evidence || existing.evidence.verified) {
-      const differs = existing.quantity !== null && row.quantity !== null && existing.quantity !== row.quantity
-        || Boolean(existing.unit && row.unit && compact(existing.unit) !== compact(row.unit))
-        || Boolean(existing.description && compact(existing.description) !== compact(row.description));
-      items.set(row.number, { ...existing, evidence, differsFromStructured: existing.differsFromStructured || differs });
-    }
-  }
-  return { items: [...items.values()].sort((left, right) => left.number - right.number),
-    requirements: [...requirements.values()], complete };
+  const notices = output.notices.filter((row) => row.mandatory || !notRequired.test(row.text))
+    .map((row): AnalyzedNotice => ({ ...row, evidence: locate(row.evidence) }));
+  return { requirements: [...requirements.values()], notices, complete: output.complete };
 }
